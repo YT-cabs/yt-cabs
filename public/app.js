@@ -11,8 +11,8 @@ let trackBooking = null, driverState = null, adminState = null, adminTab = 'toda
 let wakeLock = null, watchId = null, lastOfferId = null;
 
 const T = {
-  ta: { book: 'புக் செய்', track: 'டிராக்', banner: f => `நகர எல்லைக்குள் / லோக்கல்: முதல் 5 km ₹${f} மட்டும்!`, pickup: 'Pickup இடம்', drop: 'Drop இடம்', name: 'பெயர்', phone: 'Mobile number', when: 'Date / Time', fare: 'தோராய கட்டணம்', allowLoc: '📍 Location Allow பண்ண இங்கே தட்டுங்க', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', search: 'பார்', waiting: 'Driver-க்காக காத்திருக்கிறது…', bill: 'Bill download', roundTrip: '🔁 Round Trip (போய் வருவது)', dropTaxi: '➡️ Drop Taxi (ஒரு வழி)' },
-  en: { book: 'Book', track: 'Track', banner: f => `City limits / local: First 5 km ₹${f} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', search: 'View', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
+  ta: { book: 'புக் செய்', track: 'Cab பார்', banner: f => `நகர எல்லைக்குள் / லோக்கல்: முதல் 5 km ₹${f} மட்டும்!`, pickup: 'Pickup இடம்', drop: 'Drop இடம்', name: 'பெயர்', phone: 'Mobile number', when: 'Date / Time', fare: 'தோராய கட்டணம்', allowLoc: '📍 Location Allow பண்ண இங்கே தட்டுங்க', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', search: 'பார்', waiting: 'Driver-க்காக காத்திருக்கிறது…', bill: 'Bill download', roundTrip: '🔁 Round Trip (போய் வருவது)', dropTaxi: '➡️ Drop Taxi (ஒரு வழி)' },
+  en: { book: 'Book', track: 'View cab', banner: f => `City limits / local: First 5 km ₹${f} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', search: 'View', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
 };
 const t = k => T[lang][k] || k;
 const tripLabel = b => (b && b.tripType === 'drop') ? t('dropTaxi') : t('roundTrip');
@@ -118,6 +118,7 @@ function renderBook() {
   const savedName = localStorage.getItem('yt_cust_name') || '', savedPhone = localStorage.getItem('yt_cust_phone') || '';
   app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div><h2 class="hero-title">${lang==='ta'?'எங்கே போகணும்?':'Where to?'}</h2><p class="hero-sub">${lang==='ta'?'கரூரில் நம்பகமான cab — உடனே book செய்யுங்க':'Reliable cabs in Karur — book in seconds'}</p>
     <p>👋 ${esc(savedName)} · ${esc(savedPhone)} <button class="ghost" id="logout">${t('logout')}</button></p>
+    <div class="card" id="activeBooking" hidden><h3>📍 ${lang==='ta'?'உங்க cab':'Your cab'}</h3><div id="trackOut"></div></div>
     <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
     <label>${lang==='ta'?'Trip type தேர்ந்தெடுங்க':'Choose trip type'}</label>
     <div class="row"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')} ₹${settings.dropRate}/km</button></div>
@@ -147,29 +148,36 @@ function renderBook() {
     try {
       const r = await api('/api/book', { body: { pickup: $('#pickup').value, drop: $('#drop').value, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, pickupLat: pickupPos?.lat, pickupLng: pickupPos?.lng, dropLat: dropPos?.lat, dropLng: dropPos?.lng, estKm } }, 'customer');
       localStorage.setItem('yt_track', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
-      $('#bookMsg').innerHTML = `✅ Booked! Code: <b>${r.booking.code}</b> — Track tab-ல பாருங்க.`;
-      view = 'track'; syncTabs(); renderTrack();
+      $('#bookMsg').innerHTML = `✅ Booked! Code: <b>${r.booking.code}</b> — ${lang==='ta'?'மேலே உங்க cab live-ஆ தெரியும்.':'Your cab is shown live above.'}`;
+      await showTrackedBooking($('#phone').value, r.booking.code, true);
+      loadMyTrips();
     } catch (e) {
       if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_customer'); renderBook(); }
       else alert(e.message);
     }
   };
-  $('#logout').onclick = () => { localStorage.removeItem('yt_token_customer'); localStorage.removeItem('yt_track'); renderBook(); };
+  $('#logout').onclick = () => { localStorage.removeItem('yt_token_customer'); localStorage.removeItem('yt_track'); trackBooking = null; renderBook(); };
 }
 async function loadMyTrips() {
   const box = $('#myTrips'); if (!box) return;
   try {
     const r = await api('/api/my-bookings', {}, 'customer');
-    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${lang==='ta'?'இன்னும் trip இல்லை':'No trips yet'}</p>`; return; }
+    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${lang==='ta'?'இன்னும் trip இல்லை':'No trips yet'}</p>`; hideActiveBooking(); return; }
     box.innerHTML = r.bookings.map(b => `<div class="card"><p><span class="pill">${esc(b.status)}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
       <p class="muted">${new Date(b.createdAt).toLocaleString()} · Code ${esc(b.code)}${b.bill ? ' · ₹' + b.bill.total : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
       <div class="row"><button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">${t('track')}</button>
       ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}</div></div>`).join('');
-    box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => {
-      localStorage.setItem('yt_track', JSON.stringify({ phone: btn.dataset.phone, code: btn.dataset.code }));
-      view = 'track'; syncTabs(); renderTrack();
-    });
+    box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => showTrackedBooking(btn.dataset.phone, btn.dataset.code, true));
     box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => x.id === btn.dataset.id)));
+    // Active booking live tracking lives directly on this Book page. If there
+    // is no active trip, keep the last selected/completed trip visible so its
+    // rating and bill remain reachable after it finishes.
+    const saved = JSON.parse(localStorage.getItem('yt_track') || '{}');
+    const selected = r.bookings.find(b => ['waiting', 'offered', 'accepted', 'started'].includes(b.status))
+      || r.bookings.find(b => b.phone === saved.phone && b.code === saved.code)
+      || (trackBooking && r.bookings.find(b => b.id === trackBooking.id));
+    if (selected) await showTrackedBooking(selected.phone, selected.code);
+    else hideActiveBooking();
   } catch (e) {
     if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
     else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
@@ -202,28 +210,48 @@ async function refreshEstimate() {
   const fi = $('#fareInfo'); if (fi) fi.onclick = fareInfo;
 }
 
-// ---------- track / live cab ----------
-function renderTrack() {
-  if (!token('customer')) { app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm(); initMap(myPos); wireCustAuth(); return; }
-  const saved = JSON.parse(localStorage.getItem('yt_track') || '{}');
-  app.innerHTML = `<div class="card sheet-static"><h2 class="hero-title">${lang==='ta'?'உங்க cab எங்கே?':'Track your cab'}</h2><label>${t('phone')}</label><input id="tphone" value="${esc(saved.phone || '')}">
-  <label>${t('code')}</label><input id="tcode" value="${esc(saved.code || '')}">
-  <button class="big" id="tsearch">${t('search')}</button><div id="trackOut"></div></div><div id="map"></div>`;
-  initMap();
-  const load = async () => {
-    try {
-      const r = await api('/api/lookup', { body: { phone: $('#tphone').value, code: $('#tcode').value } }, 'customer');
-      trackBooking = r.booking; drawTrack();
-    } catch (e) { $('#trackOut').innerHTML = '<p class="muted">' + esc(e.message) + '</p>'; }
-  };
-  $('#tsearch').onclick = load;
-  if (saved.phone && saved.code) load();
+// ---------- live cab on the Book page (no separate Track tab) ----------
+function hideActiveBooking() {
+  trackBooking = null;
+  const box = $('#activeBooking');
+  if (box) box.hidden = true;
 }
+async function showTrackedBooking(phone, code, scroll = false) {
+  const box = $('#activeBooking'), out = $('#trackOut');
+  if (!box || !out || !phone || !code) return;
+  box.hidden = false;
+  if (!trackBooking || trackBooking.code !== code) out.innerHTML = `<p class="muted">${lang==='ta'?'Cab details load ஆகுது…':'Loading cab details…'}</p>`;
+  try {
+    const r = await api('/api/lookup', { body: { phone, code } }, 'customer');
+    trackBooking = r.booking;
+    localStorage.setItem('yt_track', JSON.stringify({ phone: trackBooking.phone, code: trackBooking.code }));
+    drawTrack();
+    if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
+    else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+  }
+}
+const statusLabel = s => ({
+  waiting: lang==='ta' ? 'Driver தேடுறோம்' : 'Finding a driver',
+  offered: lang==='ta' ? 'Driver-க்கு order போயிருக்கு' : 'Offered to a driver',
+  accepted: lang==='ta' ? 'Driver வர்றார்' : 'Driver is coming',
+  started: lang==='ta' ? 'Trip நடக்குது' : 'Trip started',
+  completed: lang==='ta' ? 'Trip முடிஞ்சது' : 'Trip completed'
+}[s] || s);
 function drawTrack() {
-  const b = trackBooking; if (!b) return;
+  const b = trackBooking, out = $('#trackOut'), box = $('#activeBooking');
+  if (!b || !out) return;
+  if (box) box.hidden = false;
   const d = b.driver;
-  $('#trackOut').innerHTML = `<p><span class="pill">${esc(b.status)}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
-  ${b.etaMin && b.status === 'offered' ? `<p>ETA ~${b.etaMin} min</p>` : ''}
+  let etaMin = b.etaMin;
+  if (d && d.lat != null && b.pickupLat != null && ['offered', 'accepted'].includes(b.status)) {
+    const rad = x => x * Math.PI / 180;
+    const h = Math.sin(rad(b.pickupLat - d.lat) / 2) ** 2 + Math.cos(rad(d.lat)) * Math.cos(rad(b.pickupLat)) * Math.sin(rad(b.pickupLng - d.lng) / 2) ** 2;
+    etaMin = Math.max(1, Math.round((2 * 6371 * Math.asin(Math.sqrt(h))) / 30 * 60)); // ~30 km/h city average
+  }
+  out.innerHTML = `<p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
+  ${etaMin && ['offered', 'accepted'].includes(b.status) ? `<p>⏱ ETA ~${etaMin} min</p>` : ''}
   ${['waiting', 'offered'].includes(b.status) ? `<p>${t('waiting')}</p>` : ''}
   ${d && ['accepted', 'started', 'completed'].includes(b.status) ? `<div class="row"><img class="avatar" src="${d.photo || ''}"><div>
     <b>${esc(d.name)}</b> ${d.rating ? '⭐' + d.rating : ''}<br>${esc(d.carModel)} · <b>${esc(d.vehicleNo)}</b><br>
@@ -233,11 +261,15 @@ function drawTrack() {
     <button id="billBtn">${t('bill')}</button>
     <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>` : ''}
   ${['accepted', 'started'].includes(b.status) ? `<button class="sos" id="sosBtn">🆘 SOS</button>` : ''}`;
-  if (b.pickupLat) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, 'Pickup');
-  if (d && d.lat) { setMarker('cab', { lat: d.lat, lng: d.lng }, 'Cab'); map && map.setView([d.lat, d.lng], 14); }
+  if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, 'Pickup');
+  if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, 'Drop');
+  if (d && d.lat != null && ['offered', 'accepted', 'started'].includes(b.status)) { setMarker('cab', { lat: d.lat, lng: d.lng }, 'Cab'); map && map.setView([d.lat, d.lng], 14); }
+  else if (markers.cab && map) { map.removeLayer(markers.cab); delete markers.cab; }
+  else if (b.pickupLat != null && ['waiting', 'offered', 'accepted', 'started'].includes(b.status)) map && map.setView([b.pickupLat, b.pickupLng], 14);
   const bb = $('#billBtn'); if (bb) bb.onclick = () => downloadBill(b);
   document.querySelectorAll('#stars button').forEach(s => s.onclick = async () => {
-    await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +s.dataset.n } }, 'customer'); alert('⭐ Thanks!');
+    await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +s.dataset.n } }, 'customer');
+    b.rating = +s.dataset.n; drawTrack(); alert('⭐ Thanks!');
   });
   const sos = $('#sosBtn'); if (sos) sos.onclick = () => getLocation(async pos => {
     await api('/api/sos', { body: { bookingId: b.id, by: 'customer', lat: pos.lat, lng: pos.lng } });
@@ -489,7 +521,7 @@ function drawAdmin() {
 
 // ---------- shell ----------
 function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); }
-function render() { syncTabs(); ({ book: renderBook, track: renderTrack, driver: renderDriver, admin: renderAdmin })[view](); }
+function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; localStorage.setItem('yt_lang', lang); applyLang(); render(); };
 function applyLang() {
@@ -498,12 +530,17 @@ function applyLang() {
   document.querySelectorAll('[data-t]').forEach(el => el.textContent = t(el.dataset.t));
 }
 async function loadSettings() { try { settings = await api('/api/public-settings'); } catch {} applyLang(); }
-// 5-second auto-refresh (track / driver / admin), preserving form input by only redrawing data boxes
+// 5-second auto-refresh (Book-page live cab / driver / admin), preserving
+// booking form input by only redrawing the live-cab data box.
 setInterval(() => {
   if (view === 'driver') refreshDriver();
   if (view === 'admin' && adminTab !== 'settings') refreshAdmin();
-  if (view === 'track' && trackBooking) {
-    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => { trackBooking = r.booking; drawTrack(); }).catch(() => {});
+  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'started'].includes(trackBooking.status)) {
+    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
+      const wasActive = trackBooking.status !== 'completed';
+      trackBooking = r.booking; drawTrack();
+      if (wasActive && trackBooking.status === 'completed') loadMyTrips(); // refresh My trips bill/rating list
+    }).catch(() => {});
   }
 }, 5000);
 loadSettings().then(render);
