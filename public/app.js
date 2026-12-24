@@ -4,6 +4,13 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = 'book';
+try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
+  // already the right view (no waiting for native injectMode tab click).
+  const qMode = new URLSearchParams(location.search).get('mode');
+  if (qMode === 'driver' || qMode === 'customer') localStorage.setItem('yt_app_mode', qMode);
+  const appMode0 = qMode || localStorage.getItem('yt_app_mode');
+  if (appMode0 === 'driver') view = 'driver';
+} catch {}
 let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '' };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
@@ -137,15 +144,15 @@ function pingDevice(force) {
 
 async function api(path, opts = {}, role) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 12000); // never hang forever (e.g. Admin "Loading…")
-  let r;
+  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
+  let r, j;
   try {
     r = await fetch(path, { method: opts.body ? 'POST' : 'GET', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    j = await r.json().catch(() => ({})); // timeout also covers a stalled body
   } catch (e) {
     const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
     err.status = 0; throw err;
   } finally { clearTimeout(timer); }
-  const j = await r.json().catch(() => ({}));
   if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; throw err; }
   return j;
 }
@@ -243,18 +250,34 @@ async function routeKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h)) * 1.3;
 }
 const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
-function ensureLeaflet() { // fallback CDN if primary Leaflet failed/slow on phone
+function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
+  // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
+  // turn with a short timeout each; map box shows its own message meanwhile.
   if (Leaf()) return Promise.resolve(true);
   if (leafletLoading) return leafletLoading;
-  leafletLoading = new Promise(res => {
-    const css = document.createElement('link'); css.rel = 'stylesheet';
-    css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
-    const js = document.createElement('script');
-    js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
-    js.onload = () => res(!!Leaf()); js.onerror = () => res(false);
-    document.head.appendChild(js);
-    setTimeout(() => res(!!Leaf()), 8000);
-  });
+  const CDNS = [
+    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/',
+    'https://unpkg.com/leaflet@1.9.4/dist/',
+    'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
+  ];
+  leafletLoading = (async () => {
+    for (const base of CDNS) {
+      if (Leaf()) return true;
+      const ok = await new Promise(res => {
+        const css = document.createElement('link'); css.rel = 'stylesheet';
+        css.href = base + 'leaflet.css'; document.head.appendChild(css);
+        const js = document.createElement('script');
+        js.src = base + 'leaflet.js';
+        const to = setTimeout(() => res(!!Leaf()), 6000);
+        js.onload = () => { clearTimeout(to); res(!!Leaf()); };
+        js.onerror = () => { clearTimeout(to); res(false); };
+        document.head.appendChild(js);
+      });
+      if (ok) return true;
+    }
+    leafletLoading = null; // allow a later retry (e.g. connection came back)
+    return !!Leaf();
+  })();
   return leafletLoading;
 }
 function fitMapMarkers() {
@@ -621,16 +644,26 @@ function renderDriver() {
   }
   app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>`;
   initMap();
+  if (!driverState) { // instant home from last known state; fresh state
+    // replaces it in background. Offer/active trip are NEVER cached (stale
+    // trip actions would be dangerous); only identity/wallet/online status.
+    try { const c = JSON.parse(store.get('yt_driver_cache') || 'null');
+      if (c && c.me && c.me.name) { driverState = { ...c, offer: null, active: null, done: [], cancelled: [], __cached: true }; drawDriver(); } } catch {}
+  } else drawDriver();
   refreshDriver();
 }
+let driverRefreshBusy = false;
 async function refreshDriver() {
-  if (view !== 'driver' || !token('driver')) return;
-  try { driverState = await api('/api/driver/state', {}, 'driver');
+  if (view !== 'driver' || !token('driver') || driverRefreshBusy) return;
+  driverRefreshBusy = true;
+  try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+    try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
+      store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
     if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
-  }
+  } finally { driverRefreshBusy = false; }
 }
 let audioCtx = null, alertTimer = null, alertOfferId = null;
 function ensureAudio() {
@@ -687,6 +720,7 @@ function drawDriver() {
   const earnedTotal = doneF.reduce((a, b) => a + (b.bill?.total || 0), 0);
   const commissionTotal = doneF.reduce((a, b) => a + (b.bill?.commission || 0), 0);
   box.innerHTML = `<div class="grab"></div>
+  ${s.__cached ? `<p class="muted" style="text-align:center;margin:2px 0">🔄 ${L('புதுப்பிக்கிறது…', 'Updating…')}</p>` : ''}
   <div class="top-row"><button class="burger" id="drvBurger" aria-label="Menu">☰</button>
     <div class="grow"><b style="font-size:16.5px">${esc(s.me.name)}</b><div class="muted" style="font-size:13px">${esc(s.me.vehicleNo || '')}${s.me.carModel ? ' · ' + esc(s.me.carModel) : ''}</div></div>
     ${driverOnlinePill(s.me)}</div>
@@ -797,7 +831,7 @@ function drawDriver() {
   $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
-  $('#dlogout').onclick = () => { driverMenuOpen = false; syncBubbleOnline(false); clearToken('driver'); stopWatch(); renderDriver(); };
+  $('#dlogout').onclick = () => { driverMenuOpen = false; syncBubbleOnline(false); clearToken('driver'); store.del('yt_driver_cache'); driverState = null; stopWatch(); renderDriver(); };
   if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
   if ($('#goOffline')) $('#goOffline').onclick = async () => { syncBubbleOnline(false); stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
   $('#soundBtn').onclick = () => {
@@ -1071,10 +1105,12 @@ function adminErrorBox(e) {
   const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
   const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; renderAdmin(); };
 }
+let adminRefreshBusy = false;
 async function refreshAdmin() {
-  if (view !== 'admin' || !token('admin')) return;
+  if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
+  adminRefreshBusy = true;
   try {
-    adminState = await api('/api/admin/state', {}, 'admin');
+    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
     if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
   } catch (e) {
     // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
@@ -1086,7 +1122,7 @@ async function refreshAdmin() {
       return;
     }
     if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
-  }
+  } finally { adminRefreshBusy = false; }
 }
 function drawAdmin() {
   const box = $('#adminBox'); if (!box) return;
@@ -1434,7 +1470,19 @@ function syncPromoVisibility() {
   else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
 }
 function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); syncPromoVisibility(); }
-function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+function render() {
+  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
+  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
+  syncTabs();
+  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+  catch (e) { // visible error + retry, never a silent loading screen
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
+      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
+      <p class="muted">${esc(e && e.message || e)}</p>
+      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+  }
+  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
+}
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
@@ -1448,7 +1496,10 @@ function applyLang() {
   const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
   document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
 }
-async function loadSettings() { try { settings = await api('/api/public-settings'); } catch {} applyLang(); drawSupport(); loadDailyAd(); }
+async function loadSettings() { // background only — first render never waits for this
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') settings = { ...settings, ...s }; } catch {}
+  applyLang(); drawDailyAd();
+}
 setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
   document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
   document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
@@ -1467,14 +1518,25 @@ setInterval(() => {
     }).catch(() => {});
   }
 }, 5000);
-async function verifyRememberedLogin() {
-  for (const role of ['customer', 'driver', 'admin']) {
-    if (!token(role)) continue;
+async function verifyRememberedLogin() { // background, all roles in parallel;
+  // a slow/hung /api/me must NEVER delay the first render (old code chained
+  // customer->driver->admin->settings before render: up to ~48s of loading).
+  await Promise.all(['customer', 'driver', 'admin'].map(async role => {
+    if (!token(role)) return;
     try {
-      const me = await api('/api/me', {}, role);
+      const me = await api('/api/me', { timeoutMs: 8000 }, role);
       if (me.token) saveToken(role, me.token); // sliding renewal
       if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); }
-    } catch (e) { if (e.status === 401) clearToken(role); } // network error: keep login
-  }
+    } catch (e) {
+      if (e.status === 401) { clearToken(role); // stale login: redraw that view to login form
+        if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
+      // network error: keep login, page already rendered
+    }
+  }));
 }
-verifyRememberedLogin().finally(() => { pingDevice(true); loadSettings().then(() => { render(); pingDevice(); }); });
+// INSTANT first render with built-in defaults; settings/login-verify/ad all
+// load in the background and update the page when they arrive.
+applyLang(); render(); drawSupport();
+pingDevice(true);
+loadSettings();
+verifyRememberedLogin().then(() => pingDevice());

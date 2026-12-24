@@ -50,8 +50,7 @@
 }
 </script>
 <link rel="manifest" href="manifest.json"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="style.css?v=aisecurity1"></head><body>
+<link rel="stylesheet" href="style.css?v=instant1"></head><body>
 <header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs <span class="brand-city" id="brandCity">· கரூர்</span></h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
 <div id="banner"></div>
@@ -61,11 +60,19 @@
 <button data-view="driver"><span class="tab-ico">🧑‍✈️</span><span class="tab-label">ஓட்டுநர்</span></button>
 <button data-view="admin"><span class="tab-ico">🛠</span><span class="tab-label">நிர்வாகி</span></button>
 </nav>
-<main id="app"></main>
+<main id="app"><div class="card sheet-static" id="bootShell"><h3 class="card-title">🚕 YT Cabs</h3><p class="muted">வருகிறது… / Loading…</p></div></main>
 <noscript><section><h2>YT Cabs Karur — Cab Booking in Karur, Tamil Nadu</h2>
 <p>Book a taxi in Karur with YT Cabs. City limits: first 5 km only ₹100. Airport trips, outstation trips and local rides with live cab tracking. Toll and parking extra.</p>
 <p>கரூரில் YT Cabs மூலம் cab book செய்யுங்க. நகர எல்லைக்குள் முதல் 5 கி.மீ ₹100 மட்டும்.</p></section></noscript>
 <div id="supportRoot"></div>
 <footer id="footer">YT Cabs · கரூர் — சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல்</footer>
-<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=aisecurity1"></script></body></html>
+<script>
+// Boot watchdog (no dependencies): if app.js itself is slow/blocked, show a
+// VISIBLE error + Retry instead of a silent loading screen. app.js sets
+// window.__ytRendered the moment it first renders.
+setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('app');
+  if(a) a.innerHTML='<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>'
+  +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
+  +'<button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 9000);
+</script>
+<script src="app.js?v=instant1"></script></body></html>
