@@ -464,3 +464,21 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
   .fare s{color:#9a9ca3}
   .avatar-initial{color:#000}
 }
+
+/* ---------- Admin drivers: compact clickable list + separate edit ---------- */
+.admin-driver-row{display:flex;align-items:center;gap:10px;width:100%;min-width:0;text-align:left;
+  background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--line);border-radius:0;
+  padding:9px 4px;box-shadow:none;font-size:13.5px}
+.admin-driver-row:last-child{border-bottom:0}
+.admin-driver-row .avatar{width:44px;height:44px;flex:none;border-width:2px;font-size:17px}
+.admin-driver-row .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.admin-driver-row .grow b,.admin-driver-row .grow span{overflow-wrap:anywhere}
+.admin-driver-row .muted{font-size:12px}
+.admin-edit-ico{flex:none;display:flex;align-items:center;gap:2px;font-size:14px}
+.admin-edit-ico i{font-style:normal;color:var(--faint);font-size:16px}
+.admin-edit-card{padding:12px;border-radius:14px}
+.admin-edit-card h3{font-size:15px}
+.admin-edit-card label{font-size:12px;margin:7px 0 3px}
+.admin-edit-card input,.admin-edit-card select{max-width:100%;padding:8px 10px;font-size:13.5px;min-height:38px;border-radius:10px}
+.admin-edit-card .photo-btn{min-height:38px;padding:8px 12px;font-size:13px;border-radius:10px}
+img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
