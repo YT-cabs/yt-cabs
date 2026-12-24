@@ -331,7 +331,7 @@ function renderBook() {
   $('#logout').onclick = () => { clearToken('customer'); api('/api/logout', { body: { role: 'customer' } }).catch(() => {}); store.del('yt_track'); trackBooking = null; renderBook(); };
 }
 
-const cancellable = b => b && ['waiting', 'offered', 'accepted'].includes(b.status);
+const cancellable = b => b && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(b.status);
 async function cancelBooking(b) {
   if (!cancellable(b)) return;
   const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.drop}\nரத்து செய்தால் வாகனம் வராது.`,
@@ -361,7 +361,7 @@ async function loadMyTrips() {
     // is no active trip, keep the last selected/completed trip visible so its
     // rating and bill remain reachable after it finishes.
     const saved = JSON.parse(localStorage.getItem('yt_track') || '{}');
-    const selected = r.bookings.find(b => ['waiting', 'offered', 'accepted', 'started'].includes(b.status))
+    const selected = r.bookings.find(b => ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(b.status))
       || r.bookings.find(b => b.phone === saved.phone && b.code === saved.code)
       || (trackBooking && r.bookings.find(b => b.id === trackBooking.id));
     if (selected) await showTrackedBooking(selected.phone, selected.code);
@@ -424,6 +424,8 @@ const statusLabel = s => ({
   waiting: L('ஓட்டுநரைத் தேடுகிறோம்', 'Finding a driver'),
   offered: L('ஓட்டுநருக்கு அனுப்பப்பட்டது', 'Offered to a driver'),
   accepted: L('ஓட்டுநர் வருகிறார்', 'Driver is coming'),
+  reached: L('✅ ஓட்டுநர் வந்துவிட்டார்', '✅ Driver reached'),
+  odo_saved: L('✅ ஓட்டுநர் வந்துவிட்டார் — பயணம் இன்னும் தொடங்கவில்லை', '✅ Driver reached — trip not started yet'),
   started: L('பயணம் நடக்கிறது', 'Trip started'),
   completed: L('பயணம் முடிந்தது', 'Trip completed'),
   cancelled: L('❌ ரத்து செய்யப்பட்டது', '❌ Cancelled')
@@ -434,30 +436,31 @@ function drawTrack() {
   if (box) box.hidden = false;
   const d = b.driver;
   let etaMin = b.etaMin;
-  if (d && d.lat != null && b.pickupLat != null && ['offered', 'accepted'].includes(b.status)) {
+  if (d && d.lat != null && b.pickupLat != null && ['offered', 'accepted', 'reached', 'odo_saved'].includes(b.status)) {
     const rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.pickupLat - d.lat) / 2) ** 2 + Math.cos(rad(d.lat)) * Math.cos(rad(b.pickupLat)) * Math.sin(rad(b.pickupLng - d.lng) / 2) ** 2;
     etaMin = Math.max(1, Math.round((2 * 6371 * Math.asin(Math.sqrt(h))) / 30 * 60)); // ~30 km/h city average
   }
   out.innerHTML = `<p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
-  <p class="muted" id="cabLiveNote"></p>${etaMin && ['offered', 'accepted'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${etaMin} ${L('நிமிடம்', 'min')}</p>` : ''}
+  <p class="muted" id="cabLiveNote"></p>${etaMin && ['offered', 'accepted', 'reached', 'odo_saved'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${etaMin} ${L('நிமிடம்', 'min')}</p>` : ''}
   ${['waiting', 'offered'].includes(b.status) ? `<p>${t('waiting')}</p>` : ''}
-  ${d && ['accepted', 'started', 'completed'].includes(b.status) ? `<div class="row"><img class="avatar" src="${d.photo || ''}"><div>
+  ${d && ['accepted', 'reached', 'odo_saved', 'started', 'completed'].includes(b.status) ? `<div class="row"><img class="avatar" src="${d.photo || ''}"><div>
     <b>${esc(d.name)}</b> ${d.rating ? '⭐' + d.rating : ''}<br>${esc(d.carModel)} · <b>${esc(d.vehicleNo)}</b><br>
     <a href="tel:${esc(d.phone)}"><button class="green">📞 ${L('அழை', 'Call')}</button></a></div></div>` : ''}
+  ${b.startPin ? `<div class="card"><p><b>${L('பயணத் தொடக்கக் குறியீடு', 'Trip start code')}</b></p><p class="fare" style="letter-spacing:8px">${esc(b.startPin)}</p><p class="muted">${L('ஓட்டுநர் வந்ததும் இந்த 4 இலக்கக் குறியீட்டை அவரிடம் சொல்லுங்கள். இது இல்லாமல் பயணம் தொடங்காது.', 'Tell this 4-digit code to the driver when he arrives. The trip cannot start without it.')}</p></div>` : ''}
   ${!b.bill && emptyLine(b) ? `<p>${emptyLine(b)}</p>` : ''}
   ${b.bill ? `<p class="fare">₹${b.bill.total}</p><p>${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}</p><p class="muted">${emptyLine(b)}</p>
     <button id="billBtn">${t('bill')}</button>
     <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>` : ''}
   ${b.status === 'cancelled' ? `<p><b>${L('இந்த முன்பதிவு ரத்து செய்யப்பட்டது. வாகனம் வராது.', 'This booking is cancelled. The cab will not come.')}</b></p>` : ''}
   ${cancellable(b) ? `<button class="danger big" id="cancelBtn">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}
-  ${['accepted', 'started'].includes(b.status) ? `<button class="sos" id="sosBtn">🆘 ${L('அவசரம்', 'SOS')}</button>` : ''}`;
+  ${['accepted', 'reached', 'odo_saved', 'started'].includes(b.status) ? `<button class="sos" id="sosBtn">🆘 ${L('அவசரம்', 'SOS')}</button>` : ''}`;
   if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, t('pickup'));
   if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, t('drop'));
-  if (d && d.lat != null && d.lng != null && ['offered', 'accepted', 'started'].includes(b.status)) {
+  if (d && d.lat != null && d.lng != null && ['offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(b.status)) {
     setMarker('cab', { lat: d.lat, lng: d.lng }, '🚕 ' + L('வாகனம்', 'Cab'));
     const note = $('#cabLiveNote'); if (note) note.textContent = '🚕 ' + L('வாகன இருப்பிடம் மேலே வரைபடத்தில் நேரடியாகத் தெரிகிறது', 'Cab location is live on the map above') + (d.locAt ? ' · ' + fmtTime(d.locAt) : '');
-  } else if (['accepted', 'started'].includes(b.status)) {
+  } else if (['accepted', 'reached', 'odo_saved', 'started'].includes(b.status)) {
     removeMarker('cab');
     const note = $('#cabLiveNote'); if (note) note.textContent = L('வாகன இருப்பிடம் இன்னும் வரவில்லை — ஓட்டுநர் இருப்பிடத்தை இயக்கியதும் வரைபடத்தில் தெரியும்', 'Cab location not received yet — it will show on the map once the driver turns location on');
   } else removeMarker('cab');
@@ -553,12 +556,12 @@ function startAlert(offerId) {
 function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
 function beep() { ensureAudio(); ringOnce(); } // sound test button also unlocks audio
 let driverFormCache = {};
-const DRIVER_FIELDS = ['#odo', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn'];
+const DRIVER_FIELDS = ['#odo', '#startPin', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn'];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
   if (a && a.closest && a.closest('#driverBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); return el && el.value && !['0'].includes(el.value); })) return true;
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
   return ['#odoPhoto', '#odoPhotoCam', '#rechProof', '#rechProofCam'].some(sel => { const el = $(sel); return el && el.files && el.files.length; });
 }
 function drawDriver() {
@@ -582,7 +585,10 @@ function drawDriver() {
     <p class="muted" id="drvEta"></p>
     <div class="row"><button class="ghost" id="drvMapBtn">🗺 ${L('வரைபடத்தில் பார்', 'View on map')}</button>${active.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.pickupLat},${active.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="green">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}${active.dropLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.dropLat},${active.dropLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('இறங்கும் இடத்திற்கு வழி', 'Navigate to drop')}</button></a>` : ''}</div>
     ${emptyLine(active) ? `<p>${emptyLine(active)}</p>` : ''}
-    ${active.status === 'accepted' ? `<label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>${L('தூரமானிப் படம் (விருப்பம் — படம் இல்லாவிட்டாலும் தொடங்கலாம்)', 'Odometer photo (optional — trip can start without it)')}</label>${photoField('odoPhoto')}<button class="big" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Trip Start')}</button><p class="muted" id="odoMsg"></p>` : `
+    ${active.status === 'accepted' ? `<p><b>${L('வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள். அடைந்ததும் கீழே அழுத்துங்கள்.', 'Go to the customer location. Tap below when you reach.')}</b></p><button class="big green" id="reachedBtn">📍 ${L('வந்துவிட்டேன்', 'Reached')}</button><p class="muted" id="odoMsg"></p>`
+    : active.status === 'reached' ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். படி 2: தொடக்கத் தூரமானியைப் போடுங்கள். பயணம் இன்னும் தொடங்கவில்லை.', 'You have reached. Step 2: Enter the starting odometer. Trip has NOT started yet.')}</b></p><label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>${L('தூரமானிப் படம் (விருப்பம்)', 'Odometer photo (optional)')}</label>${photoField('odoPhoto')}<button class="big" id="saveOdoBtn">💾 ${L('தூரமானியைச் சேமி', 'Save odometer')}</button><p class="muted" id="odoMsg"></p>`
+    : active.status === 'odo_saved' ? `<p><b>${L('தொடக்கத் தூரமானி சேமிக்கப்பட்டது', 'Starting odometer saved')}: ${active.startOdo ?? '-'} km</b></p><p>${L('பயணம் இன்னும் தொடங்கவில்லை. வாடிக்கையாளர் ஏறியதும் கீழே உள்ள பொத்தானை அழுத்துங்கள்.', 'Trip has NOT started yet. When the customer boards, tap the button below.')}</p><label>${L('தொடக்கத் தூரமானி km (மாற்ற வேண்டுமெனில் திருத்துங்கள்)', 'Starting odometer km (edit if wrong)')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" value="${active.startOdo ?? ''}"><label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234" style="letter-spacing:6px;font-size:22px;text-align:center"><p class="muted" id="odoMsg"></p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`
+    : `
     <p>${L('தொடக்கத் தூரமானி', 'Starting odometer')}: <b>${active.startOdo ?? '-'}</b> km</p>
     <label>${L('முடிவுத் தூரமானி km', 'Ending odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45330"><label>${L('தூரமானிப் படம் (விருப்பம்)', 'Odometer photo (optional)')}</label>${photoField('odoPhoto')}<p class="muted" id="odoMsg"></p>
     <label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="waitH" type="number" step="0.5" value="0">
@@ -614,11 +620,25 @@ function drawDriver() {
   if ($('#acceptBtn2')) $('#acceptBtn2').onclick = doAccept;
   if ($('#rejectBtn2')) $('#rejectBtn2').onclick = doReject;
   const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
-  if ($('#startBtn')) $('#startBtn').onclick = async e => {
+  if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#saveOdoBtn')) $('#saveOdoBtn').onclick = async e => {
     const odo = odoVal();
     if (!(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('தொடக்கத் தூரமானி km-ஐச் சரியாகப் போடுங்கள் (எ.கா. 45230)', 'Enter the starting odometer km correctly (e.g. 45230)'); $('#odo')?.focus(); return; }
     e.currentTarget.disabled = true;
-    try { await api('/api/driver/start', { body: { bookingId: active.id, odo, photo: await fileToDataUrl($('#odoPhoto')) } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odo, photo: await fileToDataUrl($('#odoPhoto')) } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#startBtn')) $('#startBtn').onclick = async e => {
+    const odo = odoVal() || active.startOdo;
+    if (!(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('முதலில் தொடக்கத் தூரமானி km-ஐச் சேமியுங்கள்', 'Save the starting odometer km first'); $('#odo')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    const pin = String($('#startPin')?.value || '').trim();
+    if (!/^\d{4}$/.test(pin)) { const m = $('#odoMsg'); if (m) m.textContent = L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it"); $('#startPin')?.focus(); return; }
+    try { await api('/api/driver/start', { body: { bookingId: active.id, odo, pin } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#endBtn')) $('#endBtn').onclick = async e => {
@@ -943,7 +963,7 @@ async function loadSettings() { try { settings = await api('/api/public-settings
 setInterval(() => {
   if (view === 'driver') refreshDriver();
   if (view === 'admin') refreshAdmin(); // refreshAdmin itself skips redraw while typing/modal open
-  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'started'].includes(trackBooking.status)) {
+  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
       const wasActive = trackBooking.status !== 'completed';
       trackBooking = r.booking; drawTrack();
