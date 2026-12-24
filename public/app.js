@@ -386,8 +386,25 @@ function maybeShowTripThanks(b, force = false) {
   seen.push(b.id); store.set('yt_thanks_seen', JSON.stringify(seen.slice(-50)));
   thanksPopupFor = b.id;
   const bill = b.bill;
-  const modal = showModal(`<div class="thanks-popup">
-    <div class="thanks-ico">🙏</div>
+  // Rotate the celebration design every time — flower -> heart -> star -> sun.
+  // The last design is remembered, so the same design never repeats back-to-back.
+  const thanksDesigns = [
+    { name: 'flower', center: '❤', ring: '', float: '✿' },
+    { name: 'heart', center: '❤', ring: '♥', float: '♥' },
+    { name: 'star', center: '★', ring: '★', float: '★' },
+    { name: 'sun', center: '☀', ring: '', float: '✦' },
+  ];
+  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
+  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
+    ? (lastDesign + 1) % thanksDesigns.length
+    : Math.floor(Math.random() * thanksDesigns.length);
+  store.set('yt_thanks_design', String(designIdx));
+  const design = thanksDesigns[designIdx];
+  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${i}">${design.ring}</span>`).join('');
+  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${i}">${design.float}</span>`).join('');
+  const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
+    <div class="thanks-bg" aria-hidden="true">${floats}</div>
+    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
     <h3>Thank you for choosing YT Cabs!</h3>
     <p class="thanks-sub">உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.</p>
     <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
@@ -404,6 +421,7 @@ function maybeShowTripThanks(b, force = false) {
     <p class="muted" id="thanksMsg">${b.rating ? L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!') : ''}</p>
     <p class="muted" id="thanksAutoClose">${L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds')}</p>
   </div>`);
+  const thanksCard = modal.querySelector('.card'); if (thanksCard) thanksCard.classList.add('thanks-card', 'thanks-card-' + design.name);
   // Auto-close after 5s only if untouched. Any interaction — rating stars,
   // bill button, or a tap anywhere on the popup — cancels the timer and
   // keeps it open until the customer taps OK.

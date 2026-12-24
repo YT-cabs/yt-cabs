@@ -511,13 +511,63 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .online-pill .online-timer{font-variant-numeric:tabular-nums;font-size:13px}
 .online-pill-today{font-size:11px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums}
 
-/* trip-end thank-you popup */
-.thanks-popup{text-align:center}
-.thanks-ico{font-size:52px;line-height:1.1}
-.thanks-popup h3{margin:6px 0 4px;font-size:24px}
-.thanks-sub{font-size:16px;font-weight:750;margin:0 0 10px}
-.thanks-popup .kv{text-align:left}
-.thanks-bill{margin:14px auto 4px}
-.thanks-rate{font-weight:800;margin:14px 0 0}
-.thanks-popup .stars{justify-content:center;margin:2px 0}
+/* trip-end thank-you popup — premium celebration, design rotates every
+   time: flower opens / heart / star / sun (never same twice in a row) */
+.modal .card.thanks-card{color:#141416;position:relative;overflow:hidden;border:3px solid var(--yellow);
+  box-shadow:0 30px 70px rgba(0,0,0,.45),inset 0 0 0 2px rgba(255,255,255,.65);
+  background:linear-gradient(160deg,#fff8e1 0%,#ffe9f3 45%,#fff 100%)}
+.modal .card.thanks-card-heart{background:linear-gradient(160deg,#fff0f3 0%,#ffd9e2 50%,#fff 100%)}
+.modal .card.thanks-card-star{background:linear-gradient(160deg,#101018 0%,#2a2140 55%,#4a3200 130%);color:#fff}
+.modal .card.thanks-card-star .muted{color:#d8d2ea}
+.modal .card.thanks-card-star .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-sun{background:linear-gradient(160deg,#fff3c4 0%,#ffe29a 50%,#fff8e1 100%)}
+.thanks-popup{text-align:center;position:relative}
+.thanks-bg{position:absolute;inset:-24px -20px;pointer-events:none;overflow:hidden}
+.thanks-float{position:absolute;left:calc(mod(var(--i) * 73, 100) * 1%);top:calc(mod(var(--i) * 37, 100) * 1%);
+  font-size:calc(13px + mod(var(--i), 3) * 7px);opacity:.35;animation:thanksFloat 3.2s ease-in-out infinite alternate;
+  animation-delay:calc(var(--i) * -.37s)}
+.thanks-flower .thanks-float{color:#e75480}.thanks-heart .thanks-float{color:#e0245e}
+.thanks-star .thanks-float{color:#f5c518;opacity:.8}.thanks-sun .thanks-float{color:#f39c12}
+@keyframes thanksFloat{from{transform:translateY(6px) rotate(-14deg)}to{transform:translateY(-12px) rotate(16deg)}}
+.thanks-hero{position:relative;height:168px;display:flex;align-items:center;justify-content:center}
+.thanks-ring{position:absolute;width:150px;height:150px;animation:thanksSpin 26s linear infinite}
+.thanks-star .thanks-ring{animation-duration:18s}
+@keyframes thanksSpin{to{transform:rotate(360deg)}}
+.thanks-ray{position:absolute;left:50%;top:50%;width:34px;height:58px;margin:-58px 0 0 -17px;
+  transform-origin:50% 58px;transform:rotate(calc(var(--i) * 30deg)) scale(0);
+  animation:thanksOpen .9s cubic-bezier(.2,1.4,.3,1) forwards;animation-delay:calc(var(--i) * 70ms);
+  display:flex;align-items:flex-start;justify-content:center;font-size:30px;line-height:1}
+@keyframes thanksOpen{to{transform:rotate(calc(var(--i) * 30deg)) scale(1)}}
+/* flower: soft petals opening one by one */
+.thanks-flower .thanks-ray{border-radius:50% 50% 50% 50%/62% 62% 38% 38%;
+  background:linear-gradient(180deg,#ffb3cd,#ff6fa5);box-shadow:inset 0 -8px 14px rgba(199,0,80,.35),0 4px 10px rgba(199,0,80,.25)}
+.thanks-flower .thanks-ray:nth-child(even){background:linear-gradient(180deg,#ffd1e3,#ff8fb8)}
+/* heart: ring of hearts blooming out */
+.thanks-heart .thanks-ray{color:#e0245e;text-shadow:0 4px 10px rgba(224,36,94,.4)}
+.thanks-heart .thanks-ray:nth-child(even){color:#ff6fa5;font-size:22px}
+/* star: golden starburst */
+.thanks-star .thanks-ray{color:#f5c518;text-shadow:0 0 14px rgba(245,197,24,.85)}
+.thanks-star .thanks-ray:nth-child(even){color:#ffe27a;font-size:20px}
+/* sun: golden rays */
+.thanks-sun .thanks-ray{width:14px;margin-left:-7px;border-radius:99px;
+  background:linear-gradient(180deg,#ffd93b,#f39c12);box-shadow:0 0 12px rgba(243,156,18,.55)}
+.thanks-center{position:relative;z-index:2;width:84px;height:84px;border-radius:50%;display:flex;
+  align-items:center;justify-content:center;font-size:42px;color:#fff;
+  background:radial-gradient(circle at 32% 28%,#ff8fb8,#e0245e 68%);
+  border:3px solid #fff;box-shadow:0 14px 34px rgba(224,36,94,.45);
+  animation:thanksPulse 1.6s ease-in-out infinite}
+.thanks-star .thanks-center{background:radial-gradient(circle at 32% 28%,#ffe27a,#f5a623 70%);color:#3a2a00;
+  box-shadow:0 0 38px rgba(245,197,24,.8)}
+.thanks-sun .thanks-center{background:radial-gradient(circle at 32% 28%,#fff3c4,#f5c518 72%);color:#7a5200;
+  box-shadow:0 0 38px rgba(245,197,24,.75)}
+@keyframes thanksPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.09)}}
+.thanks-popup h3{margin:2px 0 4px;font-size:25px;font-weight:900;letter-spacing:-.02em;position:relative}
+.thanks-sub{font-size:16.5px;font-weight:800;margin:0 0 10px;position:relative}
+.thanks-popup .kv{text-align:left;position:relative}
+.thanks-popup .bill-total{position:relative}
+.thanks-bill{margin:14px auto 4px;position:relative}
+.thanks-rate{font-weight:800;margin:14px 0 0;position:relative}
+.thanks-popup .stars{justify-content:center;margin:2px 0;position:relative}
 .thanks-popup .stars button{font-size:44px}
+@media (prefers-reduced-motion:reduce){.thanks-ring,.thanks-center,.thanks-float{animation:none}
+  .thanks-ray{animation:none;transform:rotate(calc(var(--i) * 30deg)) scale(1)}}
