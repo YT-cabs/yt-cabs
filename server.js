@@ -620,6 +620,13 @@ const server = http.createServer(async (req, res) => {
         if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: E('இந்த முன்பதிவில் மீண்டும் தேட முடியாது', 'Booking ' + bk.status + ' — cannot restart dispatch') });
         bk.offeredTo = []; bk.radiusStage = 0; bk.offerDriverId = null; dispatch(bk); save(); return send(res, 200, { ok: true });
       }
+      if (p === '/api/admin/delete-booking') {
+        const i = db.bookings.findIndex(x => x.id === b.bookingId);
+        if (i < 0) return send(res, 404, { error: E('முன்பதிவு கிடைக்கவில்லை — பக்கத்தைப் புதுப்பியுங்கள்', 'Booking not found — refresh the page') });
+        if (db.bookings[i].status === 'started') return send(res, 400, { error: E('பயணம் நடந்து கொண்டிருக்கிறது — முடிந்த பிறகு நீக்குங்கள்', 'Trip is in progress — delete after it ends') });
+        db.bookings.splice(i, 1); save(); tick();
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/admin/settings') {
         const numKeys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
         const next = { ...db.settings };
