@@ -592,11 +592,16 @@ function driverFormBusy() {
   if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
   return ['#odoPhoto', '#odoPhotoCam', '#rechProof', '#rechProofCam'].some(sel => { const el = $(sel); return el && el.files && el.files.length; });
 }
+function syncBubbleOnline(on) { // Android driver app: bubble only while ONLINE
+  try { localStorage.setItem('yt_driver_online', on ? '1' : '0'); } catch {}
+  try { if (window.YTCabsApp && YTCabsApp.setDriverOnline) YTCabsApp.setDriverOnline(!!on); } catch {}
+}
 function drawDriver() {
   captureDriverForm();
   const prevDrawer = document.querySelector('#drvDrawer .drawer');
   const drawerScroll = prevDrawer ? prevDrawer.scrollTop : 0;
   const s = driverState; if (!s) return;
+  syncBubbleOnline(!!s.me.online);
   const box = $('#driverBox'); if (!box) return;
   const offer = s.offer, active = s.active;
   if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
@@ -682,9 +687,9 @@ function drawDriver() {
   $('#drvDrawerClose').onclick = () => setDrvMenu(false);
   $('#drvBackdrop').onclick = () => setDrvMenu(false);
   if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab('recharge'); setDrvMenu(true); };
-  $('#dlogout').onclick = () => { driverMenuOpen = false; clearToken('driver'); stopWatch(); renderDriver(); };
+  $('#dlogout').onclick = () => { driverMenuOpen = false; syncBubbleOnline(false); clearToken('driver'); stopWatch(); renderDriver(); };
   if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
-  if ($('#goOffline')) $('#goOffline').onclick = async () => { stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
+  if ($('#goOffline')) $('#goOffline').onclick = async () => { syncBubbleOnline(false); stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
   $('#soundBtn').onclick = () => {
     alertSoundOn = !alertSoundOn;
     try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
