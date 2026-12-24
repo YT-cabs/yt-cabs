@@ -60,6 +60,17 @@ function fareInfo() {
   <p>Waiting: ₹${settings.waitingPerHour}/hour${estKm > 50 ? ' (முதல் 1 hour free — 50 km-க்கு மேல்)' : ' (50 km-க்குள் free hour கிடையாது)'}</p>
   <p><b>Toll/Parking Extra — customer தான் கட்டணும்</b></p><p class="muted">Final fare odometer படி.</p>`);
 }
+const aiBadge = v => v === 'correct' ? '✅ AI correct' : v === 'wrong' ? '❌ AI wrong' : '⚠️ AI uncertain — manual check';
+function aiDocHtml(d) {
+  if (!d.aiDocs) return '<p class="muted">AI document check: not run (old registration) — manual check</p>';
+  const a = d.aiDocs;
+  return `<p><b>${aiBadge(a.overall)}</b> <span class="muted">(${esc(a.status)}${a.checkedAt ? ' · ' + new Date(a.checkedAt).toLocaleString() : ''})</span></p>` +
+    Object.entries(a.docs || {}).map(([k, v]) => {
+      const e = v.extracted || {};
+      const bits = [e.name && 'name: ' + e.name, e.vehicleNo && 'vehicle: ' + e.vehicleNo, e.docNo && 'no: ' + e.docNo, e.expiry && 'expiry: ' + e.expiry].filter(Boolean).join(' · ');
+      return `<p>${aiBadge(v.verdict)} <b>${esc(k)}</b>${v.reason ? ' — ' + esc(v.reason) : ''}${bits ? '<br><span class="muted">' + esc(bits) + '</span>' : ''}</p>`;
+    }).join('');
+}
 function showModal(html) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="card">${html}<button class="big" onclick="this.closest('.modal').remove()">OK</button></div>`;
@@ -189,7 +200,7 @@ function renderDriver() {
     <label>Vehicle number</label><input id="rveh"><label>Car model</label><input id="rmodel">
     <label>Car type</label><select id="rtype"><option>Mini</option><option selected>Sedan</option><option>SUV</option></select>
     ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${k} photo</label><input id="doc_${k}" type="file" accept="image/*"><label>${k} expiry</label><input id="exp_${k}" type="date">`).join('')}
-    <button class="big" id="dreg">${t('register')}</button><p class="muted">Admin approve பண்ணதும் login பண்ணலாம்.</p></div>`;
+    <button class="big" id="dreg">${t('register')}</button><p class="muted">Documents AI check ஆகும். Admin approve பண்ணதும் login பண்ணலாம்.</p></div>`;
     $('#dlogin').onclick = async () => {
       try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value } }); localStorage.setItem('yt_token_driver', r.token); renderDriver(); }
       catch (e) { alert(e.message); }
@@ -313,6 +324,7 @@ function drawAdmin() {
   if (adminTab === 'drivers') box.innerHTML = s.drivers.map(d => `<div class="card">
     <img class="avatar" src="${d.photo || ''}"><p><b>${esc(d.name)}</b> · ${esc(d.phone)} · ${esc(d.vehicleNo)} ${esc(d.carModel)} (${esc(d.carType)})
     <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? 'ONLINE' : 'OFFLINE'}</span> <span class="pill">${esc(d.status)}</span> ${d.rating ? '⭐' + d.rating : ''} ${d.blocked ? '· commission pending' : ''}</p>
+    ${aiDocHtml(d)}
     ${Object.entries(d.docs || {}).map(([k, v]) => `<p>${k} expiry: ${esc(v.expiry || '-')}</p>${v.img ? `<img class="doc" src="${v.img}">` : ''}`).join('')}
     <div class="row"><button class="green drvStatus" data-id="${d.id}" data-st="approved">Approve</button>
     <button class="danger drvStatus" data-id="${d.id}" data-st="blocked">Block</button></div></div>`).join('') +
@@ -322,6 +334,8 @@ function drawAdmin() {
   if (adminTab === 'bookings') box.innerHTML = s.bookings.map(b => `<div class="card">
     <p><span class="pill">${esc(b.status)}</span> ${esc(b.pickup)} → ${esc(b.drop)}<br>${esc(b.name)} ${esc(b.phone)} · code ${esc(b.code)}
     ${b.bill ? `<br>₹${b.bill.total} (commission ₹${b.bill.commission} ${b.commissionPaid ? 'paid' : 'due'})` : ''} ${b.rating ? '⭐' + b.rating : ''}</p>
+    ${b.proofAi ? `<p>${aiBadge(b.proofAi.verdict)} commission screenshot${b.proofAi.reason ? ' — ' + esc(b.proofAi.reason) : ''}${b.proofAi.extracted?.txnId ? '<br><span class="muted">txn: ' + esc(b.proofAi.extracted.txnId) + (b.proofAi.extracted.amount ? ' · ₹' + esc(b.proofAi.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
+    ${b.proofImg ? `<img class="doc" src="${b.proofImg}">` : ''}
     ${b.startPhoto ? `<img class="doc" src="${b.startPhoto}">` : ''}${b.endPhoto ? `<img class="doc" src="${b.endPhoto}">` : ''}
     ${['waiting', 'offered'].includes(b.status) ? `<div class="row"><select id="asg_${b.id}">${s.drivers.filter(d => d.status === 'approved').map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select>
     <button class="assignBtn" data-id="${b.id}">Assign</button><button class="ghost restartBtn" data-id="${b.id}">Restart dispatch</button></div>` : ''}
