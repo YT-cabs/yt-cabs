@@ -652,7 +652,7 @@ function drawDriver() {
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
     <nav class="driver-menu" aria-label="Driver menu">
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['recharge','🔋',L('நிரப்பு','Recharge')],['history','🧾',L('பணப்பை வரலாறு','Wallet History')],['earnings','💰',L('வருவாய்','Earnings')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-pressed="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}</button>`).join('')}
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['recharge','🔋',L('நிரப்பு','Recharge')],['history','🧾',L('பணப்பை வரலாறு','Wallet History')],['earnings','💰',L('வருவாய்','Earnings')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-pressed="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
     </nav>
     <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}>
       <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')}</h3>
@@ -685,6 +685,10 @@ function drawDriver() {
     </div>
     </section>
   </aside></div>`;
+  // Portal drawer to <body>: inside .sheet (z-index:600 stacking context) the
+  // sticky YT Cabs header (z-index:900) covered the profile at the top.
+  document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove());
+  const drvDrawerEl = $('#drvDrawer'); if (drvDrawerEl) document.body.appendChild(drvDrawerEl);
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
   const newDrawer = document.querySelector('#drvDrawer .drawer');
   if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
@@ -798,7 +802,7 @@ function walletHtml(s, only) {
   <div class="row">${[500, 1000, 2000].map(a => `<button class="ghost rechQuick" data-amt="${a}">₹${a}</button>`).join('')}</div>
   <input id="rechAmt" type="number" min="1" placeholder="500">
   <div class="row">${['Google Pay', 'PhonePe', 'Paytm'].map(a => `<button class="payBtn">${a}</button>`).join('')}</div>
-  <img class="doc" id="rechQr" style="width:180px;margin:12px auto" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}">
+  <img class="doc" id="rechQr" style="width:130px;margin:8px auto" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}">
   <label>${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
   <label>${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn">
   <button class="big" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
@@ -1152,7 +1156,7 @@ function syncPromoVisibility() {
   else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
 }
 function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); syncPromoVisibility(); }
-function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
