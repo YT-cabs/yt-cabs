@@ -25,9 +25,17 @@ const emptyLine = b => { // empty/pickup distance breakup (bill first, else acce
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const token = role => localStorage.getItem('yt_token_' + role);
 async function api(path, opts = {}, role) {
-  const r = await fetch(path, { method: opts.body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000); // never hang forever (e.g. Admin "Loading…")
+  let r;
+  try {
+    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', signal: ctl.signal, headers: { 'Content-Type': 'application/json', ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  } catch (e) {
+    const err = new Error(e.name === 'AbortError' ? 'Server reply வரல — net check பண்ணி மறுபடி try பண்ணுங்க' : (e.message || 'Network error'));
+    err.status = 0; throw err;
+  } finally { clearTimeout(timer); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.status);
+  if (!r.ok) { const err = new Error(j.error || ('HTTP ' + r.status)); err.status = r.status; throw err; }
   return j;
 }
 function fileToDataUrl(input) {
@@ -52,10 +60,12 @@ async function routeKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h)) * 1.3;
 }
 function initMap(center) {
-  const el = $('#map'); if (!el || typeof L === 'undefined') return;
-  if (map) { map.remove(); map = null; markers = {}; }
-  map = L.map('map').setView([center?.lat || 10.9601, center?.lng || 78.0766], 13); // Karur
-  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+  try {
+    const el = $('#map'); if (!el || typeof L === 'undefined') return;
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; }
+    map = L.map(el).setView([center?.lat || 10.9601, center?.lng || 78.0766], 13); // Karur
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+  } catch { map = null; markers = {}; } // map failure must never block the page (Admin stuck on Loading)
 }
 function setMarker(key, pos, label) {
   if (!map || !pos) return;
@@ -426,33 +436,65 @@ function startWatch() {
 function stopWatch() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; }
 
 // ---------- admin ----------
+let adminMsg = '';
 function renderAdmin() {
   if (!token('admin')) {
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 Admin ${t('login')}</h3><label>${t('password')}</label><input id="apass" type="password">
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 Admin ${t('login')}</h3>
+    ${adminMsg ? `<p><b>${esc(adminMsg)}</b></p>` : ''}<label>${t('password')}</label><input id="apass" type="password">
     <button class="big" id="alogin">${t('login')}</button></div>`;
     $('#alogin').onclick = async () => {
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); localStorage.setItem('yt_token_admin', r.token); renderAdmin(); }
+      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); localStorage.setItem('yt_token_admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
       catch (e) { alert(e.message); }
     };
     return;
   }
   app.innerHTML = `<div class="row admin-tabs">${['today', 'customers', 'drivers', 'bookings', 'commission', 'settings', 'map'].map(k =>
-    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${k}</button>`).join('')}</div><div id="adminBox">Loading…</div><div id="map"></div>`;
+    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${k}</button>`).join('')}</div><div id="adminBox">${adminState ? '' : '<div class="card">Loading…</div>'}</div><div id="map"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; renderAdmin(); });
+  if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
   initMap(); refreshAdmin();
+}
+function adminErrorBox(e) {
+  const box = $('#adminBox'); if (!box) return;
+  box.innerHTML = `<div class="card"><h3>⚠️ Admin load ஆகல</h3>
+    <p>${esc(e.message || e)}</p>
+    <p class="muted">Net/server பிரச்சினையா இருக்கலாம். மறுபடி try பண்ணுங்க.</p>
+    <div class="row"><button class="big" id="adminRetry">மறுபடி try பண்ணு</button>
+    <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
+  const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = '<div class="card">Loading…</div>'; refreshAdmin(); };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); adminState = null; renderAdmin(); };
 }
 async function refreshAdmin() {
   if (view !== 'admin' || !token('admin')) return;
-  try { adminState = await api('/api/admin/state', {}, 'admin');
+  try {
+    adminState = await api('/api/admin/state', {}, 'admin');
     const typing = [...document.querySelectorAll('.adjAmt')].some(el => el.value);
     if (!typing) drawAdmin();
-  } catch {}
+  } catch (e) {
+    // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
+    // "Loading…" forever because this catch was empty. Go back to login.
+    if (e.status === 401 || e.status === 403) {
+      localStorage.removeItem('yt_token_admin'); adminState = null;
+      adminMsg = lang === 'ta' ? 'Session முடிஞ்சிடுச்சு — மறுபடி Admin password கொடுத்து login பண்ணுங்க.' : 'Session expired — please log in again.';
+      if (view === 'admin') renderAdmin();
+      return;
+    }
+    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
+  }
 }
 function drawAdmin() {
-  const s = adminState, box = $('#adminBox'); if (!s || !box) return;
+  const box = $('#adminBox'); if (!box) return;
+  // Defensive defaults: render even if server returns empty/partial/old-shape data
+  const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
+  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = s.bookings || [];
+  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
+  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
+  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); }
+}
+function drawAdminInner(s, box) {
   if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
   if (adminTab === 'today') box.innerHTML = `<div class="card"><h3>இன்று</h3>
-    <p>Trips: <b>${s.today.trips}</b> · Revenue: <b>₹${s.today.revenue}</b> · Commission: <b>₹${s.today.commission}</b></p>
+    <p>Trips: <b>${s.today.trips ?? 0}</b> · Revenue: <b>₹${s.today.revenue ?? 0}</b> · Commission: <b>₹${s.today.commission ?? 0}</b></p>
     <p>Online drivers: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</p>
     ${s.sos.map(x => `<p>🆘 ${esc(x.by)} · ${esc(x.phone)} · ${esc(x.pickup)} · ${new Date(x.at).toLocaleTimeString()} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">map</a>` : ''}</p>`).join('')}
     <button class="ghost" id="alogout">${t('logout')}</button></div>`;
@@ -486,11 +528,11 @@ function drawAdmin() {
     `<div class="card"><h3>Driver wallet balances</h3>${s.drivers.map(d => `<p><b>${esc(d.name)}</b> · 👛 ₹${d.walletBalance ?? 0} ${d.blocked ? '<span class="pill off">order வராது</span>' : ''}</p>
       <div class="row"><input class="adjAmt" data-id="${d.id}" type="number" placeholder="+500 / -100"><input class="adjNote" data-id="${d.id}" placeholder="note"><button class="ghost adjBtn" data-id="${d.id}">Adjust</button></div>
       ${(d.walletHistory || []).slice(0, 5).map(h => `<p class="muted">${h.amount >= 0 ? '+' : ''}₹${h.amount} ${esc(h.note || h.type)} · balance ₹${h.balanceAfter}</p>`).join('')}`).join('') || '—'}</div>` +
-    (s.commissionDue.length ? `<div class="card"><h3>பழைய commission due (wallet-க்கு முன்னாடி)</h3>${s.commissionDue.map(b => `<p>${esc(b.driver?.name || '')} · ₹${b.bill.commission} due · ${esc(b.pickup)} → ${esc(b.drop)}</p>`).join('')}</div>` : '');
+    (s.commissionDue.length ? `<div class="card"><h3>பழைய commission due (wallet-க்கு முன்னாடி)</h3>${s.commissionDue.map(b => `<p>${esc(b.driver?.name || '')} · ₹${b.bill?.commission ?? 0} due · ${esc(b.pickup)} → ${esc(b.drop)}</p>`).join('')}</div>` : '');
   if (adminTab === 'settings') {
     const st = s.settings;
     box.innerHTML = `<div class="card">${[['first5Fare', 'First 5 km ₹'], ['rateUpto30', '≤30 km ₹/km'], ['rate31to50', '31-50 ₹/km'], ['rate51to130', '51-130 ₹/km'], ['rateAbove130', '>130 ₹/km'], ['waitingPerHour', 'Waiting ₹/hour'], ['dropRate', 'Drop Taxi ₹/km'], ['emptyRate', 'Empty (pickup) ₹/km'], ['emptyFreeKm', 'Empty free km'], ['commissionPct', 'Commission %']].map(([k, l]) =>
-      `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k]}">`).join('')}
+      `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k] ?? ''}">`).join('')}
       <label>UPI ID</label><input id="set_upiId" value="${esc(st.upiId)}">
       <label>SOS owner phone</label><input id="set_sosPhone" value="${esc(st.sosPhone)}">
       <button class="big" id="saveSettings">Save</button></div>`;
@@ -501,7 +543,7 @@ function drawAdmin() {
     };
   }
   if (adminTab === 'map') {
-    box.innerHTML = `<div class="card">${s.drivers.map(d => `<p>${esc(d.name)} <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? 'ONLINE' : 'OFFLINE'}</span> ${d.locAt ? new Date(d.locAt).toLocaleTimeString() : ''}</p>`).join('')}</div>`;
+    box.innerHTML = `<div class="card">${s.drivers.map(d => `<p>${esc(d.name)} <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? 'ONLINE' : 'OFFLINE'}</span> ${d.locAt ? new Date(d.locAt).toLocaleTimeString() : ''}</p>`).join('') || 'Driver யாரும் இல்லை'}</div>`;
     s.drivers.filter(d => d.lat).forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, d.name));
   }
   document.querySelectorAll('.drvStatus').forEach(b => b.onclick = async () => { await api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'); refreshAdmin(); });
@@ -516,7 +558,7 @@ function drawAdmin() {
   document.querySelectorAll('.restartBtn').forEach(b => b.onclick = async () => { await api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'); refreshAdmin(); });
   document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => x.id === b.dataset.id)));
   const add = $('#adAdd'); if (add) add.onclick = async () => { await api('/api/admin/add-driver', { body: { name: $('#adName').value, phone: $('#adPhone').value, password: $('#adPass').value, vehicleNo: $('#adVeh').value } }, 'admin'); refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); renderAdmin(); };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); adminState = null; renderAdmin(); };
 }
 
 // ---------- shell ----------
