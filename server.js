@@ -546,6 +546,35 @@ async function verifyProofScreenshot(bk, proofImg, txnId) {
   return verifyPaymentScreenshot(bk.bill?.commission, proofImg, txnId, 'commission');
 }
 
+// Shared driver profile edit (driver re-edits own, Admin edits any driver):
+// all fields/docs/expiry/password; doc-relevant change -> AI re-verify.
+// Returns {status,error} on validation failure, else {reverified}.
+async function applyDriverProfileUpdate(d, b, E) {
+  const name = String(b.name ?? d.name).trim(), phone = String(b.phone ?? d.phone).trim(), vehicleNo = String(b.vehicleNo ?? d.vehicleNo).trim();
+  if (!name || !vehicleNo) return { status: 400, error: E('பெயர், வாகன எண் வேண்டும்', 'Name and vehicle number required') };
+  if (phone.replace(/\D/g, '').length < 10) return { status: 400, error: E('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்)', 'Enter a valid mobile number (10 digits)') };
+  if (db.drivers.some(x => x.id !== d.id && String(x.phone || '').replace(/\D/g, '').slice(-10) === phone.replace(/\D/g, '').slice(-10)))
+    return { status: 409, error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') };
+  if (b.password && String(b.password).length < 4) return { status: 400, error: E('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்', 'Password must be at least 4 characters') };
+  let docsChanged = name !== d.name || vehicleNo !== d.vehicleNo || !!(b.photo && b.photo !== d.photo);
+  d.docs = d.docs || {};
+  for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) {
+    const nd = b.docs?.[k]; if (!nd) continue;
+    const cur = d.docs[k] || {};
+    if (nd.img && nd.img !== cur.img) docsChanged = true;
+    if (nd.expiry != null && String(nd.expiry) !== String(cur.expiry || '')) docsChanged = true;
+    d.docs[k] = { img: nd.img || cur.img || '', expiry: nd.expiry != null ? String(nd.expiry) : (cur.expiry || '') };
+  }
+  d.name = name; d.phone = phone; d.vehicleNo = vehicleNo;
+  if (b.carModel != null) d.carModel = String(b.carModel).trim();
+  if (['Mini', 'Sedan', 'SUV'].includes(b.carType)) d.carType = b.carType;
+  if (b.photo) d.photo = b.photo; // profile picture add/change (blank keeps old)
+  if (b.password) d.passHash = hashPass(String(b.password));
+  d.profileUpdatedAt = Date.now();
+  if (docsChanged) d.aiDocs = await verifyDriverDocs(d); // re-verify only when doc-relevant fields changed
+  return { reverified: docsChanged };
+}
+
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
 const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) });
@@ -738,30 +767,10 @@ const server = http.createServer(async (req, res) => {
           offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), cancelled: cancelled.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), upiId: db.settings.upiId });
       }
       if (p === '/api/driver/profile-update') { // driver re-edits own profile; changed docs re-verified, Admin sees update
-        const name = String(b.name ?? d.name).trim(), phone = String(b.phone ?? d.phone).trim(), vehicleNo = String(b.vehicleNo ?? d.vehicleNo).trim();
-        if (!name || !vehicleNo) return send(res, 400, { error: E('பெயர், வாகன எண் வேண்டும்', 'Name and vehicle number required') });
-        if (phone.replace(/\D/g, '').length < 10) return send(res, 400, { error: E('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்)', 'Enter a valid mobile number (10 digits)') });
-        if (db.drivers.some(x => x.id !== d.id && String(x.phone || '').replace(/\D/g, '').slice(-10) === phone.replace(/\D/g, '').slice(-10)))
-          return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
-        if (b.password && String(b.password).length < 4) return send(res, 400, { error: E('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்', 'Password must be at least 4 characters') });
-        let docsChanged = name !== d.name || vehicleNo !== d.vehicleNo || !!(b.photo && b.photo !== d.photo);
-        d.docs = d.docs || {};
-        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) {
-          const nd = b.docs?.[k]; if (!nd) continue;
-          const cur = d.docs[k] || {};
-          if (nd.img && nd.img !== cur.img) docsChanged = true;
-          if (nd.expiry != null && String(nd.expiry) !== String(cur.expiry || '')) docsChanged = true;
-          d.docs[k] = { img: nd.img || cur.img || '', expiry: nd.expiry != null ? String(nd.expiry) : (cur.expiry || '') };
-        }
-        d.name = name; d.phone = phone; d.vehicleNo = vehicleNo;
-        if (b.carModel != null) d.carModel = String(b.carModel).trim();
-        if (['Mini', 'Sedan', 'SUV'].includes(b.carType)) d.carType = b.carType;
-        if (b.photo) d.photo = b.photo;
-        if (b.password) d.passHash = hashPass(String(b.password));
-        d.profileUpdatedAt = Date.now();
-        if (docsChanged) d.aiDocs = await verifyDriverDocs(d); // re-verify only when doc-relevant fields changed
+        const r = await applyDriverProfileUpdate(d, b, E);
+        if (r.error) return send(res, r.status, { error: r.error });
         save();
-        return send(res, 200, { ok: true, reverified: docsChanged, aiOverall: d.aiDocs?.overall || null, me: pubDriver(d) });
+        return send(res, 200, { ok: true, reverified: r.reverified, aiOverall: d.aiDocs?.overall || null, me: pubDriver(d) });
       }
       if (p === '/api/driver/wallet-recharge') {
         const amount = Math.round(Number(b.amount) || 0);
@@ -876,6 +885,19 @@ const server = http.createServer(async (req, res) => {
         const carType = ['Mini', 'Sedan', 'SUV'].includes(b.carType) ? b.carType : 'Sedan';
         const d = { id: uid(), name, phone, passHash: hashPass(password), photo: b.photo || '', docs: {}, vehicleNo: String(b.vehicleNo || '').trim(), carModel: b.carModel || '', carType, status: 'approved', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
         db.drivers.push(d); save(); return send(res, 200, { ok: true, driver: { id: d.id, name: d.name, phone: d.phone } });
+      }
+      if (p === '/api/admin/driver-profile-update') { // Admin clicks a driver -> edits all fields/docs/expiry/password (+ optional wallet adjust)
+        const drv = db.drivers.find(x => x.id === b.driverId);
+        if (!drv) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை — பக்கத்தைப் புதுப்பித்து மீண்டும் முயலுங்கள்', 'Driver not found — refresh the page and try again') });
+        if (b.status != null && !['approved', 'blocked', 'pending'].includes(b.status)) return send(res, 400, { error: E('சரியான நிலை இல்லை', 'Invalid status (approved/blocked)') });
+        const walletAdjust = (b.walletAdjust === '' || b.walletAdjust == null) ? 0 : Math.round(Number(b.walletAdjust));
+        if (!Number.isFinite(walletAdjust)) return send(res, 400, { error: E('சரிசெய்யும் தொகை சரியில்லை (+500 / -100 போல)', 'Wallet adjust must be a number (like +500 / -100)') });
+        const r = await applyDriverProfileUpdate(drv, b, E);
+        if (r.error) return send(res, r.status, { error: r.error });
+        if (b.status != null) { drv.status = b.status; if (b.status !== 'approved') drv.online = false; }
+        if (walletAdjust) walletTxn(drv, 'manual', walletAdjust, String(b.walletNote || 'Admin manual adjust'));
+        save(); tick();
+        return send(res, 200, { ok: true, reverified: r.reverified, aiOverall: drv.aiDocs?.overall || null, driver: adminDriver(drv), walletBalance: walletBalance(drv) });
       }
       if (p === '/api/admin/wallet-recharge-decide') {
         const r = (db.recharges || []).find(x => x.id === b.rechargeId);
