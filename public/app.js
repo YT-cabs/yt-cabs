@@ -2,7 +2,7 @@
 // top-level (not inside an iframe) on the free-hosting subdomain.
 const $ = s => document.querySelector(s);
 const app = $('#app');
-let lang = localStorage.getItem('yt_lang') || 'ta';
+let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = 'book';
 let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '' };
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
@@ -32,7 +32,24 @@ const carTypeLabel = v => lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'ச�
 const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || k);
 const walletNote = n => ({ 'Wallet recharge (AI auto-approved)': L('பணப்பை நிரப்பல் (தானியங்கி ஒப்புதல்)', 'Wallet recharge (AI auto-approved)'), 'Wallet recharge approved': L('பணப்பை நிரப்பல் ஒப்புதல்', 'Wallet recharge approved'), 'Trip commission': L('பயணத் தரகு', 'Trip commission'), 'Admin manual adjust': L('நிர்வாகி சரிசெய்தது', 'Admin manual adjust') }[n] || n || '');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const token = role => localStorage.getItem('yt_token_' + role);
+// Remembered login: localStorage + cookie backup (iOS/private mode can drop
+// one of them). Safe wrappers — storage access itself can throw.
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+const cookieGet = k => { const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + k + '=([^;]+)')); return m ? decodeURIComponent(m[1]) : null; };
+const cookieSet = (k, v) => { document.cookie = k + '=' + encodeURIComponent(v) + '; Path=/; Max-Age=' + (180 * 86400) + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); };
+const cookieDel = k => { document.cookie = k + '=; Path=/; Max-Age=0; SameSite=Lax'; };
+function saveToken(role, tok) { if (!tok) return; store.set('yt_token_' + role, tok); cookieSet('yt_token_' + role, tok); }
+function clearToken(role) { store.del('yt_token_' + role); cookieDel('yt_token_' + role); }
+const token = role => {
+  let tok = store.get('yt_token_' + role);
+  if (!tok) { tok = cookieGet('yt_token_' + role); if (tok) store.set('yt_token_' + role, tok); } // restore from cookie
+  else if (!cookieGet('yt_token_' + role)) cookieSet('yt_token_' + role, tok); // keep backup fresh
+  return tok;
+};
 async function api(path, opts = {}, role) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 12000); // never hang forever (e.g. Admin "Loading…")
@@ -140,25 +157,26 @@ async function routeKm(a, b) {
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h)) * 1.3;
 }
-function ensureLeaflet() { // fallback CDN if unpkg Leaflet failed/slow on phone
-  if (typeof L !== 'undefined') return Promise.resolve(true);
+const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
+function ensureLeaflet() { // fallback CDN if primary Leaflet failed/slow on phone
+  if (Leaf()) return Promise.resolve(true);
   if (leafletLoading) return leafletLoading;
   leafletLoading = new Promise(res => {
     const css = document.createElement('link'); css.rel = 'stylesheet';
     css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
     const js = document.createElement('script');
     js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
-    js.onload = () => res(typeof L !== 'undefined'); js.onerror = () => res(false);
+    js.onload = () => res(!!Leaf()); js.onerror = () => res(false);
     document.head.appendChild(js);
-    setTimeout(() => res(typeof L !== 'undefined'), 8000);
+    setTimeout(() => res(!!Leaf()), 8000);
   });
   return leafletLoading;
 }
 function fitMapMarkers() {
-  if (!map || typeof L === 'undefined') return;
+  if (!map || !Leaf()) return;
   const pts = Object.values(markerPos).filter(x => x && x.lat != null).map(x => [x.lat, x.lng]);
   try {
-    if (pts.length >= 2) map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 15 });
+    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { padding: [36, 36], maxZoom: 15 });
     else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
   } catch {}
 }
@@ -166,9 +184,15 @@ function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet meas
   if (!map) return;
   [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
 }
+function markerIcon(k) { const e = { cab: '🚕', pickup: '🟢', drop: '🏁', me: '🧑‍✈️' }[k] || '📍';
+  return Leaf().divIcon({ className: 'yt-marker', html: `<span>${e}</span>`, iconSize: [34, 34], iconAnchor: [17, 17] }); }
+function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
+  const c = center || markerPos.cab || markerPos.pickup || { lat: 10.9601, lng: 78.0766 };
+  el.innerHTML = `<iframe class="gmap" title="map" loading="lazy" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>`;
+}
 function initMap(center) {
   const el = $('#map'); if (!el) return;
-  if (typeof L === 'undefined') { // show loading, retry with fallback CDN, never blank grey box
+  if (!Leaf()) { // show loading, retry with fallback CDN, never blank grey box
     el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
     ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
       else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
@@ -178,28 +202,33 @@ function initMap(center) {
     if (map) { try { map.remove(); } catch {} map = null; markers = {}; }
     if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
     el.innerHTML = '';
-    map = L.map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
+    map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
     let tileErrors = 0, fellBack = false;
-    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 });
-    tiles.on('tileerror', () => { // OSM tiles blocked/slow -> CARTO fallback tiles
+    const tiles = Leaf().tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 });
+    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
+    tiles.on('tileerror', () => { // OSM tiles blocked -> CARTO -> Google embed
       if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); } catch {}
-        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', maxZoom: 19 }).addTo(map); refreshMapSize(true); }
+        const ct = Leaf().tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', maxZoom: 19 });
+        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
+        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
+        ct.addTo(map); refreshMapSize(true); }
     });
+    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
     tiles.addTo(map);
     // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
-    Object.entries(markerPos).forEach(([k, pos]) => { if (pos) markers[k] = L.marker([pos.lat, pos.lng]).addTo(map).bindPopup(pos.label || k); });
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
-  } catch { map = null; markers = {}; } // map failure must never block the page
+  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
 }
 window.addEventListener('resize', () => refreshMapSize(false));
 window.addEventListener('orientationchange', () => refreshMapSize(true));
 function setMarker(key, pos, label) {
   if (!pos || pos.lat == null || pos.lng == null) return;
   markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
-  if (!map || typeof L === 'undefined') { if ($('#map')) initMap(markerPos[key]); return; }
+  if (!map || !Leaf()) { if ($('#map')) initMap(markerPos[key]); return; }
   if (markers[key]) markers[key].setLatLng([pos.lat, pos.lng]);
-  else markers[key] = L.marker([pos.lat, pos.lng]).addTo(map).bindPopup(label || key);
+  else markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key) }).addTo(map).bindPopup(label || key);
   refreshMapSize(false);
 }
 function removeMarker(key) { delete markerPos[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; }
@@ -233,8 +262,8 @@ function custAuthForm() {
   return `<div class="card sheet"><div class="grab"></div>
     <h2 class="hero-title">${L('உள்நுழையுங்கள்', 'Please login')}</h2>
     <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
-    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name">
-    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel">
+    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" value="${esc(store.get('yt_cust_name') || '')}">
+    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" value="${esc(store.get('yt_cust_phone') || '')}">
     <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password">
     <button class="big" id="clogin">${t('login')}</button>
     <button class="big ghost" id="creg">${t('register')}</button>
@@ -244,7 +273,7 @@ function wireCustAuth() {
   const custAuth = async path => {
     try {
       const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value } });
-      localStorage.setItem('yt_token_customer', r.token); localStorage.setItem('yt_cust_name', r.name); localStorage.setItem('yt_cust_phone', r.phone);
+      saveToken('customer', r.token); store.set('yt_cust_name', r.name); store.set('yt_cust_phone', r.phone);
       view = 'book'; syncTabs(); renderBook();
     } catch (e) { $('#authMsg').textContent = e.message; }
   };
@@ -256,7 +285,7 @@ function renderBook() {
     app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm();
     initMap(myPos); wireCustAuth(); return;
   }
-  const savedName = localStorage.getItem('yt_cust_name') || '', savedPhone = localStorage.getItem('yt_cust_phone') || '';
+  const savedName = store.get('yt_cust_name') || '', savedPhone = store.get('yt_cust_phone') || '';
   app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
     <p>👋 ${esc(savedName)} · ${esc(savedPhone)} <button class="ghost" id="logout">${t('logout')}</button></p>
     <div class="card" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
@@ -295,11 +324,11 @@ function renderBook() {
       await showTrackedBooking($('#phone').value, r.booking.code, true);
       loadMyTrips();
     } catch (e) {
-      if (e.status === 401) { localStorage.removeItem('yt_token_customer'); renderBook(); }
+      if (e.status === 401) { clearToken('customer'); renderBook(); }
       else alert(e.message);
     }
   };
-  $('#logout').onclick = () => { localStorage.removeItem('yt_token_customer'); localStorage.removeItem('yt_track'); trackBooking = null; renderBook(); };
+  $('#logout').onclick = () => { clearToken('customer'); api('/api/logout', { body: { role: 'customer' } }).catch(() => {}); store.del('yt_track'); trackBooking = null; renderBook(); };
 }
 
 const cancellable = b => b && ['waiting', 'offered', 'accepted'].includes(b.status);
@@ -338,7 +367,7 @@ async function loadMyTrips() {
     if (selected) await showTrackedBooking(selected.phone, selected.code);
     else hideActiveBooking();
   } catch (e) {
-    if (e.status === 401) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
+    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
     else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
@@ -387,7 +416,7 @@ async function showTrackedBooking(phone, code, scroll = false) {
     drawTrack();
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
-    if (e.status === 401) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
+    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
     else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
@@ -471,7 +500,7 @@ function renderDriver() {
     ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
     <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>`;
     $('#dlogin').onclick = async () => {
-      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value } }); localStorage.setItem('yt_token_driver', r.token); renderDriver(); }
+      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value } }); saveToken('driver', r.token); renderDriver(); }
       catch (e) { alert(e.message); }
     };
     $('#dreg').onclick = async () => {
@@ -493,7 +522,7 @@ async function refreshDriver() {
   try { driverState = await api('/api/driver/state', {}, 'driver');
     if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
-    if (e.status === 401) { localStorage.removeItem('yt_token_driver'); renderDriver(); }
+    if (e.status === 401) { clearToken('driver'); renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
   }
 }
@@ -573,7 +602,7 @@ function drawDriver() {
     <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ' · இருப்பு ₹' + b.walletBalanceAfter : ''}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ' · balance ₹' + b.walletBalanceAfter : ''}`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
     <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}`;
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
-  $('#dlogout').onclick = () => { localStorage.removeItem('yt_token_driver'); stopWatch(); renderDriver(); };
+  $('#dlogout').onclick = () => { clearToken('driver'); stopWatch(); renderDriver(); };
   $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
   $('#goOffline').onclick = async () => { stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
   $('#soundBtn').onclick = beep;
@@ -723,7 +752,7 @@ async function adminAction(btn, fn, successMsg, clearKeys) {
     return r;
   } catch (e) {
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      localStorage.removeItem('yt_token_admin'); adminState = null;
+      clearToken('admin'); adminState = null;
       adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
       if (view === 'admin') renderAdmin();
       return null;
@@ -738,7 +767,7 @@ function renderAdmin() {
     ${adminMsg ? `<p><b>${esc(adminMsg)}</b></p>` : ''}<label>${t('password')}</label><input id="apass" type="password">
     <button class="big" id="alogin">${t('login')}</button></div>`;
     $('#alogin').onclick = async () => {
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); localStorage.setItem('yt_token_admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
+      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
       catch (e) { showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(e.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
     };
     return;
@@ -759,7 +788,7 @@ function adminErrorBox(e) {
     <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
     <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
   const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); adminState = null; renderAdmin(); };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; renderAdmin(); };
 }
 async function refreshAdmin() {
   if (view !== 'admin' || !token('admin')) return;
@@ -770,7 +799,7 @@ async function refreshAdmin() {
     // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
     // "Loading…" forever because this catch was empty. Go back to login.
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      localStorage.removeItem('yt_token_admin'); adminState = null;
+      clearToken('admin'); adminState = null;
       adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
       if (view === 'admin') renderAdmin();
       return;
@@ -889,14 +918,14 @@ function drawAdminInner(s, box) {
     adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
       L('✅ ஓட்டுநர் சேர்க்கப்பட்டார் — கைபேசி எண் + கடவுச்சொல்லால் உள்நுழையலாம்', '✅ Driver added — they can login with phone + password'), ['#adName', '#adPhone', '#adPass', '#adVeh']);
   };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; renderAdmin(); };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; renderAdmin(); };
 }
 
 // ---------- shell ----------
 function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); }
 function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
-$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; localStorage.setItem('yt_lang', lang); applyLang(); render(); };
+$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); };
 function applyLang() {
   document.documentElement.lang = lang;
   document.title = L('YT Cabs · கரூர்', 'YT Cabs Karur');
@@ -922,4 +951,14 @@ setInterval(() => {
     }).catch(() => {});
   }
 }, 5000);
-loadSettings().then(render);
+async function verifyRememberedLogin() {
+  for (const role of ['customer', 'driver', 'admin']) {
+    if (!token(role)) continue;
+    try {
+      const me = await api('/api/me', {}, role);
+      if (me.token) saveToken(role, me.token); // sliding renewal
+      if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); }
+    } catch (e) { if (e.status === 401) clearToken(role); } // network error: keep login
+  }
+}
+verifyRememberedLogin().finally(() => loadSettings().then(render));
