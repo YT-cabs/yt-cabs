@@ -12,6 +12,7 @@ let trackBooking = null, driverState = null, adminState = null, adminTab = 'toda
 let wakeLock = null, watchId = null, lastOfferId = null;
 let driverMenuOpen = false, custMenuOpen = false;
 let driverWalletTab = 'wallet'; // 'wallet' | 'recharge' | 'history' (kept across rerenders)
+let driverMenuSection = 'profile'; // profile|wallet|recharge|history|earnings|settings — one section at a time, no overlap
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -646,17 +647,26 @@ function drawDriver() {
     ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
     </div></div>` : ''}
   <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
-  <aside class="drawer" aria-label="Menu">
-    <div class="drawer-head"><img class="avatar" src="${s.me.photo || ''}">
-      <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.phone || '')}<br>${esc(s.me.vehicleNo || '')}${s.me.carModel ? ' · ' + esc(s.me.carModel) : ''}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}${s.me.rating ? ' · ⭐' + s.me.rating : ''}</span></div>
+  <aside class="drawer driver-drawer" aria-label="Menu">
+    <div class="drawer-head">${s.me.photo ? `<img class="avatar" src="${s.me.photo}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
-    <nav class="wallet-menu" aria-label="${L('பணப்பை', 'Wallet')}">
-      <button type="button" class="wallet-tab${driverWalletTab === 'wallet' ? ' on' : ''}" data-wallet-tab="wallet" aria-pressed="${driverWalletTab === 'wallet'}"><span>👛 ${L('பணப்பை', 'Wallet')}</span><b>₹${(s.wallet || {}).balance ?? s.me.walletBalance ?? 0}</b></button>
-      <button type="button" class="wallet-tab${driverWalletTab === 'recharge' ? ' on' : ''}" data-wallet-tab="recharge" aria-pressed="${driverWalletTab === 'recharge'}"><span>🔋 ${L('நிரப்பு', 'Recharge')}</span></button>
-      <button type="button" class="wallet-tab${driverWalletTab === 'history' ? ' on' : ''}" data-wallet-tab="history" aria-pressed="${driverWalletTab === 'history'}"><span>🧾 ${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</span></button>
+    <nav class="driver-menu" aria-label="Driver menu">
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['recharge','🔋',L('நிரப்பு','Recharge')],['history','🧾',L('பணப்பை வரலாறு','Wallet History')],['earnings','💰',L('வருவாய்','Earnings')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-pressed="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}</button>`).join('')}
     </nav>
-    ${walletHtml(s)}
-    <div class="menu-label">💰 ${L('வருவாய் / பயண வரலாறு', 'Earnings / trip history')}</div>
+    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}>
+      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')}</h3>
+      <div class="kv"><span>${L('பெயர்','Name')}</span><b>${esc(s.me.name)}</b></div>
+      <div class="kv"><span>${L('கைபேசி','Phone')}</span><b>${esc(s.me.phone||'')}</b></div>
+      <div class="kv"><span>${L('வாகன எண்','Vehicle No')}</span><b>${esc(s.me.vehicleNo||'-')}</b></div>
+      <div class="kv"><span>${L('வாகனம்','Vehicle')}</span><b>${esc(s.me.carModel||'-')}${s.me.carType?' · '+esc(carTypeLabel(s.me.carType)):''}</b></div>
+      ${s.me.rating?`<div class="kv"><span>${L('மதிப்பீடு','Rating')}</span><b>⭐${s.me.rating}</b></div>`:''}
+      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}</b></div></div>
+    </section>
+    <div class="driver-section" data-menu-panel="wallet"${driverMenuSection==='wallet'?'':' hidden'}>${walletHtml(s,'wallet')}</div>
+    <div class="driver-section" data-menu-panel="recharge"${driverMenuSection==='recharge'?'':' hidden'}>${walletHtml(s,'recharge')}</div>
+    <div class="driver-section" data-menu-panel="history"${driverMenuSection==='history'?'':' hidden'}>${walletHtml(s,'history')}</div>
+    <section class="driver-section" data-menu-panel="earnings"${driverMenuSection==='earnings'?'':' hidden'}>
     <div class="stat-grid" style="grid-template-columns:1fr 1fr">
       <div class="stat"><b>${(s.done || []).length}</b><span>${L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
       <div class="stat"><b>₹${earnedTotal}</b><span>${L('மொத்த வருவாய்', 'Total earnings')}</span></div></div>
@@ -666,23 +676,28 @@ function drawDriver() {
     <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ` · இருப்பு ₹${b.walletBalanceAfter}` : ``}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ` · balance ₹${b.walletBalanceAfter}` : ``}`) : b.bill.discount > 0 ? L(`சலுகை தள்ளுபடி ₹${b.bill.discount} — தரகு ₹0`, `Offer discount ₹${b.bill.discount} — commission ₹0`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
     <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}
     ${!(s.done || []).length && !(s.cancelled || []).length ? `<p class="muted">${L('இன்னும் பயண வரலாறு இல்லை.', 'No trip history yet.')}</p>` : ''}
-    <div class="menu-label">⚙️ ${L('அமைப்புகள்', 'Settings')}</div>
+    </section>
+    <section class="driver-section" data-menu-panel="settings"${driverMenuSection==='settings'?'':' hidden'}>
     <div class="menu-actions">
       <button class="ghost" id="soundBtn">${alertSoundOn ? '🔔' : '🔕'} ${L('பயண ஒலி', 'Trip alert sound')}: <b>${alertSoundOn ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
       <button class="ghost" id="wakeBtn">☀️ ${L('திரையை இயக்கி வை', 'Keep screen on')}: <b>${wakeLock ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
       <button class="ghost" id="dlogout">🚪 ${t('logout')}</button>
     </div>
+    </section>
   </aside></div>`;
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
   const newDrawer = document.querySelector('#drvDrawer .drawer');
   if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
   const setDrvMenu = open => { driverMenuOpen = open; const d = $('#drvDrawer'); if (d) d.classList.toggle('open', open); };
-  const setWalletTab = tab => {
-    driverWalletTab = tab;
-    document.querySelectorAll('.wallet-tab').forEach(b => { const on = b.dataset.walletTab === tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-    document.querySelectorAll('.wallet-section').forEach(sec => { sec.hidden = sec.dataset.walletSection !== tab; });
+  const setWalletTab = tab => { driverWalletTab = tab; setMenuSection(tab); };
+  const setMenuSection = sec => {
+    driverMenuSection = sec;
+    if (['wallet','recharge','history'].includes(sec)) driverWalletTab = sec;
+    document.querySelectorAll('.driver-menu-item').forEach(b => { const on = b.dataset.menuSection === sec; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
+    const d = document.querySelector('#drvDrawer .drawer'); if (d) d.scrollTop = 0;
   };
-  document.querySelectorAll('.wallet-tab').forEach(b => b.onclick = () => setWalletTab(b.dataset.walletTab));
+  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
   $('#drvBurger').onclick = () => setDrvMenu(true);
   $('#drvDrawerClose').onclick = () => setDrvMenu(false);
   $('#drvBackdrop').onclick = () => setDrvMenu(false);
@@ -772,9 +787,9 @@ function walletHistoryHtml(history) {
     return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br><span class="muted">${fmtDate(h.at)} · ${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
   }).join('');
 }
-function walletHtml(s) {
+function walletHtml(s, only) {
   const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
-  const sec = (tab, inner) => `<section class="card wallet-section" data-wallet-section="${tab}"${driverWalletTab === tab ? '' : ' hidden'}>${inner}</section>`;
+  const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
   return sec('wallet', `<h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><p class="wallet-balance">₹${w.balance}</p>
   ${w.balance <= 0 ? `<p><b>${L('இருப்பு 0 — மேலே உள்ள நிரப்பு பொத்தானை அழுத்திப் பணப்பையை நிரப்புங்கள். அதன் பிறகே புதிய பயணம் வரும்.', 'Balance is zero — tap Recharge above to top up. New orders come only after that.')}</b></p>` : `<p class="muted">${L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து தானாகக் குறையும்.', 'Commission is auto-deducted from wallet at trip end.')}</p>`}`)
   + sec('recharge', `<h3>🔋 ${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
