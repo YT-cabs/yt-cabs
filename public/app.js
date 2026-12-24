@@ -207,7 +207,7 @@ function renderBook() {
       await showTrackedBooking($('#phone').value, r.booking.code, true);
       loadMyTrips();
     } catch (e) {
-      if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_customer'); renderBook(); }
+      if (e.status === 401) { localStorage.removeItem('yt_token_customer'); renderBook(); }
       else alert(e.message);
     }
   };
@@ -251,7 +251,7 @@ async function loadMyTrips() {
     if (selected) await showTrackedBooking(selected.phone, selected.code);
     else hideActiveBooking();
   } catch (e) {
-    if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
+    if (e.status === 401) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
     else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
@@ -300,7 +300,7 @@ async function showTrackedBooking(phone, code, scroll = false) {
     drawTrack();
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
-    if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
+    if (e.status === 401) { localStorage.removeItem('yt_token_customer'); if (view === 'book') renderBook(); }
     else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
@@ -401,7 +401,10 @@ async function refreshDriver() {
   try { driverState = await api('/api/driver/state', {}, 'driver');
     const typing = ['#rechAmt', '#rechTxn'].some(sel => $(sel) && $(sel).value) || ($('#rechProof') && $('#rechProof').files.length);
     if (!typing) drawDriver();
-  } catch (e) { if (String(e.message).includes('login')) { localStorage.removeItem('yt_token_driver'); renderDriver(); } }
+  } catch (e) {
+    if (e.status === 401) { localStorage.removeItem('yt_token_driver'); renderDriver(); }
+    else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ Load ஆகல-ங்க: ${esc(e.message)}</p><p class="muted">Login அப்படியே இருக்கு — net check பண்ணி மறுபடி try பண்ணுங்க.</p><button class="big" onclick="refreshDriver()">மறுபடி try பண்ணு</button>`; }
+  }
 }
 function beep() {
   try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 1568; g.gain.value = .9; o.connect(g); g.connect(ctx.destination); o.start(); setTimeout(() => o.stop(), 700); } catch {}
@@ -504,6 +507,68 @@ function stopWatch() { if (watchId != null) navigator.geolocation.clearWatch(wat
 
 // ---------- admin ----------
 let adminMsg = '';
+// Admin form preservation: the 5s auto-refresh used to replace #adminBox
+// innerHTML and wipe half-typed Add-driver / wallet-adjust / settings
+// inputs (form "closed" while typing). Cache every field value, skip the
+// redraw while a field is focused/dirty or a modal is open, and restore
+// values+focus after any redraw that does happen.
+let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
+const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
+function findAdminField(key) {
+  const box = $('#adminBox'); if (!box) return null;
+  return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
+}
+function captureAdminForm() {
+  const box = $('#adminBox'); if (!box) return;
+  box.querySelectorAll('input,select,textarea').forEach(el => {
+    const k = adminFieldKey(el);
+    if (!adminClearKeys.has(k)) adminFormCache[k] = el.value;
+  });
+}
+function restoreAdminForm(focusKey, selStart, selEnd) {
+  const box = $('#adminBox'); if (!box) return;
+  box.querySelectorAll('input,select,textarea').forEach(el => {
+    const k = adminFieldKey(el);
+    if (adminClearKeys.has(k)) { el.value = ''; delete adminFormCache[k]; adminDirty.delete(k); }
+    else if (k in adminFormCache) el.value = adminFormCache[k];
+  });
+  adminClearKeys.clear();
+  if (focusKey) { const el = findAdminField(focusKey); if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} } }
+}
+function adminFormBusy() {
+  if (document.querySelector('.modal')) return true; // never redraw under an open modal
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#adminBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
+  return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
+}
+function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
+document.addEventListener('input', e => {
+  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
+});
+document.addEventListener('change', e => {
+  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
+});
+// Every Admin action: Tamil error in a modal (form stays open behind it,
+// nothing is wiped), Tamil success notice, refresh only on success.
+async function adminAction(btn, fn, successMsg, clearKeys) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fn();
+    if (clearKeys) clearAdminFields(clearKeys);
+    adminNotice = successMsg || '';
+    await refreshAdmin();
+    return r;
+  } catch (e) {
+    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
+      localStorage.removeItem('yt_token_admin'); adminState = null;
+      adminMsg = 'Session முடிஞ்சிடுச்சு — மறுபடி Admin password கொடுத்து login பண்ணுங்க.';
+      if (view === 'admin') renderAdmin();
+      return null;
+    }
+    showModal(`<h3>⚠️ முடியல-ங்க</h3><p>${esc(e.message || e)}</p><p class="muted">Form அப்படியே இருக்கு — சரி பண்ணி மறுபடி try பண்ணுங்க.</p>`);
+    return null;
+  } finally { if (btn && btn.isConnected) btn.disabled = false; }
+}
 function renderAdmin() {
   if (!token('admin')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 Admin ${t('login')}</h3>
@@ -511,10 +576,11 @@ function renderAdmin() {
     <button class="big" id="alogin">${t('login')}</button></div>`;
     $('#alogin').onclick = async () => {
       try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); localStorage.setItem('yt_token_admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
-      catch (e) { alert(e.message); }
+      catch (e) { showModal(`<h3>⚠️ Login முடியல-ங்க</h3><p>${esc(e.message)}</p><p class="muted">Admin password சரியா type பண்ணி மறுபடி try பண்ணுங்க.</p>`); }
     };
     return;
   }
+  captureAdminForm(); // keep half-typed form across tab switches too
   app.innerHTML = `<div class="row admin-tabs">${['today', 'customers', 'drivers', 'bookings', 'commission', 'settings', 'map'].map(k =>
     `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${k}</button>`).join('')}</div><div id="adminBox">${adminState ? '' : '<div class="card">Loading…</div>'}</div><div id="map"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; renderAdmin(); });
@@ -535,12 +601,11 @@ async function refreshAdmin() {
   if (view !== 'admin' || !token('admin')) return;
   try {
     adminState = await api('/api/admin/state', {}, 'admin');
-    const typing = [...document.querySelectorAll('.adjAmt')].some(el => el.value);
-    if (!typing) drawAdmin();
+    if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
   } catch (e) {
     // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
     // "Loading…" forever because this catch was empty. Go back to login.
-    if (e.status === 401 || e.status === 403) {
+    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
       localStorage.removeItem('yt_token_admin'); adminState = null;
       adminMsg = lang === 'ta' ? 'Session முடிஞ்சிடுச்சு — மறுபடி Admin password கொடுத்து login பண்ணுங்க.' : 'Session expired — please log in again.';
       if (view === 'admin') renderAdmin();
@@ -556,7 +621,17 @@ function drawAdmin() {
   s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = s.bookings || [];
   s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
   s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
-  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); }
+  captureAdminForm();
+  const a = document.activeElement;
+  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
+  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
+  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
+  if (adminNotice) {
+    box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">OK</button></p></div>`);
+    const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
+  }
+  restoreAdminForm(focusKey, selStart, selEnd);
+  window.scrollTo(0, scrollY);
 }
 function drawAdminInner(s, box) {
   if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
@@ -603,29 +678,54 @@ function drawAdminInner(s, box) {
       <label>UPI ID</label><input id="set_upiId" value="${esc(st.upiId)}">
       <label>SOS owner phone</label><input id="set_sosPhone" value="${esc(st.sosPhone)}">
       <button class="big" id="saveSettings">Save</button></div>`;
-    $('#saveSettings').onclick = async () => {
-      const body = {}; ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'].forEach(k => body[k] = +$('#set_' + k).value);
-      body.upiId = $('#set_upiId').value; body.sosPhone = $('#set_sosPhone').value;
-      await api('/api/admin/settings', { body }, 'admin'); alert('Saved ✅'); loadSettings();
+    $('#saveSettings').onclick = e => {
+      const keys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
+      const body = {};
+      for (const k of keys) {
+        const v = $('#set_' + k).value.trim();
+        if (v === '' || !Number.isFinite(+v) || +v < 0) { showModal(`<h3>⚠️ முடியல-ங்க</h3><p>${k} சரியான number கொடுங்க (0 அல்லது அதுக்கு மேல).</p><p class="muted">Form அப்படியே இருக்கு — சரி பண்ணி மறுபடி Save பண்ணுங்க.</p>`); return; }
+        body[k] = +v;
+      }
+      body.upiId = $('#set_upiId').value.trim(); body.sosPhone = $('#set_sosPhone').value.trim();
+      adminAction(e.currentTarget, async () => {
+        await api('/api/admin/settings', { body }, 'admin'); loadSettings();
+        keys.concat(['upiId', 'sosPhone']).forEach(k => adminDirty.delete('#set_' + k)); // saved: values stay shown, refresh can resume
+      }, '✅ Settings save ஆயிடுச்சு');
     };
   }
   if (adminTab === 'map') {
     box.innerHTML = `<div class="card">${s.drivers.map(d => `<p>${esc(d.name)} <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? 'ONLINE' : 'OFFLINE'}</span> ${d.locAt ? new Date(d.locAt).toLocaleTimeString() : ''}</p>`).join('') || 'Driver யாரும் இல்லை'}</div>`;
     s.drivers.filter(d => d.lat).forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, d.name));
   }
-  document.querySelectorAll('.drvStatus').forEach(b => b.onclick = async () => { await api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'); refreshAdmin(); });
-  document.querySelectorAll('.assignBtn').forEach(b => b.onclick = async () => { try { await api('/api/admin/assign', { body: { bookingId: b.dataset.id, driverId: $('#asg_' + b.dataset.id).value } }, 'admin'); } catch (e) { alert(e.message); } refreshAdmin(); });
-  document.querySelectorAll('.rechDecide').forEach(b => b.onclick = async () => { try { await api('/api/admin/wallet-recharge-decide', { body: { rechargeId: b.dataset.id, decision: b.dataset.dec } }, 'admin'); } catch (e) { alert(e.message); } refreshAdmin(); });
-  document.querySelectorAll('.adjBtn').forEach(b => b.onclick = async () => {
+  document.querySelectorAll('.drvStatus').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'),
+    b.dataset.st === 'approved' ? '✅ Driver approve ஆயிட்டாரு' : '✅ Driver block ஆயிட்டாரு'));
+  document.querySelectorAll('.assignBtn').forEach(b => b.onclick = () => {
+    const sel = $('#asg_' + b.dataset.id);
+    if (!sel || !sel.value) { showModal('<h3>⚠️ முடியல-ங்க</h3><p>Assign பண்ண approved driver யாரும் இல்லை / select பண்ணல.</p>'); return; }
+    adminAction(b, () => api('/api/admin/assign', { body: { bookingId: b.dataset.id, driverId: sel.value } }, 'admin'), '✅ Driver assign ஆயிட்டாரு');
+  });
+  document.querySelectorAll('.rechDecide').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/wallet-recharge-decide', { body: { rechargeId: b.dataset.id, decision: b.dataset.dec } }, 'admin'),
+    b.dataset.dec === 'approved' ? '✅ Recharge approve ஆகி wallet-ல credit ஆயிடுச்சு' : '✅ Recharge reject ஆயிடுச்சு'));
+  document.querySelectorAll('.adjBtn').forEach(b => b.onclick = () => {
     const amtEl = document.querySelector('.adjAmt[data-id="' + b.dataset.id + '"]');
     const noteEl = document.querySelector('.adjNote[data-id="' + b.dataset.id + '"]');
-    try { await api('/api/admin/wallet-adjust', { body: { driverId: b.dataset.id, amount: amtEl.value, note: noteEl.value } }, 'admin'); } catch (e) { alert(e.message); }
-    refreshAdmin();
+    if (!amtEl.value.trim() || !Number(amtEl.value)) { showModal('<h3>⚠️ முடியல-ங்க</h3><p>Adjust amount கொடுங்க (+500 / -100 மாதிரி).</p><p class="muted">Form அப்படியே இருக்கு.</p>'); return; }
+    adminAction(b, () => api('/api/admin/wallet-adjust', { body: { driverId: b.dataset.id, amount: amtEl.value, note: noteEl.value } }, 'admin'),
+      '✅ Wallet adjust ஆயிடுச்சு', ['adjAmt:' + b.dataset.id, 'adjNote:' + b.dataset.id]);
   });
-  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = async () => { await api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'); refreshAdmin(); });
+  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), '✅ Dispatch மறுபடி start ஆயிடுச்சு'));
   document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => x.id === b.dataset.id)));
-  const add = $('#adAdd'); if (add) add.onclick = async () => { await api('/api/admin/add-driver', { body: { name: $('#adName').value, phone: $('#adPhone').value, password: $('#adPass').value, vehicleNo: $('#adVeh').value } }, 'admin'); refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); adminState = null; renderAdmin(); };
+  const add = $('#adAdd'); if (add) add.onclick = () => {
+    const body = { name: $('#adName').value.trim(), phone: $('#adPhone').value.trim(), password: $('#adPass').value, vehicleNo: $('#adVeh').value.trim() };
+    const bad = !body.name ? 'Driver பெயர் கொடுங்க.' : body.phone.replace(/\D/g, '').length < 10 ? 'சரியான mobile number கொடுங்க (10 digit).' : body.password.length < 4 ? 'Password குறைஞ்சது 4 எழுத்து கொடுங்க.' : '';
+    if (bad) { showModal(`<h3>⚠️ முடியல-ங்க</h3><p>${bad}</p><p class="muted">Form அப்படியே இருக்கு — சரி பண்ணி மறுபடி Add பண்ணுங்க.</p>`); return; }
+    adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
+      '✅ Driver add ஆயிட்டாரு — அவரு phone + password வச்சு login பண்ணலாம்', ['#adName', '#adPhone', '#adPass', '#adVeh']);
+  };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => { localStorage.removeItem('yt_token_admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; renderAdmin(); };
 }
 
 // ---------- shell ----------
@@ -643,7 +743,7 @@ async function loadSettings() { try { settings = await api('/api/public-settings
 // booking form input by only redrawing the live-cab data box.
 setInterval(() => {
   if (view === 'driver') refreshDriver();
-  if (view === 'admin' && adminTab !== 'settings') refreshAdmin();
+  if (view === 'admin') refreshAdmin(); // refreshAdmin itself skips redraw while typing/modal open
   if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'started'].includes(trackBooking.status)) {
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
       const wasActive = trackBooking.status !== 'completed';
