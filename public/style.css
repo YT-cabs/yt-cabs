@@ -1,6 +1,6 @@
 /* YT Cabs — premium app UI (Uber-clean black/white, Rapido-yellow accent)
    Mobile-first, zero dependencies. All legacy class names kept. */
-:root{
+:root{color-scheme:light dark;
   --yellow:#f5c518; --yellow-soft:#fff6d6; --ink:#0b0b0c; --ink2:#2b2b2e;
   --muted:#6f7178; --faint:#9a9ca3; --bg:#f4f4f2; --card:#fff; --field:#f1f1ee;
   --line:#e7e7e1; --green:#0a8a5c; --green-soft:#e3f5ec; --red:#d92d20; --red-soft:#fdecea;
@@ -395,3 +395,69 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
 .driver-section img.doc{max-width:100%;height:auto}
 .profile-card .kv b{text-align:right;overflow-wrap:anywhere;white-space:normal}
 @media(max-width:360px){.drawer{width:94vw;padding-left:14px;padding-right:14px}.driver-drawer{width:86vw;padding-left:10px;padding-right:10px}}
+
+/* ---------- system dark mode (auto, follows phone setting) ---------- */
+@media(prefers-color-scheme:dark){
+  :root{
+    --yellow:#f5c518; --yellow-soft:#38300f; --ink:#f4f4f0; --ink2:#d9d9d3;
+    --muted:#a8aab1; --faint:#8d8f96; --bg:#0e0e10; --card:#1a1a1e; --field:#242429;
+    --line:#333339; --green:#2fbf8f; --green-soft:#0f2f23; --red:#ff6b5e; --red-soft:#3a1713;
+    --shadow:0 18px 44px rgba(0,0,0,.55); --shadow-sm:0 4px 18px rgba(0,0,0,.4);
+  }
+  ::selection{background:var(--yellow);color:#000}
+  header{background:rgba(18,18,21,.92)}
+  nav{background:rgba(18,18,21,.94);box-shadow:0 -10px 30px rgba(0,0,0,.45)}
+  .logo{background:#000;color:var(--yellow);border:1px solid #333339}
+  .lang-btn{background:var(--yellow)!important;color:#000!important}
+  nav button.on{background:var(--yellow);color:#000}
+  .card .card{background:#202025}
+  .sheet{border-color:rgba(51,51,57,.8)}
+  .grab{background:#3c3c43}
+  #map{background:#1a221d}
+  .leaflet-bar a{background:#1f1f24!important;color:var(--ink)!important}
+  .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#1f1f24;color:var(--ink)}
+  .leaflet-control-attribution{background:rgba(20,20,23,.8)!important;color:var(--muted)!important}
+  .leaflet-control-attribution a{color:var(--muted)!important}
+  .burger{background:var(--yellow);color:#000}
+  .drawer{background:var(--card)}
+  .wallet-tab.on{background:var(--yellow);color:#000;border-color:var(--yellow)}
+  .blocked-note{border-color:#6e2a22;color:#ffb4a8}
+  .active-trip{border-color:var(--yellow)!important}
+  .route-box{background:var(--card);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+  .drop-dot{background:var(--yellow);box-shadow:0 0 0 5px rgba(245,197,24,.16)}
+  .route-line{background:repeating-linear-gradient(#4a4a52 0 3px,transparent 3px 6px)}
+  .segmented button:not(.ghost){background:var(--yellow);color:#000}
+  input:focus,select:focus,textarea:focus{background:#1f1f24;border-color:var(--yellow)}
+  button{background:var(--yellow);color:#000;box-shadow:0 6px 18px rgba(245,197,24,.22)}
+  button.ghost{background:var(--field);color:var(--ink)}
+  button.danger{background:#c62f22;color:#fff}
+  button.green{background:#0a8a5c;color:#fff}
+  .loc-btn{border-color:#8a6d05}
+  .fare-bar{border-color:#6b5a12}
+  .info{background:var(--yellow);color:#000}
+  .pin-card{background:#000!important;color:#fff;border-color:#333339!important}
+  .offer-card{background:var(--card)}
+  .stars button{color:#45454d}
+  .stars button.on{color:var(--yellow)}
+  .pill.on{color:#5ee0b3;border-color:#1d5c43}
+  .pill.off{color:#ff9d92;border-color:#6e2a22}
+  .pill.dark{background:var(--yellow);color:#000;border-color:var(--yellow)}
+  .admin-tabs{background:rgba(14,14,16,.94)}
+  .admin-tabs button:not(.ghost){background:var(--yellow);color:#000}
+  .place-suggest{background:var(--card);box-shadow:0 22px 46px rgba(0,0,0,.55)}
+  .place-item{background:var(--card)}
+  .place-item:active{background:var(--field)}
+  .photo-btn{background:var(--yellow);color:#000}
+  .photo-ghost{background:var(--field);color:var(--ink)}
+  .online-hero.is-online .state-ico{border-color:#1d5c43}
+  .support-fab{background:var(--yellow);color:#000}
+  .support-fab span{color:#000}
+  .support-panel{background:var(--card)}
+  .support-head{background:#000}
+  .support-msgs{background:#141417}
+  .sup-msg.bot{border-color:#6b5a12}
+  .sup-msg.user{background:var(--yellow);color:#000}
+  .offer-line{color:#4ade80}
+  .fare s{color:#9a9ca3}
+  .avatar-initial{color:#000}
+}
