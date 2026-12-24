@@ -29,10 +29,10 @@ const DEFAULT_SETTINGS = {
 let db;
 function load() {
   try { db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
-  catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [], recharges: [] }; save(); }
+  catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [], recharges: [], devices: [] }; save(); }
   db.settings = { ...DEFAULT_SETTINGS, ...db.settings };
   db.customers = db.customers || []; db.drivers = db.drivers || []; db.bookings = db.bookings || [];
-  db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || [];
+  db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || []; db.devices = db.devices || [];
   for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; }
 }
 function save() {
@@ -607,11 +607,86 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 // New native release = bump versionCode/name here + upload the new APK file
 // (yt-cabs-driver.apk / yt-cabs-customer.apk) to the GitHub repo root.
 const APP_VERSION = {
-  driverVersionCode: 3, driverVersionName: '1.2',
+  driverVersionCode: 4, driverVersionName: '1.3',
   driverApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-driver.apk',
-  customerVersionCode: 2, customerVersionName: '1.1',
+  customerVersionCode: 3, customerVersionName: '1.2',
   customerApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-customer.apk',
 };
+
+
+// ---- Device usage chart (Admin -> Devices) ----
+// APKs ping on open with an anonymous install id (no personal data). The
+// website inside the APK (same install id via JS bridge) or in a browser
+// links the device to the logged-in driver/customer name+phone when known,
+// so Admin can see WHO installed/uses each device. Guests stay "unknown".
+const deviceKey = (flavor, installId) => crypto.createHash('sha256').update(flavor + ':' + installId).digest('hex').slice(0, 24);
+function recordDevicePing(b) {
+  const flavor = ['driver', 'customer', 'web'].includes(b.flavor) ? b.flavor : null;
+  const installId = String(b.installId || '').trim();
+  if (!flavor || installId.length < 8 || installId.length > 128) return null;
+  const clean = (v, n) => String(v || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, n);
+  const now = Date.now(), day = istDateKey(new Date(now));
+  const key = deviceKey(flavor, installId);
+  let d = db.devices.find(x => x.key === key);
+  if (!d) {
+    d = { key, flavor, firstSeen: now, lastSeen: now, opens: 0, activeDays: [],
+      versionCode: 0, versionName: '', model: '', platform: '',
+      userName: '', userPhone: '', userRole: '', linkedAt: null };
+    db.devices.push(d);
+  }
+  d.lastSeen = now; d.opens = (d.opens || 0) + 1;
+  if (!d.activeDays.includes(day)) { d.activeDays.push(day); d.activeDays = d.activeDays.slice(-90); }
+  const vc = Math.round(Number(b.versionCode) || 0);
+  if (vc > 0) d.versionCode = vc;
+  if (clean(b.versionName, 20)) d.versionName = clean(b.versionName, 20);
+  if (clean(b.model, 80)) d.model = clean(b.model, 80);
+  if (clean(b.platform, 80)) d.platform = clean(b.platform, 80);
+  // Identity link: only overwrite when a logged-in user is reported, so an
+  // anonymous app-open ping never erases who the device belongs to.
+  const userName = clean(b.userName, 80), userPhone = clean(b.userPhone, 20).replace(/[^\d+]/g, '');
+  const userRole = ['driver', 'customer', 'admin'].includes(b.userRole) ? b.userRole : '';
+  if (userName || userPhone) {
+    if (d.userName !== userName || d.userPhone !== userPhone || d.userRole !== userRole) d.linkedAt = now;
+    if (userName) d.userName = userName;
+    if (userPhone) d.userPhone = userPhone;
+    if (userRole) d.userRole = userRole;
+  }
+  if (db.devices.length > 5000) db.devices = db.devices.sort((a, c) => c.lastSeen - a.lastSeen).slice(0, 5000);
+  save();
+  return d;
+}
+function deviceStats() {
+  const all = db.devices || [], today = istDateKey();
+  const by = f => all.filter(d => d.flavor === f);
+  const activeOn = day => all.filter(d => (d.activeDays || []).includes(day)).length;
+  const versions = {};
+  for (const d of all) {
+    const k = d.flavor + '|' + (d.versionName || '?') + '|' + (d.versionCode || 0);
+    versions[k] = (versions[k] || 0) + 1;
+  }
+  const last7 = [];
+  for (let i = 6; i >= 0; i--) {
+    const day = istDateKey(new Date(Date.now() - i * 864e5));
+    last7.push({ day, active: activeOn(day) });
+  }
+  return {
+    total: all.length,
+    driver: by('driver').length, customer: by('customer').length, web: by('web').length,
+    known: all.filter(d => d.userName || d.userPhone).length,
+    unknown: all.filter(d => !d.userName && !d.userPhone).length,
+    todayActive: activeOn(today),
+    todayDriver: by('driver').filter(d => (d.activeDays || []).includes(today)).length,
+    todayCustomer: by('customer').filter(d => (d.activeDays || []).includes(today)).length,
+    todayWeb: by('web').filter(d => (d.activeDays || []).includes(today)).length,
+    totalOpens: all.reduce((s, d) => s + (d.opens || 0), 0),
+    versions: Object.entries(versions).map(([k, count]) => { const [flavor, versionName, versionCode] = k.split('|'); return { flavor, versionName, versionCode: +versionCode, count }; })
+      .sort((a, b) => b.count - a.count),
+    last7,
+    devices: [...all].sort((a, b) => b.lastSeen - a.lastSeen).slice(0, 200)
+      .map(d => ({ flavor: d.flavor, model: d.model, platform: d.platform, versionName: d.versionName, versionCode: d.versionCode,
+        firstSeen: d.firstSeen, lastSeen: d.lastSeen, opens: d.opens, userName: d.userName, userPhone: d.userPhone, userRole: d.userRole }))
+  };
+}
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
@@ -636,6 +711,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/health') return send(res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/app-version') return send(res, 200, APP_VERSION); // public: APK in-app update check
+    if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); return send(res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
     if (p === '/api/public-settings') { const o = todaysOffer(); return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
     if (p === '/api/support-chat') {
@@ -877,6 +953,7 @@ const server = http.createServer(async (req, res) => {
           bookings: db.bookings.slice(-100).reverse().map(x => bookingView(x, 'admin')),
           today: { trips: doneToday.length, revenue: doneToday.reduce((s, x) => s + (x.bill?.total || 0), 0), commission: doneToday.reduce((s, x) => s + (x.bill?.commission || 0), 0) },
           commissionDue: db.bookings.filter(x => x.status === 'completed' && x.bill?.commission > 0 && !x.commissionPaid).map(x => bookingView(x, 'admin')),
+          devices: deviceStats(),
           recharges: (db.recharges || []).slice(-50).reverse().map(rechargeView),
           sos: db.bookings.flatMap(x => (x.sos || []).map(s => ({ ...s, bookingId: x.id, phone: x.phone, pickup: x.pickup }))).slice(-20).reverse()
         });
