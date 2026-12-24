@@ -13,6 +13,10 @@ const PORT = process.env.PORT || 3000;
 const DATA_FILE = process.env.DATA_FILE
   || (process.env.RAILWAY_VOLUME_MOUNT_PATH ? path.join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'data.json') : path.join(__dirname, 'data.json'));
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'change-me-admin';
+// Stable across redeploys (Railway Variables persist): signs login tokens so
+// remembered login survives even if the JSON data file is wiped. Optionally
+// set a long random SESSION_SECRET in Railway Variables.
+const SESSION_SECRET = process.env.SESSION_SECRET || ('yt:' + ADMIN_PASSWORD);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
@@ -51,23 +55,64 @@ function checkPass(p, stored) {
   const [s, h] = stored.split(':');
   return crypto.timingSafeEqual(Buffer.from(h, 'hex'), crypto.scryptSync(String(p), s, 32));
 }
-const SESSION_MS = 90 * 864e5; // remembered login: 90 days, sliding
-function newSession(role, id) {
-  const token = crypto.randomBytes(32).toString('hex');
-  db.sessions = db.sessions.filter(s => s.exp > Date.now());
-  db.sessions.push({ tokenHash: crypto.createHash('sha256').update(token).digest('hex'), role, id, exp: Date.now() + SESSION_MS });
-  save(); return token;
+const SESSION_MS = 180 * 864e5; // remembered login: 180 days, sliding
+const b64u = b => Buffer.from(b).toString('base64url');
+const signTok = payload => crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+// Stateless signed token (role/id/name/phone/exp) — NOT stored only in the
+// JSON data file, so a Railway redeploy that wipes data.json no longer logs
+// everyone out. Legacy opaque db sessions are still accepted below.
+function newSession(role, id, extra = {}) {
+  const payload = b64u(JSON.stringify({ role, id, name: extra.name || '', phone: extra.phone || '', iat: Date.now(), exp: Date.now() + SESSION_MS }));
+  return 'v2.' + payload + '.' + signTok(payload);
+}
+function parseSigned(t) {
+  const parts = String(t || '').split('.');
+  if (parts.length !== 3 || parts[0] !== 'v2') return null;
+  const expect = signTok(parts[1]);
+  if (expect.length !== parts[2].length || !crypto.timingSafeEqual(Buffer.from(expect), Buffer.from(parts[2]))) return null;
+  try { const c = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    if (!c.role || !c.id || !(c.exp > Date.now())) return null; return c; } catch { return null; }
+}
+function cookieToken(req, role) {
+  const m = String(req.headers.cookie || '').match(new RegExp('(?:^|;\\s*)yt_token_' + role + '=([^;]+)'));
+  return m ? decodeURIComponent(m[1]) : '';
 }
 function auth(req) {
-  const t = (req.headers.authorization || '').replace('Bearer ', '');
+  let t = (req.headers.authorization || '').replace('Bearer ', '');
+  // Cookie backup (set at login): works even if localStorage was cleared.
+  if (!t) t = cookieToken(req, 'customer') || cookieToken(req, 'driver') || cookieToken(req, 'admin');
   if (!t) return null;
+  const c = parseSigned(t);
+  if (c) {
+    // Data file wiped on redeploy? Restore the customer shell from the signed
+    // claims so booking/my-trips keep working instead of a forced re-login.
+    // (Bookings/drivers/wallet in a wiped file are still gone — Volume needed.)
+    if (c.role === 'customer' && !db.customers.some(x => x.id === c.id)) {
+      db.customers.push({ id: c.id, name: c.name || 'Customer', phone: c.phone || '', passHash: '', restored: true }); save();
+    }
+    if (c.role === 'driver' && !db.drivers.some(x => x.id === c.id)) {
+      // Restored as PENDING (never auto-approved): Admin must re-approve after
+      // a data wipe, but the driver is not stuck on a broken login either.
+      db.drivers.push({ id: c.id, name: c.name || 'Driver', phone: c.phone || '', passHash: '', photo: '', docs: {},
+        vehicleNo: '', carModel: '', carType: 'Sedan', status: 'pending', online: false, lat: null, lng: null,
+        locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [], restored: true }); save();
+    }
+    return { role: c.role, id: c.id, name: c.name, phone: c.phone, exp: c.exp };
+  }
   const h = crypto.createHash('sha256').update(t).digest('hex');
-  const s = db.sessions.find(x => x.tokenHash === h && x.exp > Date.now());
-  if (!s) return null;
-  if (s.exp < Date.now() + SESSION_MS / 2) { s.exp = Date.now() + SESSION_MS; save(); } // sliding renewal
-  return { role: s.role, id: s.id };
+  const sess = db.sessions.find(x => x.tokenHash === h && x.exp > Date.now());
+  if (!sess) return null;
+  if (sess.exp < Date.now() + SESSION_MS / 2) { sess.exp = Date.now() + SESSION_MS; save(); } // sliding renewal
+  const u = sess.role === 'customer' ? db.customers.find(x => x.id === sess.id)
+    : sess.role === 'driver' ? db.drivers.find(x => x.id === sess.id) : null;
+  return { role: sess.role, id: sess.id, name: u?.name || '', phone: u?.phone || '', exp: sess.exp };
 }
-
+function loginReply(req, res, role, id, extra = {}) {
+  const token = newSession(role, id, extra);
+  const secure = String(req.headers['x-forwarded-proto'] || '').includes('https') ? '; Secure' : '';
+  res.setHeader('Set-Cookie', `yt_token_${role}=${encodeURIComponent(token)}; Path=/; Max-Age=${Math.floor(SESSION_MS / 1000)}; SameSite=Lax${secure}`);
+  return send(res, 200, { token, name: extra.name || '', phone: extra.phone || '' });
+}
 // ---- fare rules (Ponnuvel's rate card) ----
 // tripType 'round' = existing rate card; 'drop' = Drop Taxi flat dropRate/km on ALL km (no first-5km fare)
 const normTripType = t => (t === 'drop' ? 'drop' : 'round');
@@ -256,6 +301,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
+  let lang = 'ta';
+  const E = (ta, en) => lang === 'ta' ? ta : en; // strict UI language separation
   try {
     if (!p.startsWith('/api/')) { // static SPA
       const file = p === '/' ? 'index.html' : p.slice(1);
@@ -263,16 +310,16 @@ const server = http.createServer(async (req, res) => {
       if (!fp.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory()) {
         res.writeHead(200, { 'Content-Type': 'text/html' }); return res.end(fs.readFileSync(path.join(__dirname, 'public', 'index.html')));
       }
-      res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' });
+      res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
       return res.end(fs.readFileSync(fp));
     }
-    const lang = (req.headers['x-lang'] || url.searchParams.get('lang')) === 'en' ? 'en' : 'ta';
-    const E = (ta, en) => lang === 'ta' ? ta : en; // strict UI language separation
+    lang = (req.headers['x-lang'] || url.searchParams.get('lang')) === 'en' ? 'en' : 'ta';
     const me = auth(req);
     const b = req.method === 'POST' ? await body(req) : {};
     const need = role => { if (!me || (role && me.role !== role)) { send(res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') }); return false; } return true; };
     tick();
 
+    if (p === '/api/health') return send(res, 200, { ok: true, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone });
     if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
       if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.'), waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) });
@@ -281,28 +328,49 @@ const server = http.createServer(async (req, res) => {
     // auth
     if (p === '/api/register-customer') {
       if (!b.name || !b.phone || !b.password) return send(res, 400, { error: E('பெயர், கைபேசி எண், கடவுச்சொல் வேண்டும்', 'Name, phone and password required') });
-      if (db.customers.some(c => c.phone === b.phone)) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
-      const c = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password) };
-      db.customers.push(c); save();
-      return send(res, 200, { token: newSession('customer', c.id), name: c.name, phone: c.phone });
+      const existing = db.customers.find(c => c.phone === b.phone);
+      if (existing && existing.passHash) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
+      // Restored shell after a data wipe has no password yet — let the owner
+      // set one by registering again with the same phone (keeps same id/trips).
+      const c = existing || { id: uid(), name: b.name, phone: b.phone };
+      c.name = b.name; c.passHash = hashPass(b.password); delete c.restored;
+      if (!existing) db.customers.push(c);
+      save();
+      return loginReply(req, res, 'customer', c.id, c);
     }
     if (p === '/api/login-customer' || p === '/api/login-driver') {
       const list = p.endsWith('customer') ? db.customers : db.drivers;
       const u = list.find(x => x.phone === b.phone);
       if (!u || !checkPass(b.password, u.passHash)) return send(res, 401, { error: E('கைபேசி எண் அல்லது கடவுச்சொல் தவறு', 'Wrong phone/password') });
       if (p.endsWith('driver') && u.status !== 'approved') return send(res, 403, { error: u.status === 'pending' ? E('ஒப்புதலுக்காகக் காத்திருக்கிறது', 'Pending approval') : E('தடுக்கப்பட்டுள்ளது', 'Blocked') });
-      return send(res, 200, { token: newSession(p.endsWith('customer') ? 'customer' : 'driver', u.id), name: u.name, phone: u.phone });
+      return loginReply(req, res, p.endsWith('customer') ? 'customer' : 'driver', u.id, u);
     }
     if (p === '/api/login-admin') {
       if (b.password !== ADMIN_PASSWORD) return send(res, 401, { error: E('நிர்வாகிக் கடவுச்சொல் தவறு', 'Wrong admin password') });
-      return send(res, 200, { token: newSession('admin', 'admin') });
+      return loginReply(req, res, 'admin', 'admin');
+    }
+    if (p === '/api/me') { // auto-login check on page load + sliding renewal
+      if (!me) return send(res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') });
+      const u = me.role === 'customer' ? db.customers.find(x => x.id === me.id)
+        : me.role === 'driver' ? db.drivers.find(x => x.id === me.id) : null;
+      const name = u?.name || me.name || '', phone = u?.phone || me.phone || '';
+      const renew = !me.exp || me.exp < Date.now() + SESSION_MS / 2;
+      return send(res, 200, { role: me.role, id: me.id, name, phone,
+        ...(renew ? { token: newSession(me.role, me.id, { name, phone }) } : {}) });
+    }
+    if (p === '/api/logout') {
+      const roles = ['customer', 'driver', 'admin'].includes(b.role) ? [b.role] : ['customer', 'driver', 'admin'];
+      res.setHeader('Set-Cookie', roles.map(r => `yt_token_${r}=; Path=/; Max-Age=0; SameSite=Lax`));
+      return send(res, 200, { ok: true });
     }
     if (p === '/api/register-driver') {
       if (!b.name || !b.phone || !b.password || !b.vehicleNo) return send(res, 400, { error: E('பெயர், கைபேசி எண், கடவுச்சொல், வாகன எண் வேண்டும்', 'Name, phone, password and vehicle number required') });
-      if (db.drivers.some(d => d.phone === b.phone)) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
-      const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
+      const existingDrv = db.drivers.find(d => d.phone === b.phone);
+      if (existingDrv && existingDrv.passHash) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
+      const d = { id: existingDrv?.id || uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: existingDrv?.walletBalance || 0, walletHistory: existingDrv?.walletHistory || [] };
       d.aiDocs = await verifyDriverDocs(d);
-      db.drivers.push(d); save();
+      if (existingDrv) Object.assign(existingDrv, d); else db.drivers.push(d);
+      save();
       return send(res, 200, { ok: true, status: 'pending', aiOverall: d.aiDocs.overall });
     }
 
