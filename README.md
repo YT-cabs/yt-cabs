@@ -9,9 +9,12 @@ link kidaikkum. Apram venumna sondha domain connect pannikalam.
 
 - **Customer:** Tamil default, Tamil/English toggle, "First 5 km ₹100 only"
   banner, Round Trip / Drop Taxi select, pickup/drop, distance-la fare estimate, ⓘ fare details (rate card
-  customer-ku theriyaadhu), login/register first (phone+password, no guest booking), booking code
-  lookup, driver accept pannina photo/car number/rating + live cab map, SOS,
-  trip mudinja 1–5 star rating, bill PNG download.
+  customer-ku theriyaadhu), login/register first (phone+password, no guest booking).
+  **Bottom tabs Book / Driver / Admin mattum dhaan — thani Track tab illa.**
+  Login pannina Book page-laye active booking-oda live cab map, driver
+  photo/car number/rating, ETA, status, SOS theriyum; My trips-la "Cab பார்"
+  click panninaalum adhe Book page live view dhaan open aagum. Trip mudinja
+  1–5 star rating + bill PNG download-um angaye irukkum.
 - **Driver:** self-registration (photo, licence/RC/permit/insurance/pollution +
   expiry, vehicle number, Mini/Sedan/SUV), login, live GPS irundha dhaan ONLINE,
   order alert sound + vibration (app open-la), accept/reject, odometer start/end
