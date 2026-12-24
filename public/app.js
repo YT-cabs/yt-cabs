@@ -6,7 +6,7 @@ let lang = localStorage.getItem('yt_lang') || 'ta';
 let view = 'book';
 let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '' };
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
-let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {};
+let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
 let wakeLock = null, watchId = null, lastOfferId = null;
 
@@ -47,9 +47,38 @@ async function api(path, opts = {}, role) {
   if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; throw err; }
   return j;
 }
-function fileToDataUrl(input) {
-  return new Promise(res => { const f = input.files && input.files[0]; if (!f) return res(''); const r = new FileReader(); r.onload = () => res(r.result); r.readAsDataURL(f); });
+function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
+  if (!input) return null;
+  const cam = document.getElementById(input.id + 'Cam');
+  return (cam && cam.files && cam.files[0]) || (input.files && input.files[0]) || null;
 }
+function fileToDataUrl(input) {
+  return new Promise(res => {
+    const f = pickedFile(input); if (!f) return res('');
+    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(''); r.readAsDataURL(f); };
+    // Compress big phone photos so odometer/doc uploads don't fail on size
+    if (!/^image\//.test(f.type) || f.size < 400000) return done();
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => { try {
+      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.82));
+    } catch { URL.revokeObjectURL(url); done(); } };
+    img.onerror = () => { URL.revokeObjectURL(url); done(); };
+    img.src = url;
+  });
+}
+// Styled Take Photo (camera) + Choose File fallback for every photo upload.
+// iPhone Safari shows only "Choose File" without capture="environment".
+function photoField(id) {
+  return `<div class="photo-field"><label class="photo-btn" for="${id}Cam">📷 ${L('புகைப்படம் எடு', 'Take Photo')}</label><input id="${id}Cam" class="photo-input" type="file" accept="image/*" capture="environment"><label class="photo-btn photo-ghost" for="${id}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${id}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${id}Name"></span></div>`;
+}
+document.addEventListener('change', e => {
+  if (!e.target.classList || !e.target.classList.contains('photo-input')) return;
+  const base = e.target.id.replace(/Cam$/, ''), nameEl = document.getElementById(base + 'Name');
+  if (nameEl && e.target.files && e.target.files[0]) nameEl.textContent = '✅ ' + e.target.files[0].name;
+});
 function getLocation(cb) { // must be called from a tap
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; cb && cb(myPos); },
@@ -111,19 +140,69 @@ async function routeKm(a, b) {
   const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h)) * 1.3;
 }
-function initMap(center) {
-  try {
-    const el = $('#map'); if (!el || typeof L === 'undefined') return;
-    if (map) { try { map.remove(); } catch {} map = null; markers = {}; }
-    map = L.map(el).setView([center?.lat || 10.9601, center?.lng || 78.0766], 13); // Karur
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
-  } catch { map = null; markers = {}; } // map failure must never block the page (Admin stuck on Loading)
+function ensureLeaflet() { // fallback CDN if unpkg Leaflet failed/slow on phone
+  if (typeof L !== 'undefined') return Promise.resolve(true);
+  if (leafletLoading) return leafletLoading;
+  leafletLoading = new Promise(res => {
+    const css = document.createElement('link'); css.rel = 'stylesheet';
+    css.href = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css'; document.head.appendChild(css);
+    const js = document.createElement('script');
+    js.src = 'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js';
+    js.onload = () => res(typeof L !== 'undefined'); js.onerror = () => res(false);
+    document.head.appendChild(js);
+    setTimeout(() => res(typeof L !== 'undefined'), 8000);
+  });
+  return leafletLoading;
 }
+function fitMapMarkers() {
+  if (!map || typeof L === 'undefined') return;
+  const pts = Object.values(markerPos).filter(x => x && x.lat != null).map(x => [x.lat, x.lng]);
+  try {
+    if (pts.length >= 2) map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 15 });
+    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
+  } catch {}
+}
+function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
+  if (!map) return;
+  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
+}
+function initMap(center) {
+  const el = $('#map'); if (!el) return;
+  if (typeof L === 'undefined') { // show loading, retry with fallback CDN, never blank grey box
+    el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
+    ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
+      else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
+    return;
+  }
+  try {
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; }
+    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
+    el.innerHTML = '';
+    map = L.map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
+    let tileErrors = 0, fellBack = false;
+    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 });
+    tiles.on('tileerror', () => { // OSM tiles blocked/slow -> CARTO fallback tiles
+      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); } catch {}
+        L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', maxZoom: 19 }).addTo(map); refreshMapSize(true); }
+    });
+    tiles.addTo(map);
+    // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos) markers[k] = L.marker([pos.lat, pos.lng]).addTo(map).bindPopup(pos.label || k); });
+    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
+    refreshMapSize(true);
+  } catch { map = null; markers = {}; } // map failure must never block the page
+}
+window.addEventListener('resize', () => refreshMapSize(false));
+window.addEventListener('orientationchange', () => refreshMapSize(true));
 function setMarker(key, pos, label) {
-  if (!map || !pos) return;
+  if (!pos || pos.lat == null || pos.lng == null) return;
+  markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
+  if (!map || typeof L === 'undefined') { if ($('#map')) initMap(markerPos[key]); return; }
   if (markers[key]) markers[key].setLatLng([pos.lat, pos.lng]);
   else markers[key] = L.marker([pos.lat, pos.lng]).addTo(map).bindPopup(label || key);
+  refreshMapSize(false);
 }
+function removeMarker(key) { delete markerPos[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; }
 function fareInfo() {
   const km = estKm ? estKm.toFixed(1) : '?';
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
@@ -269,7 +348,7 @@ async function updateFare() {
   if (!pickupPos) pickupPos = await geocode(p);
   if (!dropPos) dropPos = await geocode(d);
   if (!pickupPos || !dropPos) return;
-  setMarker('pickup', pickupPos, t('pickup')); setMarker('drop', dropPos, t('drop'));
+  setMarker('pickup', pickupPos, t('pickup')); setMarker('drop', dropPos, t('drop')); refreshMapSize(true);
   estKm = await routeKm(pickupPos, dropPos);
   await refreshEstimate();
 }
@@ -332,7 +411,7 @@ function drawTrack() {
     etaMin = Math.max(1, Math.round((2 * 6371 * Math.asin(Math.sqrt(h))) / 30 * 60)); // ~30 km/h city average
   }
   out.innerHTML = `<p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
-  ${etaMin && ['offered', 'accepted'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${etaMin} ${L('நிமிடம்', 'min')}</p>` : ''}
+  <p class="muted" id="cabLiveNote"></p>${etaMin && ['offered', 'accepted'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${etaMin} ${L('நிமிடம்', 'min')}</p>` : ''}
   ${['waiting', 'offered'].includes(b.status) ? `<p>${t('waiting')}</p>` : ''}
   ${d && ['accepted', 'started', 'completed'].includes(b.status) ? `<div class="row"><img class="avatar" src="${d.photo || ''}"><div>
     <b>${esc(d.name)}</b> ${d.rating ? '⭐' + d.rating : ''}<br>${esc(d.carModel)} · <b>${esc(d.vehicleNo)}</b><br>
@@ -346,9 +425,14 @@ function drawTrack() {
   ${['accepted', 'started'].includes(b.status) ? `<button class="sos" id="sosBtn">🆘 ${L('அவசரம்', 'SOS')}</button>` : ''}`;
   if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, t('pickup'));
   if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, t('drop'));
-  if (d && d.lat != null && ['offered', 'accepted', 'started'].includes(b.status)) { setMarker('cab', { lat: d.lat, lng: d.lng }, L('வாகனம்', 'Cab')); map && map.setView([d.lat, d.lng], 14); }
-  else if (markers.cab && map) { map.removeLayer(markers.cab); delete markers.cab; }
-  else if (b.pickupLat != null && ['waiting', 'offered', 'accepted', 'started'].includes(b.status)) map && map.setView([b.pickupLat, b.pickupLng], 14);
+  if (d && d.lat != null && d.lng != null && ['offered', 'accepted', 'started'].includes(b.status)) {
+    setMarker('cab', { lat: d.lat, lng: d.lng }, '🚕 ' + L('வாகனம்', 'Cab'));
+    const note = $('#cabLiveNote'); if (note) note.textContent = '🚕 ' + L('வாகன இருப்பிடம் மேலே வரைபடத்தில் நேரடியாகத் தெரிகிறது', 'Cab location is live on the map above') + (d.locAt ? ' · ' + fmtTime(d.locAt) : '');
+  } else if (['accepted', 'started'].includes(b.status)) {
+    removeMarker('cab');
+    const note = $('#cabLiveNote'); if (note) note.textContent = L('வாகன இருப்பிடம் இன்னும் வரவில்லை — ஓட்டுநர் இருப்பிடத்தை இயக்கியதும் வரைபடத்தில் தெரியும்', 'Cab location not received yet — it will show on the map once the driver turns location on');
+  } else removeMarker('cab');
+  refreshMapSize(true); // fit pickup+drop+cab in view on every 5s refresh
   const bb = $('#billBtn'); if (bb) bb.onclick = () => downloadBill(b);
   const cb = $('#cancelBtn'); if (cb) cb.onclick = () => cancelBooking(b);
   document.querySelectorAll('#stars button').forEach(s => s.onclick = async () => {
@@ -381,10 +465,10 @@ function renderDriver() {
     <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
     <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
     <label>${t('password')}</label><input id="rpass" type="password">
-    <label>${docLabel('profile')}</label><input id="rphoto" type="file" accept="image/*">
+    <label>${docLabel('profile')}</label>${photoField('rphoto')}
     <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
     <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
-    ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label><input id="doc_${k}" type="file" accept="image/*"><label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
+    ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
     <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>`;
     $('#dlogin').onclick = async () => {
       try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value } }); localStorage.setItem('yt_token_driver', r.token); renderDriver(); }
@@ -407,22 +491,53 @@ function renderDriver() {
 async function refreshDriver() {
   if (view !== 'driver' || !token('driver')) return;
   try { driverState = await api('/api/driver/state', {}, 'driver');
-    const typing = ['#rechAmt', '#rechTxn'].some(sel => $(sel) && $(sel).value) || ($('#rechProof') && $('#rechProof').files.length);
-    if (!typing) drawDriver();
+    if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { localStorage.removeItem('yt_token_driver'); renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
   }
 }
-function beep() {
-  try { const ctx = new (window.AudioContext || window.webkitAudioContext)(); const o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = 1568; g.gain.value = .9; o.connect(g); g.connect(ctx.destination); o.start(); setTimeout(() => o.stop(), 700); } catch {}
-  navigator.vibrate && navigator.vibrate([300, 100, 300]);
+let audioCtx = null, alertTimer = null, alertOfferId = null;
+function ensureAudio() {
+  try { audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch {}
+  return audioCtx;
+}
+function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
+  const ctx = ensureAudio(); if (!ctx) return;
+  try {
+    const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
+    [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
+      o.type = 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+      o.connect(g); g.connect(comp); o.start(t0); o.stop(t0 + 0.16);
+    });
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
+}
+function startAlert(offerId) {
+  if (alertTimer && alertOfferId === offerId) return; // already ringing for this offer
+  stopAlert(); alertOfferId = offerId; ringOnce();
+  alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
+}
+function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
+function beep() { ensureAudio(); ringOnce(); } // sound test button also unlocks audio
+let driverFormCache = {};
+const DRIVER_FIELDS = ['#odo', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn'];
+function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
+function driverFormBusy() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#driverBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); return el && el.value && !['0'].includes(el.value); })) return true;
+  return ['#odoPhoto', '#odoPhotoCam', '#rechProof', '#rechProofCam'].some(sel => { const el = $(sel); return el && el.files && el.files.length; });
 }
 function drawDriver() {
+  captureDriverForm();
   const s = driverState; if (!s) return;
   const box = $('#driverBox'); if (!box) return;
   const offer = s.offer, active = s.active;
-  if (offer && offer.id !== lastOfferId) { lastOfferId = offer.id; beep(); }
+  if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
   box.innerHTML = `<p><b>${esc(s.me.name)}</b> <span class="pill ${s.me.online ? 'on' : 'off'}">${s.me.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>
     ${s.me.blocked ? `<span class="pill off">${L('பணப்பை இருப்பு 0 — நிரப்பினால்தான் பயணம் வரும்', 'Wallet balance 0 — recharge to get orders')}</span>` : ''}
     <button class="ghost" id="dlogout">${t('logout')}</button></p>
@@ -431,37 +546,78 @@ function drawDriver() {
   ${walletHtml(s)}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
     <p><span class="pill">${tripLabel(offer)}</span> ${esc(offer.pickup)} → ${esc(offer.drop)}<br>${esc(offer.name)} · ${esc(offer.phone)} ${offer.estFare ? '· ~₹' + offer.estFare : ''}${offer.offerEmptyKm != null ? `<br>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${Number(offer.offerEmptyKm).toFixed(1)} km · ${L('கூடுதல் கட்டணம்', 'empty charge')} ₹${offer.offerEmptyCharge || 0} (${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம்', 'free')})` : ''}</p>
+    ${offer.pickupLat != null ? `<div class="row"><button class="ghost" id="offerMapBtn">🗺 ${L('ஏறும் இடத்தை வரைபடத்தில் பார்', 'Pickup on map')}</button><a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('வழி காட்டு', 'Navigate')}</button></a></div>` : ''}
     <div class="row"><button class="green" id="acceptBtn">${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger" id="rejectBtn">${L('வேண்டாம்', 'Reject')}</button></div></div>` : ''}
   ${active ? `<div class="card"><h3>${esc(statusLabel(active.status))} · ${tripLabel(active)}: ${esc(active.pickup)} → ${esc(active.drop)}</h3>
     <p>${esc(active.name)} · <a href="tel:${esc(active.phone)}">${esc(active.phone)}</a></p>
+    <p class="muted" id="drvEta"></p>
+    <div class="row"><button class="ghost" id="drvMapBtn">🗺 ${L('வரைபடத்தில் பார்', 'View on map')}</button>${active.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.pickupLat},${active.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="green">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}${active.dropLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.dropLat},${active.dropLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('இறங்கும் இடத்திற்கு வழி', 'Navigate to drop')}</button></a>` : ''}</div>
     ${emptyLine(active) ? `<p>${emptyLine(active)}</p>` : ''}
-    ${active.status === 'accepted' ? `<label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number"><label>${L('படம்', 'Photo')}</label><input id="odoPhoto" type="file" accept="image/*"><button class="big" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Trip Start')}</button>` : `
-    <label>${L('முடிவுத் தூரமானி km', 'Ending odometer km')}</label><input id="odo" type="number"><label>${L('படம்', 'Photo')}</label><input id="odoPhoto" type="file" accept="image/*">
+    ${active.status === 'accepted' ? `<label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>${L('தூரமானிப் படம் (விருப்பம் — படம் இல்லாவிட்டாலும் தொடங்கலாம்)', 'Odometer photo (optional — trip can start without it)')}</label>${photoField('odoPhoto')}<button class="big" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Trip Start')}</button><p class="muted" id="odoMsg"></p>` : `
+    <p>${L('தொடக்கத் தூரமானி', 'Starting odometer')}: <b>${active.startOdo ?? '-'}</b> km</p>
+    <label>${L('முடிவுத் தூரமானி km', 'Ending odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45330"><label>${L('தூரமானிப் படம் (விருப்பம்)', 'Odometer photo (optional)')}</label>${photoField('odoPhoto')}<p class="muted" id="odoMsg"></p>
     <label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="waitH" type="number" step="0.5" value="0">
     <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="toll" type="number" value="0"></div><div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="park" type="number" value="0"></div></div>
     <button class="big" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button>`}
     <button class="sos" id="dSos">🆘 ${L('அவசரம்', 'SOS')}</button></div>` : ''}
+  ${offer ? `<div class="offer-modal" role="alertdialog"><div class="offer-card"><h2>🔔 ${L('புதிய பயணம்!', 'New order!')}</h2>
+    <p><span class="pill">${tripLabel(offer)}</span> <b>${esc(offer.pickup)} → ${esc(offer.drop)}</b></p>
+    <p>${esc(offer.name)} · ${esc(offer.phone)}${offer.offerDistKm != null ? ` · ${offer.offerDistKm} km` : ''}${offer.etaMin != null ? ` · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${offer.etaMin} ${L('நிமிடம்', 'min')}` : ''}${offer.estFare ? ' · ~₹' + offer.estFare : ''}</p>
+    ${offer.offerEmptyKm != null ? `<p>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${Number(offer.offerEmptyKm).toFixed(1)} km · ₹${offer.offerEmptyCharge || 0}</p>` : ''}
+    <div class="row"><button class="green big" id="acceptBtn2">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
+    ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
+    </div></div>` : ''}
   ${(s.cancelled || []).map(b => `<div class="card"><p><span class="pill off">❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}</p></div>`).join('')}
   ${s.done.map(b => `<div class="card"><p><span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)} · ₹${b.bill.total} ${b.rating ? '⭐' + b.rating : ''}</p>
     <p class="muted">${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}<br>${emptyLine(b)}</p>
     <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ' · இருப்பு ₹' + b.walletBalanceAfter : ''}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ' · balance ₹' + b.walletBalanceAfter : ''}`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
     <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}`;
+  DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
   $('#dlogout').onclick = () => { localStorage.removeItem('yt_token_driver'); stopWatch(); renderDriver(); };
-  $('#goOnline').onclick = () => startWatch();
+  $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
   $('#goOffline').onclick = async () => { stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
   $('#soundBtn').onclick = beep;
   $('#wakeBtn').onclick = async () => { try { wakeLock = await navigator.wakeLock.request('screen'); alert(L('திரை இயங்கிக்கொண்டே இருக்கும் (மின்கலத்தைக் கவனியுங்கள்)', 'Screen will stay on (watch battery)')); } catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); } };
-  if ($('#acceptBtn')) $('#acceptBtn').onclick = async () => { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); refreshDriver(); };
-  if ($('#rejectBtn')) $('#rejectBtn').onclick = async () => { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); refreshDriver(); };
-  if ($('#startBtn')) $('#startBtn').onclick = async () => { await api('/api/driver/start', { body: { bookingId: active.id, odo: $('#odo').value, photo: await fileToDataUrl($('#odoPhoto')) } }, 'driver'); refreshDriver(); };
-  if ($('#endBtn')) $('#endBtn').onclick = async () => {
-    try { await api('/api/driver/end', { body: { bookingId: active.id, odo: $('#odo').value, photo: await fileToDataUrl($('#odoPhoto')), waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } }, 'driver'); refreshDriver(); }
-    catch (e) { alert(e.message); }
+  const doAccept = async () => { stopAlert(); try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
+  if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
+  if ($('#acceptBtn2')) $('#acceptBtn2').onclick = doAccept;
+  if ($('#rejectBtn2')) $('#rejectBtn2').onclick = doReject;
+  const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
+  if ($('#startBtn')) $('#startBtn').onclick = async e => {
+    const odo = odoVal();
+    if (!(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('தொடக்கத் தூரமானி km-ஐச் சரியாகப் போடுங்கள் (எ.கா. 45230)', 'Enter the starting odometer km correctly (e.g. 45230)'); $('#odo')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/start', { body: { bookingId: active.id, odo, photo: await fileToDataUrl($('#odoPhoto')) } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#endBtn')) $('#endBtn').onclick = async e => {
+    const odo = odoVal();
+    if (!(odo > 0) || (active.startOdo != null && odo <= active.startOdo)) { const m = $('#odoMsg'); if (m) m.textContent = L('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') + ' (' + (active.startOdo ?? '-') + ')'; $('#odo')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/end', { body: { bookingId: active.id, odo, photo: await fileToDataUrl($('#odoPhoto')), waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#dSos')) $('#dSos').onclick = () => getLocation(async pos => { await api('/api/sos', { body: { bookingId: active.id, by: 'driver', lat: pos.lat, lng: pos.lng } }); alert(L('🆘 அவசரச் செய்தி அனுப்பப்பட்டது', '🆘 SOS sent')); });
   wireWallet(s);
   document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = () => downloadBill(s.done.find(x => x.id === btn.dataset.id)));
-  if (s.me.lat) { setMarker('me', { lat: s.me.lat, lng: s.me.lng }, L('நீங்கள்', 'You')); }
+  // Driver live map: own GPS + customer pickup + drop, fitted together
+  if (s.me.lat != null) setMarker('me', { lat: s.me.lat, lng: s.me.lng }, '🧑‍✈️ ' + L('நீங்கள்', 'You'));
+  const focus = active || offer;
+  if (focus && focus.pickupLat != null) setMarker('pickup', { lat: focus.pickupLat, lng: focus.pickupLng }, '📍 ' + t('pickup') + ': ' + focus.pickup);
+  if (focus && focus.dropLat != null) setMarker('drop', { lat: focus.dropLat, lng: focus.dropLng }, '🏁 ' + t('drop') + ': ' + focus.drop);
+  if (focus) refreshMapSize(true);
+  const etaEl = $('#drvEta');
+  if (etaEl && active && s.me.lat != null && active.pickupLat != null) {
+    const rad = x => x * Math.PI / 180;
+    const h = Math.sin(rad(active.pickupLat - s.me.lat) / 2) ** 2 + Math.cos(rad(s.me.lat)) * Math.cos(rad(active.pickupLat)) * Math.sin(rad(active.pickupLng - s.me.lng) / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+    etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
+  } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
+  const scrollMap = () => { const m = $('#map'); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true); } };
+  if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
+  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
 }
 function walletHtml(s) {
   const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
@@ -472,7 +628,7 @@ function walletHtml(s) {
   <input id="rechAmt" type="number" min="1" placeholder="500">
   <div class="row">${['Google Pay', 'PhonePe', 'Paytm'].map(a => `<button class="payBtn">${a}</button>`).join('')}</div>
   <img class="doc" id="rechQr" style="width:180px" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}">
-  <label>${L('கட்டணப் படம்', 'Payment screenshot')}</label><input type="file" accept="image/*" id="rechProof">
+  <label>${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
   <label>${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn">
   <button class="big" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
   ${(w.recharges || []).length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + w.recharges.map(r => `<p>₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span> <span class="muted">${fmtDate(r.createdAt)}${r.aiVerdict ? ' · ' + aiBadge(r.aiVerdict) : ''}</span></p>`).join('') : ''}
@@ -495,7 +651,7 @@ function wireWallet(s) {
       alert(r.recharge.status === 'approved'
         ? L('✅ சரிபார்க்கப்பட்டது — பணப்பையில் ₹' + r.recharge.amount + ' சேர்ந்தது!', '✅ AI verified — ₹' + r.recharge.amount + ' credited to wallet!')
         : L('✅ நிரப்பல் அனுப்பப்பட்டது. உறுதி செய்ய முடியவில்லை — நிர்வாகி ஒப்புதல் கொடுத்ததும் இருப்பு ஏறும்.', '✅ Recharge submitted. AI could not confirm — balance updates after Admin approval.'));
-      $('#rechAmt').value = ''; $('#rechTxn').value = ''; $('#rechProof').value = '';
+      $('#rechAmt').value = ''; $('#rechTxn').value = ''; $('#rechProof').value = ''; const rc = $('#rechProofCam'); if (rc) rc.value = '';
       refreshDriver();
     } catch (e) { alert(e.message); }
   };
@@ -506,7 +662,7 @@ function startWatch() {
   watchId = navigator.geolocation.watchPosition(async p => {
     myPos = { lat: p.coords.latitude, lng: p.coords.longitude };
     try { await api('/api/driver/location', { body: myPos }, 'driver'); } catch {}
-    setMarker('me', myPos, L('நீங்கள்', 'You'));
+    setMarker('me', myPos, '🧑‍✈️ ' + L('நீங்கள்', 'You')); refreshMapSize(true);
   }, e => alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it.')), { enableHighAccuracy: true, maximumAge: 5000 });
   setTimeout(refreshDriver, 1500);
 }
