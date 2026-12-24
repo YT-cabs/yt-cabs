@@ -141,7 +141,7 @@ function billFor(km, waitingHrs, toll, parking, s = db.settings, tripType = 'rou
   const empty = emptyChargeFor(emptyKm, s);
   const total = distanceFare + waitingCharge + empty.emptyCharge + (Number(toll) || 0) + (Number(parking) || 0);
   const commission = km > 5 ? Math.round((distanceFare + waitingCharge) * s.commissionPct / 100) : 0; // empty charge excluded, like toll/parking
-  return { km, tripType, distanceFare, waitingHrs: Number(waitingHrs) || 0, waitingCharge, ...empty, toll: Number(toll) || 0, parking: Number(parking) || 0, total, commission };
+  return { km, tripType, distanceFare, waitingHrs: Number(waitingHrs) || 0, waitingCharge, ...empty, toll: Number(toll) || 0, parking: Number(parking) || 0, total, commission, commissionPct: s.commissionPct, commissionBase: distanceFare + waitingCharge };
 }
 function setEmptyCharge(bk, drv) { // at accept/assign: driver location -> pickup
   const km = (drv && drv.lat != null && bk.pickupLat != null) ? haversine(bk.pickupLat, bk.pickupLng, drv.lat, drv.lng) : 0;
@@ -165,6 +165,28 @@ function walletTxn(d, type, amount, note, extra = {}) {
   const entry = { id: uid(), type, amount, balanceAfter: d.walletBalance, note: note || '', at: Date.now(), ...extra };
   d.walletHistory = d.walletHistory || []; d.walletHistory.push(entry);
   return entry;
+}
+function walletHistoryView(d, limit = 50) {
+  // Enrich each entry for driver/Admin history; old entries are joined to their booking.
+  return (d.walletHistory || []).slice(-limit).reverse().map(h => {
+    const v = { ...h };
+    if (h.type === 'commission' && h.bookingId) {
+      const bk = db.bookings.find(x => x.id === h.bookingId);
+      if (bk) {
+        v.pickup = v.pickup ?? bk.pickup; v.drop = v.drop ?? bk.drop;
+        v.customerName = v.customerName ?? bk.name;
+        if (bk.bill) {
+          v.km = v.km ?? bk.bill.km; v.fare = v.fare ?? bk.bill.total;
+          v.distanceFare = v.distanceFare ?? bk.bill.distanceFare;
+          v.waitingCharge = v.waitingCharge ?? bk.bill.waitingCharge;
+          v.commissionBase = v.commissionBase ?? bk.bill.commissionBase ?? ((bk.bill.distanceFare || 0) + (bk.bill.waitingCharge || 0));
+          v.commissionPct = v.commissionPct ?? bk.bill.commissionPct ?? (v.commissionBase ? Math.round(Math.abs(h.amount) / v.commissionBase * 1000) / 10 : db.settings.commissionPct);
+          v.commission = v.commission ?? Math.abs(h.amount);
+        }
+      }
+    }
+    return v;
+  });
 }
 function txnAlreadyUsed(txnId, exceptRechargeId) {
   if (!txnId) return false;
@@ -276,7 +298,7 @@ async function verifyProofScreenshot(bk, proofImg, txnId) {
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, walletBalance: walletBalance(d), walletHistory: (d.walletHistory || []).slice(-30).reverse() });
+const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d) });
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
   // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
@@ -285,7 +307,7 @@ function bookingView(b, role) {
   if (!(role === 'customer' && ['accepted', 'reached', 'odo_saved'].includes(b.status))) delete v.startPin;
   const drv = db.drivers.find(d => d.id === (b.driverId || b.offerDriverId));
   v.driver = drv ? pubDriver(drv) : null;
-  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
+  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; delete v.bill.commissionPct; delete v.bill.commissionBase; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
   return v;
 }
 
@@ -444,7 +466,7 @@ const server = http.createServer(async (req, res) => {
         const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-10).reverse();
         const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-10).reverse();
         return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d) },
-          wallet: { balance: walletBalance(d), history: (d.walletHistory || []).slice(-30).reverse(),
+          wallet: { balance: walletBalance(d), history: walletHistoryView(d),
             recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-20).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
           offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), cancelled: cancelled.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
       }
@@ -511,7 +533,7 @@ const server = http.createServer(async (req, res) => {
         bk.emptyKm = bk.bill.emptyKm; bk.emptyCharge = bk.bill.emptyCharge; bk.emptyChargeKm = bk.bill.emptyChargeKm;
         bk.status = 'completed'; bk.completedAt = Date.now();
         // commission auto-deducted from driver wallet (may go zero/negative; then blocked till recharge)
-        if (bk.bill.commission > 0) walletTxn(d, 'commission', -bk.bill.commission, 'Trip commission', { bookingId: bk.id });
+        if (bk.bill.commission > 0) walletTxn(d, 'commission', -bk.bill.commission, 'Trip commission', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill.km, fare: bk.bill.total, distanceFare: bk.bill.distanceFare, waitingCharge: bk.bill.waitingCharge, commissionBase: bk.bill.commissionBase, commissionPct: bk.bill.commissionPct, commission: bk.bill.commission });
         bk.commissionPaid = true; bk.commissionVia = 'wallet'; bk.walletBalanceAfter = walletBalance(d);
         save(); return send(res, 200, { booking: bookingView(bk, 'driver'), walletBalance: walletBalance(d) });
       }
