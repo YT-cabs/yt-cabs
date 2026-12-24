@@ -266,20 +266,22 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream' });
       return res.end(fs.readFileSync(fp));
     }
+    const lang = (req.headers['x-lang'] || url.searchParams.get('lang')) === 'en' ? 'en' : 'ta';
+    const E = (ta, en) => lang === 'ta' ? ta : en; // strict UI language separation
     const me = auth(req);
     const b = req.method === 'POST' ? await body(req) : {};
-    const need = role => { if (!me || (role && me.role !== role)) { send(res, 401, { error: 'login required' }); return false; } return true; };
+    const need = role => { if (!me || (role && me.role !== role)) { send(res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') }); return false; } return true; };
     tick();
 
     if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone });
     if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
-      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: 'Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.', waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` });
-      return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` }); }
+      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.'), waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) });
+      return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) }); }
 
     // auth
     if (p === '/api/register-customer') {
-      if (!b.name || !b.phone || !b.password) return send(res, 400, { error: 'name, phone, password required' });
-      if (db.customers.some(c => c.phone === b.phone)) return send(res, 409, { error: 'phone already registered' });
+      if (!b.name || !b.phone || !b.password) return send(res, 400, { error: E('பெயர், கைபேசி எண், கடவுச்சொல் வேண்டும்', 'Name, phone and password required') });
+      if (db.customers.some(c => c.phone === b.phone)) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
       const c = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password) };
       db.customers.push(c); save();
       return send(res, 200, { token: newSession('customer', c.id), name: c.name, phone: c.phone });
@@ -287,17 +289,17 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/login-customer' || p === '/api/login-driver') {
       const list = p.endsWith('customer') ? db.customers : db.drivers;
       const u = list.find(x => x.phone === b.phone);
-      if (!u || !checkPass(b.password, u.passHash)) return send(res, 401, { error: 'wrong phone/password' });
-      if (p.endsWith('driver') && u.status !== 'approved') return send(res, 403, { error: u.status === 'pending' ? 'pending approval' : 'blocked' });
+      if (!u || !checkPass(b.password, u.passHash)) return send(res, 401, { error: E('கைபேசி எண் அல்லது கடவுச்சொல் தவறு', 'Wrong phone/password') });
+      if (p.endsWith('driver') && u.status !== 'approved') return send(res, 403, { error: u.status === 'pending' ? E('ஒப்புதலுக்காகக் காத்திருக்கிறது', 'Pending approval') : E('தடுக்கப்பட்டுள்ளது', 'Blocked') });
       return send(res, 200, { token: newSession(p.endsWith('customer') ? 'customer' : 'driver', u.id), name: u.name, phone: u.phone });
     }
     if (p === '/api/login-admin') {
-      if (b.password !== ADMIN_PASSWORD) return send(res, 401, { error: 'wrong admin password' });
+      if (b.password !== ADMIN_PASSWORD) return send(res, 401, { error: E('நிர்வாகிக் கடவுச்சொல் தவறு', 'Wrong admin password') });
       return send(res, 200, { token: newSession('admin', 'admin') });
     }
     if (p === '/api/register-driver') {
-      if (!b.name || !b.phone || !b.password || !b.vehicleNo) return send(res, 400, { error: 'name, phone, password, vehicle number required' });
-      if (db.drivers.some(d => d.phone === b.phone)) return send(res, 409, { error: 'phone already registered' });
+      if (!b.name || !b.phone || !b.password || !b.vehicleNo) return send(res, 400, { error: E('பெயர், கைபேசி எண், கடவுச்சொல், வாகன எண் வேண்டும்', 'Name, phone, password and vehicle number required') });
+      if (db.drivers.some(d => d.phone === b.phone)) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
       const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
       d.aiDocs = await verifyDriverDocs(d);
       db.drivers.push(d); save();
@@ -308,11 +310,11 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/book') {
       if (!need('customer')) return;
       const cust = db.customers.find(c => c.id === me.id);
-      if (!cust) return send(res, 401, { error: 'login required' });
-      if (!b.pickup || !b.drop) return send(res, 400, { error: 'pickup, drop required' });
-      if (b.tripType && !['round', 'drop'].includes(b.tripType)) return send(res, 400, { error: 'tripType must be round or drop' });
+      if (!cust) return send(res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') });
+      if (!b.pickup || !b.drop) return send(res, 400, { error: E('ஏறும் இடமும் இறங்கும் இடமும் வேண்டும்', 'Pickup and drop required') });
+      if (b.tripType && !['round', 'drop'].includes(b.tripType)) return send(res, 400, { error: E('பயண வகை சரியில்லை', 'Trip type must be round or drop') });
       const tripType = normTripType(b.tripType);
-      if (tripType === 'drop' && !(Number(b.estKm) > DROP_MIN_KM)) return send(res, 400, { error: 'Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.' });
+      if (tripType === 'drop' && !(Number(b.estKm) > DROP_MIN_KM)) return send(res, 400, { error: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.') });
       const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: b.estKm ? fareFor(b.estKm, db.settings, tripType) : null, when: b.when || '', status: 'waiting', driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
       db.bookings.push(bk); dispatch(bk); save();
       return send(res, 200, { booking: bookingView(bk, 'customer') });
@@ -320,7 +322,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/lookup') { // logged-in customer, own booking, phone + secret code
       if (!need('customer')) return;
       const bk = db.bookings.find(x => x.customerId === me.id && x.phone === b.phone && x.code === String(b.code || '').toUpperCase());
-      if (!bk) return send(res, 404, { error: 'not found' });
+      if (!bk) return send(res, 404, { error: E('கிடைக்கவில்லை', 'Not found') });
       return send(res, 200, { booking: bookingView(bk, 'customer') });
     }
     if (p === '/api/my-bookings') {
@@ -330,9 +332,9 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/cancel-booking') { // customer cancels own booking before trip start
       if (!need('customer')) return;
       const bk = db.bookings.find(x => x.customerId === me.id && x.id === b.bookingId && (!b.code || x.code === String(b.code).toUpperCase()));
-      if (!bk) return send(res, 404, { error: 'booking not found' });
+      if (!bk) return send(res, 404, { error: E('முன்பதிவு கிடைக்கவில்லை', 'Booking not found') });
       if (!['waiting', 'offered', 'accepted'].includes(bk.status))
-        return send(res, 400, { error: bk.status === 'cancelled' ? 'Booking already cancelled / ஏற்கனவே cancel ஆயிடுச்சு' : 'Trip start ஆயிடுச்சு — இப்ப cancel பண்ண முடியாது' });
+        return send(res, 400, { error: bk.status === 'cancelled' ? E('முன்பதிவு ஏற்கனவே ரத்து செய்யப்பட்டது', 'Booking already cancelled') : E('பயணம் தொடங்கிவிட்டது — இப்போது ரத்து செய்ய முடியாது', 'Trip already started — cannot cancel now') });
       bk.cancelledDriverId = bk.driverId || bk.offerDriverId || null;
       bk.status = 'cancelled'; bk.cancelledAt = Date.now(); bk.cancelledBy = 'customer';
       bk.offerDriverId = null; bk.offerExpires = null; // dispatch stops (tick/dispatch only waiting/offered)
@@ -342,7 +344,7 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/rate') {
       if (!need('customer')) return;
       const bk = db.bookings.find(x => x.customerId === me.id && x.id === b.bookingId && x.code === String(b.code || '').toUpperCase());
-      if (!bk || bk.status !== 'completed') return send(res, 400, { error: 'trip not completed' });
+      if (!bk || bk.status !== 'completed') return send(res, 400, { error: E('பயணம் முடியவில்லை', 'Trip not completed') });
       bk.rating = Math.min(5, Math.max(1, +b.stars || 5));
       const d = db.drivers.find(x => x.id === bk.driverId);
       if (d && !bk.rated) { d.ratingSum = (d.ratingSum || 0) + bk.rating; d.ratingCount = (d.ratingCount || 0) + 1; bk.rated = true; }
@@ -350,7 +352,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === '/api/sos') {
       const bk = db.bookings.find(x => x.id === b.bookingId);
-      if (!bk) return send(res, 404, { error: 'not found' });
+      if (!bk) return send(res, 404, { error: E('கிடைக்கவில்லை', 'Not found') });
       bk.sos = bk.sos || []; bk.sos.push({ by: b.by || 'customer', lat: b.lat ?? null, lng: b.lng ?? null, at: Date.now() });
       save(); return send(res, 200, { ok: true, sosPhone: db.settings.sosPhone });
     }
@@ -359,7 +361,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith('/api/driver/')) {
       if (!need('driver')) return;
       const d = db.drivers.find(x => x.id === me.id);
-      if (!d) return send(res, 404, { error: 'driver not found' });
+      if (!d) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை', 'Driver not found') });
       if (p === '/api/driver/location') { // ONLINE only with live GPS
         d.lat = b.lat; d.lng = b.lng; d.locAt = Date.now(); d.online = true; save(); tick();
         return send(res, 200, { online: true, blocked: driverBlocked(d) });
@@ -377,13 +379,13 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/driver/wallet-recharge') {
         const amount = Math.round(Number(b.amount) || 0);
-        if (!(amount > 0)) return send(res, 400, { error: 'recharge amount required (any amount)' });
-        if (!b.proofImg) return send(res, 400, { error: 'payment screenshot proof required' });
-        if (!b.txnId) return send(res, 400, { error: 'UPI transaction ID required' });
-        if (txnAlreadyUsed(String(b.txnId))) return send(res, 409, { error: 'duplicate transaction id' });
+        if (!(amount > 0)) return send(res, 400, { error: E('நிரப்பும் தொகை வேண்டும் (எவ்வளவு வேண்டுமானாலும்)', 'Recharge amount required (any amount)') });
+        if (!b.proofImg) return send(res, 400, { error: E('கட்டணப் படம் வேண்டும்', 'Payment screenshot proof required') });
+        if (!b.txnId) return send(res, 400, { error: E('பரிவர்த்தனை எண் வேண்டும்', 'UPI transaction ID required') });
+        if (txnAlreadyUsed(String(b.txnId))) return send(res, 409, { error: E('இந்தப் பரிவர்த்தனை எண் ஏற்கனவே பயன்படுத்தப்பட்டது', 'Duplicate transaction id') });
         const ai = await verifyPaymentScreenshot(amount, b.proofImg, b.txnId, 'driver wallet recharge');
         const aiTxn = String(ai.extracted?.txnId || '');
-        if (aiTxn && aiTxn !== String(b.txnId) && txnAlreadyUsed(aiTxn)) return send(res, 409, { error: 'duplicate transaction id (AI check)' });
+        if (aiTxn && aiTxn !== String(b.txnId) && txnAlreadyUsed(aiTxn)) return send(res, 409, { error: E('இந்தப் பரிவர்த்தனை எண் ஏற்கனவே பயன்படுத்தப்பட்டது', 'Duplicate transaction id (AI check)') });
         const r = { id: uid(), driverId: d.id, amount, proofImg: b.proofImg, txnId: String(b.txnId), status: 'pending', ai, createdAt: Date.now() };
         db.recharges.push(r);
         // AI verified (amount + txn match, not duplicate) -> auto-approve + credit immediately.
@@ -398,19 +400,19 @@ const server = http.createServer(async (req, res) => {
       }
       const bk = db.bookings.find(x => x.id === b.bookingId);
       if (p === '/api/driver/accept') {
-        if (!bk || bk.status !== 'offered' || bk.offerDriverId !== d.id) return send(res, 400, { error: 'offer expired' });
-        if (driverBlocked(d)) return send(res, 403, { error: 'wallet balance zero — recharge pannunga' });
+        if (!bk || bk.status !== 'offered' || bk.offerDriverId !== d.id) return send(res, 400, { error: E('இந்தப் பயண வாய்ப்பு முடிந்தது', 'Offer expired') });
+        if (driverBlocked(d)) return send(res, 403, { error: E('பணப்பை இருப்பு 0 — நிரப்புங்கள்', 'Wallet balance zero — please recharge') });
         bk.status = 'accepted'; bk.driverId = d.id; bk.offerDriverId = null; setEmptyCharge(bk, d); save();
         return send(res, 200, { booking: bookingView(bk, 'driver') });
       }
       if (p === '/api/driver/reject') { if (bk && bk.offerDriverId === d.id) { bk.offerDriverId = null; dispatch(bk); } return send(res, 200, { ok: true }); }
-      if (bk && bk.status === 'cancelled' && (bk.driverId === d.id || bk.cancelledDriverId === d.id)) return send(res, 400, { error: 'booking cancelled by customer' });
-      if (!bk || bk.driverId !== d.id) return send(res, 404, { error: 'booking not yours' });
-      if (p === '/api/driver/start') { if (bk.status !== 'accepted') return send(res, 400, { error: bk.status === 'cancelled' ? 'booking cancelled by customer' : 'trip not accepted' }); bk.status = 'started'; bk.startOdo = +b.odo; bk.startPhoto = b.photo || ''; save(); return send(res, 200, { ok: true }); }
+      if (bk && bk.status === 'cancelled' && (bk.driverId === d.id || bk.cancelledDriverId === d.id)) return send(res, 400, { error: E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') });
+      if (!bk || bk.driverId !== d.id) return send(res, 404, { error: E('இந்த முன்பதிவு உங்களுடையது அல்ல', 'Booking not yours') });
+      if (p === '/api/driver/start') { if (bk.status !== 'accepted') return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('பயணம் ஏற்கப்படவில்லை', 'Trip not accepted') }); bk.status = 'started'; bk.startOdo = +b.odo; bk.startPhoto = b.photo || ''; save(); return send(res, 200, { ok: true }); }
       if (p === '/api/driver/end') {
-        if (bk.status !== 'started') return send(res, 400, { error: bk.status === 'cancelled' ? 'booking cancelled by customer' : 'trip not started' });
+        if (bk.status !== 'started') return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('பயணம் தொடங்கவில்லை', 'Trip not started') });
         const km = (+b.odo) - (bk.startOdo || 0);
-        if (!(km > 0)) return send(res, 400, { error: 'ending km must be more than starting km' });
+        if (!(km > 0)) return send(res, 400, { error: E('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') });
         bk.endOdo = +b.odo; bk.endPhoto = b.photo || '';
         bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking, db.settings, bk.tripType, bk.emptyKm || 0);
         bk.emptyKm = bk.bill.emptyKm; bk.emptyCharge = bk.bill.emptyCharge; bk.emptyChargeKm = bk.bill.emptyChargeKm;
@@ -421,12 +423,12 @@ const server = http.createServer(async (req, res) => {
         save(); return send(res, 200, { booking: bookingView(bk, 'driver'), walletBalance: walletBalance(d) });
       }
       if (p === '/api/driver/commission-paid') {
-        if (!b.proofImg) return send(res, 400, { error: 'screenshot proof required' });
-        if (b.txnId && txnAlreadyUsed(String(b.txnId))) return send(res, 409, { error: 'duplicate transaction id' });
+        if (!b.proofImg) return send(res, 400, { error: E('கட்டணப் படம் வேண்டும்', 'Screenshot proof required') });
+        if (b.txnId && txnAlreadyUsed(String(b.txnId))) return send(res, 409, { error: E('இந்தப் பரிவர்த்தனை எண் ஏற்கனவே பயன்படுத்தப்பட்டது', 'Duplicate transaction id') });
         bk.proofAi = await verifyProofScreenshot(bk, b.proofImg, b.txnId);
         const aiTxn = String(bk.proofAi.extracted?.txnId || '');
         if (aiTxn && db.bookings.some(x => x.id !== bk.id && (x.txnId === aiTxn || x.proofAi?.extracted?.txnId === aiTxn)))
-          return send(res, 409, { error: 'duplicate transaction id (AI check)' });
+          return send(res, 409, { error: E('இந்தப் பரிவர்த்தனை எண் ஏற்கனவே பயன்படுத்தப்பட்டது', 'Duplicate transaction id (AI check)') });
         bk.proofImg = b.proofImg; bk.txnId = b.txnId || aiTxn; bk.commissionPaid = true; bk.commissionPaidAt = Date.now(); save();
         return send(res, 200, { ok: true, aiVerdict: bk.proofAi.verdict });
       }
@@ -451,38 +453,38 @@ const server = http.createServer(async (req, res) => {
       }
       if (p === '/api/admin/driver-status') {
         const d = db.drivers.find(x => x.id === b.driverId);
-        if (!d) return send(res, 404, { error: 'Driver கிடைக்கல — page refresh பண்ணி மறுபடி try பண்ணுங்க' });
-        if (!['approved', 'blocked', 'pending'].includes(b.status)) return send(res, 400, { error: 'சரியான status இல்லை (approved/blocked)' });
+        if (!d) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை — பக்கத்தைப் புதுப்பித்து மீண்டும் முயலுங்கள்', 'Driver not found — refresh the page and try again') });
+        if (!['approved', 'blocked', 'pending'].includes(b.status)) return send(res, 400, { error: E('சரியான நிலை இல்லை', 'Invalid status (approved/blocked)') });
         d.status = b.status; if (b.status !== 'approved') d.online = false; save(); return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/add-driver') {
         const name = String(b.name || '').trim(), phone = String(b.phone || '').trim(), password = String(b.password || '');
-        if (!name) return send(res, 400, { error: 'Driver பெயர் கொடுங்க' });
-        if (phone.replace(/\D/g, '').length < 10) return send(res, 400, { error: 'சரியான mobile number கொடுங்க (10 digit)' });
-        if (password.length < 4) return send(res, 400, { error: 'Password குறைஞ்சது 4 எழுத்து கொடுங்க' });
+        if (!name) return send(res, 400, { error: E('ஓட்டுநர் பெயரைக் கொடுங்கள்', 'Enter the driver name') });
+        if (phone.replace(/\D/g, '').length < 10) return send(res, 400, { error: E('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்)', 'Enter a valid mobile number (10 digits)') });
+        if (password.length < 4) return send(res, 400, { error: E('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்', 'Password must be at least 4 characters') });
         if (db.drivers.some(x => String(x.phone || '').replace(/\D/g, '').slice(-10) === phone.replace(/\D/g, '').slice(-10)))
-          return send(res, 409, { error: 'இந்த mobile number-ல ஏற்கனவே ஒரு driver இருக்காரு' });
+          return send(res, 409, { error: E('இந்தக் கைபேசி எண்ணில் ஏற்கனவே ஒரு ஓட்டுநர் உள்ளார்', 'A driver already exists with this mobile number') });
         const carType = ['Mini', 'Sedan', 'SUV'].includes(b.carType) ? b.carType : 'Sedan';
         const d = { id: uid(), name, phone, passHash: hashPass(password), photo: b.photo || '', docs: {}, vehicleNo: String(b.vehicleNo || '').trim(), carModel: b.carModel || '', carType, status: 'approved', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
         db.drivers.push(d); save(); return send(res, 200, { ok: true, driver: { id: d.id, name: d.name, phone: d.phone } });
       }
       if (p === '/api/admin/wallet-recharge-decide') {
         const r = (db.recharges || []).find(x => x.id === b.rechargeId);
-        if (!r) return send(res, 404, { error: 'recharge not found' });
-        if (r.status !== 'pending') return send(res, 409, { error: 'already ' + r.status });
+        if (!r) return send(res, 404, { error: E('நிரப்பல் கிடைக்கவில்லை', 'Recharge not found') });
+        if (r.status !== 'pending') return send(res, 409, { error: E('ஏற்கனவே முடிவு செய்யப்பட்டது', 'Already ' + r.status) });
         const drv = db.drivers.find(x => x.id === r.driverId);
-        if (!drv) return send(res, 404, { error: 'driver not found' });
+        if (!drv) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை', 'Driver not found') });
         if (b.decision === 'approved') { r.status = 'approved'; walletTxn(drv, 'recharge', r.amount, 'Wallet recharge approved', { rechargeId: r.id, txnId: r.txnId }); }
         else if (b.decision === 'rejected') r.status = 'rejected';
-        else return send(res, 400, { error: 'decision must be approved or rejected' });
+        else return send(res, 400, { error: E('முடிவு சரியில்லை', 'Decision must be approved or rejected') });
         r.decidedAt = Date.now(); save(); tick();
         return send(res, 200, { ok: true, status: r.status, walletBalance: walletBalance(drv) });
       }
       if (p === '/api/admin/wallet-adjust') {
         const drv = db.drivers.find(x => x.id === b.driverId);
         const amount = Math.round(Number(b.amount) || 0);
-        if (!drv) return send(res, 404, { error: 'driver not found' });
-        if (!amount) return send(res, 400, { error: 'adjust amount required (use - for debit)' });
+        if (!drv) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை', 'Driver not found') });
+        if (!amount) return send(res, 400, { error: E('சரிசெய்யும் தொகை வேண்டும் (குறைக்க - போடுங்கள்)', 'Adjust amount required (use - for debit)') });
         walletTxn(drv, 'manual', amount, String(b.note || 'Admin manual adjust'));
         save(); tick();
         return send(res, 200, { ok: true, walletBalance: walletBalance(drv) });
@@ -490,17 +492,17 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/admin/assign') {
         const bk = db.bookings.find(x => x.id === b.bookingId);
         const drv = db.drivers.find(x => x.id === b.driverId);
-        if (!bk) return send(res, 404, { error: 'booking not found' });
-        if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: 'booking ' + bk.status + ' — assign panna mudiyaadhu' });
-        if (!drv || drv.status !== 'approved') return send(res, 400, { error: 'driver not approved' });
-        if (driverBlocked(drv)) return send(res, 403, { error: 'driver wallet balance zero — recharge needed' });
+        if (!bk) return send(res, 404, { error: E('முன்பதிவு கிடைக்கவில்லை', 'Booking not found') });
+        if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: E('இந்த முன்பதிவில் ஓட்டுநரை அமர்த்த முடியாது', 'Booking ' + bk.status + ' — cannot assign') });
+        if (!drv || drv.status !== 'approved') return send(res, 400, { error: E('ஓட்டுநருக்கு ஒப்புதல் இல்லை', 'Driver not approved') });
+        if (driverBlocked(drv)) return send(res, 403, { error: E('ஓட்டுநர் பணப்பை இருப்பு 0 — நிரப்ப வேண்டும்', 'Driver wallet balance zero — recharge needed') });
         bk.driverId = b.driverId; bk.status = 'accepted'; bk.offerDriverId = null; setEmptyCharge(bk, drv); save();
         return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/restart-dispatch') {
         const bk = db.bookings.find(x => x.id === b.bookingId);
-        if (!bk) return send(res, 404, { error: 'Booking கிடைக்கல — page refresh பண்ணுங்க' });
-        if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: 'இந்த booking ' + bk.status + ' — dispatch restart பண்ண முடியாது' });
+        if (!bk) return send(res, 404, { error: E('முன்பதிவு கிடைக்கவில்லை — பக்கத்தைப் புதுப்பியுங்கள்', 'Booking not found — refresh the page') });
+        if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: E('இந்த முன்பதிவில் மீண்டும் தேட முடியாது', 'Booking ' + bk.status + ' — cannot restart dispatch') });
         bk.offeredTo = []; bk.radiusStage = 0; bk.offerDriverId = null; dispatch(bk); save(); return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/settings') {
@@ -509,15 +511,15 @@ const server = http.createServer(async (req, res) => {
         for (const k of numKeys) if (k in b) {
           const v = Number(b[k]);
           if (b[k] === '' || b[k] == null || !Number.isFinite(v) || v < 0 || (k === 'commissionPct' && v > 100))
-            return send(res, 400, { error: k + ' சரியான number கொடுங்க' + (k === 'commissionPct' ? ' (0-100)' : ' (0 அல்லது அதுக்கு மேல)') });
+            return send(res, 400, { error: E('சரியான எண்ணைக் கொடுங்கள்', k + ': enter a valid number') + (k === 'commissionPct' ? ' (0-100)' : E(' (0 அல்லது அதற்கு மேல்)', ' (0 or more)')) });
           next[k] = v;
         }
         for (const k of ['upiId', 'sosPhone']) if (k in b) next[k] = String(b[k] || '').trim();
         db.settings = next; save(); return send(res, 200, { settings: db.settings });
       }
     }
-    return send(res, 404, { error: 'unknown api' });
-  } catch (e) { console.error(e); return send(res, 500, { error: String(e.message || e) }); }
+    return send(res, 404, { error: E('தெரியாத கோரிக்கை', 'Unknown request') });
+  } catch (e) { console.error(e); return send(res, 500, { error: E('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again') }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
 module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot };

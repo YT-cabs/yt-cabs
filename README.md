@@ -7,7 +7,7 @@ link kidaikkum. Apram venumna sondha domain connect pannikalam.
 
 ## Enna irukku
 
-- **Customer:** Tamil default, Tamil/English toggle, "First 5 km ₹100 only"
+- **Customer:** Tamil default, Tamil/English toggle (strict separation: Tamil mode Tamil UI only, English mode English only; server errors follow the toggle), "First 5 km ₹100 only"
   banner, Round Trip / Drop Taxi select, pickup/drop **place autocomplete**
   (type panna Tamil Nadu-biased Nominatim suggestions dropdown varum — pickup-
   kum drop-kum rendu-kumey; suggestion tap pannina coords fill aagi fare
