@@ -174,7 +174,7 @@ function txnAlreadyUsed(txnId, exceptRechargeId) {
 function eligibleDrivers(b) {
   return db.drivers.filter(d => d.status === 'approved' && d.online && d.lat != null &&
     Date.now() - (d.locAt || 0) < 90000 && !driverBlocked(d) &&
-    !db.bookings.some(x => x.driverId === d.id && ['accepted', 'started'].includes(x.status)))
+    !db.bookings.some(x => x.driverId === d.id && ['accepted', 'reached', 'odo_saved', 'started'].includes(x.status)))
     .map(d => ({ d, dist: (b.pickupLat != null) ? haversine(b.pickupLat, b.pickupLng, d.lat, d.lng) : 0 }))
     .sort((x, y) => x.dist - y.dist);
 }
@@ -279,7 +279,10 @@ const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.
 const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, walletBalance: walletBalance(d), walletHistory: (d.walletHistory || []).slice(-30).reverse() });
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
+  // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
+  if (!b.startPin && ['accepted', 'reached', 'odo_saved'].includes(b.status)) { b.startPin = String(crypto.randomInt(1000, 10000)); save(); }
   const v = { ...b }; v.tripType = normTripType(b.tripType);
+  if (!(role === 'customer' && ['accepted', 'reached', 'odo_saved'].includes(b.status))) delete v.startPin;
   const drv = db.drivers.find(d => d.id === (b.driverId || b.offerDriverId));
   v.driver = drv ? pubDriver(drv) : null;
   if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
@@ -383,7 +386,7 @@ const server = http.createServer(async (req, res) => {
       if (b.tripType && !['round', 'drop'].includes(b.tripType)) return send(res, 400, { error: E('பயண வகை சரியில்லை', 'Trip type must be round or drop') });
       const tripType = normTripType(b.tripType);
       if (tripType === 'drop' && !(Number(b.estKm) > DROP_MIN_KM)) return send(res, 400, { error: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.') });
-      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: b.estKm ? fareFor(b.estKm, db.settings, tripType) : null, when: b.when || '', status: 'waiting', driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
+      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: b.estKm ? fareFor(b.estKm, db.settings, tripType) : null, when: b.when || '', status: 'waiting', startPin: String(crypto.randomInt(1000, 10000)), driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
       db.bookings.push(bk); dispatch(bk); save();
       return send(res, 200, { booking: bookingView(bk, 'customer') });
     }
@@ -401,7 +404,7 @@ const server = http.createServer(async (req, res) => {
       if (!need('customer')) return;
       const bk = db.bookings.find(x => x.customerId === me.id && x.id === b.bookingId && (!b.code || x.code === String(b.code).toUpperCase()));
       if (!bk) return send(res, 404, { error: E('முன்பதிவு கிடைக்கவில்லை', 'Booking not found') });
-      if (!['waiting', 'offered', 'accepted'].includes(bk.status))
+      if (!['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(bk.status))
         return send(res, 400, { error: bk.status === 'cancelled' ? E('முன்பதிவு ஏற்கனவே ரத்து செய்யப்பட்டது', 'Booking already cancelled') : E('பயணம் தொடங்கிவிட்டது — இப்போது ரத்து செய்ய முடியாது', 'Trip already started — cannot cancel now') });
       bk.cancelledDriverId = bk.driverId || bk.offerDriverId || null;
       bk.status = 'cancelled'; bk.cancelledAt = Date.now(); bk.cancelledBy = 'customer';
@@ -437,7 +440,7 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/driver/offline') { d.online = false; save(); return send(res, 200, { online: false }); }
       if (p === '/api/driver/state') {
         const offer = db.bookings.find(x => x.status === 'offered' && x.offerDriverId === d.id);
-        const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'started'].includes(x.status));
+        const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'reached', 'odo_saved', 'started'].includes(x.status));
         const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-10).reverse();
         const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-10).reverse();
         return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d) },
@@ -476,7 +479,29 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/driver/reject') { if (bk && bk.offerDriverId === d.id) { bk.offerDriverId = null; dispatch(bk); } return send(res, 200, { ok: true }); }
       if (bk && bk.status === 'cancelled' && (bk.driverId === d.id || bk.cancelledDriverId === d.id)) return send(res, 400, { error: E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') });
       if (!bk || bk.driverId !== d.id) return send(res, 404, { error: E('இந்த முன்பதிவு உங்களுடையது அல்ல', 'Booking not yours') });
-      if (p === '/api/driver/start') { if (bk.status !== 'accepted') return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('பயணம் ஏற்கப்படவில்லை', 'Trip not accepted') }); if (!(+b.odo > 0)) return send(res, 400, { error: E('தொடக்கத் தூரமானி km-ஐச் சரியாகப் போடுங்கள்', 'Enter the starting odometer km correctly') }); bk.status = 'started'; bk.startOdo = +b.odo; bk.startedAt = Date.now(); bk.startPhoto = b.photo || ''; save(); return send(res, 200, { ok: true }); }
+      // Step 1: driver reached customer location (customer sees 'Driver reached').
+      if (p === '/api/driver/reached') {
+        if (bk.status !== 'accepted') return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('பயணம் ஏற்கப்படவில்லை', 'Trip not accepted') });
+        bk.status = 'reached'; bk.reachedAt = Date.now(); save();
+        return send(res, 200, { ok: true, status: bk.status });
+      }
+      // Step 2: save starting odometer only — trip is NOT started yet, no End Trip shown.
+      if (p === '/api/driver/start-odo') {
+        if (!['reached', 'odo_saved'].includes(bk.status)) return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('முதலில் வாடிக்கையாளர் இடத்தை அடைந்ததும் "வந்துவிட்டேன்" அழுத்துங்கள்', 'Tap Reached at the customer location first') });
+        if (!(+b.odo > 0)) return send(res, 400, { error: E('தொடக்கத் தூரமானி km-ஐச் சரியாகப் போடுங்கள்', 'Enter the starting odometer km correctly') });
+        bk.status = 'odo_saved'; bk.startOdo = +b.odo; bk.startPhoto = b.photo || bk.startPhoto || ''; bk.odoSavedAt = Date.now(); bk.startedAt = null; save();
+        return send(res, 200, { ok: true, status: bk.status, startOdo: bk.startOdo });
+      }
+      // Step 3: explicit Start Trip — only after Reached + odometer saved.
+      if (p === '/api/driver/start') {
+        if (bk.status !== 'odo_saved') return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : bk.status === 'started' ? E('பயணம் ஏற்கனவே தொடங்கிவிட்டது', 'Trip already started') : E('பயணம் ஏற்கப்படவில்லை', 'Trip not accepted') });
+        const odo = +b.odo > 0 ? +b.odo : bk.startOdo;
+        if (!(odo > 0)) return send(res, 400, { error: E('முதலில் தொடக்கத் தூரமானி km-ஐச் சேமியுங்கள்', 'Save the starting odometer km first') });
+        if (!bk.startPin) bk.startPin = String(crypto.randomInt(1000, 10000));
+        if (String(b.pin || '').trim() !== bk.startPin) { bk.pinAttempts = (bk.pinAttempts || 0) + 1; save(); return send(res, 400, { error: E('தொடக்கக் குறியீடு தவறு — வாடிக்கையாளரிடம் சரியான 4 இலக்கக் குறியீட்டைக் கேளுங்கள்', 'Wrong start code — ask the customer for the correct 4-digit code') }); }
+        bk.status = 'started'; bk.startOdo = odo; bk.startedAt = Date.now(); if (b.photo) bk.startPhoto = b.photo; save();
+        return send(res, 200, { ok: true, status: bk.status });
+      }
       if (p === '/api/driver/end') {
         if (bk.status !== 'started') return send(res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('பயணம் தொடங்கவில்லை', 'Trip not started') });
         const km = (+b.odo) - (bk.startOdo || 0);
