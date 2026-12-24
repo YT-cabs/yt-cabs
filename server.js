@@ -259,10 +259,10 @@ const server = http.createServer(async (req, res) => {
     const need = role => { if (!me || (role && me.role !== role)) { send(res, 401, { error: 'login required' }); return false; } return true; };
     tick();
 
-    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropRate: db.settings.dropRate, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone });
+    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone });
     if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
-      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: 'Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.', waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, dropRate: db.settings.dropRate, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` });
-      return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, dropRate: db.settings.dropRate, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` }); }
+      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: 'Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.', waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` });
+      return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` }); }
 
     // auth
     if (p === '/api/register-customer') {
@@ -315,6 +315,18 @@ const server = http.createServer(async (req, res) => {
       if (!need('customer')) return;
       return send(res, 200, { bookings: db.bookings.filter(x => x.customerId === me.id).slice(-20).reverse().map(x => bookingView(x, 'customer')) });
     }
+    if (p === '/api/cancel-booking') { // customer cancels own booking before trip start
+      if (!need('customer')) return;
+      const bk = db.bookings.find(x => x.customerId === me.id && x.id === b.bookingId && (!b.code || x.code === String(b.code).toUpperCase()));
+      if (!bk) return send(res, 404, { error: 'booking not found' });
+      if (!['waiting', 'offered', 'accepted'].includes(bk.status))
+        return send(res, 400, { error: bk.status === 'cancelled' ? 'Booking already cancelled / ஏற்கனவே cancel ஆயிடுச்சு' : 'Trip start ஆயிடுச்சு — இப்ப cancel பண்ண முடியாது' });
+      bk.cancelledDriverId = bk.driverId || bk.offerDriverId || null;
+      bk.status = 'cancelled'; bk.cancelledAt = Date.now(); bk.cancelledBy = 'customer';
+      bk.offerDriverId = null; bk.offerExpires = null; // dispatch stops (tick/dispatch only waiting/offered)
+      save();
+      return send(res, 200, { ok: true, booking: bookingView(bk, 'customer') });
+    }
     if (p === '/api/rate') {
       if (!need('customer')) return;
       const bk = db.bookings.find(x => x.customerId === me.id && x.id === b.bookingId && x.code === String(b.code || '').toUpperCase());
@@ -345,10 +357,11 @@ const server = http.createServer(async (req, res) => {
         const offer = db.bookings.find(x => x.status === 'offered' && x.offerDriverId === d.id);
         const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'started'].includes(x.status));
         const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-10).reverse();
+        const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-10).reverse();
         return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d) },
           wallet: { balance: walletBalance(d), history: (d.walletHistory || []).slice(-30).reverse(),
             recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-20).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
-          offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
+          offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), cancelled: cancelled.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
       }
       if (p === '/api/driver/wallet-recharge') {
         const amount = Math.round(Number(b.amount) || 0);
@@ -379,9 +392,11 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, { booking: bookingView(bk, 'driver') });
       }
       if (p === '/api/driver/reject') { if (bk && bk.offerDriverId === d.id) { bk.offerDriverId = null; dispatch(bk); } return send(res, 200, { ok: true }); }
+      if (bk && bk.status === 'cancelled' && (bk.driverId === d.id || bk.cancelledDriverId === d.id)) return send(res, 400, { error: 'booking cancelled by customer' });
       if (!bk || bk.driverId !== d.id) return send(res, 404, { error: 'booking not yours' });
-      if (p === '/api/driver/start') { bk.status = 'started'; bk.startOdo = +b.odo; bk.startPhoto = b.photo || ''; save(); return send(res, 200, { ok: true }); }
+      if (p === '/api/driver/start') { if (bk.status !== 'accepted') return send(res, 400, { error: bk.status === 'cancelled' ? 'booking cancelled by customer' : 'trip not accepted' }); bk.status = 'started'; bk.startOdo = +b.odo; bk.startPhoto = b.photo || ''; save(); return send(res, 200, { ok: true }); }
       if (p === '/api/driver/end') {
+        if (bk.status !== 'started') return send(res, 400, { error: bk.status === 'cancelled' ? 'booking cancelled by customer' : 'trip not started' });
         const km = (+b.odo) - (bk.startOdo || 0);
         if (!(km > 0)) return send(res, 400, { error: 'ending km must be more than starting km' });
         bk.endOdo = +b.odo; bk.endPhoto = b.photo || '';
@@ -452,6 +467,7 @@ const server = http.createServer(async (req, res) => {
         const bk = db.bookings.find(x => x.id === b.bookingId);
         const drv = db.drivers.find(x => x.id === b.driverId);
         if (!bk) return send(res, 404, { error: 'booking not found' });
+        if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: 'booking ' + bk.status + ' — assign panna mudiyaadhu' });
         if (!drv || drv.status !== 'approved') return send(res, 400, { error: 'driver not approved' });
         if (driverBlocked(drv)) return send(res, 403, { error: 'driver wallet balance zero — recharge needed' });
         bk.driverId = b.driverId; bk.status = 'accepted'; bk.offerDriverId = null; setEmptyCharge(bk, drv); save();

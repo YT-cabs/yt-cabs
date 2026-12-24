@@ -8,13 +8,20 @@ link kidaikkum. Apram venumna sondha domain connect pannikalam.
 ## Enna irukku
 
 - **Customer:** Tamil default, Tamil/English toggle, "First 5 km ₹100 only"
-  banner, Round Trip / Drop Taxi select, pickup/drop, distance-la fare estimate, ⓘ fare details (rate card
+  banner, Round Trip / Drop Taxi select, pickup/drop **place autocomplete**
+  (type panna Tamil Nadu-biased Nominatim suggestions dropdown varum — pickup-
+  kum drop-kum rendu-kumey; suggestion tap pannina coords fill aagi fare
+  update aagum), distance-la fare estimate, ⓘ fare details (rate card
   customer-ku theriyaadhu), login/register first (phone+password, no guest booking).
   **Bottom tabs Book / Driver / Admin mattum dhaan — thani Track tab illa.**
   Login pannina Book page-laye active booking-oda live cab map, driver
   photo/car number/rating, ETA, status, SOS theriyum; My trips-la "Cab பார்"
   click panninaalum adhe Book page live view dhaan open aagum. Trip mudinja
-  1–5 star rating + bill PNG download-um angaye irukkum.
+  1–5 star rating + bill PNG download-um angaye irukkum. **Trip start-ku
+  munnadi (waiting/offered/accepted) customer active panel-layum My trips-layum
+  "❌ Booking cancel பண்ணு" button-la Tamil confirm-oda cancel pannalam;**
+  cancel aana dispatch ninnudum, driver/Admin-ku cancelled-nu theriyum.
+  Trip start aana apram cancel panna mudiyaadhu.
 - **Driver:** self-registration (photo, licence/RC/permit/insurance/pollution +
   expiry, vehicle number, Mini/Sedan/SUV), login, live GPS irundha dhaan ONLINE,
   order alert sound + vibration (app open-la), accept/reject, odometer start/end
@@ -38,6 +45,8 @@ link kidaikkum. Apram venumna sondha domain connect pannikalam.
 - **Trip types (customer login-ku apram select pannanum):**
   **🔁 Round Trip (போய் வருவது)** = pazhaiya rate card dhaan. **➡️ Drop Taxi
   (ஒரு வழி)** = **₹14/km ella km-kum** (Admin Settings-la `dropRate` maathalam;
+  **customer UI-la per-km rate theriyaadhu — button-la "Drop Taxi (ஒரு வழி)"
+  mattum, ⓘ-layum rate illa, total fare mattum theriyum**;
   first-5km ₹100 drop-ku illa). **Drop Taxi 50 km-ku mela pora trip-ku
   mattum** — 50 km-kulla Drop select panna mudiyaadhu, "Round Trip
   தேர்ந்தெடுங்க" message varum (server-um block pannum). Booking/driver/Admin/bill ella edathulayum
