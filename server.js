@@ -33,6 +33,7 @@ function load() {
   db.settings = { ...DEFAULT_SETTINGS, ...db.settings };
   db.customers = db.customers || []; db.drivers = db.drivers || []; db.bookings = db.bookings || [];
   db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || []; db.devices = db.devices || [];
+  db.security = db.security || { events: [], blocks: [], fails: {} }; db.security.events = db.security.events || []; db.security.blocks = db.security.blocks || []; db.security.fails = db.security.fails || {};
   for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; if (typeof ensureOnlineFields === 'function') ensureOnlineFields(d); }
 }
 function save() {
@@ -669,9 +670,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 // New native release = bump versionCode/name here + upload the new APK file
 // (yt-cabs-driver.apk / yt-cabs-customer.apk) to the GitHub repo root.
 const APP_VERSION = {
-  driverVersionCode: 4, driverVersionName: '1.3',
+  driverVersionCode: 5, driverVersionName: '1.4',
   driverApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-driver.apk',
-  customerVersionCode: 3, customerVersionName: '1.2',
+  customerVersionCode: 4, customerVersionName: '1.3',
   customerApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-customer.apk',
 };
 
@@ -707,7 +708,27 @@ function recordDevicePing(b) {
   // anonymous app-open ping never erases who the device belongs to.
   const userName = clean(b.userName, 80), userPhone = clean(b.userPhone, 20).replace(/[^\d+]/g, '');
   const userRole = ['driver', 'customer', 'admin'].includes(b.userRole) ? b.userRole : '';
+  // AI Security Guard signals from the APK
+  d.phonesSeen = d.phonesSeen || [];
+  if (b.signatureOk === false) {
+    secLog('tamper_signature', 'high', key, `Tampered APK signature (${flavor}, ${clean(b.model, 60) || 'unknown model'})`, { flavor });
+    secBlock('device', key, 0, 'Tampered APK signature');
+    d.securityBlocked = true;
+  }
+  if (b.rooted === true || b.debuggable === true) {
+    d.rooted = true;
+    secLog('rooted_debug', 'medium', key, `Rooted/debugged device (${flavor}, ${clean(b.model, 60) || 'unknown model'})`, { flavor });
+  }
   if (userName || userPhone) {
+    if (userPhone && !d.phonesSeen.includes(userPhone)) {
+      d.phonesSeen.push(userPhone); d.phonesSeen = d.phonesSeen.slice(-10);
+      if (d.phonesSeen.length > 2)
+        secLog('duplicate_device', 'medium', key, `One device used by ${d.phonesSeen.length} different numbers`, { flavor });
+      const samePhoneDevices = db.devices.filter(x => x.key !== key && (x.phonesSeen || []).includes(userPhone)
+        && now - x.lastSeen < 24 * 3600e3).length + 1;
+      if (samePhoneDevices > 4)
+        secLog('duplicate_device', 'medium', userPhone, `Number active on ${samePhoneDevices} devices in 24h`, { flavor });
+    }
     if (d.userName !== userName || d.userPhone !== userPhone || d.userRole !== userRole) d.linkedAt = now;
     if (userName) d.userName = userName;
     if (userPhone) d.userPhone = userPhone;
@@ -750,6 +771,62 @@ function deviceStats() {
   };
 }
 
+// ---- AI Security Guard (automated anomaly checks, Admin -> AI Security) ----
+// Scores suspicious signals and auto-blocks severe/repeated abuse:
+// tampered APK signature, rooted/debugged device, fake-GPS teleport,
+// duplicate-device abuse, brute-force login. Every event is logged for
+// Admin with date/time; Admin can unblock. Rule-based scoring (fast,
+// no per-event AI call), thresholds tuned to avoid blocking real users.
+function secState() { if (!db.security) db.security = { events: [], blocks: [], fails: {} }; return db.security; }
+function secLog(type, severity, key, detail, meta = {}) {
+  const st = secState(), now = Date.now();
+  const recent = st.events.find(e => e.type === type && e.key === key && now - e.at < 10 * 60e3);
+  if (recent) { recent.count = (recent.count || 1) + 1; recent.at = now; recent.detail = detail; }
+  else st.events.push({ id: uid(), type, severity, key: String(key || '').slice(0, 80), detail: String(detail || '').slice(0, 300), at: now, count: 1, ...meta });
+  st.events = st.events.slice(-500);
+}
+function secBlock(kind, key, minutes, reason) {
+  const st = secState(), until = minutes ? Date.now() + minutes * 60e3 : 0; // 0 = until Admin unblocks
+  const ex = st.blocks.find(x => x.kind === kind && x.key === key);
+  if (ex) { ex.until = until; ex.reason = reason; ex.at = Date.now(); }
+  else st.blocks.push({ id: uid(), kind, key: String(key).slice(0, 80), until, reason, at: Date.now() });
+  secLog('auto_block', 'high', kind + ':' + key, reason + (minutes ? ` (${minutes} min)` : ' (Admin unblock வரை)'));
+}
+function secBlocked(kind, key) {
+  const st = secState(), now = Date.now();
+  st.blocks = st.blocks.filter(x => !x.until || x.until > now);
+  return st.blocks.find(x => x.kind === kind && x.key === key) || null;
+}
+const clientIp = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'x').split(',')[0].trim();
+// Brute-force login: 10 failures / 10 min for a phone (or Admin) + IP -> 30 min lock
+function loginGuardCheck(req, who) {
+  return secBlocked('login', who) || secBlocked('login', 'ip:' + clientIp(req));
+}
+function loginFailed(req, who, label) {
+  const st = secState(), now = Date.now();
+  for (const k of [who, 'ip:' + clientIp(req)]) {
+    st.fails[k] = (st.fails[k] || []).filter(x => now - x < 10 * 60e3);
+    st.fails[k].push(now);
+    if (st.fails[k].length === 5) secLog('brute_login', 'medium', k, `${label}: 5 failed logins in 10 min`);
+    if (st.fails[k].length >= 10) { secBlock('login', k, 30, `${label}: brute-force login (10+ failures)`); st.fails[k] = []; }
+  }
+  save();
+}
+function loginSucceeded(who) { const st = secState(); if (st.fails[who]) { delete st.fails[who]; save(); } }
+function securityStats() {
+  const st = secState(), now = Date.now(), today = istDateKey();
+  const ev = [...st.events].reverse();
+  return {
+    todayEvents: st.events.filter(e => istDateKey(new Date(e.at)) === today).length,
+    highToday: st.events.filter(e => e.severity === 'high' && istDateKey(new Date(e.at)) === today).length,
+    activeBlocks: st.blocks.filter(x => !x.until || x.until > now).length,
+    byType: Object.entries(st.events.reduce((m, e) => (m[e.type] = (m[e.type] || 0) + (e.count || 1), m), {}))
+      .map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count),
+    events: ev.slice(0, 100),
+    blocks: st.blocks.filter(x => !x.until || x.until > now).slice().reverse(),
+  };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -773,7 +850,7 @@ const server = http.createServer(async (req, res) => {
 
     if (p === '/api/health') return send(res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/app-version') return send(res, 200, APP_VERSION); // public: APK in-app update check
-    if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); return send(res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
+    if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); if (secBlocked('device', d.key)) return send(res, 403, { ok: false, blocked: true }); return send(res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
     if (p === '/api/public-settings') { const o = todaysOffer(); return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
     if (p === '/api/support-chat') {
@@ -807,14 +884,19 @@ const server = http.createServer(async (req, res) => {
       return loginReply(req, res, 'customer', c.id, c);
     }
     if (p === '/api/login-customer' || p === '/api/login-driver') {
+      const who = (p.endsWith('customer') ? 'customer:' : 'driver:') + String(b.phone || '');
+      if (loginGuardCheck(req, who)) return send(res, 429, { error: E('பல தவறான முயற்சிகள் — 30 நிமிடம் கழித்து முயலுங்கள்', 'Too many failed attempts — try again in 30 minutes') });
       const list = p.endsWith('customer') ? db.customers : db.drivers;
       const u = list.find(x => x.phone === b.phone);
-      if (!u || !checkPass(b.password, u.passHash)) return send(res, 401, { error: E('கைபேசி எண் அல்லது கடவுச்சொல் தவறு', 'Wrong phone/password') });
+      if (!u || !checkPass(b.password, u.passHash)) { loginFailed(req, who, p.endsWith('customer') ? 'Customer login' : 'Driver login'); return send(res, 401, { error: E('கைபேசி எண் அல்லது கடவுச்சொல் தவறு', 'Wrong phone/password') }); }
+      loginSucceeded(who);
       if (p.endsWith('driver') && u.status !== 'approved') return send(res, 403, { error: u.status === 'pending' ? E('ஒப்புதலுக்காகக் காத்திருக்கிறது', 'Pending approval') : E('தடுக்கப்பட்டுள்ளது', 'Blocked') });
       return loginReply(req, res, p.endsWith('customer') ? 'customer' : 'driver', u.id, u);
     }
     if (p === '/api/login-admin') {
-      if (b.password !== ADMIN_PASSWORD) return send(res, 401, { error: E('நிர்வாகிக் கடவுச்சொல் தவறு', 'Wrong admin password') });
+      if (loginGuardCheck(req, 'admin')) return send(res, 429, { error: E('பல தவறான முயற்சிகள் — 30 நிமிடம் கழித்து முயலுங்கள்', 'Too many failed attempts — try again in 30 minutes') });
+      if (b.password !== ADMIN_PASSWORD) { loginFailed(req, 'admin', 'Admin login'); return send(res, 401, { error: E('நிர்வாகிக் கடவுச்சொல் தவறு', 'Wrong admin password') }); }
+      loginSucceeded('admin');
       return loginReply(req, res, 'admin', 'admin');
     }
     if (p === '/api/me') { // auto-login check on page load + sliding renewal
@@ -902,7 +984,30 @@ const server = http.createServer(async (req, res) => {
       const d = db.drivers.find(x => x.id === me.id);
       if (!d) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை', 'Driver not found') });
       if (p === '/api/driver/location') { // ONLINE only with live GPS
-        d.lat = b.lat; d.lng = b.lng; d.locAt = Date.now(); setDriverOnline(d, true); save(); tick();
+        const lat = Number(b.lat), lng = Number(b.lng);
+        if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180)
+          return send(res, 400, { error: E('சரியான இருப்பிடம் வேண்டும்', 'Valid GPS location required') });
+        if (secBlocked('driver', d.id)) { setDriverOnline(d, false); save(); return send(res, 403, { online: false, blocked: true, error: E('பாதுகாப்புக் காரணத்தால் தடுக்கப்பட்டுள்ளது — நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்', 'Blocked by AI Security — contact Admin') }); }
+        // Fake-GPS teleport check: impossible speed from previous fix
+        const nowMs = Date.now();
+        if (d.online && d.lat != null && d.locAt && nowMs > d.locAt) { // offline travel then online elsewhere is legit
+          const distKm = haversine(d.lat, d.lng, lat, lng);
+          const speedKmh = distKm / ((nowMs - d.locAt) / 3600e3);
+          if (distKm > 2 && speedKmh > 200) {
+            d.gpsStrikes = (d.gpsStrikes || []).filter(x => nowMs - x < 3600e3);
+            d.gpsStrikes.push(nowMs);
+            secLog('fake_gps', d.gpsStrikes.length >= 3 ? 'high' : 'medium', d.id,
+              `Fake GPS suspected: ${d.name} (${d.phone}) moved ${distKm.toFixed(1)} km at ${Math.round(speedKmh)} km/h (strike ${d.gpsStrikes.length}/3)`);
+            if (d.gpsStrikes.length >= 3) {
+              secBlock('driver', d.id, 0, `Fake GPS: ${d.name} (${d.phone})`);
+              setDriverOnline(d, false); save();
+              return send(res, 403, { online: false, blocked: true, error: E('போலி GPS கண்டறியப்பட்டது — நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்', 'Fake GPS detected — contact Admin') });
+            }
+            save(); // keep old location; ignore the teleported fix
+            return send(res, 200, { online: !!d.online, blocked: driverBlocked(d), gpsWarning: true });
+          }
+        }
+        d.lat = lat; d.lng = lng; d.locAt = nowMs; setDriverOnline(d, true); save(); tick();
         return send(res, 200, { online: true, blocked: driverBlocked(d) });
       }
       if (p === '/api/driver/offline') { setDriverOnline(d, false); save(); return send(res, 200, { online: false }); }
@@ -1016,9 +1121,20 @@ const server = http.createServer(async (req, res) => {
           today: { trips: doneToday.length, revenue: doneToday.reduce((s, x) => s + (x.bill?.total || 0), 0), commission: doneToday.reduce((s, x) => s + (x.bill?.commission || 0), 0) },
           commissionDue: db.bookings.filter(x => x.status === 'completed' && x.bill?.commission > 0 && !x.commissionPaid).map(x => bookingView(x, 'admin')),
           devices: deviceStats(),
+          security: securityStats(),
           recharges: (db.recharges || []).slice(-50).reverse().map(rechargeView),
           sos: db.bookings.flatMap(x => (x.sos || []).map(s => ({ ...s, bookingId: x.id, phone: x.phone, pickup: x.pickup }))).slice(-20).reverse()
         });
+      }
+      if (p === '/api/admin/security-unblock') {
+        const st = secState();
+        const before = st.blocks.length;
+        st.blocks = st.blocks.filter(x => x.id !== b.blockId);
+        // clearing a device block also clears its tamper flag; driver GPS strikes reset
+        for (const dv of db.devices) if (!secBlocked('device', dv.key)) dv.securityBlocked = false;
+        for (const dr of db.drivers) if (!secBlocked('driver', dr.id)) dr.gpsStrikes = [];
+        secLog('admin_unblock', 'low', String(b.blockId || ''), 'Admin unblocked');
+        save(); return send(res, 200, { ok: true, removed: before - st.blocks.length });
       }
       if (p === '/api/admin/driver-status') {
         const d = db.drivers.find(x => x.id === b.driverId);
