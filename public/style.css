@@ -506,3 +506,6 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .admin-locate-ico{flex:none;font-size:19px}
 
 .online-dur{display:block;font-size:12.5px;margin-top:2px}
+.online-pill{flex:none;flex-direction:column;align-items:flex-end;gap:1px;border-radius:14px;line-height:1.3;text-align:right}
+.online-pill .online-timer{font-variant-numeric:tabular-nums;font-size:13px}
+.online-pill-today{font-size:11px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums}

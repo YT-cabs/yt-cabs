@@ -38,17 +38,23 @@ const discountLine = b => { // daily-offer discount breakup (bill first, else bo
 };
 const fmtDate = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleString(lang === 'ta' ? 'ta-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); };
 const fmtTime = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleTimeString(lang === 'ta' ? 'ta-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }); };
-// Driver online duration — Admin only (server sends these fields only to Admin).
+// Driver online duration — Admin + driver's own home/profile (server sends own stats only to that driver).
 const fmtDur = ms => { const sec = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
   if (sec < 60) return sec + 's';
   const m = Math.floor(sec / 60), h = Math.floor(m / 60);
   return h ? h + 'h ' + (m % 60) + 'm' : m + 'm'; };
+const fmtClock = ms => { const sec = Math.max(0, Math.floor((Number(ms) || 0) / 1000)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), ss = sec % 60;
+  return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(ss).padStart(2, '0'); };
+const driverOnlinePill = me => { // driver home pill: live timer + today total (own stats)
+  if (!me.online) return `<span class="pill off online-pill"><span>⚪ ${L('நிறுத்தம்', 'OFFLINE')}</span>${me.todayOnlineMs != null ? `<span class="online-pill-today">⏱ ${L('இன்று','Today')} ${fmtDur(me.todayOnlineMs)}</span>` : ''}</span>`;
+  return `<span class="pill on online-pill"><span>🟢 ${L('இயங்குகிறது', 'ONLINE')}${me.onlineSince ? ` · <b class="online-timer" data-online-since="${me.onlineSince}" data-timer="1">${fmtClock(Date.now() - me.onlineSince)}</b>` : ''}</span>${me.todayOnlineMs != null ? `<span class="online-pill-today">⏱ ${L('இன்று மொத்தம்','Today total')} <b data-online-today="${me.todayOnlineMs}" data-online-at="${Date.now()}">${fmtDur(me.todayOnlineMs)}</b></span>` : ''}</span>`;
+};
 const onlineDurLine = d => { // compact line under driver name (Admin Map / Drivers list)
   if (!d || (d.todayOnlineMs == null && !d.onlineSince && !d.lastOnlineAt)) return '';
   if (d.online && d.onlineSince) return `<span class="muted online-dur">⏱ ${L('இப்போது ஆன்லைன்','Online now')}: <b data-online-since="${d.onlineSince}">${fmtDur(Date.now() - d.onlineSince)}</b> · ${L('இன்று மொத்தம்','Today')}: <b>${fmtDur(d.todayOnlineMs)}</b></span>`;
   return `<span class="muted online-dur">⏱ ${d.lastOnlineAt ? L('கடைசியாக ஆன்லைன்','Last online') + ': <b>' + fmtDate(d.lastOnlineAt) + '</b> IST · ' : ''}${L('இன்று மொத்தம்','Today')}: <b>${fmtDur(d.todayOnlineMs)}</b></span>`;
 };
-const onlineDurFull = d => { // Admin driver profile: current + today + total + sessions + last online
+const onlineDurFull = d => { // Admin + own driver profile: current + today + total + sessions + last online
   if (!d || (d.todayOnlineMs == null && !d.onlineSince && !d.lastOnlineAt)) return '';
   return `<div class="kv"><span>⏱ ${L('ஆன்லைன் நேரம்','Online duration')}</span><b>${d.online && d.onlineSince ? L('இப்போது','Now') + ' <span data-online-since="' + d.onlineSince + '">' + fmtDur(Date.now() - d.onlineSince) + '</span> · ' : ''}${L('இன்று','Today')} ${fmtDur(d.todayOnlineMs)} · ${L('மொத்தம்','Total')} ${fmtDur(d.totalOnlineMs)}</b></div>
   <div class="kv"><span>${L('ஆன்லைன் அமர்வுகள்','Online sessions')}</span><b>${L('இன்று','Today')} ${d.sessionsToday ?? 0} · ${L('மொத்தம்','Total')} ${d.sessionsTotal ?? 0}</b></div>
@@ -683,7 +689,7 @@ function drawDriver() {
   box.innerHTML = `<div class="grab"></div>
   <div class="top-row"><button class="burger" id="drvBurger" aria-label="Menu">☰</button>
     <div class="grow"><b style="font-size:16.5px">${esc(s.me.name)}</b><div class="muted" style="font-size:13px">${esc(s.me.vehicleNo || '')}${s.me.carModel ? ' · ' + esc(s.me.carModel) : ''}</div></div>
-    <span class="pill ${s.me.online ? 'on' : 'off'}">${s.me.online ? '🟢 ' + L('இயங்குகிறது', 'ONLINE') : '⚪ ' + L('நிறுத்தம்', 'OFFLINE')}</span></div>
+    ${driverOnlinePill(s.me)}</div>
   ${active ? '' : `<div class="online-hero${s.me.online ? ' is-online' : ''}">
     <div class="state-ico">${s.me.online ? '🚕' : '💤'}</div>
     <h2>${s.me.online ? L('பயணத்திற்குத் தயார்', 'Ready for trips') : L('நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', "You're offline")}</h2>
@@ -730,6 +736,7 @@ function drawDriver() {
     <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
       <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
       <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+s.me.rating:''}</b></div>
+      ${onlineDurFull(s.me)}
       <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
       <div class="row" style="align-items:center">${s.me.photo ? `<img class="avatar" style="width:56px;height:56px" src="${s.me.photo}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
       ${photoField('pphoto')}
@@ -1412,8 +1419,9 @@ function applyLang() {
   document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
 }
 async function loadSettings() { try { settings = await api('/api/public-settings'); } catch {} applyLang(); drawSupport(); loadDailyAd(); }
-setInterval(() => { // Admin online duration ticks live every second
-  document.querySelectorAll('[data-online-since]').forEach(el => { el.textContent = fmtDur(Date.now() - Number(el.dataset.onlineSince)); });
+setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
+  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
+  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
 }, 1000);
 // 5-second auto-refresh (Book-page live cab / driver / admin), preserving
 // booking form input by only redrawing the live-cab data box.
