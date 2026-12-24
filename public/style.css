@@ -328,6 +328,7 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
 .daily-ad p{margin:2px 0 0;font-size:13.5px;color:#4a3d08}
 .wa-btn{flex:none;background:#128c4a;color:#fff;font-weight:850;font-size:13px;border-radius:999px;
   padding:11px 14px;box-shadow:var(--shadow-sm);text-align:center}
+.wa-thanks{display:inline-block;margin:6px 0}
 @media(max-width:520px){.daily-ad{flex-wrap:wrap}.wa-btn{width:100%}}
 
 /* ---------- customer support chat ---------- */
@@ -509,3 +510,14 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .online-pill{flex:none;flex-direction:column;align-items:flex-end;gap:1px;border-radius:14px;line-height:1.3;text-align:right}
 .online-pill .online-timer{font-variant-numeric:tabular-nums;font-size:13px}
 .online-pill-today{font-size:11px;font-weight:700;opacity:.85;font-variant-numeric:tabular-nums}
+
+/* trip-end thank-you popup */
+.thanks-popup{text-align:center}
+.thanks-ico{font-size:52px;line-height:1.1}
+.thanks-popup h3{margin:6px 0 4px;font-size:24px}
+.thanks-sub{font-size:16px;font-weight:750;margin:0 0 10px}
+.thanks-popup .kv{text-align:left}
+.thanks-bill{margin:14px auto 4px}
+.thanks-rate{font-weight:800;margin:14px 0 0}
+.thanks-popup .stars{justify-content:center;margin:2px 0}
+.thanks-popup .stars button{font-size:44px}

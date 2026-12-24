@@ -367,6 +367,65 @@ function showModal(html) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="card">${html}<button class="big" onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
   document.body.appendChild(m);
+  return m;
+}
+
+
+// Trip-end thank-you popup (customer side only): shown ONCE per trip when
+// the trip completes (live poll transition, or next app open within 24h).
+// Seen booking ids are kept in localStorage so it never repeats.
+let thanksPopupFor = null;
+let thanksPopupTimer = null;
+function maybeShowTripThanks(b, force = false) {
+  if (!b || b.status !== 'completed' || !b.bill || view !== 'book') return false;
+  if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
+  let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
+  if (!Array.isArray(seen)) seen = [];
+  if (seen.includes(b.id)) return false;
+  if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
+  seen.push(b.id); store.set('yt_thanks_seen', JSON.stringify(seen.slice(-50)));
+  thanksPopupFor = b.id;
+  const bill = b.bill;
+  const modal = showModal(`<div class="thanks-popup">
+    <div class="thanks-ico">🙏</div>
+    <h3>Thank you for choosing YT Cabs!</h3>
+    <p class="thanks-sub">உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.</p>
+    <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
+    <p class="bill-total">₹${bill.total}</p>
+    <div class="kv"><span>${bill.km} km · ${L('கட்டணம்', 'Fare')}</span><b>₹${bill.distanceFare}</b></div>
+    ${bill.waitingCharge ? `<div class="kv"><span>${L('காத்திருப்பு', 'Waiting')}</span><b>₹${bill.waitingCharge}</b></div>` : ''}
+    ${bill.emptyCharge ? `<div class="kv"><span>${L('கூடுதல் தூரம்', 'Empty')}</span><b>₹${bill.emptyCharge}</b></div>` : ''}
+    ${bill.toll ? `<div class="kv"><span>${L('சுங்கம்', 'Toll')}</span><b>₹${bill.toll}</b></div>` : ''}
+    ${bill.parking ? `<div class="kv"><span>${L('நிறுத்தம்', 'Parking')}</span><b>₹${bill.parking}</b></div>` : ''}
+    ${bill.discount > 0 ? `<div class="kv"><span>🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${bill.offerPct}%</span><b>−₹${bill.discount}</b></div>` : ''}
+    <button class="ghost thanks-bill" id="thanksBill">🧾 ${t('bill')}</button>
+    <p class="thanks-rate">${L('ஓட்டுநருக்கு மதிப்பீடு கொடுங்கள்', 'Rate your driver')}</p>
+    <div class="stars" id="thanksStars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>
+    <p class="muted" id="thanksMsg">${b.rating ? L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!') : ''}</p>
+    <p class="muted" id="thanksAutoClose">${L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds')}</p>
+  </div>`);
+  // Auto-close after 5s only if untouched. Any interaction — rating stars,
+  // bill button, or a tap anywhere on the popup — cancels the timer and
+  // keeps it open until the customer taps OK.
+  const keepThanksPopupOpen = () => {
+    if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
+    const hint = $('#thanksAutoClose'); if (hint) hint.remove();
+  };
+  if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
+  thanksPopupTimer = setTimeout(() => { thanksPopupTimer = null; modal.remove(); }, 5000);
+  modal.addEventListener('pointerdown', keepThanksPopupOpen);
+  const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b); };
+  document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
+    keepThanksPopupOpen();
+    try {
+      await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +st.dataset.n } }, 'customer');
+      b.rating = +st.dataset.n;
+      if (trackBooking && trackBooking.id === b.id) { trackBooking.rating = b.rating; drawTrack(); }
+      document.querySelectorAll('#thanksStars button').forEach(x => x.classList.toggle('on', +x.dataset.n <= b.rating));
+      const m = $('#thanksMsg'); if (m) m.textContent = L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!');
+    } catch (e) { const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
+  });
+  return true;
 }
 
 // ---------- customer booking ----------
@@ -489,6 +548,8 @@ async function loadMyTrips() {
     const selected = r.bookings.find(b => ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(b.status))
       || r.bookings.find(b => b.phone === saved.phone && b.code === saved.code)
       || (trackBooking && r.bookings.find(b => b.id === trackBooking.id));
+    const hasActive = r.bookings.some(b => ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(b.status));
+    if (!hasActive) { const recentDone = r.bookings.find(b => b.status === 'completed' && b.bill); if (recentDone) maybeShowTripThanks(recentDone); }
     if (selected) await showTrackedBooking(selected.phone, selected.code);
     else hideActiveBooking();
   } catch (e) {
@@ -541,6 +602,7 @@ async function showTrackedBooking(phone, code, scroll = false) {
     trackBooking = r.booking;
     localStorage.setItem('yt_track', JSON.stringify({ phone: trackBooking.phone, code: trackBooking.code }));
     drawTrack();
+    maybeShowTripThanks(trackBooking);
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
     if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
@@ -800,7 +862,7 @@ function drawDriver() {
     <p class="muted">${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.startedAt || b.createdAt)}</p>
     <p class="muted">${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}<br>${emptyLine(b)}</p>
     <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ` · இருப்பு ₹${b.walletBalanceAfter}` : ``}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ` · balance ₹${b.walletBalanceAfter}` : ``}`) : b.bill.discount > 0 ? L(`சலுகை தள்ளுபடி ₹${b.bill.discount} — தரகு ₹0`, `Offer discount ₹${b.bill.discount} — commission ₹0`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
-    <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}
+    <div class="row"><button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div></div>`).join('')}
     ${!doneF.length && !cancF.length ? `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பயணம் இல்லை.', 'No trips on that date.') : L('இன்னும் பயண வரலாறு இல்லை.', 'No trip history yet.')}</p>` : ''}
     </section>
     <section class="driver-section" data-menu-panel="settings"${driverMenuSection==='settings'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
@@ -886,7 +948,8 @@ function drawDriver() {
     if (!photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
     e.currentTarget.disabled = true;
     const m0 = $('#odoMsg'); if (m0) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
-    try { await api('/api/driver/end', { body: { bookingId: active.id, odo, photo, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    try { const r = await api('/api/driver/end', { body: { bookingId: active.id, odo, photo, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } }, 'driver'); driverFormCache = {}; await refreshDriver();
+      const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">₹${done.bill.total}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${done.bill.km} km</p>`); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#dSos')) $('#dSos').onclick = () => getLocation(async pos => { await api('/api/sos', { body: { bookingId: active.id, by: 'driver', lat: pos.lat, lng: pos.lng } }); alert(L('🆘 அவசரச் செய்தி அனுப்பப்பட்டது', '🆘 SOS sent')); });
@@ -1523,7 +1586,7 @@ setInterval(() => {
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
       const wasActive = trackBooking.status !== 'completed';
       trackBooking = r.booking; drawTrack();
-      if (wasActive && trackBooking.status === 'completed') loadMyTrips(); // refresh My trips bill/rating list
+      if (wasActive && trackBooking.status === 'completed') { maybeShowTripThanks(trackBooking, true); loadMyTrips(); } // thank-you popup once + refresh My trips
     }).catch(() => {});
   }
 }, 5000);
