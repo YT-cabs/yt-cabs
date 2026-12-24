@@ -366,8 +366,8 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
 .driver-menu-item i{font-style:normal;color:var(--faint);font-size:16px;line-height:1}
 .driver-menu-item.on{background:var(--yellow-soft);border-bottom-color:var(--yellow)}
 .driver-menu-item i{transition:transform .15s}
-.driver-menu-item.on i{transform:rotate(90deg)}
-.driver-menu>.driver-section{border-bottom:1px solid var(--line);padding:2px 2px 8px}
+.driver-menu[hidden]{display:none!important}
+.drv-back{min-height:34px!important;padding:5px 10px!important;margin:2px 0 6px;font-size:12.5px!important}
 .driver-section{min-width:0;overflow-wrap:anywhere;font-size:13px}
 .driver-section[hidden]{display:none!important}
 .driver-section .card{margin:8px 0;padding:10px;border-radius:12px;overflow:hidden}

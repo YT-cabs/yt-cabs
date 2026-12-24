@@ -12,7 +12,7 @@ let trackBooking = null, driverState = null, adminState = null, adminTab = 'toda
 let wakeLock = null, watchId = null, lastOfferId = null;
 let driverMenuOpen = false, custMenuOpen = false;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
-let driverMenuSection = ''; // accordion: none open until an option is tapped // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
+let driverMenuSection = ''; // separate view: '' = options list only; else that section alone with Back // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -652,10 +652,10 @@ function drawDriver() {
     <div class="drawer-head">${s.me.photo ? `<img class="avatar" src="${s.me.photo}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
-    <nav class="driver-menu" aria-label="Driver menu">
+    <nav class="driver-menu" id="drvMenuList" aria-label="Driver menu"${driverMenuSection?' hidden':''}>
       ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
     </nav>
-    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}>
+    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
       <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
       <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+s.me.rating:''}</b></div>
       <label>${docLabel('profile')}</label>${photoField('pphoto')}
@@ -669,8 +669,8 @@ function drawDriver() {
       <button class="big" id="profileSaveBtn">💾 ${L('சேமி','Save profile')}</button>
       <p class="muted" id="profileMsg">${L('ஆவணம் மாறினால் மீண்டும் சரிபார்க்கப்படும்; நிர்வாகிக்கும் தெரியும்.','Changed documents are re-checked; Admin sees the update.')}</p></div>
     </section>
-    <div class="driver-section" data-menu-panel="wallet"${driverMenuSection==='wallet'?'':' hidden'}>${walletHtml(s)}</div>
-    <section class="driver-section" data-menu-panel="trips"${driverMenuSection==='trips'?'':' hidden'}>
+    <div class="driver-section" data-menu-panel="wallet"${driverMenuSection==='wallet'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>${walletHtml(s)}</div>
+    <section class="driver-section" data-menu-panel="trips"${driverMenuSection==='trips'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
     <h3>🚖 ${L('பயண வரலாறு','Trip History')}</h3>
     <div class="stat-grid" style="grid-template-columns:1fr 1fr">
       <div class="stat"><b>${(s.done || []).length}</b><span>${L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
@@ -682,7 +682,7 @@ function drawDriver() {
     <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}
     ${!(s.done || []).length && !(s.cancelled || []).length ? `<p class="muted">${L('இன்னும் பயண வரலாறு இல்லை.', 'No trip history yet.')}</p>` : ''}
     </section>
-    <section class="driver-section" data-menu-panel="settings"${driverMenuSection==='settings'?'':' hidden'}>
+    <section class="driver-section" data-menu-panel="settings"${driverMenuSection==='settings'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
     <div class="menu-actions">
       <button class="ghost" id="soundBtn">${alertSoundOn ? '🔔' : '🔕'} ${L('பயண ஒலி', 'Trip alert sound')}: <b>${alertSoundOn ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
       <button class="ghost" id="wakeBtn">☀️ ${L('திரையை இயக்கி வை', 'Keep screen on')}: <b>${wakeLock ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
@@ -694,12 +694,7 @@ function drawDriver() {
   // sticky YT Cabs header (z-index:900) covered the profile at the top.
   document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove());
   const drvDrawerEl = $('#drvDrawer'); if (drvDrawerEl) document.body.appendChild(drvDrawerEl);
-  // Accordion: move each panel directly below its own menu option, so the
-  // remaining options stay below the expanded content inside the menu list.
-  document.querySelectorAll('#drvDrawer .driver-menu-item').forEach(btn => {
-    const panel = document.querySelector(`#drvDrawer [data-menu-panel="${btn.dataset.menuSection}"]`);
-    if (panel) btn.after(panel);
-  });
+  // Separate view: options list OR one section (with Back), never both.
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
   const newDrawer = document.querySelector('#drvDrawer .drawer');
   if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
@@ -708,17 +703,15 @@ function drawDriver() {
   const setMenuSection = sec => {
     driverMenuSection = sec;
     if (sec === 'wallet') driverWalletTab = 'wallet';
-    document.querySelectorAll('.driver-menu-item').forEach(b => { const on = b.dataset.menuSection === sec; b.classList.toggle('on', on); b.setAttribute('aria-expanded', on); });
+    const list = $('#drvMenuList'); if (list) list.hidden = !!sec;
     document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
+    const dr = document.querySelector('#drvDrawer .drawer'); if (dr) dr.scrollTop = 0;
   };
-  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => {
-    const sec = b.dataset.menuSection;
-    setMenuSection(driverMenuSection === sec ? '' : sec); // tap again to collapse
-    if (driverMenuSection) b.scrollIntoView({ block: 'nearest' });
-  });
-  $('#drvBurger').onclick = () => setDrvMenu(true);
-  $('#drvDrawerClose').onclick = () => setDrvMenu(false);
-  $('#drvBackdrop').onclick = () => setDrvMenu(false);
+  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
+  document.querySelectorAll('.drv-back').forEach(b => b.onclick = () => setMenuSection(''));
+  $('#drvBurger').onclick = () => { setMenuSection(''); setDrvMenu(true); };
+  $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
+  $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
   $('#dlogout').onclick = () => { driverMenuOpen = false; syncBubbleOnline(false); clearToken('driver'); stopWatch(); renderDriver(); };
   if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
