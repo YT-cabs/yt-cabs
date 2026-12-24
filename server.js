@@ -16,14 +16,17 @@ const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelangu
 
 const DEFAULT_SETTINGS = {
   first5Fare: 100, rateUpto30: 30, rate31to50: 20, rate51to130: 15, rateAbove130: 13,
-  waitingPerHour: 100, commissionPct: 5, upiId: 'Ponnuvel.tl-2@oksbi', sosPhone: ''
+  waitingPerHour: 100, commissionPct: 5, dropRate: 14, emptyRate: 10, emptyFreeKm: 2, upiId: 'Ponnuvel.tl-2@oksbi', sosPhone: ''
 };
 
 let db;
 function load() {
   try { db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
-  catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [] }; save(); }
+  catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [], recharges: [] }; save(); }
   db.settings = { ...DEFAULT_SETTINGS, ...db.settings };
+  db.customers = db.customers || []; db.drivers = db.drivers || []; db.bookings = db.bookings || [];
+  db.sessions = db.sessions || []; db.recharges = db.recharges || [];
+  for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; }
 }
 let saveTimer = null;
 function save() {
@@ -54,19 +57,39 @@ function auth(req) {
 }
 
 // ---- fare rules (Ponnuvel's rate card) ----
-function fareFor(km, s = db.settings) {
+// tripType 'round' = existing rate card; 'drop' = Drop Taxi flat dropRate/km on ALL km (no first-5km fare)
+const normTripType = t => (t === 'drop' ? 'drop' : 'round');
+const DROP_MIN_KM = 50; // Drop Taxi only when trip distance > 50 km
+function fareFor(km, s = db.settings, tripType = 'round') {
   km = Number(km) || 0;
+  if (normTripType(tripType) === 'drop') return Math.round(km * (Number(s.dropRate) || 14));
   if (km <= 5) return s.first5Fare;
   const rate = km <= 30 ? s.rateUpto30 : km <= 50 ? s.rate31to50 : km <= 130 ? s.rate51to130 : s.rateAbove130;
   return Math.round(km * rate);
 }
-function billFor(km, waitingHrs, toll, parking, s = db.settings) {
-  const distanceFare = fareFor(km, s);
-  const freeHrs = km > 50 ? 1 : 0; // first waiting hour free only over 50 km
+// Empty (pickup) distance: cab coming to pickup within emptyFreeKm free;
+// beyond that emptyRate/km for the km beyond the free limit.
+function emptyChargeFor(emptyKm, s = db.settings) {
+  const km = Math.max(0, Number(emptyKm) || 0);
+  const freeKm = Number(s.emptyFreeKm ?? 2);
+  const chargeKm = Math.max(0, km - freeKm);
+  return { emptyKm: +km.toFixed(2), emptyFreeKm: freeKm, emptyChargeKm: +chargeKm.toFixed(2),
+    emptyRate: Number(s.emptyRate ?? 10), emptyCharge: Math.round(chargeKm * (Number(s.emptyRate ?? 10))) };
+}
+function billFor(km, waitingHrs, toll, parking, s = db.settings, tripType = 'round', emptyKm = 0) {
+  tripType = normTripType(tripType);
+  const distanceFare = fareFor(km, s, tripType);
+  const freeHrs = (tripType === 'round' && km > 50) ? 1 : 0; // round: first waiting hour free only over 50 km; drop: no free waiting at all
   const waitingCharge = Math.max(0, (Number(waitingHrs) || 0) - freeHrs) * s.waitingPerHour;
-  const total = distanceFare + waitingCharge + (Number(toll) || 0) + (Number(parking) || 0);
-  const commission = km > 5 ? Math.round((distanceFare + waitingCharge) * s.commissionPct / 100) : 0;
-  return { km, distanceFare, waitingHrs: Number(waitingHrs) || 0, waitingCharge, toll: Number(toll) || 0, parking: Number(parking) || 0, total, commission };
+  const empty = emptyChargeFor(emptyKm, s);
+  const total = distanceFare + waitingCharge + empty.emptyCharge + (Number(toll) || 0) + (Number(parking) || 0);
+  const commission = km > 5 ? Math.round((distanceFare + waitingCharge) * s.commissionPct / 100) : 0; // empty charge excluded, like toll/parking
+  return { km, tripType, distanceFare, waitingHrs: Number(waitingHrs) || 0, waitingCharge, ...empty, toll: Number(toll) || 0, parking: Number(parking) || 0, total, commission };
+}
+function setEmptyCharge(bk, drv) { // at accept/assign: driver location -> pickup
+  const km = (drv && drv.lat != null && bk.pickupLat != null) ? haversine(bk.pickupLat, bk.pickupLng, drv.lat, drv.lng) : 0;
+  Object.assign(bk, emptyChargeFor(km));
+  return bk;
 }
 const haversine = (a, b, c, d) => {
   const R = 6371, rad = x => x * Math.PI / 180;
@@ -76,8 +99,20 @@ const haversine = (a, b, c, d) => {
 
 // ---- AI dispatch: fastest (nearest) within 2km, rotate 30s, widen 5/10/any ----
 const RADII = [2, 5, 10, Infinity];
-function driverBlocked(d) { // unpaid commission -> no new orders
-  return db.bookings.some(b => b.driverId === d.id && b.status === 'completed' && b.bill && b.bill.commission > 0 && !b.commissionPaid);
+function walletBalance(d) { return typeof d.walletBalance === 'number' ? d.walletBalance : 0; }
+function driverBlocked(d) { // wallet zero/negative -> no new orders until recharge approved
+  return walletBalance(d) <= 0;
+}
+function walletTxn(d, type, amount, note, extra = {}) {
+  d.walletBalance = walletBalance(d) + amount;
+  const entry = { id: uid(), type, amount, balanceAfter: d.walletBalance, note: note || '', at: Date.now(), ...extra };
+  d.walletHistory = d.walletHistory || []; d.walletHistory.push(entry);
+  return entry;
+}
+function txnAlreadyUsed(txnId, exceptRechargeId) {
+  if (!txnId) return false;
+  return db.bookings.some(x => x.txnId === txnId || x.proofAi?.extracted?.txnId === txnId) ||
+    (db.recharges || []).some(x => x.id !== exceptRechargeId && (x.txnId === txnId || x.ai?.extracted?.txnId === txnId));
 }
 function eligibleDrivers(b) {
   return db.drivers.filter(d => d.status === 'approved' && d.online && d.lat != null &&
@@ -88,14 +123,14 @@ function eligibleDrivers(b) {
 }
 function dispatch(b) {
   if (!['waiting', 'offered'].includes(b.status)) return;
-  b.offeredTo = b.offeredTo || []; b.radiusStage = b.radiusStage || 0;
+  b.offeredTo = b.offeredTo || []; b.radiusStage = 0; // re-scan 2/5/10/any each retry (wallet recharge / driver online)
   const pool = eligibleDrivers(b);
   while (b.radiusStage < RADII.length) {
     const cand = pool.find(x => x.dist <= RADII[b.radiusStage] && !b.offeredTo.includes(x.d.id));
     if (cand) {
       b.status = 'offered'; b.offerDriverId = cand.d.id; b.offerDistKm = +cand.dist.toFixed(2);
       b.etaMin = Math.max(1, Math.round(cand.dist / 30 * 60)); // ~30 km/h city avg
-      b.offerExpires = Date.now() + 30000; b.offeredTo.push(cand.d.id); save(); return;
+      Object.assign(b, { offerEmptyKm: emptyChargeFor(cand.dist).emptyKm, offerEmptyCharge: emptyChargeFor(cand.dist).emptyCharge }); b.offerExpires = Date.now() + 30000; b.offeredTo.push(cand.d.id); save(); return;
     }
     b.radiusStage++;
   }
@@ -166,27 +201,31 @@ Reply ONLY JSON: {"docs":{"<key>":{"verdict":"correct|wrong|uncertain","reason":
   const overall = verdicts.includes('wrong') ? 'wrong' : verdicts.every(v => v === 'correct') ? 'correct' : 'uncertain';
   return { status, overall, model: GEMINI_API_KEY ? GEMINI_MODEL : null, checkedAt: Date.now(), docs };
 }
-async function verifyProofScreenshot(bk, proofImg, txnId) {
+async function verifyPaymentScreenshot(amount, proofImg, txnId, purpose) {
   const img = parseDataUrl(proofImg);
   if (!img) return { verdict: 'uncertain', reason: 'screenshot unreadable — manual check', extracted: {} };
   if (!GEMINI_API_KEY) return { verdict: 'uncertain', reason: 'AI not configured (GEMINI_API_KEY) — manual check', extracted: {} };
-  const prompt = `This image should be a UPI payment success screenshot (GPay/PhonePe/Paytm) paying YT Cabs commission of Rs ${bk.bill?.commission} to UPI ID "${db.settings.upiId}". Driver entered transaction ID "${txnId || ''}".
-Decide: "correct" if it is a successful payment screenshot and amount matches Rs ${bk.bill?.commission} (payee/UPI matching where readable); "wrong" if not a payment success screenshot, amount clearly differs, or payment failed; "uncertain" if unreadable.
+  const prompt = `This image should be a UPI payment success screenshot (GPay/PhonePe/Paytm) paying YT Cabs ${purpose} of Rs ${amount} to UPI ID "${db.settings.upiId}". Driver entered transaction ID "${txnId || ''}".
+Decide: "correct" if it is a successful payment screenshot and amount matches Rs ${amount} (payee/UPI matching where readable); "wrong" if not a payment success screenshot, amount clearly differs, or payment failed; "uncertain" if unreadable.
 Extract where readable: amount (number), payee name, payee UPI ID, transaction/UTR ID, date.
 Reply ONLY JSON: {"verdict":"correct|wrong|uncertain","reason":"short reason","extracted":{"amount":0,"payee":"","upiId":"","txnId":"","date":""}}`;
   const out = await geminiVision(prompt, [img]);
   if (!out) return { verdict: 'uncertain', reason: 'AI check unavailable — manual check', extracted: {} };
   return { verdict: cleanVerdict(out.verdict), reason: String(out.reason || '').slice(0, 300), extracted: out.extracted || {}, checkedAt: Date.now() };
 }
+async function verifyProofScreenshot(bk, proofImg, txnId) {
+  return verifyPaymentScreenshot(bk.bill?.commission, proofImg, txnId, 'commission');
+}
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null });
+const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, walletBalance: walletBalance(d), walletHistory: (d.walletHistory || []).slice(-30).reverse() });
+const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
-  const v = { ...b };
+  const v = { ...b }; v.tripType = normTripType(b.tripType);
   const drv = db.drivers.find(d => d.id === (b.driverId || b.offerDriverId));
   v.driver = drv ? pubDriver(drv) : null;
-  if (role === 'customer' || role === 'guest') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; }
+  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
   return v;
 }
 
@@ -220,8 +259,10 @@ const server = http.createServer(async (req, res) => {
     const need = role => { if (!me || (role && me.role !== role)) { send(res, 401, { error: 'login required' }); return false; } return true; };
     tick();
 
-    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, sosPhone: db.settings.sosPhone });
-    if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; return send(res, 200, { km, fare: fareFor(km), waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare }); }
+    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropRate: db.settings.dropRate, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone });
+    if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
+      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: 'Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.', waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, dropRate: db.settings.dropRate, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` });
+      return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, dropRate: db.settings.dropRate, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: `Cab pickup-ku varra empty distance first ${db.settings.emptyFreeKm} km free; adhu mela km-ku ₹${db.settings.emptyRate} extra (driver accept pannadhum exact charge theriyum).` }); }
 
     // auth
     if (p === '/api/register-customer') {
@@ -245,21 +286,28 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/register-driver') {
       if (!b.name || !b.phone || !b.password || !b.vehicleNo) return send(res, 400, { error: 'name, phone, password, vehicle number required' });
       if (db.drivers.some(d => d.phone === b.phone)) return send(res, 409, { error: 'phone already registered' });
-      const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0 };
+      const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
       d.aiDocs = await verifyDriverDocs(d);
       db.drivers.push(d); save();
       return send(res, 200, { ok: true, status: 'pending', aiOverall: d.aiDocs.overall });
     }
 
-    // booking (guest or customer)
+    // booking: customer login required (no guest booking)
     if (p === '/api/book') {
-      if (!b.pickup || !b.drop || !b.phone) return send(res, 400, { error: 'pickup, drop, phone required' });
-      const bk = { id: uid(), code: code10(), customerId: me && me.role === 'customer' ? me.id : null, name: b.name || '', phone: b.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, estKm: b.estKm || null, estFare: b.estKm ? fareFor(b.estKm) : null, when: b.when || '', status: 'waiting', driverId: null, offeredTo: [], radiusStage: 0, createdAt: Date.now(), sos: [] };
+      if (!need('customer')) return;
+      const cust = db.customers.find(c => c.id === me.id);
+      if (!cust) return send(res, 401, { error: 'login required' });
+      if (!b.pickup || !b.drop) return send(res, 400, { error: 'pickup, drop required' });
+      if (b.tripType && !['round', 'drop'].includes(b.tripType)) return send(res, 400, { error: 'tripType must be round or drop' });
+      const tripType = normTripType(b.tripType);
+      if (tripType === 'drop' && !(Number(b.estKm) > DROP_MIN_KM)) return send(res, 400, { error: 'Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.' });
+      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: b.estKm ? fareFor(b.estKm, db.settings, tripType) : null, when: b.when || '', status: 'waiting', driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
       db.bookings.push(bk); dispatch(bk); save();
       return send(res, 200, { booking: bookingView(bk, 'customer') });
     }
-    if (p === '/api/lookup') { // phone + secret code
-      const bk = db.bookings.find(x => x.phone === b.phone && x.code === String(b.code || '').toUpperCase());
+    if (p === '/api/lookup') { // logged-in customer, own booking, phone + secret code
+      if (!need('customer')) return;
+      const bk = db.bookings.find(x => x.customerId === me.id && x.phone === b.phone && x.code === String(b.code || '').toUpperCase());
       if (!bk) return send(res, 404, { error: 'not found' });
       return send(res, 200, { booking: bookingView(bk, 'customer') });
     }
@@ -268,7 +316,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { bookings: db.bookings.filter(x => x.customerId === me.id).slice(-20).reverse().map(x => bookingView(x, 'customer')) });
     }
     if (p === '/api/rate') {
-      const bk = db.bookings.find(x => x.id === b.bookingId && x.code === String(b.code || '').toUpperCase());
+      if (!need('customer')) return;
+      const bk = db.bookings.find(x => x.customerId === me.id && x.id === b.bookingId && x.code === String(b.code || '').toUpperCase());
       if (!bk || bk.status !== 'completed') return send(res, 400, { error: 'trip not completed' });
       bk.rating = Math.min(5, Math.max(1, +b.stars || 5));
       const d = db.drivers.find(x => x.id === bk.driverId);
@@ -296,13 +345,37 @@ const server = http.createServer(async (req, res) => {
         const offer = db.bookings.find(x => x.status === 'offered' && x.offerDriverId === d.id);
         const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'started'].includes(x.status));
         const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-10).reverse();
-        return send(res, 200, { me: pubDriver(d), offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
+        return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d) },
+          wallet: { balance: walletBalance(d), history: (d.walletHistory || []).slice(-30).reverse(),
+            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-20).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
+          offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
+      }
+      if (p === '/api/driver/wallet-recharge') {
+        const amount = Math.round(Number(b.amount) || 0);
+        if (!(amount > 0)) return send(res, 400, { error: 'recharge amount required (any amount)' });
+        if (!b.proofImg) return send(res, 400, { error: 'payment screenshot proof required' });
+        if (!b.txnId) return send(res, 400, { error: 'UPI transaction ID required' });
+        if (txnAlreadyUsed(String(b.txnId))) return send(res, 409, { error: 'duplicate transaction id' });
+        const ai = await verifyPaymentScreenshot(amount, b.proofImg, b.txnId, 'driver wallet recharge');
+        const aiTxn = String(ai.extracted?.txnId || '');
+        if (aiTxn && aiTxn !== String(b.txnId) && txnAlreadyUsed(aiTxn)) return send(res, 409, { error: 'duplicate transaction id (AI check)' });
+        const r = { id: uid(), driverId: d.id, amount, proofImg: b.proofImg, txnId: String(b.txnId), status: 'pending', ai, createdAt: Date.now() };
+        db.recharges.push(r);
+        // AI verified (amount + txn match, not duplicate) -> auto-approve + credit immediately.
+        // Uncertain / wrong / no AI key -> stays pending for Admin manual approve/reject.
+        const aiAmount = Number(ai.extracted?.amount) || 0;
+        if (ai.verdict === 'correct' && aiAmount === amount && (!aiTxn || aiTxn === String(b.txnId))) {
+          r.status = 'approved'; r.autoApproved = true; r.decidedAt = Date.now();
+          walletTxn(d, 'recharge', amount, 'Wallet recharge (AI auto-approved)', { rechargeId: r.id, txnId: r.txnId });
+        }
+        save(); tick();
+        return send(res, 200, { ok: true, recharge: { id: r.id, amount: r.amount, status: r.status, autoApproved: !!r.autoApproved }, aiVerdict: ai.verdict, balance: walletBalance(d) });
       }
       const bk = db.bookings.find(x => x.id === b.bookingId);
       if (p === '/api/driver/accept') {
         if (!bk || bk.status !== 'offered' || bk.offerDriverId !== d.id) return send(res, 400, { error: 'offer expired' });
-        if (driverBlocked(d)) return send(res, 403, { error: 'unpaid commission' });
-        bk.status = 'accepted'; bk.driverId = d.id; bk.offerDriverId = null; save();
+        if (driverBlocked(d)) return send(res, 403, { error: 'wallet balance zero — recharge pannunga' });
+        bk.status = 'accepted'; bk.driverId = d.id; bk.offerDriverId = null; setEmptyCharge(bk, d); save();
         return send(res, 200, { booking: bookingView(bk, 'driver') });
       }
       if (p === '/api/driver/reject') { if (bk && bk.offerDriverId === d.id) { bk.offerDriverId = null; dispatch(bk); } return send(res, 200, { ok: true }); }
@@ -312,13 +385,17 @@ const server = http.createServer(async (req, res) => {
         const km = (+b.odo) - (bk.startOdo || 0);
         if (!(km > 0)) return send(res, 400, { error: 'ending km must be more than starting km' });
         bk.endOdo = +b.odo; bk.endPhoto = b.photo || '';
-        bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking);
-        bk.status = 'completed'; bk.completedAt = Date.now(); bk.commissionPaid = bk.bill.commission === 0;
-        save(); return send(res, 200, { booking: bookingView(bk, 'driver') });
+        bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking, db.settings, bk.tripType, bk.emptyKm || 0);
+        bk.emptyKm = bk.bill.emptyKm; bk.emptyCharge = bk.bill.emptyCharge; bk.emptyChargeKm = bk.bill.emptyChargeKm;
+        bk.status = 'completed'; bk.completedAt = Date.now();
+        // commission auto-deducted from driver wallet (may go zero/negative; then blocked till recharge)
+        if (bk.bill.commission > 0) walletTxn(d, 'commission', -bk.bill.commission, 'Trip commission', { bookingId: bk.id });
+        bk.commissionPaid = true; bk.commissionVia = 'wallet'; bk.walletBalanceAfter = walletBalance(d);
+        save(); return send(res, 200, { booking: bookingView(bk, 'driver'), walletBalance: walletBalance(d) });
       }
       if (p === '/api/driver/commission-paid') {
         if (!b.proofImg) return send(res, 400, { error: 'screenshot proof required' });
-        if (b.txnId && db.bookings.some(x => x.id !== bk.id && x.txnId === b.txnId)) return send(res, 409, { error: 'duplicate transaction id' });
+        if (b.txnId && txnAlreadyUsed(String(b.txnId))) return send(res, 409, { error: 'duplicate transaction id' });
         bk.proofAi = await verifyProofScreenshot(bk, b.proofImg, b.txnId);
         const aiTxn = String(bk.proofAi.extracted?.txnId || '');
         if (aiTxn && db.bookings.some(x => x.id !== bk.id && (x.txnId === aiTxn || x.proofAi?.extracted?.txnId === aiTxn)))
@@ -341,15 +418,45 @@ const server = http.createServer(async (req, res) => {
           bookings: db.bookings.slice(-100).reverse().map(x => bookingView(x, 'admin')),
           today: { trips: doneToday.length, revenue: doneToday.reduce((s, x) => s + (x.bill?.total || 0), 0), commission: doneToday.reduce((s, x) => s + (x.bill?.commission || 0), 0) },
           commissionDue: db.bookings.filter(x => x.status === 'completed' && x.bill?.commission > 0 && !x.commissionPaid).map(x => bookingView(x, 'admin')),
+          recharges: (db.recharges || []).slice(-50).reverse().map(rechargeView),
           sos: db.bookings.flatMap(x => (x.sos || []).map(s => ({ ...s, bookingId: x.id, phone: x.phone, pickup: x.pickup }))).slice(-20).reverse()
         });
       }
       if (p === '/api/admin/driver-status') { const d = db.drivers.find(x => x.id === b.driverId); if (d) { d.status = b.status; if (b.status !== 'approved') d.online = false; save(); } return send(res, 200, { ok: true }); }
       if (p === '/api/admin/add-driver') {
-        const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password || '1234'), photo: b.photo || '', docs: {}, vehicleNo: b.vehicleNo || '', carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'approved', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0 };
+        const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password || '1234'), photo: b.photo || '', docs: {}, vehicleNo: b.vehicleNo || '', carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'approved', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
         db.drivers.push(d); save(); return send(res, 200, { ok: true });
       }
-      if (p === '/api/admin/assign') { const bk = db.bookings.find(x => x.id === b.bookingId); if (bk) { bk.driverId = b.driverId; bk.status = 'accepted'; bk.offerDriverId = null; save(); } return send(res, 200, { ok: true }); }
+      if (p === '/api/admin/wallet-recharge-decide') {
+        const r = (db.recharges || []).find(x => x.id === b.rechargeId);
+        if (!r) return send(res, 404, { error: 'recharge not found' });
+        if (r.status !== 'pending') return send(res, 409, { error: 'already ' + r.status });
+        const drv = db.drivers.find(x => x.id === r.driverId);
+        if (!drv) return send(res, 404, { error: 'driver not found' });
+        if (b.decision === 'approved') { r.status = 'approved'; walletTxn(drv, 'recharge', r.amount, 'Wallet recharge approved', { rechargeId: r.id, txnId: r.txnId }); }
+        else if (b.decision === 'rejected') r.status = 'rejected';
+        else return send(res, 400, { error: 'decision must be approved or rejected' });
+        r.decidedAt = Date.now(); save(); tick();
+        return send(res, 200, { ok: true, status: r.status, walletBalance: walletBalance(drv) });
+      }
+      if (p === '/api/admin/wallet-adjust') {
+        const drv = db.drivers.find(x => x.id === b.driverId);
+        const amount = Math.round(Number(b.amount) || 0);
+        if (!drv) return send(res, 404, { error: 'driver not found' });
+        if (!amount) return send(res, 400, { error: 'adjust amount required (use - for debit)' });
+        walletTxn(drv, 'manual', amount, String(b.note || 'Admin manual adjust'));
+        save(); tick();
+        return send(res, 200, { ok: true, walletBalance: walletBalance(drv) });
+      }
+      if (p === '/api/admin/assign') {
+        const bk = db.bookings.find(x => x.id === b.bookingId);
+        const drv = db.drivers.find(x => x.id === b.driverId);
+        if (!bk) return send(res, 404, { error: 'booking not found' });
+        if (!drv || drv.status !== 'approved') return send(res, 400, { error: 'driver not approved' });
+        if (driverBlocked(drv)) return send(res, 403, { error: 'driver wallet balance zero — recharge needed' });
+        bk.driverId = b.driverId; bk.status = 'accepted'; bk.offerDriverId = null; setEmptyCharge(bk, drv); save();
+        return send(res, 200, { ok: true });
+      }
       if (p === '/api/admin/restart-dispatch') { const bk = db.bookings.find(x => x.id === b.bookingId); if (bk && ['waiting', 'offered'].includes(bk.status)) { bk.offeredTo = []; bk.radiusStage = 0; bk.offerDriverId = null; dispatch(bk); } return send(res, 200, { ok: true }); }
       if (p === '/api/admin/settings') { db.settings = { ...db.settings, ...b }; save(); return send(res, 200, { settings: db.settings }); }
     }
@@ -357,4 +464,4 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); return send(res, 500, { error: String(e.message || e) }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
-module.exports = { fareFor, billFor, server, verifyDriverDocs, verifyProofScreenshot };
+module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot };

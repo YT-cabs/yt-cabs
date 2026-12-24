@@ -8,27 +8,54 @@ link kidaikkum. Apram venumna sondha domain connect pannikalam.
 ## Enna irukku
 
 - **Customer:** Tamil default, Tamil/English toggle, "First 5 km ₹100 only"
-  banner, pickup/drop, distance-la fare estimate, ⓘ fare details (rate card
-  customer-ku theriyaadhu), guest booking + phone/password login, booking code
+  banner, Round Trip / Drop Taxi select, pickup/drop, distance-la fare estimate, ⓘ fare details (rate card
+  customer-ku theriyaadhu), login/register first (phone+password, no guest booking), booking code
   lookup, driver accept pannina photo/car number/rating + live cab map, SOS,
   trip mudinja 1–5 star rating, bill PNG download.
 - **Driver:** self-registration (photo, licence/RC/permit/insurance/pollution +
   expiry, vehicle number, Mini/Sedan/SUV), login, live GPS irundha dhaan ONLINE,
   order alert sound + vibration (app open-la), accept/reject, odometer start/end
-  km + photo, waiting/toll/parking, commission pay (GPay/PhonePe/Paytm + QR,
-  UPI `Ponnuvel.tl-2@oksbi`), screenshot proof + transaction ID, SOS, screen
-  wake-lock.
+  km + photo, waiting/toll/parking, SOS, screen wake-lock.
+- **Driver commission wallet:** driver wallet-la **evlo venumnaalum recharge**
+  pannalam (quick ₹500/₹1000/₹2000 + custom amount; GPay/PhonePe/Paytm + QR,
+  UPI `Ponnuvel.tl-2@oksbi`), payment screenshot + transaction ID upload pannanum.
+  **AI screenshot correct-nu verify pannina (amount/txn match, duplicate illa)
+  udane auto-approve aagi wallet credit aagum.** AI uncertain/wrong/key illa-na
+  Admin manual approve/reject pannanum. Trip mudinja commission (5 km-ku mela
+  5%) wallet-la irundhu automatic-a deduct aagum; balance/history driver
+  page-la theriyum. **Balance zero/negative-na pudhu order varadhu** (dispatch/
+  accept/manual assign block) — recharge approve aana dhaan order varum.
+  Commission balance-a vida adhigam-na andha trip-la balance negative pogalam.
 - **Admin:** password login, Today/Customers/Drivers/Bookings/Commission/
   Settings/Map tabs, driver approve/block + document photos paaralam, manual
   assign, dispatch restart, rates/commission/UPI/SOS phone settings, drivers
-  live map, SOS alerts.
-- **Fare:** first 5 km ₹100 fixed, commission illa. 5 km-ku mela ella km-kum:
-  ≤30 km ₹30/km, 31–50 ₹20, 51–130 ₹15, >130 ₹13. Waiting ₹100/hour, first
-  hour free **50 km-ku mela pona mattum**. Toll/parking extra. Commission 5%
-  (fare + waiting), 5 km-ku mela.
+  live map, SOS alerts. Commission tab-la wallet recharge requests (proof +
+  AI verdict, pending-na approve/reject), ella driver wallet balance + manual
+  adjust (+/-) paaralam.
+- **Trip types (customer login-ku apram select pannanum):**
+  **🔁 Round Trip (போய் வருவது)** = pazhaiya rate card dhaan. **➡️ Drop Taxi
+  (ஒரு வழி)** = **₹14/km ella km-kum** (Admin Settings-la `dropRate` maathalam;
+  first-5km ₹100 drop-ku illa). **Drop Taxi 50 km-ku mela pora trip-ku
+  mattum** — 50 km-kulla Drop select panna mudiyaadhu, "Round Trip
+  தேர்ந்தெடுங்க" message varum (server-um block pannum). Booking/driver/Admin/bill ella edathulayum
+  trip type theriyum.
+- **Fare (Round Trip):** first 5 km ₹100 fixed, commission illa. 5 km-ku mela
+  ella km-kum: ≤30 km ₹30/km, 31–50 ₹20, 51–130 ₹15, >130 ₹13. Waiting
+  ₹100/hour, first hour free **50 km-ku mela pona mattum**.
+- **Fare (Drop Taxi):** ₹14/km flat (Admin editable). Waiting ₹100/hour,
+  **free hour kedayaadhu — mudhal hour-la irundhe charge**, evlo dhooram
+  ponaalum. Toll/parking extra. Commission 5% (fare + waiting; empty charge-ku commission kedaiyadhu), 5 km-ku mela
+  (rendu trip type-kum).
+- **Empty (pickup) distance charge:** cab pickup-ku varradhu **first 2 km
+  free**; driver 2 km-ku mela irundhu vandha, **2 km-ku mela ulla km-ku
+  ₹10/km** extra (Admin Settings-la `emptyRate` / `emptyFreeKm` maathalam).
+  Booking estimate-la ⓘ-la indha note theriyum (appo driver yaar-nu theriyaadhu);
+  driver accept pannadhum exact empty km + charge customer/driver/Admin-ku
+  theriyum, final bill-layum breakup-oda serndhu varum. Commission base =
+  fare + waiting (5 km-ku mela 5%; empty charge, toll, parking-ku commission kedaiyadhu).
 - **AI dispatch:** customer-ku pakkathula (2 km) fastest driver-ku first offer,
   30 second-la accept pannalana adutha driver, apram 5 km / 10 km / evlo
-  dhooramnaalum. Commission pay pannadha driver-ku pudhu order varadhu.
+  dhooramnaalum. Wallet balance zero/negative driver-ku pudhu order varadhu.
 - 5 second auto-refresh, login remember aagum (secure token, password illa).
 
 ## Local-la run panna
@@ -80,7 +107,7 @@ npm test   # smoke test
   limit). Driver app open vechirukanum.
 - **AI document check / screenshot AI check:** `GEMINI_API_KEY` set pannina
   Google Gemini (free tier) driver documents (profile/licence/RC/permit/
-  insurance/pollution) + commission screenshot check panni Admin-la
+  insurance/pollution) + wallet recharge screenshot check panni Admin-la
   correct/wrong/uncertain + reason kaattum. Key illana / API fail aana
   "uncertain — manual check" varum, Admin photo paathu approve pannanum.
   Final approve/block eppovum Admin dhaan.
@@ -102,7 +129,7 @@ npm test   # smoke test
    `GEMINI_API_KEY` = andha key. **Key-a yaarukum anuppadhinga, chat-la
    podadhinga.** Optional: `GEMINI_MODEL` (default `gemini-3.8-flash`).
 3. Redeploy/restart aana apram pudhu driver register pannum podhu documents
-   AI check aagum; commission screenshot-um AI check aagum. Result Admin →
+   AI check aagum; wallet recharge screenshot-um AI check aagum (correct-na auto-credit). Result Admin →
    Drivers / Bookings-la theriyum.
 4. Key illana website normal-a velai seiyum — AI verdict "uncertain" nu
    varum, neenga photo paathu manual-a approve pannunga.
