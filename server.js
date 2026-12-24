@@ -235,10 +235,10 @@ function parseDataUrl(u) {
 // temperature/topP/topK are deprecated+ignored on Gemini 3.x, so omit them.
 // maxOutputTokens covers thinking + reply together, so keep enough headroom
 // or the reply can come back empty/truncated (MAX_TOKENS) -> fallback.
-async function geminiGenerate(parts, generationConfig, timeoutMs, label) {
+async function geminiGenerate(parts, generationConfig, timeoutMs, label, model = GEMINI_MODEL) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), timeoutMs);
-  const post = cfg => fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+  const post = cfg => fetch(`${GEMINI_API_BASE}/v1beta/models/${model}:generateContent`, {
     method: 'POST', signal: ctl.signal,
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
     body: JSON.stringify({ contents: [{ parts }], generationConfig: cfg })
@@ -279,7 +279,7 @@ async function geminiText(prompt, json = false) {
   const text = await geminiGenerate([{ text: prompt }],
     { maxOutputTokens: 384, thinkingConfig: { thinkingLevel: 'low' },
       ...(json ? { responseMimeType: 'application/json' } : {}) },
-    8000, 'gemini-text');
+    8000, 'gemini-text', process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite');
   if (!text) return null;
   if (!json) return text;
   try { return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()); }
