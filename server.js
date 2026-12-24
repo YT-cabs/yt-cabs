@@ -295,10 +295,35 @@ function supportRateLimited(ip) {
   if (supportHits.size > 5000) supportHits.clear();
   return arr.length > max;
 }
+// Live cab availability right now: same eligibility as dispatch (approved,
+// online, GPS fresh <90s, wallet not blocked, not on an active trip).
+// Counts + car types only — never driver names/phones/locations.
+function liveAvailability() {
+  const pool = eligibleDrivers({}); // no pickup -> dist 0 for all
+  const byType = { Mini: 0, Sedan: 0, SUV: 0 };
+  for (const { d } of pool) byType[['Mini', 'Sedan', 'SUV'].includes(d.carType) ? d.carType : 'Sedan']++;
+  return { count: pool.length, byType };
+}
+function availabilityReply(lang) {
+  const ta = lang !== 'en';
+  const { count, byType } = liveAvailability();
+  const types = Object.entries(byType).filter(([, n]) => n > 0)
+    .map(([t, n]) => `${ta ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[t]) : t}: ${n}`).join(', ');
+  if (count > 0) return ta
+    ? `ஆமாங்க! 🚕 இப்போ ${count} வாகனம் இணையத்தில் உள்ளது (${types}). ஏறும் இடம், இறங்கும் இடம் போட்டு முன்பதிவு செய்யுங்கள் — அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும். எங்கிருந்து எங்கே போகணும்?`
+    : `Yes! 🚕 ${count} cab(s) available now (${types}). Enter pickup and drop and book — your booking goes automatically to a nearby cab. Where are you travelling from and to?`;
+  return ta
+    ? 'இப்போ எந்த வாகனமும் இணையத்தில் இல்லைங்க. முன்பதிவு செய்து வைத்தால், ஓட்டுநர் இணையத்தில் வந்ததும் முன்பதிவு அவருக்குச் செல்லும்; அல்லது சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.'
+    : 'No cab is online right now. You can still book — the booking will go to a driver as soon as one comes online — or please try again in a little while.';
+}
 function supportFallback(msg, lang) {
   const s = db.settings, m = String(msg || '').toLowerCase();
   const ta = lang !== 'en';
   const has = (...ws) => ws.some(w => m.includes(w));
+  // Live availability first (before generic driver/book branches swallow it)
+  if (has('available', 'availability', 'irukka', 'iruka', 'kidaikk', 'kidaik', 'கிடைக்க', 'இருக்கா', 'இருக்கிறதா', 'உள்ளதா', 'free cab', 'cab free') ||
+      (has('online') && has('cab', 'car', 'vehicle', 'வாகன', 'கார்')))
+    return availabilityReply(lang);
   if (has('sos', 'emergency', 'அவசர', 'ஆபத்து'))
     return ta ? 'அவசரம் என்றால் உடனே 112-க்கு அழைக்கவும். பயணத்தின் போது இந்தப் பக்கத்தில் உள்ள SOS பொத்தானையும் அழுத்தலாம்.'
               : 'In an emergency call 112 immediately. During a trip you can also press the SOS button on this page.';
@@ -320,6 +345,27 @@ function supportFallback(msg, lang) {
   if (has('book', 'login', 'register', 'முன்பதிவு', 'உள்நுழை', 'பதிவு'))
     return ta ? 'முதலில் பெயர், கைபேசி எண், கடவுச்சொல் கொடுத்து உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள். பிறகு ஏறும் இடம், இறங்கும் இடம் போட்டு முன்பதிவு செய்யுங்கள். அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும்.'
               : 'First login or register with name, mobile number and password. Then enter pickup and drop and book — the booking goes automatically to a nearby cab.';
+  if (has('wallet', 'recharge', 'பணப்பை'))
+    return ta ? 'ஓட்டுநர் பகுதியில் பணப்பையில் எந்தத் தொகையும் நிரப்பலாம்; கட்டணப் படத்தையும் பரிவர்த்தனை எண்ணையும் போடுங்கள். சரிபார்ப்பு முடிந்ததும் இருப்பு ஏறும். இருப்பு பூஜ்ஜியம் என்றால் நிரப்பும் வரை புதிய பயணம் வராது.'
+              : 'Drivers can recharge the wallet by any amount in the Driver section with the payment screenshot and transaction ID; balance is credited after verification. At zero balance no new orders come until recharge.';
+  if (has('bill', 'receipt', 'ரசீது', 'my trips', 'old trip', 'பழைய பயண'))
+    return ta ? 'பயணம் முடிந்ததும் ரசீதைப் பதிவிறக்கலாம். பழைய பயணங்களும் ரசீதுகளும் மெனுவில் "என் பயணங்கள் / பழைய ரசீதுகள்" பகுதியில் உள்ளன.'
+              : 'After the trip you can download the bill. Past trips and old bills are under "My trips / old bills" in the menu.';
+  if (has('rating', 'star', 'மதிப்பீடு', 'நட்சத்திர'))
+    return ta ? 'பயணம் முடிந்ததும் 1 முதல் 5 நட்சத்திரம் வரை ஓட்டுநருக்கு மதிப்பீடு கொடுக்கலாம்.'
+              : 'After the trip ends you can rate the driver from 1 to 5 stars.';
+  if (has('track', 'live location', 'where is', 'எங்கே', 'நேரடி இருப்பிட'))
+    return ta ? 'ஓட்டுநர் ஏற்றதும் வாகனத்தின் நேரடி இருப்பிடம் வரைபடத்தில் தெரியும்; ஓட்டுநர் பெயர், வாகன எண், மதிப்பீடும் தெரியும்.'
+              : 'Once a driver accepts, the cab live location shows on the map, with driver name, vehicle number and rating.';
+  if (has('reached', 'odometer', 'start trip', 'end trip', 'தூரமானி', 'வந்துவிட்ட'))
+    return ta ? 'ஓட்டுநர் வந்ததும் "வந்துவிட்டேன்" அழுத்தி, தொடக்கத் தூரமானி பதிந்து, உங்கள் 4 இலக்கக் குறியீட்டைப் போட்டால்தான் பயணம் தொடங்கும். முடிவில் இறுதித் தூரமானி போட்டு ரசீது வரும்.'
+              : 'The driver taps Reached, saves the start odometer, then enters your 4-digit code to start the trip. At the end he enters the final odometer and the bill is generated.';
+  if (has('mini', 'sedan', 'suv', 'car type', 'வாகன வகை'))
+    return ta ? 'மினி, செடான், எஸ்யூவி வகை வாகனங்கள் உள்ளன. அருகில் உள்ள வாகனமே முன்பதிவுக்கு வரும்.'
+              : 'Mini, Sedan and SUV cars are on YT Cabs. The nearby available cab gets your booking.';
+  if (has('language', 'english', 'tamil', 'மொழி', 'ஆங்கிலம்'))
+    return ta ? 'மேலே உள்ள பொத்தானில் தமிழ் / ஆங்கிலம் மாற்றலாம்.'
+              : 'Use the button at the top to switch between Tamil and English.';
   if (has('driver', 'ஓட்டுநர்'))
     return ta ? 'ஓட்டுநராகச் சேர, மேலே உள்ள ஓட்டுநர் பகுதியில் பதிவு செய்து உரிமம், RC, அனுமதி, காப்பீடு, மாசுக் கட்டுப்பாடு படங்களைப் போடுங்கள். நிர்வாகி ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும்.'
               : 'To join as a driver, register in the Driver section with licence, RC, permit, insurance and pollution photos. Trips come after Admin approval.';
@@ -328,10 +374,27 @@ function supportFallback(msg, lang) {
 }
 async function supportReply(msg, history, lang) {
   const s = db.settings;
+  const avail = liveAvailability();
   const hist = (Array.isArray(history) ? history : []).slice(-6)
     .map(h => `${h.role === 'user' ? 'Customer' : 'Support'}: ${String(h.text || '').slice(0, 300)}`).join('\n');
-  const prompt = `You are the customer-support assistant for "YT Cabs", a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), friendly and helpful. Never mention any person's personal name, phone number, UPI ID, commission, or internal rates per km. Do not invent discounts, offers, timings or services.
-Facts you may use: City limits first 5 km Rs ${s.first5Fare} fixed. Fare estimate is shown on the booking page after entering pickup and drop. Round Trip and Drop Taxi; Drop Taxi only for trips over 50 km and has no free waiting. Waiting Rs ${s.waitingPerHour}/hour; on Round Trip over 50 km first waiting hour free. Empty distance to pickup: first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra. Toll and parking extra, paid by customer. Customers must login/register (name, mobile, password) before booking; booking goes automatically to a nearby online cab; live cab location is shown; after driver accepts, customer sees a 4-digit start code to tell the driver. Customer can cancel before trip start from My trips. Bill can be downloaded after the trip. Drivers register with documents and need Admin approval. Emergency: call 112 and use SOS button during trip. Booking is possible across Tamil Nadu.
+  const prompt = `You are the customer-support assistant for "YT Cabs", a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (first 5 km offer, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee. Never mention any person's personal name, phone number, UPI ID, commission, or internal rates per km. Do not invent discounts, offers, timings or services.
+LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
+    ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
+    : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, invite them to book anyway (booking waits and goes to a driver as soon as one comes online) or try again in a little while. Never claim a cab is available.'}
+Complete YT Cabs knowledge (answer any of these):
+- Website: YT Cabs Karur cab booking, works across Tamil Nadu (any pincode). Tamil/English toggle button at top. A daily advertisement card shows on the home page; this support chat is the floating Help button.
+- Account: customers must register/login first (name, mobile number, password) before booking; login is remembered on the phone. Menu has profile, My trips/old bills, logout.
+- Booking: enter pickup and drop (place suggestions appear; pickup can use phone GPS location), choose date/time if shown, tap Book. Approx fare estimate appears from pickup/drop distance; the ⓘ info symbol beside fare shows distance, fare, waiting charge and toll/parking extra. Final fare follows the odometer.
+- Trip types: Round Trip (go and return) and Drop Taxi (one way, only for trips over 50 km, no free waiting on Drop Taxi).
+- Fare: city limits first 5 km Rs ${s.first5Fare} fixed. Above that the estimate on the booking page shows the fare for that trip (do not quote per-km rates). Empty/pickup distance: cab coming to pickup first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra added to bill. Waiting Rs ${s.waitingPerHour}/hour; Round Trip over 50 km first waiting hour free, at/under 50 km and on Drop Taxi waiting is charged from the first hour. Toll and parking extra, paid by customer.
+- Dispatch: booking goes automatically to the nearest/fastest online cab within 2 km first; if not accepted in about 30 seconds it moves to the next driver and widens to 5 km, 10 km, then any distance. Drivers must keep live GPS on to be online/receive orders.
+- Trip flow: driver accepts -> customer sees driver name/photo, car model, vehicle number, rating and live cab location on map, and a random 4-digit start code (new every booking). Driver taps Reached at pickup, saves start odometer (photo optional), enters customer's 4-digit code, only then Start Trip. End Trip after final odometer; bill breakup shows distance fare, waiting, empty charge, toll, parking, total. Bill downloadable; old bills in My trips.
+- Cancel: customer can cancel free before trip start from My trips; after trip starts cannot cancel.
+- Rating: after trip, customer rates driver 1-5 stars.
+- Safety/SOS: SOS button for customer and driver during trip alerts Admin with location; emergency call 112.
+- Cars: Mini, Sedan and SUV types.
+- Drivers: register in Driver section with name, mobile login, password, profile photo, licence, RC, vehicle number, car model/type, permit, insurance, pollution documents; documents are AI-checked and Admin approves before trips. Driver goes online only with live GPS. Driver wallet: recharge any amount with payment screenshot + transaction ID, verified (AI/Admin) then credited; trip charges are deducted from wallet at trip end (never state any percentage); zero balance means no new orders until recharge. Driver sees earnings, trip history, wallet history and bills in the menu.
+- Payments: customer pays the bill amount to the driver as shown; toll/parking extra.
 If the question is outside YT Cabs, politely say you can help only with YT Cabs booking/fare/trip questions.
 ${hist ? 'Conversation so far:\n' + hist + '\n' : ''}Customer: ${msg}
 Support reply:`;
@@ -788,4 +851,4 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); return send(res, 500, { error: E('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again') }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
-module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, dailyAdFallback, DAILY_ADS };
+module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, liveAvailability, dailyAdFallback, DAILY_ADS };
