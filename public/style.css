@@ -482,3 +482,9 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
 .admin-edit-card input,.admin-edit-card select{max-width:100%;padding:8px 10px;font-size:13.5px;min-height:38px;border-radius:10px}
 .admin-edit-card .photo-btn{min-height:38px;padding:8px 12px;font-size:13px;border-radius:10px}
 img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
+/* Admin Devices chart bars */
+.dev-bar-row{display:flex;align-items:center;gap:9px;margin:6px 0;font-size:13px}
+.dev-bar-row>span{flex:0 0 42%;min-width:0;overflow-wrap:anywhere;color:var(--muted);font-weight:700}
+.dev-bar{flex:1;height:14px;border-radius:8px;background:var(--field);border:1px solid var(--line);overflow:hidden}
+.dev-bar i{display:block;height:100%;border-radius:8px;background:var(--yellow)}
+.dev-bar-row>b{flex:0 0 34px;text-align:right}
