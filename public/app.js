@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = 'book';
-let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '' };
+let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '' };
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
@@ -969,6 +969,8 @@ function drawAdminInner(s, box) {
       `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k] ?? ''}">`).join('')}
       <label>${L('கட்டண முகவரி', 'UPI ID')}</label><input id="set_upiId" value="${esc(st.upiId)}">
       <label>${L('அவசர உரிமையாளர் கைபேசி', 'SOS owner phone')}</label><input id="set_sosPhone" value="${esc(st.sosPhone)}">
+      <label>${L('விளம்பர வாட்ஸ்அப் எண்', 'Advertisement WhatsApp number')}</label><input id="set_whatsappPhone" inputmode="tel" placeholder="98XXXXXXXX" value="${esc(st.whatsappPhone || '')}">
+      <p class="muted">${L('தினசரி விளம்பரத்தில் உள்ள வாட்ஸ்அப் பொத்தான் இந்த எண்ணுக்குச் செய்தி அனுப்பத் திறக்கும். தானாகச் செய்தி போகாது — அழுத்துபவர் அனுப்ப வேண்டும்.', 'The WhatsApp button on the daily ad opens a message to this number. Nothing is sent automatically — the person tapping it sends/forwards it.')}</p>
       <button class="big" id="saveSettings">${L('சேமி', 'Save')}</button></div>`;
     $('#saveSettings').onclick = e => {
       const keys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
@@ -978,10 +980,10 @@ function drawAdminInner(s, box) {
         if (v === '' || !Number.isFinite(+v) || +v < 0) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரியான எண்ணைக் கொடுங்கள் (0 அல்லது அதற்கு மேல்).', 'Enter a valid number (0 or more).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.', 'The form is kept as-is — fix it and save again.')}</p>`); return; }
         body[k] = +v;
       }
-      body.upiId = $('#set_upiId').value.trim(); body.sosPhone = $('#set_sosPhone').value.trim();
+      body.upiId = $('#set_upiId').value.trim(); body.sosPhone = $('#set_sosPhone').value.trim(); body.whatsappPhone = $('#set_whatsappPhone').value.trim();
       adminAction(e.currentTarget, async () => {
         await api('/api/admin/settings', { body }, 'admin'); loadSettings();
-        keys.concat(['upiId', 'sosPhone']).forEach(k => adminDirty.delete('#set_' + k)); // saved: values stay shown, refresh can resume
+        keys.concat(['upiId', 'sosPhone', 'whatsappPhone']).forEach(k => adminDirty.delete('#set_' + k)); // saved: values stay shown, refresh can resume
       }, L('✅ அமைப்புகள் சேமிக்கப்பட்டன', '✅ Settings saved'));
     };
   }
@@ -1028,11 +1030,71 @@ function drawAdminInner(s, box) {
   const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; renderAdmin(); };
 }
 
+
+// ---------- daily advertisement + customer support chat ----------
+// Ad card sits in normal page flow under the banner — never covers booking.
+// Support is a small floating button above the bottom tabs; panel opens on tap.
+let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
+function waShareLink() {
+  const ad = dailyAdData || {};
+  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
+  const num = String(settings.whatsappPhone || ad.whatsappPhone || '').replace(/\D/g, '');
+  const full = num.length === 10 ? '91' + num : num;
+  return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
+}
+function drawDailyAd() {
+  const box = $('#dailyAd'); if (!box) return;
+  if (!dailyAdData) { box.hidden = true; return; }
+  const ad = dailyAdData;
+  box.hidden = false;
+  box.innerHTML = `<div class="daily-ad"><div class="daily-ad-ico">${esc(ad.emoji || '🚕')}</div>
+    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய விளம்பரம்', 'Today\u2019s offer')}</div>
+    <b>${esc(ad.title)}</b><p>${esc(ad.text)}</p></div>
+    <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
+}
+async function loadDailyAd() {
+  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; }
+  catch { dailyAdData = null; }
+  drawDailyAd();
+}
+function drawSupport() {
+  const root = $('#supportRoot'); if (!root) return;
+  const msgs = supportMsgs.map(m => `<div class="sup-msg ${m.role}">${esc(m.text)}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b>💬 ${L('YT Cabs உதவி', 'YT Cabs Support')}</b>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></div>
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${L('வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள்.', 'Hello! Ask about fare or booking.')}</div>`}</div>
+      <div class="support-row"><input id="supInput" maxlength="500" placeholder="${L('உங்கள் கேள்வி…', 'Your question…')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : L('அனுப்பு', 'Send')}</button></div>
+    </section>` : ''}
+    <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
+  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
+  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; drawSupport(); };
+  const send = async () => {
+    const input = $('#supInput'); const q = (input?.value || '').trim();
+    if (!q || supportBusy) return;
+    supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
+    const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
+    try {
+      const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1) } });
+      supportMsgs.push({ role: 'bot', text: r.reply || '' });
+    } catch (e) {
+      supportMsgs.push({ role: 'bot', text: e.message });
+    }
+    supportBusy = false; drawSupport();
+    const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
+    const i2 = $('#supInput'); if (i2) i2.focus();
+  };
+  const btn = $('#supSend'); if (btn) btn.onclick = send;
+  const input = $('#supInput'); if (input) input.onkeydown = e => { if (e.key === 'Enter') send(); };
+}
+
 // ---------- shell ----------
 function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); }
 function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
-$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); };
+$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
   document.documentElement.lang = lang;
   document.title = L('YT Cabs · கரூர்', 'YT Cabs Karur');
@@ -1044,7 +1106,7 @@ function applyLang() {
   const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
   document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
 }
-async function loadSettings() { try { settings = await api('/api/public-settings'); } catch {} applyLang(); }
+async function loadSettings() { try { settings = await api('/api/public-settings'); } catch {} applyLang(); drawSupport(); loadDailyAd(); }
 // 5-second auto-refresh (Book-page live cab / driver / admin), preserving
 // booking form input by only redrawing the live-cab data box.
 setInterval(() => {
