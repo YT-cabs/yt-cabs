@@ -69,6 +69,17 @@ link kidaikkum. Apram venumna sondha domain connect pannikalam.
   30 second-la accept pannalana adutha driver, apram 5 km / 10 km / evlo
   dhooramnaalum. Wallet balance zero/negative driver-ku pudhu order varadhu.
 - 5 second auto-refresh, login remember aagum (secure token, password illa).
+  Customer/Driver/Admin login 90 days remember aagum (sliding — use panna
+  extend aagum), token phone localStorage-la, session data file-la save aagum.
+  Net/server prachinai vandha login pogadhu; session expire (401) aana mattum
+  marupadi login kekkum. Redeploy-layum login pogama irukka, data file
+  persistent disk-la irukkanum: Railway-na Volume attach panna podhum
+  (RAILWAY_VOLUME_MOUNT_PATH automatic-aa use aagum), illa DATA_FILE env-la
+  persistent path kudunga. Volume illana redeploy-la data file reset aagi
+  ellarum marupadi login panna vendi varum.
+- Admin form (Add driver / wallet adjust / settings) type pannitu irukkum bodhu
+  auto-refresh form-a close/wipe pannaadhu; error vandha Tamil-la message
+  varum, form appadiye irukkum, sari panni marupadi try pannalam.
 
 ## Local-la run panna
 

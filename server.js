@@ -8,7 +8,10 @@ const path = require('path');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
-const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
+// Sessions/data survive redeploy only if DATA_FILE is on a persistent disk.
+// Railway volumes expose RAILWAY_VOLUME_MOUNT_PATH — use it automatically.
+const DATA_FILE = process.env.DATA_FILE
+  || (process.env.RAILWAY_VOLUME_MOUNT_PATH ? path.join(process.env.RAILWAY_VOLUME_MOUNT_PATH, 'data.json') : path.join(__dirname, 'data.json'));
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'change-me-admin';
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
@@ -25,13 +28,18 @@ function load() {
   catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [], recharges: [] }; save(); }
   db.settings = { ...DEFAULT_SETTINGS, ...db.settings };
   db.customers = db.customers || []; db.drivers = db.drivers || []; db.bookings = db.bookings || [];
-  db.sessions = db.sessions || []; db.recharges = db.recharges || [];
+  db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || [];
   for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; }
 }
-let saveTimer = null;
 function save() {
-  clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => { try { fs.writeFileSync(DATA_FILE, JSON.stringify(db)); } catch (e) { console.error('save', e); } }, 50);
+  // Synchronous + atomic: a redeploy/restart right after login must not lose
+  // the just-created session (the old 50ms debounce could). Small JSON file.
+  try {
+    fs.mkdirSync(path.dirname(DATA_FILE), { recursive: true });
+    const tmp = DATA_FILE + '.tmp';
+    fs.writeFileSync(tmp, JSON.stringify(db));
+    fs.renameSync(tmp, DATA_FILE);
+  } catch (e) { console.error('save', e); }
 }
 load();
 
@@ -43,9 +51,11 @@ function checkPass(p, stored) {
   const [s, h] = stored.split(':');
   return crypto.timingSafeEqual(Buffer.from(h, 'hex'), crypto.scryptSync(String(p), s, 32));
 }
+const SESSION_MS = 90 * 864e5; // remembered login: 90 days, sliding
 function newSession(role, id) {
   const token = crypto.randomBytes(32).toString('hex');
-  db.sessions.push({ tokenHash: crypto.createHash('sha256').update(token).digest('hex'), role, id, exp: Date.now() + 30 * 864e5 });
+  db.sessions = db.sessions.filter(s => s.exp > Date.now());
+  db.sessions.push({ tokenHash: crypto.createHash('sha256').update(token).digest('hex'), role, id, exp: Date.now() + SESSION_MS });
   save(); return token;
 }
 function auth(req) {
@@ -53,7 +63,9 @@ function auth(req) {
   if (!t) return null;
   const h = crypto.createHash('sha256').update(t).digest('hex');
   const s = db.sessions.find(x => x.tokenHash === h && x.exp > Date.now());
-  return s ? { role: s.role, id: s.id } : null;
+  if (!s) return null;
+  if (s.exp < Date.now() + SESSION_MS / 2) { s.exp = Date.now() + SESSION_MS; save(); } // sliding renewal
+  return { role: s.role, id: s.id };
 }
 
 // ---- fare rules (Ponnuvel's rate card) ----
@@ -437,10 +449,22 @@ const server = http.createServer(async (req, res) => {
           sos: db.bookings.flatMap(x => (x.sos || []).map(s => ({ ...s, bookingId: x.id, phone: x.phone, pickup: x.pickup }))).slice(-20).reverse()
         });
       }
-      if (p === '/api/admin/driver-status') { const d = db.drivers.find(x => x.id === b.driverId); if (d) { d.status = b.status; if (b.status !== 'approved') d.online = false; save(); } return send(res, 200, { ok: true }); }
+      if (p === '/api/admin/driver-status') {
+        const d = db.drivers.find(x => x.id === b.driverId);
+        if (!d) return send(res, 404, { error: 'Driver கிடைக்கல — page refresh பண்ணி மறுபடி try பண்ணுங்க' });
+        if (!['approved', 'blocked', 'pending'].includes(b.status)) return send(res, 400, { error: 'சரியான status இல்லை (approved/blocked)' });
+        d.status = b.status; if (b.status !== 'approved') d.online = false; save(); return send(res, 200, { ok: true });
+      }
       if (p === '/api/admin/add-driver') {
-        const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password || '1234'), photo: b.photo || '', docs: {}, vehicleNo: b.vehicleNo || '', carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'approved', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
-        db.drivers.push(d); save(); return send(res, 200, { ok: true });
+        const name = String(b.name || '').trim(), phone = String(b.phone || '').trim(), password = String(b.password || '');
+        if (!name) return send(res, 400, { error: 'Driver பெயர் கொடுங்க' });
+        if (phone.replace(/\D/g, '').length < 10) return send(res, 400, { error: 'சரியான mobile number கொடுங்க (10 digit)' });
+        if (password.length < 4) return send(res, 400, { error: 'Password குறைஞ்சது 4 எழுத்து கொடுங்க' });
+        if (db.drivers.some(x => String(x.phone || '').replace(/\D/g, '').slice(-10) === phone.replace(/\D/g, '').slice(-10)))
+          return send(res, 409, { error: 'இந்த mobile number-ல ஏற்கனவே ஒரு driver இருக்காரு' });
+        const carType = ['Mini', 'Sedan', 'SUV'].includes(b.carType) ? b.carType : 'Sedan';
+        const d = { id: uid(), name, phone, passHash: hashPass(password), photo: b.photo || '', docs: {}, vehicleNo: String(b.vehicleNo || '').trim(), carModel: b.carModel || '', carType, status: 'approved', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: 0, walletHistory: [] };
+        db.drivers.push(d); save(); return send(res, 200, { ok: true, driver: { id: d.id, name: d.name, phone: d.phone } });
       }
       if (p === '/api/admin/wallet-recharge-decide') {
         const r = (db.recharges || []).find(x => x.id === b.rechargeId);
@@ -473,8 +497,24 @@ const server = http.createServer(async (req, res) => {
         bk.driverId = b.driverId; bk.status = 'accepted'; bk.offerDriverId = null; setEmptyCharge(bk, drv); save();
         return send(res, 200, { ok: true });
       }
-      if (p === '/api/admin/restart-dispatch') { const bk = db.bookings.find(x => x.id === b.bookingId); if (bk && ['waiting', 'offered'].includes(bk.status)) { bk.offeredTo = []; bk.radiusStage = 0; bk.offerDriverId = null; dispatch(bk); } return send(res, 200, { ok: true }); }
-      if (p === '/api/admin/settings') { db.settings = { ...db.settings, ...b }; save(); return send(res, 200, { settings: db.settings }); }
+      if (p === '/api/admin/restart-dispatch') {
+        const bk = db.bookings.find(x => x.id === b.bookingId);
+        if (!bk) return send(res, 404, { error: 'Booking கிடைக்கல — page refresh பண்ணுங்க' });
+        if (!['waiting', 'offered'].includes(bk.status)) return send(res, 400, { error: 'இந்த booking ' + bk.status + ' — dispatch restart பண்ண முடியாது' });
+        bk.offeredTo = []; bk.radiusStage = 0; bk.offerDriverId = null; dispatch(bk); save(); return send(res, 200, { ok: true });
+      }
+      if (p === '/api/admin/settings') {
+        const numKeys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
+        const next = { ...db.settings };
+        for (const k of numKeys) if (k in b) {
+          const v = Number(b[k]);
+          if (b[k] === '' || b[k] == null || !Number.isFinite(v) || v < 0 || (k === 'commissionPct' && v > 100))
+            return send(res, 400, { error: k + ' சரியான number கொடுங்க' + (k === 'commissionPct' ? ' (0-100)' : ' (0 அல்லது அதுக்கு மேல)') });
+          next[k] = v;
+        }
+        for (const k of ['upiId', 'sosPhone']) if (k in b) next[k] = String(b[k] || '').trim();
+        db.settings = next; save(); return send(res, 200, { settings: db.settings });
+      }
     }
     return send(res, 404, { error: 'unknown api' });
   } catch (e) { console.error(e); return send(res, 500, { error: String(e.message || e) }); }
