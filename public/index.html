@@ -51,18 +51,18 @@
 <link rel="manifest" href="manifest.json"><meta name="theme-color" content="#111111">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="style.css"></head><body>
-<header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs <span class="brand-city">· கரூர்</span></h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
+<header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs <span class="brand-city" id="brandCity">· கரூர்</span></h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
 <div id="banner"></div>
 <nav id="tabs">
-<button data-view="book" class="on"><span class="tab-ico">🚕</span><span data-t="book">Book</span></button>
-<button data-view="driver"><span class="tab-ico">🧑‍✈️</span><span>Driver</span></button>
-<button data-view="admin"><span class="tab-ico">🛠</span><span>Admin</span></button>
+<button data-view="book" class="on"><span class="tab-ico">🚕</span><span class="tab-label">முன்பதிவு</span></button>
+<button data-view="driver"><span class="tab-ico">🧑‍✈️</span><span class="tab-label">ஓட்டுநர்</span></button>
+<button data-view="admin"><span class="tab-ico">🛠</span><span class="tab-label">நிர்வாகி</span></button>
 </nav>
 <main id="app"></main>
 <noscript><section><h2>YT Cabs Karur — Cab Booking in Karur, Tamil Nadu</h2>
 <p>Book a taxi in Karur with YT Cabs. City limits: first 5 km only ₹100. Airport trips, outstation trips and local rides with live cab tracking. Toll and parking extra.</p>
 <p>கரூரில் YT Cabs மூலம் cab book செய்யுங்க. நகர எல்லைக்குள் முதல் 5 கி.மீ ₹100 மட்டும்.</p></section></noscript>
-<footer>YT Cabs · Karur — Toll/Parking Extra</footer>
+<footer id="footer">YT Cabs · கரூர் — சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல்</footer>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="app.js"></script></body></html>
