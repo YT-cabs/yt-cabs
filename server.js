@@ -23,7 +23,7 @@ const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelangu
 
 const DEFAULT_SETTINGS = {
   first5Fare: 100, rateUpto30: 30, rate31to50: 20, rate51to130: 15, rateAbove130: 13,
-  waitingPerHour: 100, commissionPct: 5, dropRate: 14, emptyRate: 10, emptyFreeKm: 2, upiId: 'Ponnuvel.tl-2@oksbi', sosPhone: ''
+  waitingPerHour: 100, commissionPct: 5, dropRate: 14, emptyRate: 10, emptyFreeKm: 2, upiId: 'Ponnuvel.tl-2@oksbi', sosPhone: '', whatsappPhone: ''
 };
 
 let db;
@@ -249,6 +249,126 @@ async function geminiVision(prompt, images) {
   } catch (e) { console.error('gemini', e.message); return null; }
   finally { clearTimeout(timer); }
 }
+
+// Text-only Gemini call (customer support + daily ad). Key stays server-side.
+async function geminiText(prompt, json = false) {
+  if (!GEMINI_API_KEY) return null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20000);
+  try {
+    const r = await fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { temperature: 0.4, maxOutputTokens: 500, ...(json ? { responseMimeType: 'application/json' } : {}) } })
+    });
+    if (!r.ok) { console.error('gemini-text', r.status, (await r.text()).slice(0, 200)); return null; }
+    const j = await r.json();
+    const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim();
+    if (!text) return null;
+    return json ? JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()) : text;
+  } catch (e) { console.error('gemini-text', e.message); return null; }
+  finally { clearTimeout(timer); }
+}
+
+// ---- customer support chat (free Gemini, rule fallback, rate limited) ----
+const supportHits = new Map(); // ip -> [timestamps]
+function supportRateLimited(ip) {
+  const now = Date.now(), win = 10 * 60 * 1000, max = 15;
+  const arr = (supportHits.get(ip) || []).filter(t => now - t < win);
+  arr.push(now); supportHits.set(ip, arr);
+  if (supportHits.size > 5000) supportHits.clear();
+  return arr.length > max;
+}
+function supportFallback(msg, lang) {
+  const s = db.settings, m = String(msg || '').toLowerCase();
+  const ta = lang !== 'en';
+  const has = (...ws) => ws.some(w => m.includes(w));
+  if (has('sos', 'emergency', 'அவசர', 'ஆபத்து'))
+    return ta ? 'அவசரம் என்றால் உடனே 112-க்கு அழைக்கவும். பயணத்தின் போது இந்தப் பக்கத்தில் உள்ள SOS பொத்தானையும் அழுத்தலாம்.'
+              : 'In an emergency call 112 immediately. During a trip you can also press the SOS button on this page.';
+  if (has('cancel', 'ரத்து'))
+    return ta ? 'பயணம் தொடங்குவதற்கு முன், "என் பயணங்கள்" பகுதியில் முன்பதிவை ரத்து செய்யலாம். பயணம் தொடங்கிய பிறகு ரத்து செய்ய முடியாது.'
+              : 'Before the trip starts, cancel from "My trips". After the trip starts it cannot be cancelled.';
+  if (has('drop', 'one way', 'ஒரு வழி'))
+    return ta ? `ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். அதில் இலவசக் காத்திருப்பு நேரம் இல்லை; காத்திருப்பு மணிக்கு ₹${s.waitingPerHour}. சுங்கம்/வாகன நிறுத்தக் கட்டணம் கூடுதல்.`
+              : `Drop Taxi is only for trips over 50 km, with no free waiting; waiting is ₹${s.waitingPerHour}/hour. Toll/parking extra.`;
+  if (has('wait', 'காத்திருப்பு'))
+    return ta ? `காத்திருப்பு மணிக்கு ₹${s.waitingPerHour}. சென்று திரும்பும் பயணம் 50 km-க்கு மேல் என்றால் முதல் 1 மணி நேரம் இலவசம்.`
+              : `Waiting is ₹${s.waitingPerHour}/hour. On a Round Trip over 50 km the first waiting hour is free.`;
+  if (has('fare', 'price', 'charge', 'cost', 'கட்டண', 'விலை', 'எவ்வளவு'))
+    return ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${s.first5Fare} மட்டும். ஏறும் இடம், இறங்கும் இடம் போட்டால் சரியான தோராயக் கட்டணம் முன்பதிவுப் பக்கத்தில் தெரியும். சுங்கம்/வாகன நிறுத்தக் கட்டணம் கூடுதல்.`
+              : `Within city limits the first 5 km is ₹${s.first5Fare} only. Enter pickup and drop on the booking page to see the exact approx fare. Toll/parking extra.`;
+  if (has('code', 'pin', 'குறியீடு'))
+    return ta ? 'ஓட்டுநர் ஏற்றதும் உங்கள் முன்பதிவில் 4 இலக்கத் தொடக்கக் குறியீடு தெரியும். ஓட்டுநர் வந்து தூரமானி பதிந்த பிறகு அந்தக் குறியீட்டைச் சொல்லுங்கள்; அப்போதுதான் பயணம் தொடங்கும்.'
+              : 'After a driver accepts, a 4-digit start code shows on your booking. Tell it to the driver after he arrives and saves the odometer; only then the trip starts.';
+  if (has('book', 'login', 'register', 'முன்பதிவு', 'உள்நுழை', 'பதிவு'))
+    return ta ? 'முதலில் பெயர், கைபேசி எண், கடவுச்சொல் கொடுத்து உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள். பிறகு ஏறும் இடம், இறங்கும் இடம் போட்டு முன்பதிவு செய்யுங்கள். அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும்.'
+              : 'First login or register with name, mobile number and password. Then enter pickup and drop and book — the booking goes automatically to a nearby cab.';
+  if (has('driver', 'ஓட்டுநர்'))
+    return ta ? 'ஓட்டுநராகச் சேர, மேலே உள்ள ஓட்டுநர் பகுதியில் பதிவு செய்து உரிமம், RC, அனுமதி, காப்பீடு, மாசுக் கட்டுப்பாடு படங்களைப் போடுங்கள். நிர்வாகி ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும்.'
+              : 'To join as a driver, register in the Driver section with licence, RC, permit, insurance and pollution photos. Trips come after Admin approval.';
+  return ta ? `வணக்கம்! YT Cabs உதவி. நகர எல்லைக்குள் முதல் 5 km ₹${s.first5Fare} மட்டும். கட்டணம், முன்பதிவு, ரத்து, காத்திருப்பு பற்றிக் கேளுங்கள்.`
+            : `Hello! YT Cabs support. First 5 km within city limits is ₹${s.first5Fare} only. Ask me about fare, booking, cancellation or waiting.`;
+}
+async function supportReply(msg, history, lang) {
+  const s = db.settings;
+  const hist = (Array.isArray(history) ? history : []).slice(-6)
+    .map(h => `${h.role === 'user' ? 'Customer' : 'Support'}: ${String(h.text || '').slice(0, 300)}`).join('\n');
+  const prompt = `You are the customer-support assistant for "YT Cabs", a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), friendly and helpful. Never mention any person's personal name, phone number, UPI ID, commission, or internal rates per km. Do not invent discounts, offers, timings or services.
+Facts you may use: City limits first 5 km Rs ${s.first5Fare} fixed. Fare estimate is shown on the booking page after entering pickup and drop. Round Trip and Drop Taxi; Drop Taxi only for trips over 50 km and has no free waiting. Waiting Rs ${s.waitingPerHour}/hour; on Round Trip over 50 km first waiting hour free. Empty distance to pickup: first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra. Toll and parking extra, paid by customer. Customers must login/register (name, mobile, password) before booking; booking goes automatically to a nearby online cab; live cab location is shown; after driver accepts, customer sees a 4-digit start code to tell the driver. Customer can cancel before trip start from My trips. Bill can be downloaded after the trip. Drivers register with documents and need Admin approval. Emergency: call 112 and use SOS button during trip. Booking is possible across Tamil Nadu.
+If the question is outside YT Cabs, politely say you can help only with YT Cabs booking/fare/trip questions.
+${hist ? 'Conversation so far:\n' + hist + '\n' : ''}Customer: ${msg}
+Support reply:`;
+  const out = await geminiText(prompt);
+  const clean = out && out.replace(/\s+/g, ' ').trim().slice(0, 900);
+  // Safety: never leak a phone-like number or UPI id from the model.
+  if (!clean || /\b\d{10}\b/.test(clean) || clean.includes('@oksbi')) return { reply: supportFallback(msg, lang), ai: false };
+  return { reply: clean, ai: true };
+}
+
+// ---- daily rotating advertisement (AI text, safe built-in fallback) ----
+const DAILY_ADS = [
+  { emoji: '🚕', ta: ['இன்றைய சிறப்பு!', 'நகர எல்லைக்குள் முதல் 5 km வெறும் ₹{f} மட்டும். இப்போதே முன்பதிவு செய்யுங்கள்!'],
+    en: ['Today\u2019s special!', 'First 5 km within city limits for just ₹{f}. Book your cab now!'] },
+  { emoji: '✈️', ta: ['விமான நிலையப் பயணமா?', 'YT Cabs-இல் நம்பகமான வாகனம், நேரடி இருப்பிடம் பார்த்து நிம்மதியாகப் பயணம் செய்யுங்கள்.'],
+    en: ['Airport trip?', 'Ride with YT Cabs and watch your cab live on the map.'] },
+  { emoji: '🛣️', ta: ['வெளியூர்ப் பயணமா?', '50 km-க்கு மேல் ஒரு வழிப் பயணம் உண்டு. ஏறும்/இறங்கும் இடம் போட்டுக் கட்டணம் பாருங்கள்!'],
+    en: ['Outstation trip?', 'Drop Taxi available for trips over 50 km. Enter pickup & drop to see your fare!'] },
+  { emoji: '📍', ta: ['உங்கள் வாகனம் எங்கே?', 'முன்பதிவு செய்ததும் வாகனத்தின் நேரடி இருப்பிடம் வரைபடத்தில் தெரியும்.'],
+    en: ['Where is my cab?', 'After booking, watch your cab live on the map.'] },
+  { emoji: '🌙', ta: ['இரவுப் பயணமா?', 'YT Cabs உடன் பாதுகாப்பாக வீடு சேருங்கள். முதல் 5 km ₹{f} மட்டும்!'],
+    en: ['Night ride?', 'Reach home safe with YT Cabs. First 5 km just ₹{f}!'] },
+  { emoji: '👨‍👩‍👧', ta: ['குடும்பப் பயணத்திற்கு', 'கரூரில் நம்பகமான வாகனம் — YT Cabs. இப்போதே முன்பதிவு செய்யுங்கள்!'],
+    en: ['For family trips', 'Reliable cabs in Karur — YT Cabs. Book now!'] },
+  { emoji: '⚡', ta: ['உடனே வாகனம் வேண்டுமா?', 'அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும். முதல் 5 km ₹{f}!'],
+    en: ['Need a cab fast?', 'Your booking goes automatically to a nearby cab. First 5 km ₹{f}!'] },
+];
+function istDateKey(d = new Date()) { return new Date(d.getTime() + 5.5 * 3600e3).toISOString().slice(0, 10); }
+function dailyAdFallback(lang, dateKey = istDateKey()) {
+  const dayNum = Math.floor(Date.parse(dateKey + 'T00:00:00Z') / 864e5);
+  const ad = DAILY_ADS[((dayNum % DAILY_ADS.length) + DAILY_ADS.length) % DAILY_ADS.length];
+  const [title, text] = (lang === 'en' ? ad.en : ad.ta).map(x => x.replace('{f}', db.settings.first5Fare));
+  return { emoji: ad.emoji, title, text, date: dateKey, ai: false };
+}
+const adCache = new Map(); // date|lang -> {ad, until}
+async function dailyAd(lang) {
+  const dateKey = istDateKey(), key = dateKey + '|' + lang;
+  const hit = adCache.get(key);
+  if (hit && hit.until > Date.now()) return hit.ad;
+  const fb = dailyAdFallback(lang, dateKey);
+  let ad = fb;
+  if (GEMINI_API_KEY) {
+    const out = await geminiText(`Write ONE short advertisement for "YT Cabs", a cab service in Karur, Tamil Nadu, for ${dateKey}. Language: ${lang === 'en' ? 'simple English only' : 'Tamil only (Tamil script)'}. Use ONLY these true facts: first 5 km within city limits Rs ${db.settings.first5Fare}; live cab tracking on map; Drop Taxi for trips over 50 km; booking across Tamil Nadu; toll/parking extra. Do NOT invent any discount, percentage, free ride, coupon, phone number, or person's name. Pick a fresh angle for today (morning travel, family trip, airport, outstation, night ride, shopping, hospital, temple...). Reply ONLY JSON: {"emoji":"one emoji","title":"max 6 words","text":"max 25 words, ends with a call to book"}`, true);
+    const title = String(out?.title || '').trim().slice(0, 80), text = String(out?.text || '').trim().slice(0, 220);
+    const bad = /%|discount|coupon|free ride|தள்ளுபடி|இலவசப் பயணம்|\b\d{10}\b|@|http/i.test(title + ' ' + text);
+    if (title && text && !bad) ad = { emoji: String(out.emoji || '🚕').slice(0, 4), title, text, date: dateKey, ai: true };
+  }
+  // AI ad: cache all day. Fallback: retry AI in an hour.
+  adCache.set(key, { ad, until: Date.now() + (ad.ai ? 12 * 3600e3 : 3600e3) });
+  return ad;
+}
+
 const DOC_LABELS = { profile: 'profile photo of a person (face clearly visible)', licence: 'Indian driving licence', rc: 'vehicle Registration Certificate (RC book/card)', permit: 'vehicle permit document', insurance: 'vehicle insurance policy/certificate', pollution: 'PUC pollution certificate' };
 const cleanVerdict = v => ['correct', 'wrong', 'uncertain'].includes(v) ? v : 'uncertain';
 async function verifyDriverDocs(d) {
@@ -344,8 +464,17 @@ const server = http.createServer(async (req, res) => {
     const need = role => { if (!me || (role && me.role !== role)) { send(res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') }); return false; } return true; };
     tick();
 
-    if (p === '/api/health') return send(res, 200, { ok: true, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
-    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone });
+    if (p === '/api/health') return send(res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
+    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '' });
+    if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
+    if (p === '/api/support-chat') {
+      const msg = String(b.message || '').trim().slice(0, 500);
+      if (!msg) return send(res, 400, { error: E('கேள்வியை எழுதுங்கள்', 'Type your question') });
+      const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'x').split(',')[0].trim();
+      if (supportRateLimited(ip)) return send(res, 429, { error: E('சிறிது நேரம் கழித்து மீண்டும் கேளுங்கள்', 'Please wait a little and ask again'), reply: supportFallback(msg, lang) });
+      const r = await supportReply(msg, b.history, lang);
+      return send(res, 200, r);
+    }
     if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
       if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.'), waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) });
       return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) }); }
@@ -636,12 +765,12 @@ const server = http.createServer(async (req, res) => {
             return send(res, 400, { error: E('சரியான எண்ணைக் கொடுங்கள்', k + ': enter a valid number') + (k === 'commissionPct' ? ' (0-100)' : E(' (0 அல்லது அதற்கு மேல்)', ' (0 or more)')) });
           next[k] = v;
         }
-        for (const k of ['upiId', 'sosPhone']) if (k in b) next[k] = String(b[k] || '').trim();
-        db.settings = next; save(); return send(res, 200, { settings: db.settings });
+        for (const k of ['upiId', 'sosPhone', 'whatsappPhone']) if (k in b) next[k] = String(b[k] || '').trim();
+        next.whatsappPhone = String(next.whatsappPhone || '').replace(/\D/g, '').slice(-10); db.settings = next; save(); return send(res, 200, { settings: db.settings });
       }
     }
     return send(res, 404, { error: E('தெரியாத கோரிக்கை', 'Unknown request') });
   } catch (e) { console.error(e); return send(res, 500, { error: E('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again') }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
-module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot };
+module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, dailyAdFallback, DAILY_ADS };
