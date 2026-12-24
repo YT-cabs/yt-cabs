@@ -143,6 +143,9 @@ main{max-width:720px;margin:auto;padding:16px 14px 8px}
 .txn:last-child{border-bottom:0}
 .txn-amt{font-weight:900;font-size:16px}
 .txn-amt.plus{color:var(--green)} .txn-amt.minus{color:var(--red)}
+.hist-filter{margin:8px 0}.hist-filter .row{align-items:center}.hist-filter input[type=date]{flex:1;min-width:130px}
+.hist-date{display:inline-block;font-size:12.5px;color:var(--muted)}
+.hist-date b{color:var(--text);font-weight:700}
 
 /* ---------- route pickup/drop ---------- */
 .route-box{background:#fff;border:1.5px solid var(--line);border-radius:20px;padding:8px 16px;margin:14px 0 6px;
