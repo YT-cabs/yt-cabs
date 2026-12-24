@@ -668,6 +668,21 @@ function drawDriver() {
   if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
   if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
 }
+
+function walletHistoryHtml(history) {
+  return (history || []).map(h => {
+    const sign = h.amount >= 0 ? '+' : '−';
+    const amt = Math.abs(h.amount);
+    let detail = '';
+    if (h.type === 'commission') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ₹${h.fare ?? '—'} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}% = <b>₹${h.commission ?? amt} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
+    } else if (h.type === 'recharge') {
+      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
+    }
+    return `<p><b>${sign}₹${amt}</b> · ${esc(walletNote(h.note) || h.type)}${detail}<br><span class="muted">${fmtDate(h.at)} · ${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></p>`;
+  }).join('');
+}
 function walletHtml(s) {
   const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
   return `<div class="card"><h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}: ₹${w.balance}</h3>
@@ -681,7 +696,7 @@ function walletHtml(s) {
   <label>${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn">
   <button class="big" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
   ${(w.recharges || []).length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + w.recharges.map(r => `<p>₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span> <span class="muted">${fmtDate(r.createdAt)}${r.aiVerdict ? ' · ' + aiBadge(r.aiVerdict) : ''}</span></p>`).join('') : ''}
-  ${(w.history || []).length ? `<h4>${L('பணப்பை வரலாறு', 'Wallet history')}</h4>` + w.history.map(h => `<p>${h.amount >= 0 ? '+' : ''}₹${h.amount} · ${esc(walletNote(h.note) || h.type)} <span class="muted">${L('இருப்பு', 'balance')} ₹${h.balanceAfter} · ${fmtDate(h.at)}</span></p>`).join('') : ''}
+  ${(w.history || []).length ? `<h4>${L('பணப்பை வரலாறு', 'Wallet transaction history')}</h4>` + walletHistoryHtml(w.history) : ''}
   </div>`;
 }
 function wireWallet(s) {
@@ -882,7 +897,7 @@ function drawAdminInner(s, box) {
       ${r.autoApproved ? `<span class="pill on">${L('தானியங்கி ஒப்புதல்', 'AI auto-approved')}</span>` : ''}${r.status === 'pending' ? `<div class="row"><button class="green rechDecide" data-id="${r.id}" data-dec="approved">${L('ஒப்புதல் + சேர்', 'Approve + credit')}</button><button class="danger rechDecide" data-id="${r.id}" data-dec="rejected">${L('நிராகரி', 'Reject')}</button></div>` : ''}</div>`).join('') +
     `<div class="card"><h3>${L('ஓட்டுநர் பணப்பை இருப்பு', 'Driver wallet balances')}</h3>${s.drivers.map(d => `<p><b>${esc(d.name)}</b> · 👛 ₹${d.walletBalance ?? 0} ${d.blocked ? `<span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</p>
       <div class="row"><input class="adjAmt" data-id="${d.id}" type="number" placeholder="+500 / -100"><input class="adjNote" data-id="${d.id}" placeholder="${L('குறிப்பு', 'note')}"><button class="ghost adjBtn" data-id="${d.id}">${L('சரிசெய்', 'Adjust')}</button></div>
-      ${(d.walletHistory || []).slice(0, 5).map(h => `<p class="muted">${h.amount >= 0 ? '+' : ''}₹${h.amount} ${esc(walletNote(h.note) || h.type)} · ${L('இருப்பு', 'balance')} ₹${h.balanceAfter}</p>`).join('')}`).join('') || '—'}</div>` +
+      ${walletHistoryHtml((d.walletHistory || []).slice(0, 20))}`).join('') || '—'}</div>` +
     (s.commissionDue.length ? `<div class="card"><h3>${L('பழைய தரகு நிலுவை (பணப்பைக்கு முன்)', 'Old commission due (before wallet)')}</h3>${s.commissionDue.map(b => `<p>${esc(b.driver?.name || '')} · ₹${b.bill?.commission ?? 0} ${L('நிலுவை', 'due')} · ${esc(b.pickup)} → ${esc(b.drop)}</p>`).join('')}</div>` : '');
   if (adminTab === 'settings') {
     const st = s.settings;
