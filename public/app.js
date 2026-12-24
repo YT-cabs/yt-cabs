@@ -386,13 +386,23 @@ function maybeShowTripThanks(b, force = false) {
   seen.push(b.id); store.set('yt_thanks_seen', JSON.stringify(seen.slice(-50)));
   thanksPopupFor = b.id;
   const bill = b.bill;
-  // Rotate the celebration design every time — flower -> heart -> star -> sun.
+  // Rotate 12 celebration designs every time (flower/heart/star/sun/moon/
+  // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
   // The last design is remembered, so the same design never repeats back-to-back.
   const thanksDesigns = [
     { name: 'flower', center: '❤', ring: '', float: '✿' },
     { name: 'heart', center: '❤', ring: '♥', float: '♥' },
     { name: 'star', center: '★', ring: '★', float: '★' },
     { name: 'sun', center: '☀', ring: '', float: '✦' },
+    { name: 'moon', center: '☾', ring: '✦', float: '✦' },
+    { name: 'lotus', center: '🪷', ring: '', float: '❀' },
+    { name: 'butterfly', center: '🦋', ring: '🦋', float: '✿' },
+    { name: 'diya', center: '🪔', ring: '✦', float: '✦' },
+    { name: 'balloon', center: '🎈', ring: '●', float: '●' },
+    { name: 'crown', center: '♛', ring: '◆', float: '◆' },
+    { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
+    { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
+    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
   ];
   let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
   const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0

@@ -569,5 +569,50 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .thanks-rate{font-weight:800;margin:14px 0 0;position:relative}
 .thanks-popup .stars{justify-content:center;margin:2px 0;position:relative}
 .thanks-popup .stars button{font-size:44px}
+/* extra rotating designs: moon/lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks */
+.modal .card.thanks-card-moon{background:linear-gradient(160deg,#141433 0%,#2b2b5e 55%,#4a3a6b 130%);color:#fff}
+.modal .card.thanks-card-moon .muted{color:#cfd2f5}.modal .card.thanks-card-moon .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-lotus{background:linear-gradient(160deg,#f3e8ff 0%,#e9d5ff 50%,#fff 100%)}
+.modal .card.thanks-card-butterfly{background:linear-gradient(160deg,#e0f2fe 0%,#bae6fd 45%,#fce7f3 100%)}
+.modal .card.thanks-card-diya{background:linear-gradient(160deg,#3b1d00 0%,#7c2d12 55%,#b45309 130%);color:#fff7ed}
+.modal .card.thanks-card-diya .muted{color:#fed7aa}.modal .card.thanks-card-diya .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-balloon{background:linear-gradient(160deg,#fff7ed 0%,#ffedd5 40%,#e0f2fe 100%)}
+.modal .card.thanks-card-crown{background:linear-gradient(160deg,#1c1917 0%,#44403c 55%,#713f12 130%);color:#fef3c7}
+.modal .card.thanks-card-crown .muted{color:#e7e5e4}.modal .card.thanks-card-crown .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-diamond{background:linear-gradient(160deg,#ecfeff 0%,#a5f3fc 50%,#e0e7ff 100%)}
+.modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fef9c3,#dcfce7 35%,#dbeafe 65%,#fce7f3)}
+.modal .card.thanks-card-fireworks{background:linear-gradient(160deg,#0f172a 0%,#312e81 55%,#831843 130%);color:#fff}
+.modal .card.thanks-card-fireworks .muted{color:#e0e7ff}.modal .card.thanks-card-fireworks .kv{border-color:rgba(255,255,255,.25)}
+.thanks-moon .thanks-float{color:#fde68a}.thanks-lotus .thanks-float{color:#a855f7}
+.thanks-butterfly .thanks-float{color:#0284c7}.thanks-diya .thanks-float{color:#fbbf24;opacity:.8}
+.thanks-balloon .thanks-float{color:#f97316}.thanks-crown .thanks-float{color:#f5c518;opacity:.8}
+.thanks-diamond .thanks-float{color:#0891b2}.thanks-rainbow .thanks-float{color:#fff;opacity:.9}
+.thanks-fireworks .thanks-float{color:#f472b6;opacity:.85}
+.thanks-moon .thanks-ray{color:#fde68a;text-shadow:0 0 12px rgba(253,230,138,.9)}
+.thanks-lotus .thanks-ray{border-radius:50% 50% 50% 50%/62% 62% 38% 38%;
+  background:linear-gradient(180deg,#e9d5ff,#a855f7);box-shadow:inset 0 -8px 14px rgba(88,28,135,.35)}
+.thanks-lotus .thanks-ray:nth-child(even){background:linear-gradient(180deg,#f5d0fe,#d946ef)}
+.thanks-butterfly .thanks-ray{font-size:22px}
+.thanks-diya .thanks-ray{color:#fbbf24;text-shadow:0 0 16px rgba(251,191,36,.95)}
+.thanks-balloon .thanks-ray{font-size:20px;color:#ef4444}
+.thanks-balloon .thanks-ray:nth-child(3n){color:#3b82f6}.thanks-balloon .thanks-ray:nth-child(3n+1){color:#22c55e}
+.thanks-crown .thanks-ray{color:#f5c518;font-size:20px;text-shadow:0 0 12px rgba(245,197,24,.8)}
+.thanks-diamond .thanks-ray{color:#06b6d4;font-size:22px;text-shadow:0 0 12px rgba(6,182,212,.7)}
+.thanks-diamond .thanks-ray:nth-child(even){color:#818cf8}
+.thanks-rainbow .thanks-ray{width:14px;margin-left:-7px;border-radius:99px;background:#ef4444}
+.thanks-rainbow .thanks-ray:nth-child(2n){background:#f97316}.thanks-rainbow .thanks-ray:nth-child(3n){background:#eab308}
+.thanks-rainbow .thanks-ray:nth-child(4n){background:#22c55e}.thanks-rainbow .thanks-ray:nth-child(5n){background:#3b82f6}
+.thanks-rainbow .thanks-ray:nth-child(6n){background:#a855f7}
+.thanks-fireworks .thanks-ray{color:#f472b6;text-shadow:0 0 16px rgba(244,114,182,.95)}
+.thanks-fireworks .thanks-ray:nth-child(even){color:#facc15;font-size:20px}
+.thanks-moon .thanks-center{background:radial-gradient(circle at 32% 28%,#fef9c3,#f59e0b 72%);color:#451a03;box-shadow:0 0 38px rgba(245,158,11,.8)}
+.thanks-lotus .thanks-center{background:radial-gradient(circle at 32% 28%,#f5d0fe,#9333ea 72%)}
+.thanks-butterfly .thanks-center{background:radial-gradient(circle at 32% 28%,#bae6fd,#0284c7 72%)}
+.thanks-diya .thanks-center{background:radial-gradient(circle at 32% 28%,#fde68a,#ea580c 72%);box-shadow:0 0 42px rgba(234,88,12,.85)}
+.thanks-balloon .thanks-center{background:radial-gradient(circle at 32% 28%,#fecaca,#dc2626 72%)}
+.thanks-crown .thanks-center{background:radial-gradient(circle at 32% 28%,#fef3c7,#d97706 72%);color:#451a03;box-shadow:0 0 38px rgba(217,119,6,.8)}
+.thanks-diamond .thanks-center{background:radial-gradient(circle at 32% 28%,#cffafe,#0891b2 72%);box-shadow:0 0 38px rgba(8,145,178,.7)}
+.thanks-rainbow .thanks-center{background:linear-gradient(160deg,#fca5a5,#fde68a 35%,#86efac 60%,#93c5fd)}
+.thanks-fireworks .thanks-center{background:radial-gradient(circle at 32% 28%,#fbcfe8,#db2777 72%);box-shadow:0 0 42px rgba(219,39,119,.85)}
 @media (prefers-reduced-motion:reduce){.thanks-ring,.thanks-center,.thanks-float{animation:none}
   .thanks-ray{animation:none;transform:rotate(calc(var(--i) * 30deg)) scale(1)}}
