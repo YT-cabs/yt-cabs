@@ -133,15 +133,46 @@ function emptyChargeFor(emptyKm, s = db.settings) {
   return { emptyKm: +km.toFixed(2), emptyFreeKm: freeKm, emptyChargeKm: +chargeKm.toFixed(2),
     emptyRate: Number(s.emptyRate ?? 10), emptyCharge: Math.round(chargeKm * (Number(s.emptyRate ?? 10))) };
 }
-function billFor(km, waitingHrs, toll, parking, s = db.settings, tripType = 'round', emptyKm = 0) {
+// ---- daily offer: real discount, same for ALL customers that IST day ----
+// Deterministic by IST date: pct cycles 3,5,2,4,1 (always 1..5, changes daily,
+// never always 5); theme/angle rotates separately. Locked on each booking at
+// creation, so a trip ending next day keeps the booking day's offer.
+const OFFER_PCTS = [3, 5, 2, 4, 1];
+const OFFER_THEMES = ['local city rides', 'airport trips', 'family trips', 'outstation trips', 'night rides', 'shopping trips', 'temple trips'];
+function istDateKey(d = new Date()) { return new Date(d.getTime() + 5.5 * 3600e3).toISOString().slice(0, 10); }
+function dailyOffer(dateKey = istDateKey()) {
+  const dayNum = Math.floor(Date.parse(dateKey + 'T00:00:00Z') / 864e5);
+  const idx = ((dayNum % OFFER_PCTS.length) + OFFER_PCTS.length) % OFFER_PCTS.length;
+  const tIdx = ((dayNum % OFFER_THEMES.length) + OFFER_THEMES.length) % OFFER_THEMES.length;
+  return { pct: OFFER_PCTS[idx], theme: OFFER_THEMES[tIdx], date: dateKey };
+}
+function todaysOffer() {
+  const o = dailyOffer();
+  // Test-only override (smoke tests pin pct=3 for exact bill math).
+  // Ignored unless NODE_ENV=test, so production always uses the daily cycle.
+  if (process.env.NODE_ENV === 'test' && process.env.OFFER_PCT_OVERRIDE) {
+    const pct = Math.min(5, Math.max(1, Math.round(Number(process.env.OFFER_PCT_OVERRIDE) || o.pct)));
+    return { ...o, pct };
+  }
+  return o;
+}
+function billFor(km, waitingHrs, toll, parking, s = db.settings, tripType = 'round', emptyKm = 0, offerPct = 0) {
   tripType = normTripType(tripType);
   const distanceFare = fareFor(km, s, tripType);
   const freeHrs = (tripType === 'round' && km > 50) ? 1 : 0; // round: first waiting hour free only over 50 km; drop: no free waiting at all
   const waitingCharge = Math.max(0, (Number(waitingHrs) || 0) - freeHrs) * s.waitingPerHour;
   const empty = emptyChargeFor(emptyKm, s);
-  const total = distanceFare + waitingCharge + empty.emptyCharge + (Number(toll) || 0) + (Number(parking) || 0);
-  const commission = km > 5 ? Math.round((distanceFare + waitingCharge) * s.commissionPct / 100) : 0; // empty charge excluded, like toll/parking
-  return { km, tripType, distanceFare, waitingHrs: Number(waitingHrs) || 0, waitingCharge, ...empty, toll: Number(toll) || 0, parking: Number(parking) || 0, total, commission, commissionPct: s.commissionPct, commissionBase: distanceFare + waitingCharge };
+  const base = distanceFare + waitingCharge; // discount + commission base (empty/toll/parking excluded)
+  const pct = Math.min(5, Math.max(0, Number(offerPct) || 0));
+  // Offer applies only above 5 km; first-5km fixed fare is unchanged.
+  const discount = km > 5 ? Math.round(base * pct / 100) : 0;
+  const total = base - discount + empty.emptyCharge + (Number(toll) || 0) + (Number(parking) || 0);
+  // Discount is funded from commission so driver net is unchanged:
+  // effective commission % = max(0, commissionPct - offerPct). If Admin set
+  // commission below the offer, commission is 0 (owner absorbs the rest).
+  const commissionPct = km > 5 ? Math.max(0, (Number(s.commissionPct) || 0) - pct) : 0;
+  const commission = km > 5 ? Math.round(base * commissionPct / 100) : 0;
+  return { km, tripType, distanceFare, waitingHrs: Number(waitingHrs) || 0, waitingCharge, ...empty, toll: Number(toll) || 0, parking: Number(parking) || 0, offerPct: pct, discount, total, commission, commissionPct, commissionBase: base };
 }
 function setEmptyCharge(bk, drv) { // at accept/assign: driver location -> pickup
   const km = (drv && drv.lat != null && bk.pickupLat != null) ? haversine(bk.pickupLat, bk.pickupLng, drv.lat, drv.lng) : 0;
@@ -182,6 +213,8 @@ function walletHistoryView(d, limit = 50) {
           v.commissionBase = v.commissionBase ?? bk.bill.commissionBase ?? ((bk.bill.distanceFare || 0) + (bk.bill.waitingCharge || 0));
           v.commissionPct = v.commissionPct ?? bk.bill.commissionPct ?? (v.commissionBase ? Math.round(Math.abs(h.amount) / v.commissionBase * 1000) / 10 : db.settings.commissionPct);
           v.commission = v.commission ?? Math.abs(h.amount);
+          v.offerPct = v.offerPct ?? bk.bill.offerPct ?? 0;
+          v.discount = v.discount ?? bk.bill.discount ?? 0;
         }
       }
     }
@@ -320,6 +353,12 @@ function supportFallback(msg, lang) {
   const s = db.settings, m = String(msg || '').toLowerCase();
   const ta = lang !== 'en';
   const has = (...ws) => ws.some(w => m.includes(w));
+  // Offer question first (may also contain irukka/kidaikkuma)
+  if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி')) {
+    const o = todaysOffer();
+    return ta ? `🎉 இன்றைய சலுகை: 5 km-க்கு மேல் எல்லாப் பயணங்களுக்கும் ${o.pct}% தள்ளுபடி தானாகக் கிடைக்கும்! முதல் 5 km ₹${s.first5Fare} அப்படியே. இன்றே முன்பதிவு செய்யுங்கள் — எங்கிருந்து எங்கே போகணும்?`
+              : `🎉 Today's offer: ${o.pct}% discount applied automatically on every trip above 5 km! First 5 km stays ₹${s.first5Fare}. Book today — where are you travelling from and to?`;
+  }
   // Live availability first (before generic driver/book branches swallow it)
   if (has('available', 'availability', 'irukka', 'iruka', 'kidaikk', 'kidaik', 'கிடைக்க', 'இருக்கா', 'இருக்கிறதா', 'உள்ளதா', 'free cab', 'cab free') ||
       (has('online') && has('cab', 'car', 'vehicle', 'வாகன', 'கார்')))
@@ -336,9 +375,11 @@ function supportFallback(msg, lang) {
   if (has('wait', 'காத்திருப்பு'))
     return ta ? `காத்திருப்பு மணிக்கு ₹${s.waitingPerHour}. சென்று திரும்பும் பயணம் 50 km-க்கு மேல் என்றால் முதல் 1 மணி நேரம் இலவசம்.`
               : `Waiting is ₹${s.waitingPerHour}/hour. On a Round Trip over 50 km the first waiting hour is free.`;
-  if (has('fare', 'price', 'charge', 'cost', 'கட்டண', 'விலை', 'எவ்வளவு'))
-    return ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${s.first5Fare} மட்டும். ஏறும் இடம், இறங்கும் இடம் போட்டால் சரியான தோராயக் கட்டணம் முன்பதிவுப் பக்கத்தில் தெரியும். சுங்கம்/வாகன நிறுத்தக் கட்டணம் கூடுதல்.`
-              : `Within city limits the first 5 km is ₹${s.first5Fare} only. Enter pickup and drop on the booking page to see the exact approx fare. Toll/parking extra.`;
+  if (has('fare', 'price', 'charge', 'cost', 'கட்டண', 'விலை', 'எவ்வளவு')) {
+    const o = todaysOffer();
+    return ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${s.first5Fare} மட்டும். 5 km-க்கு மேல் இன்று ${o.pct}% தள்ளுபடி தானாகக் கிடைக்கும். ஏறும் இடம், இறங்கும் இடம் போட்டால் தள்ளுபடியுடன் தோராயக் கட்டணம் முன்பதிவுப் பக்கத்தில் தெரியும். சுங்கம்/வாகன நிறுத்தக் கட்டணம் கூடுதல்.`
+              : `Within city limits the first 5 km is ₹${s.first5Fare} only. Above 5 km, today's ${o.pct}% discount applies automatically. Enter pickup and drop to see the approx fare after discount. Toll/parking extra.`;
+  }
   if (has('code', 'pin', 'குறியீடு'))
     return ta ? 'ஓட்டுநர் ஏற்றதும் உங்கள் முன்பதிவில் 4 இலக்கத் தொடக்கக் குறியீடு தெரியும். ஓட்டுநர் வந்து தூரமானி பதிந்த பிறகு அந்தக் குறியீட்டைச் சொல்லுங்கள்; அப்போதுதான் பயணம் தொடங்கும்.'
               : 'After a driver accepts, a 4-digit start code shows on your booking. Tell it to the driver after he arrives and saves the odometer; only then the trip starts.';
@@ -375,9 +416,10 @@ function supportFallback(msg, lang) {
 async function supportReply(msg, history, lang) {
   const s = db.settings;
   const avail = liveAvailability();
+  const offer = todaysOffer();
   const hist = (Array.isArray(history) ? history : []).slice(-6)
     .map(h => `${h.role === 'user' ? 'Customer' : 'Support'}: ${String(h.text || '').slice(0, 300)}`).join('\n');
-  const prompt = `You are the customer-support assistant for "YT Cabs", a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (first 5 km offer, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee. Never mention any person's personal name, phone number, UPI ID, commission, or internal rates per km. Do not invent discounts, offers, timings or services.
+  const prompt = `You are the customer-support assistant for "YT Cabs", a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (today's ${offer.pct}% offer, first 5 km fare, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee. Never mention any person's personal name, phone number, UPI ID, commission, or internal rates per km. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
 LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
     ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
     : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, invite them to book anyway (booking waits and goes to a driver as soon as one comes online) or try again in a little while. Never claim a cab is available.'}
@@ -386,6 +428,7 @@ Complete YT Cabs knowledge (answer any of these):
 - Account: customers must register/login first (name, mobile number, password) before booking; login is remembered on the phone. Menu has profile, My trips/old bills, logout.
 - Booking: enter pickup and drop (place suggestions appear; pickup can use phone GPS location), choose date/time if shown, tap Book. Approx fare estimate appears from pickup/drop distance; the ⓘ info symbol beside fare shows distance, fare, waiting charge and toll/parking extra. Final fare follows the odometer.
 - Trip types: Round Trip (go and return) and Drop Taxi (one way, only for trips over 50 km, no free waiting on Drop Taxi).
+- TODAY'S OFFER (real, checked just now): ${offer.pct}% discount applied automatically to every booking made today (${offer.date}) for trips above 5 km, for all customers; discount is on distance fare + waiting charge, shown in estimate and bill; first 5 km fixed fare unchanged; toll/parking/empty charge not discounted. Mention it when relevant (fare/offer/booking questions) with the exact ${offer.pct}% and invite them to book today. Never quote any other percentage or discount.
 - Fare: city limits first 5 km Rs ${s.first5Fare} fixed. Above that the estimate on the booking page shows the fare for that trip (do not quote per-km rates). Empty/pickup distance: cab coming to pickup first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra added to bill. Waiting Rs ${s.waitingPerHour}/hour; Round Trip over 50 km first waiting hour free, at/under 50 km and on Drop Taxi waiting is charged from the first hour. Toll and parking extra, paid by customer.
 - Dispatch: booking goes automatically to the nearest/fastest online cab within 2 km first; if not accepted in about 30 seconds it moves to the next driver and widens to 5 km, 10 km, then any distance. Drivers must keep live GPS on to be online/receive orders.
 - Trip flow: driver accepts -> customer sees driver name/photo, car model, vehicle number, rating and live cab location on map, and a random 4-digit start code (new every booking). Driver taps Reached at pickup, saves start odometer (photo optional), enters customer's 4-digit code, only then Start Trip. End Trip after final odometer; bill breakup shows distance fare, waiting, empty charge, toll, parking, total. Bill downloadable; old bills in My trips.
@@ -422,12 +465,15 @@ const DAILY_ADS = [
   { emoji: '⚡', ta: ['உடனே வாகனம் வேண்டுமா?', 'அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும். முதல் 5 km ₹{f}!'],
     en: ['Need a cab fast?', 'Your booking goes automatically to a nearby cab. First 5 km ₹{f}!'] },
 ];
-function istDateKey(d = new Date()) { return new Date(d.getTime() + 5.5 * 3600e3).toISOString().slice(0, 10); }
 function dailyAdFallback(lang, dateKey = istDateKey()) {
   const dayNum = Math.floor(Date.parse(dateKey + 'T00:00:00Z') / 864e5);
   const ad = DAILY_ADS[((dayNum % DAILY_ADS.length) + DAILY_ADS.length) % DAILY_ADS.length];
-  const [title, text] = (lang === 'en' ? ad.en : ad.ta).map(x => x.replace('{f}', db.settings.first5Fare));
-  return { emoji: ad.emoji, title, text, date: dateKey, ai: false };
+  const offer = dateKey === istDateKey() ? todaysOffer() : dailyOffer(dateKey);
+  const [title, baseText] = (lang === 'en' ? ad.en : ad.ta).map(x => x.replace('{f}', db.settings.first5Fare));
+  const text = baseText + (lang === 'en'
+    ? ` 🎉 Today ${offer.pct}% OFF automatically on trips above 5 km!`
+    : ` 🎉 இன்று 5 km-க்கு மேல் பயணங்களுக்கு ${offer.pct}% தள்ளுபடி தானாகக் கிடைக்கும்!`);
+  return { emoji: ad.emoji, title, text, date: dateKey, offerPct: offer.pct, ai: false };
 }
 const adCache = new Map(); // date|lang -> {ad, until}
 async function dailyAd(lang) {
@@ -436,11 +482,17 @@ async function dailyAd(lang) {
   if (hit && hit.until > Date.now()) return hit.ad;
   const fb = dailyAdFallback(lang, dateKey);
   let ad = fb;
+  const offer = todaysOffer();
   if (GEMINI_API_KEY) {
-    const out = await geminiText(`Write ONE short advertisement for "YT Cabs", a cab service in Karur, Tamil Nadu, for ${dateKey}. Language: ${lang === 'en' ? 'simple English only' : 'Tamil only (Tamil script)'}. Use ONLY these true facts: first 5 km within city limits Rs ${db.settings.first5Fare}; live cab tracking on map; Drop Taxi for trips over 50 km; booking across Tamil Nadu; toll/parking extra. Do NOT invent any discount, percentage, free ride, coupon, phone number, or person's name. Pick a fresh angle for today (morning travel, family trip, airport, outstation, night ride, shopping, hospital, temple...). Reply ONLY JSON: {"emoji":"one emoji","title":"max 6 words","text":"max 25 words, ends with a call to book"}`, true);
-    const title = String(out?.title || '').trim().slice(0, 80), text = String(out?.text || '').trim().slice(0, 220);
-    const bad = /%|discount|coupon|free ride|தள்ளுபடி|இலவசப் பயணம்|\b\d{10}\b|@|http/i.test(title + ' ' + text);
-    if (title && text && !bad) ad = { emoji: String(out.emoji || '🚕').slice(0, 4), title, text, date: dateKey, ai: true };
+    const out = await geminiText(`Write ONE short advertisement for "YT Cabs", a cab service in Karur, Tamil Nadu, for ${dateKey}. Language: ${lang === 'en' ? 'simple English only' : 'Tamil only (Tamil script)'}. TODAY'S OFFER: ${offer.pct}% discount applied automatically to every trip above 5 km booked today, for all customers. Theme/angle for today: ${offer.theme}. The advertisement MUST mention exactly "${offer.pct}%" and that it applies automatically to trips above 5 km. Use ONLY these true facts: today's ${offer.pct}% offer above 5 km; first 5 km within city limits Rs ${db.settings.first5Fare} (no discount on that); live cab tracking on map; Drop Taxi for trips over 50 km; booking across Tamil Nadu; toll/parking extra. Do NOT invent any other discount, percentage, free ride, coupon, phone number, or person's name. Reply ONLY JSON: {"emoji":"one emoji","title":"max 6 words","text":"max 30 words, includes ${offer.pct}% and above 5 km, ends with a call to book"}`, true);
+    const title = String(out?.title || '').trim().slice(0, 80), text = String(out?.text || '').trim().slice(0, 260);
+    const all = title + ' ' + text;
+    // Reject any percentage other than today's exact offer, and other invented claims.
+    const pcts = [...all.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent|சதவீதம்)/gi)].map(m => Number(m[1]));
+    const bad = !all.includes(offer.pct + '%') || pcts.some(v => v !== offer.pct) ||
+      /coupon|free ride|இலவசப் பயணம்|\b\d{10}\b|@|http/i.test(all) ||
+      !/(5\s*km|5 கி)/i.test(all);
+    if (title && text && !bad) ad = { emoji: String(out.emoji || '🚕').slice(0, 4), title, text, date: dateKey, offerPct: offer.pct, ai: true };
   }
   // AI ad: cache all day. Fallback: retry AI in an hour.
   adCache.set(key, { ad, until: Date.now() + (ad.ai ? 12 * 3600e3 : 3600e3) });
@@ -543,7 +595,7 @@ const server = http.createServer(async (req, res) => {
     tick();
 
     if (p === '/api/health') return send(res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
-    if (p === '/api/public-settings') return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '' });
+    if (p === '/api/public-settings') { const o = todaysOffer(); return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
     if (p === '/api/support-chat') {
       const msg = String(b.message || '').trim().slice(0, 500);
@@ -554,9 +606,14 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, r);
     }
     if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
-      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.'), waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) });
-      return send(res, 200, { km, tripType, fare: fareFor(km, db.settings, tripType), dropEligible, dropMinKm: DROP_MIN_KM, waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) }); }
-
+      const offer = todaysOffer();
+      const common = { waitingPerHour: db.settings.waitingPerHour, first5Fare: db.settings.first5Fare, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, offerPct: offer.pct, offerDate: offer.date,
+        emptyNote: E(`ஏறும் இடத்திற்கு வாகனம் வரும் தூரம் முதல் ${db.settings.emptyFreeKm} km இலவசம்; அதற்கு மேல் km-க்கு ₹${db.settings.emptyRate} கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்).`, `Empty distance to pickup: first ${db.settings.emptyFreeKm} km free; beyond that ₹${db.settings.emptyRate}/km extra (exact charge shown once a driver accepts).`) };
+      if (tripType === 'drop' && !dropEligible) return send(res, 200, { km, tripType, fare: null, grossFare: null, discount: 0, netFare: null, dropEligible: false, dropMinKm: DROP_MIN_KM, message: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.'), ...common });
+      const grossFare = fareFor(km, db.settings, tripType);
+      const discount = km > 5 ? Math.round(grossFare * offer.pct / 100) : 0; // waiting discount added in final bill
+      const netFare = grossFare - discount;
+      return send(res, 200, { km, tripType, fare: netFare, grossFare, discount, netFare, dropEligible, dropMinKm: DROP_MIN_KM, ...common }); }
     // auth
     if (p === '/api/register-customer') {
       if (!b.name || !b.phone || !b.password) return send(res, 400, { error: E('பெயர், கைபேசி எண், கடவுச்சொல் வேண்டும்', 'Name, phone and password required') });
@@ -615,7 +672,10 @@ const server = http.createServer(async (req, res) => {
       if (b.tripType && !['round', 'drop'].includes(b.tripType)) return send(res, 400, { error: E('பயண வகை சரியில்லை', 'Trip type must be round or drop') });
       const tripType = normTripType(b.tripType);
       if (tripType === 'drop' && !(Number(b.estKm) > DROP_MIN_KM)) return send(res, 400, { error: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.') });
-      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: b.estKm ? fareFor(b.estKm, db.settings, tripType) : null, when: b.when || '', status: 'waiting', startPin: String(crypto.randomInt(1000, 10000)), driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
+      const offer = todaysOffer(); // lock today's offer on the booking (all customers, that IST day)
+      const estGrossFare = b.estKm ? fareFor(b.estKm, db.settings, tripType) : null;
+      const estDiscount = (b.estKm > 5 && estGrossFare != null) ? Math.round(estGrossFare * offer.pct / 100) : 0;
+      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: estGrossFare != null ? estGrossFare - estDiscount : null, estGrossFare, estDiscount, offerPct: offer.pct, offerDate: offer.date, when: b.when || '', status: 'waiting', startPin: String(crypto.randomInt(1000, 10000)), driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
       db.bookings.push(bk); dispatch(bk); save();
       return send(res, 200, { booking: bookingView(bk, 'customer') });
     }
@@ -736,11 +796,11 @@ const server = http.createServer(async (req, res) => {
         const km = (+b.odo) - (bk.startOdo || 0);
         if (!(km > 0)) return send(res, 400, { error: E('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') });
         bk.endOdo = +b.odo; bk.endPhoto = b.photo || '';
-        bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking, db.settings, bk.tripType, bk.emptyKm || 0);
+        bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking, db.settings, bk.tripType, bk.emptyKm || 0, bk.offerPct || 0);
         bk.emptyKm = bk.bill.emptyKm; bk.emptyCharge = bk.bill.emptyCharge; bk.emptyChargeKm = bk.bill.emptyChargeKm;
         bk.status = 'completed'; bk.completedAt = Date.now();
         // commission auto-deducted from driver wallet (may go zero/negative; then blocked till recharge)
-        if (bk.bill.commission > 0) walletTxn(d, 'commission', -bk.bill.commission, 'Trip commission', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill.km, fare: bk.bill.total, distanceFare: bk.bill.distanceFare, waitingCharge: bk.bill.waitingCharge, commissionBase: bk.bill.commissionBase, commissionPct: bk.bill.commissionPct, commission: bk.bill.commission });
+        if (bk.bill.commission > 0) walletTxn(d, 'commission', -bk.bill.commission, 'Trip commission', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill.km, fare: bk.bill.total, distanceFare: bk.bill.distanceFare, waitingCharge: bk.bill.waitingCharge, commissionBase: bk.bill.commissionBase, commissionPct: bk.bill.commissionPct, commission: bk.bill.commission, offerPct: bk.bill.offerPct, discount: bk.bill.discount });
         bk.commissionPaid = true; bk.commissionVia = 'wallet'; bk.walletBalanceAfter = walletBalance(d);
         save(); return send(res, 200, { booking: bookingView(bk, 'driver'), walletBalance: walletBalance(d) });
       }
@@ -764,6 +824,7 @@ const server = http.createServer(async (req, res) => {
         const doneToday = db.bookings.filter(x => x.status === 'completed' && x.completedAt >= today);
         return send(res, 200, {
           settings: db.settings,
+          todayOffer: todaysOffer(),
           customers: db.customers.map(c => ({ id: c.id, name: c.name, phone: c.phone })),
           drivers: db.drivers.map(adminDriver),
           bookings: db.bookings.slice(-100).reverse().map(x => bookingView(x, 'admin')),
@@ -851,4 +912,4 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); return send(res, 500, { error: E('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again') }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
-module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, liveAvailability, dailyAdFallback, DAILY_ADS };
+module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, liveAvailability, dailyAdFallback, DAILY_ADS, dailyOffer, todaysOffer, istDateKey };
