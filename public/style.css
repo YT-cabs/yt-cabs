@@ -1,0 +1,29 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:#111;color:#f5f5f5}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;background:#000}
+.logo{background:#f7c948;color:#000;font-weight:900;font-size:22px;border-radius:10px;padding:8px 10px}
+.sub{color:#bbb;font-size:12px}header .ghost{margin-left:auto}
+#banner{background:#f7c948;color:#000;text-align:center;font-weight:800;padding:10px}
+nav{display:flex;gap:6px;padding:10px;background:#1b1b1b;position:sticky;top:0;z-index:500}
+nav button{flex:1}
+button{background:#f7c948;color:#000;border:0;border-radius:12px;padding:12px 14px;font-weight:700;cursor:pointer;font-size:15px}
+button.ghost{background:#2a2a2a;color:#fff}button.danger{background:#e5484d;color:#fff}button.green{background:#30a46c;color:#fff}
+nav button{background:#2a2a2a;color:#fff}nav button.on{background:#f7c948;color:#000}
+main{max-width:720px;margin:auto;padding:14px}
+.card{background:#1e1e1e;border:1px solid #333;border-radius:16px;padding:16px;margin:12px 0;animation:fade .3s}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}}
+label{display:block;margin:10px 0 4px;color:#ccc;font-size:14px}
+input,select,textarea{width:100%;padding:12px;border-radius:10px;border:1px solid #444;background:#111;color:#fff;font-size:16px}
+.big{width:100%;padding:16px;font-size:18px;margin-top:14px}
+#map{height:300px;border-radius:16px;z-index:1}
+.row{display:flex;gap:8px}.row>*{flex:1}.muted{color:#aaa}.fare{font-size:26px;font-weight:900}
+.info{cursor:pointer;background:#333;color:#fff;border-radius:50%;width:26px;height:26px;padding:0}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.7);display:flex;align-items:center;justify-content:center;z-index:1000}
+.modal .card{max-width:90vw;width:420px}
+img.doc{max-width:100%;border-radius:10px;margin:6px 0}
+.avatar{width:84px;height:84px;border-radius:50%;object-fit:cover;background:#333}
+.stars button{background:none;font-size:34px;color:#555;padding:2px}.stars button.on{color:#f7c948}
+.pill{display:inline-block;padding:3px 10px;border-radius:99px;background:#333;font-size:12px}
+.pill.on{background:#30a46c;color:#fff}.pill.off{background:#e5484d;color:#fff}
+footer{text-align:center;color:#888;padding:20px;font-size:13px}
+.sos{background:#e5484d;color:#fff;width:100%;padding:14px}
+table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #333;text-align:left}
