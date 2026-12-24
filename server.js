@@ -610,6 +610,50 @@ async function verifyProofScreenshot(bk, proofImg, txnId) {
   return verifyPaymentScreenshot(bk.bill?.commission, proofImg, txnId, 'commission');
 }
 
+// ---- AI odometer verification ----
+// Driver must upload the odometer photo with the typed reading. Gemini reads
+// the digits itself (typed value is NOT sent, so it cannot just echo it).
+// match -> proceed. mismatch/unclear -> blocked, retake/correct.
+// AI down / no key -> allowed (trip must not strand) but logged + Admin sees
+// verdict 'unavailable'. Every attempt (incl. blocked) is stored on booking.
+async function verifyOdometer(photo, typed) {
+  const base = { typed, aiReading: null, checkedAt: Date.now() };
+  const img = parseDataUrl(photo);
+  if (!img) return { ...base, verdict: 'no_photo', reason: 'odometer photo missing/unreadable' };
+  if (!GEMINI_API_KEY) return { ...base, verdict: 'unavailable', reason: 'AI not configured (GEMINI_API_KEY)' };
+  const prompt = `This photo should show a car dashboard odometer (total distance travelled, in km). Read ONLY the main total odometer reading — NOT the trip meter (TRIP A/B), NOT the clock, fuel, speed or temperature. The last digit may be a decimal tenth (often smaller or a different colour); include it as a decimal if clearly shown.
+Reply ONLY JSON: {"isOdometer":true/false,"clear":true/false,"reading":12345.6,"digits":"123456","reason":"short reason"}
+"clear" is true only if every digit of the total odometer can be read with confidence. If it is not an odometer, or digits are blurry/cut off/glare, set clear=false and reading=null. Never guess a digit.`;
+  const out = await geminiVision(prompt, [img]);
+  if (!out) return { ...base, verdict: 'unavailable', reason: 'AI check unavailable (Gemini error/timeout)' };
+  const reading = Number(out.reading);
+  if (!out.isOdometer || !out.clear || !(reading > 0))
+    return { ...base, verdict: 'unclear', reason: String(out.reason || 'digits not clear').slice(0, 300) };
+  // Typed integer matches photo with a decimal tenth (45230 vs 45230.6).
+  const match = Number.isInteger(typed)
+    ? Math.floor(reading) === typed
+    : Math.abs(reading - typed) <= 0.2;
+  return { ...base, verdict: match ? 'match' : 'mismatch', aiReading: reading,
+    reason: String(out.reason || '').slice(0, 300) };
+}
+// kind: 'start' | 'end'. Returns {ai} to proceed, or {status,error,ai} blocked.
+async function odoGate(bk, kind, typed, photo, E) {
+  const ai = await verifyOdometer(photo, typed);
+  bk[kind + 'OdoAi'] = ai;
+  bk[kind + 'OdoAiAttempts'] = (bk[kind + 'OdoAiAttempts'] || 0) + 1;
+  if (photo) bk[kind + 'Photo'] = photo; // Admin sees even a blocked attempt
+  save();
+  if (ai.verdict === 'no_photo')
+    return { status: 400, ai, error: E('தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள், AI சரிபார்க்கும்', 'Odometer photo is required — take a photo, AI will verify it') };
+  if (ai.verdict === 'mismatch')
+    return { status: 400, ai, error: E(`❌ படத்தில் ${ai.aiReading} km தெரிகிறது, நீங்கள் ${typed} km போட்டீர்கள் — சரியான எண்ணைப் போடுங்கள் அல்லது தெளிவாக மீண்டும் படம் எடுங்கள்`, `❌ Photo shows ${ai.aiReading} km but you entered ${typed} km — correct the number or retake a clear photo`) };
+  if (ai.verdict === 'unclear')
+    return { status: 400, ai, error: E('❌ படத்தில் தூரமானி எண் தெளிவாகத் தெரியவில்லை — அருகில், வெளிச்சத்தில், எண் முழுவதும் தெரியும்படி மீண்டும் படம் எடுங்கள்', '❌ Odometer digits are not clear in the photo — retake close-up in good light with all digits visible') };
+  if (ai.verdict === 'unavailable')
+    console.error('odometer AI unavailable, allowing trip:', bk.id, kind, ai.reason);
+  return { ai };
+}
+
 // Shared driver profile edit (driver re-edits own, Admin edits any driver):
 // all fields/docs/expiry/password; doc-relevant change -> AI re-verify.
 // Returns {status,error} on validation failure, else {reverified}.
@@ -650,7 +694,7 @@ function bookingView(b, role) {
   if (!(role === 'customer' && ['accepted', 'reached', 'odo_saved'].includes(b.status))) delete v.startPin;
   const drv = db.drivers.find(d => d.id === (b.driverId || b.offerDriverId));
   v.driver = drv ? pubDriver(drv) : null;
-  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; delete v.bill.commissionPct; delete v.bill.commissionBase; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
+  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; delete v.bill.commissionPct; delete v.bill.commissionBase; } delete v.commissionPaid; delete v.startOdoAi; delete v.endOdoAi; delete v.startOdoAiAttempts; delete v.endOdoAiAttempts; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
   return v;
 }
 
@@ -1100,24 +1144,29 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/driver/start-odo') {
         if (!['reached', 'odo_saved'].includes(bk.status)) return send(req, res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('முதலில் வாடிக்கையாளர் இடத்தை அடைந்ததும் "வந்துவிட்டேன்" அழுத்துங்கள்', 'Tap Reached at the customer location first') });
         if (!(+b.odo > 0)) return send(req, res, 400, { error: E('தொடக்கத் தூரமானி km-ஐச் சரியாகப் போடுங்கள்', 'Enter the starting odometer km correctly') });
-        bk.status = 'odo_saved'; bk.startOdo = +b.odo; bk.startPhoto = b.photo || bk.startPhoto || ''; bk.odoSavedAt = Date.now(); bk.startedAt = null; save();
-        return send(req, res, 200, { ok: true, status: bk.status, startOdo: bk.startOdo });
+        const gate = await odoGate(bk, 'start', +b.odo, b.photo || '', E);
+        if (gate.error) return send(req, res, gate.status, { error: gate.error, aiVerdict: gate.ai.verdict, aiReading: gate.ai.aiReading });
+        bk.status = 'odo_saved'; bk.startOdo = +b.odo; bk.odoSavedAt = Date.now(); bk.startedAt = null; save();
+        return send(req, res, 200, { ok: true, status: bk.status, startOdo: bk.startOdo, aiVerdict: gate.ai.verdict });
       }
       // Step 3: explicit Start Trip — only after Reached + odometer saved.
       if (p === '/api/driver/start') {
         if (bk.status !== 'odo_saved') return send(req, res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : bk.status === 'started' ? E('பயணம் ஏற்கனவே தொடங்கிவிட்டது', 'Trip already started') : E('பயணம் ஏற்கப்படவில்லை', 'Trip not accepted') });
-        const odo = +b.odo > 0 ? +b.odo : bk.startOdo;
+        const odo = bk.startOdo; // only the AI-verified saved reading starts the trip
         if (!(odo > 0)) return send(req, res, 400, { error: E('முதலில் தொடக்கத் தூரமானி km-ஐச் சேமியுங்கள்', 'Save the starting odometer km first') });
+        if (+b.odo > 0 && +b.odo !== odo) return send(req, res, 400, { error: E('எண்ணை மாற்றினால் புது படத்துடன் மீண்டும் சேமியுங்கள் — AI சரிபார்க்கும்', 'If you change the reading, save again with a new photo — AI will verify it') });
         if (!bk.startPin) bk.startPin = String(crypto.randomInt(1000, 10000));
         if (String(b.pin || '').trim() !== bk.startPin) { bk.pinAttempts = (bk.pinAttempts || 0) + 1; save(); return send(req, res, 400, { error: E('தொடக்கக் குறியீடு தவறு — வாடிக்கையாளரிடம் சரியான 4 இலக்கக் குறியீட்டைக் கேளுங்கள்', 'Wrong start code — ask the customer for the correct 4-digit code') }); }
-        bk.status = 'started'; bk.startOdo = odo; bk.startedAt = Date.now(); if (b.photo) bk.startPhoto = b.photo; save();
+        bk.status = 'started'; bk.startOdo = odo; bk.startedAt = Date.now(); save();
         return send(req, res, 200, { ok: true, status: bk.status });
       }
       if (p === '/api/driver/end') {
         if (bk.status !== 'started') return send(req, res, 400, { error: bk.status === 'cancelled' ? E('வாடிக்கையாளர் முன்பதிவை ரத்து செய்தார்', 'Booking cancelled by customer') : E('பயணம் தொடங்கவில்லை', 'Trip not started') });
         const km = (+b.odo) - (bk.startOdo || 0);
         if (!(km > 0)) return send(req, res, 400, { error: E('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') });
-        bk.endOdo = +b.odo; bk.endPhoto = b.photo || '';
+        const gate = await odoGate(bk, 'end', +b.odo, b.photo || '', E);
+        if (gate.error) return send(req, res, gate.status, { error: gate.error, aiVerdict: gate.ai.verdict, aiReading: gate.ai.aiReading });
+        bk.endOdo = +b.odo;
         bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking, db.settings, bk.tripType, bk.emptyKm || 0, bk.offerPct || 0);
         bk.emptyKm = bk.bill.emptyKm; bk.emptyCharge = bk.bill.emptyCharge; bk.emptyChargeKm = bk.bill.emptyChargeKm;
         bk.status = 'completed'; bk.completedAt = Date.now();
