@@ -81,19 +81,18 @@ function showModal(html) {
 function renderBook() {
   const logged = token('customer');
   const savedName = localStorage.getItem('yt_cust_name') || '', savedPhone = localStorage.getItem('yt_cust_phone') || '';
-  app.innerHTML = `<div id="map"></div><div class="card">
+  app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div><h2 class="hero-title">${lang==='ta'?'எங்கே போகணும்?':'Where to?'}</h2><p class="hero-sub">${lang==='ta'?'கரூரில் நம்பகமான cab — உடனே book செய்யுங்க':'Reliable cabs in Karur — book in seconds'}</p>
     ${logged ? `<p>👋 ${esc(savedName)} <button class="ghost" id="logout">${t('logout')}</button></p>` :
       `<details><summary>${t('login')} / ${t('register')}</summary>
        <label>${t('name')}</label><input id="cname"><label>${t('phone')}</label><input id="cphone" inputmode="tel">
        <label>${t('password')}</label><input id="cpass" type="password">
        <div class="row"><button id="clogin">${t('login')}</button><button id="creg" class="ghost">${t('register')}</button></div></details>`}
-    <button class="big" id="allowLoc">${t('allowLoc')}</button>
-    <label>${t('pickup')}</label><input id="pickup" placeholder="Karur bus stand">
-    <label>${t('drop')}</label><input id="drop" placeholder="Erode">
+    <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
+    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><input id="pickup" placeholder="Karur bus stand"></div></div><div class="route-line"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><input id="drop" placeholder="Erode"></div></div></div>
     <div class="row"><div><label>${t('name')}</label><input id="name" value="${esc(savedName)}"></div>
     <div><label>${t('phone')}</label><input id="phone" inputmode="tel" value="${esc(savedPhone)}"></div></div>
     <label>${t('when')}</label><input id="when" type="datetime-local">
-    <p class="fare" id="fareBox"></p>
+    <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
     <button class="big" id="bookBtn">🚕 ${t('book')}</button>
     <p class="muted" id="bookMsg"></p></div>`;
   initMap(myPos);
@@ -139,7 +138,7 @@ async function updateFare() {
 // ---------- track / live cab ----------
 function renderTrack() {
   const saved = JSON.parse(localStorage.getItem('yt_track') || '{}');
-  app.innerHTML = `<div class="card"><label>${t('phone')}</label><input id="tphone" value="${esc(saved.phone || '')}">
+  app.innerHTML = `<div class="card sheet-static"><h2 class="hero-title">${lang==='ta'?'உங்க cab எங்கே?':'Track your cab'}</h2><label>${t('phone')}</label><input id="tphone" value="${esc(saved.phone || '')}">
   <label>${t('code')}</label><input id="tcode" value="${esc(saved.code || '')}">
   <button class="big" id="tsearch">${t('search')}</button><div id="trackOut"></div></div><div id="map"></div>`;
   initMap();
@@ -190,10 +189,10 @@ function downloadBill(b) {
 // ---------- driver ----------
 function renderDriver() {
   if (!token('driver')) {
-    app.innerHTML = `<div class="card"><h3>Driver ${t('login')}</h3>
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ Driver ${t('login')}</h3>
     <label>${t('phone')}</label><input id="dphone"><label>${t('password')}</label><input id="dpass" type="password">
     <button class="big" id="dlogin">${t('login')}</button></div>
-    <div class="card"><h3>New Driver ${t('register')}</h3>
+    <div class="card sheet-static"><h3 class="card-title">✨ New Driver ${t('register')}</h3>
     <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
     <label>${t('password')}</label><input id="rpass" type="password">
     <label>Profile photo</label><input id="rphoto" type="file" accept="image/*">
@@ -295,7 +294,7 @@ function stopWatch() { if (watchId != null) navigator.geolocation.clearWatch(wat
 // ---------- admin ----------
 function renderAdmin() {
   if (!token('admin')) {
-    app.innerHTML = `<div class="card"><h3>Admin ${t('login')}</h3><label>${t('password')}</label><input id="apass" type="password">
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 Admin ${t('login')}</h3><label>${t('password')}</label><input id="apass" type="password">
     <button class="big" id="alogin">${t('login')}</button></div>`;
     $('#alogin').onclick = async () => {
       try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); localStorage.setItem('yt_token_admin', r.token); renderAdmin(); }
@@ -303,7 +302,7 @@ function renderAdmin() {
     };
     return;
   }
-  app.innerHTML = `<div class="row" style="flex-wrap:wrap">${['today', 'customers', 'drivers', 'bookings', 'commission', 'settings', 'map'].map(k =>
+  app.innerHTML = `<div class="row admin-tabs">${['today', 'customers', 'drivers', 'bookings', 'commission', 'settings', 'map'].map(k =>
     `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${k}</button>`).join('')}</div><div id="adminBox">Loading…</div><div id="map"></div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; renderAdmin(); });
   initMap(); refreshAdmin();
