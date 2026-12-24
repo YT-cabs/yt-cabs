@@ -4,7 +4,8 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = 'book';
-let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '' };
+let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '' };
+let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
@@ -27,6 +28,11 @@ const emptyLine = b => { // empty/pickup distance breakup (bill first, else acce
   if (km == null || ch == null) return '';
   return L(`ஏறும் இடத்திற்கு வாகனம் வந்த தூரம் ${Number(km).toFixed(1)} km (முதல் ${settings.emptyFreeKm ?? 2} km இலவசம்) · கூடுதல் கட்டணம் ₹${ch}`,
            `Pickup empty ${Number(km).toFixed(1)} km (first ${settings.emptyFreeKm ?? 2} km free) · empty charge ₹${ch}`);
+};
+const discountLine = b => { // daily-offer discount breakup (bill first, else booking estimate)
+  const pct = b?.bill?.offerPct ?? b?.offerPct, disc = b?.bill?.discount ?? b?.estDiscount;
+  if (!pct || !disc) return '';
+  return L(`🎉 இன்றைய சலுகை ${pct}% தள்ளுபடி −₹${disc}`, `🎉 Daily offer ${pct}% discount −₹${disc}`);
 };
 const fmtDate = v => new Date(v).toLocaleString(lang === 'ta' ? 'ta-IN' : 'en-IN');
 const fmtTime = v => new Date(v).toLocaleTimeString(lang === 'ta' ? 'ta-IN' : 'en-IN');
@@ -241,6 +247,7 @@ function fareInfo() {
   ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
   <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
   <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ₹${settings.emptyRate ?? 10}/km ${L('கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra (exact charge shown once a driver accepts)')}</p>
+  ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண்டு.', 'Applied automatically on trips above 5 km; waiting charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.')}</p>`);
 }
 const aiBadge = v => v === 'correct' ? L('✅ சரியாக உள்ளது', '✅ AI correct') : v === 'wrong' ? L('❌ தவறாக உள்ளது', '❌ AI wrong') : L('⚠️ உறுதியாகத் தெரியவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI uncertain — manual check');
@@ -366,7 +373,7 @@ async function loadMyTrips() {
     const r = await api('/api/my-bookings', {}, 'customer');
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); return; }
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>${esc(b.pickup)} → ${esc(b.drop)}</p>
-      <p class="muted">${fmtDate(b.createdAt)} · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ₹' + b.bill.total : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
+      <p class="muted">${fmtDate(b.createdAt)} · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ₹' + b.bill.total : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
       <div class="row"><button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">${t('track')}</button>
       ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
@@ -400,7 +407,9 @@ async function updateFare() {
 async function refreshEstimate() {
   if (!estKm) return;
   const est = await api('/api/estimate?km=' + estKm.toFixed(2) + '&tripType=' + tripType);
+  lastEstimate = est;
   if (est.emptyRate != null) settings.emptyRate = est.emptyRate; if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
+  if (est.offerPct != null) { settings.offerPct = est.offerPct; settings.offerDate = est.offerDate || ''; }
   const dropBtn = $('#dropBtn');
   if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
   if (tripType === 'drop' && est.dropEligible === false) {
@@ -410,7 +419,7 @@ async function refreshEstimate() {
     return refreshEstimate();
   }
   const box = $('#fareBox');
-  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${estKm.toFixed(1)} km · ₹${est.fare} <button class="info" id="fareInfo">i</button>`;
+  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${estKm.toFixed(1)} km · ${est.discount > 0 ? `<s>₹${est.grossFare}</s> <b>₹${est.netFare}</b> <span class="offer-line">🎉 ${est.offerPct}% −₹${est.discount}</span>` : `₹${est.fare}`} <button class="info" id="fareInfo">i</button>`;
   const fi = $('#fareInfo'); if (fi) fi.onclick = fareInfo;
 }
 
@@ -465,7 +474,7 @@ function drawTrack() {
     <a href="tel:${esc(d.phone)}"><button class="green">📞 ${L('அழை', 'Call')}</button></a></div>` : ''}
   ${b.startPin ? `<div class="card pin-card"><p><b>${L('பயணத் தொடக்கக் குறியீடு', 'Trip start code')}</b></p><p class="pin-code">${esc(b.startPin)}</p><p class="muted">${L('ஓட்டுநர் வந்ததும் இந்த 4 இலக்கக் குறியீட்டை அவரிடம் சொல்லுங்கள். இது இல்லாமல் பயணம் தொடங்காது.', 'Tell this 4-digit code to the driver when he arrives. The trip cannot start without it.')}</p></div>` : ''}
   ${!b.bill && emptyLine(b) ? `<p>${emptyLine(b)}</p>` : ''}
-  ${b.bill ? `<p class="bill-total">₹${b.bill.total}</p><p>${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}</p><p class="muted">${emptyLine(b)}</p>
+  ${b.bill ? `<p class="bill-total">₹${b.bill.total}</p><p>${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}</p>${discountLine(b) ? `<p class="offer-line">${discountLine(b)}</p>` : ''}<p class="muted">${emptyLine(b)}</p>
     <button id="billBtn">${t('bill')}</button>
     <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>` : ''}
   ${b.status === 'cancelled' ? `<p><b>${L('இந்த முன்பதிவு ரத்து செய்யப்பட்டது. வாகனம் வராது.', 'This booking is cancelled. The cab will not come.')}</b></p>` : ''}
@@ -499,7 +508,9 @@ function downloadBill(b) {
   const lines = [fmtDate(b.completedAt || Date.now()), tripLabel(b).replace(/^[🔁➡️ ]+/, ''), `${b.name} · ${b.phone}`, `${b.pickup} → ${b.drop}`,
     `${L('தூரம்', 'Distance')}: ${b.bill.km} km`, `${L('கட்டணம்', 'Fare')}: ₹${b.bill.distanceFare}`, `${L('காத்திருப்பு', 'Waiting')}: ₹${b.bill.waitingCharge}`,
     `${L('ஏறும் இடத்திற்கு வந்த தூரம்', 'Pickup empty')}: ${(b.bill.emptyKm || 0).toFixed ? (b.bill.emptyKm || 0).toFixed(1) : b.bill.emptyKm} km (${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம்', 'free')})`, `${L('கூடுதல் தூரக் கட்டணம்', 'Empty charge')}: ₹${b.bill.emptyCharge || 0}`,
-    `${L('சுங்கம்', 'Toll')}: ₹${b.bill.toll}`, `${L('வாகன நிறுத்தம்', 'Parking')}: ₹${b.bill.parking}`, `${L('மொத்தம்', 'TOTAL')}: ₹${b.bill.total}`];
+    `${L('சுங்கம்', 'Toll')}: ₹${b.bill.toll}`, `${L('வாகன நிறுத்தம்', 'Parking')}: ₹${b.bill.parking}`,
+    ...(b.bill.discount > 0 ? [`${L('இன்றைய சலுகை', 'Daily offer')} ${b.bill.offerPct}%: −₹${b.bill.discount}`] : []),
+    `${L('மொத்தம்', 'TOTAL')}: ₹${b.bill.total}`];
   lines.forEach((l, i) => x.fillText(l, 40, 140 + i * 55));
   const a = document.createElement('a'); a.download = 'yt-cabs-bill.png'; a.href = c.toDataURL('image/png'); a.click();
 }
@@ -646,8 +657,8 @@ function drawDriver() {
       <div class="stat"><b>₹${earnedTotal}</b><span>${L('மொத்த வருவாய்', 'Total earnings')}</span></div></div>
   ${(s.cancelled || []).map(b => `<div class="card"><p><span class="pill off">❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}</p></div>`).join('')}
   ${s.done.map(b => `<div class="card"><p><span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)} · ₹${b.bill.total} ${b.rating ? '⭐' + b.rating : ''}</p>
-    <p class="muted">${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}<br>${emptyLine(b)}</p>
-    <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ' · இருப்பு ₹' + b.walletBalanceAfter : ''}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ' · balance ₹' + b.walletBalanceAfter : ''}`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
+    <p class="muted">${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}<br>${emptyLine(b)}</p>
+    <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ` · இருப்பு ₹${b.walletBalanceAfter}` : ``}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ` · balance ₹${b.walletBalanceAfter}` : ``}`) : b.bill.discount > 0 ? L(`சலுகை தள்ளுபடி ₹${b.bill.discount} — தரகு ₹0`, `Offer discount ₹${b.bill.discount} — commission ₹0`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
     <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}
     ${!(s.done || []).length && !(s.cancelled || []).length ? `<p class="muted">${L('இன்னும் பயண வரலாறு இல்லை.', 'No trip history yet.')}</p>` : ''}
     <div class="menu-label">⚙️ ${L('அமைப்புகள்', 'Settings')}</div>
@@ -748,7 +759,8 @@ function walletHistoryHtml(history) {
     let detail = '';
     if (h.type === 'commission') {
       detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
-        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ₹${h.fare ?? '—'} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}% = <b>₹${h.commission ?? amt} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ₹${h.fare ?? '—'} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}% = <b>₹${h.commission ?? amt} ${L('குறைக்கப்பட்டது', 'deducted')}</b>` +
+        (h.discount > 0 ? `<br><span class="offer-line">🎉 ${L('இன்றைய சலுகை', 'Daily offer')} ${h.offerPct}% −₹${h.discount}</span>` : '');
     } else if (h.type === 'recharge') {
       detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
     }
@@ -959,7 +971,7 @@ function drawAdminInner(s, box) {
      <button class="big" id="adAdd">${L('சேர்', 'Add')}</button></div>`;
   if (adminTab === 'bookings') box.innerHTML = s.bookings.map(b => `<div class="card">
     <p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span></p><p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)} · ${L('குறியீடு', 'code')} ${esc(b.code)}
-    ${b.status === 'cancelled' ? `<br>❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}` : ''}${b.bill ? `<br>₹${b.bill.total} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking} (${L('தரகு', 'commission')} ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : b.commissionPaid ? L('செலுத்தப்பட்டது', 'paid') : L('நிலுவை', 'due')})` : ''} ${b.rating ? '⭐' + b.rating : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
+    ${b.status === 'cancelled' ? `<br>❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}` : ''}${b.bill ? `<br>₹${b.bill.total} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${b.bill.discount > 0 ? ` · <span class="offer-line">🎉 ${b.bill.offerPct}% −₹${b.bill.discount}</span>` : ''} (${L('தரகு', 'commission')} ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : b.commissionPaid ? L('செலுத்தப்பட்டது', 'paid') : L('நிலுவை', 'due')})` : ''} ${b.rating ? '⭐' + b.rating : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
     ${b.proofAi ? `<p>${aiBadge(b.proofAi.verdict)} ${L('தரகுக் கட்டணப் படம்', 'commission screenshot')}${b.proofAi.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(b.proofAi.extracted.txnId) + (b.proofAi.extracted.amount ? ' · ₹' + esc(b.proofAi.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
     ${b.proofImg ? `<img class="doc" src="${b.proofImg}">` : ''}
     ${b.startPhoto ? `<img class="doc" src="${b.startPhoto}">` : ''}${b.endPhoto ? `<img class="doc" src="${b.endPhoto}">` : ''}
@@ -979,7 +991,7 @@ function drawAdminInner(s, box) {
     (s.commissionDue.length ? `<div class="card"><h3>${L('பழைய தரகு நிலுவை (பணப்பைக்கு முன்)', 'Old commission due (before wallet)')}</h3>${s.commissionDue.map(b => `<p>${esc(b.driver?.name || '')} · ₹${b.bill?.commission ?? 0} ${L('நிலுவை', 'due')} · ${esc(b.pickup)} → ${esc(b.drop)}</p>`).join('')}</div>` : '');
   if (adminTab === 'settings') {
     const st = s.settings;
-    box.innerHTML = `<div class="card">${[['first5Fare', L('முதல் 5 km ₹', 'First 5 km ₹')], ['rateUpto30', '≤30 km ₹/km'], ['rate31to50', '31-50 ₹/km'], ['rate51to130', '51-130 ₹/km'], ['rateAbove130', '>130 ₹/km'], ['waitingPerHour', L('காத்திருப்பு ₹/மணி நேரம்', 'Waiting ₹/hour')], ['dropRate', L('ஒரு வழிப் பயணம் ₹/km', 'Drop Taxi ₹/km')], ['emptyRate', L('ஏறும் இடத்திற்கு வரும் தூரம் ₹/km', 'Empty (pickup) ₹/km')], ['emptyFreeKm', L('இலவசத் தூரம் km', 'Empty free km')], ['commissionPct', L('தரகு %', 'Commission %')]].map(([k, l]) =>
+    box.innerHTML = `<div class="card">${s.todayOffer ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")}: <b>${s.todayOffer.pct}%</b> ${L('தள்ளுபடி (5 km-க்கு மேல், எல்லா வாடிக்கையாளர்களுக்கும் தானாக)', 'discount (above 5 km, automatic for all customers)')} · ${esc(s.todayOffer.date)}</p>` : ''}${[['first5Fare', L('முதல் 5 km ₹', 'First 5 km ₹')], ['rateUpto30', '≤30 km ₹/km'], ['rate31to50', '31-50 ₹/km'], ['rate51to130', '51-130 ₹/km'], ['rateAbove130', '>130 ₹/km'], ['waitingPerHour', L('காத்திருப்பு ₹/மணி நேரம்', 'Waiting ₹/hour')], ['dropRate', L('ஒரு வழிப் பயணம் ₹/km', 'Drop Taxi ₹/km')], ['emptyRate', L('ஏறும் இடத்திற்கு வரும் தூரம் ₹/km', 'Empty (pickup) ₹/km')], ['emptyFreeKm', L('இலவசத் தூரம் km', 'Empty free km')], ['commissionPct', L('தரகு %', 'Commission %')]].map(([k, l]) =>
       `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k] ?? ''}">`).join('')}
       <label>${L('கட்டண முகவரி', 'UPI ID')}</label><input id="set_upiId" value="${esc(st.upiId)}">
       <label>${L('அவசர உரிமையாளர் கைபேசி', 'SOS owner phone')}</label><input id="set_sosPhone" value="${esc(st.sosPhone)}">
@@ -1058,11 +1070,12 @@ function waShareLink() {
 }
 function drawDailyAd() {
   const box = $('#dailyAd'); if (!box) return;
-  if (!dailyAdData) { box.hidden = true; return; }
+  // Today's offer is for customers only — never on Driver/Admin views.
+  if (!dailyAdData || view !== 'book') { box.hidden = true; return; }
   const ad = dailyAdData;
   box.hidden = false;
   box.innerHTML = `<div class="daily-ad"><div class="daily-ad-ico">${esc(ad.emoji || '🚕')}</div>
-    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய விளம்பரம்', 'Today\u2019s offer')}</div>
+    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய சலுகை', 'Today\u2019s offer')}${ad.offerPct ? ' · ' + ad.offerPct + '% ' + L('தள்ளுபடி', 'OFF') : ''}</div>
     <b>${esc(ad.title)}</b><p>${esc(ad.text)}</p></div>
     <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
 }
@@ -1105,7 +1118,15 @@ function drawSupport() {
 }
 
 // ---------- shell ----------
-function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); }
+// City-limits banner + today's-offer ad: customer booking view only.
+// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
+function syncPromoVisibility() {
+  const show = view === 'book';
+  const banner = $('#banner'); if (banner) banner.hidden = !show;
+  if (show) drawDailyAd();
+  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
+}
+function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); syncPromoVisibility(); }
 function render() { if (!['book', 'driver', 'admin'].includes(view)) view = 'book'; syncTabs(); ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
 document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };

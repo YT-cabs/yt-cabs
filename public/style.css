@@ -39,6 +39,7 @@ header .ghost{margin-left:auto}
   font-weight:800;font-size:14.5px;padding:13px 16px;border-radius:16px;box-shadow:var(--shadow-sm);
   border-left:6px solid var(--yellow)}
 #banner:empty{display:none}
+#banner[hidden],#dailyAd[hidden]{display:none!important}
 
 /* ---------- bottom tabs ---------- */
 nav{display:flex;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));
@@ -345,3 +346,6 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
 .support-row button{flex:none;background:var(--yellow);color:#111;border:0;border-radius:999px;padding:12px 18px;font-weight:900;cursor:pointer}
 .support-row button:disabled{opacity:.55}
 @media(min-width:720px){.support-fab{bottom:96px}.support-panel{bottom:156px}}
+
+.offer-line{color:#0a7a2f;font-weight:800}
+.fare s{color:#8a8a8a;font-weight:600}
