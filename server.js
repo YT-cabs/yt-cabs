@@ -33,7 +33,7 @@ function load() {
   db.settings = { ...DEFAULT_SETTINGS, ...db.settings };
   db.customers = db.customers || []; db.drivers = db.drivers || []; db.bookings = db.bookings || [];
   db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || []; db.devices = db.devices || [];
-  for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; }
+  for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; if (typeof ensureOnlineFields === 'function') ensureOnlineFields(d); }
 }
 function save() {
   // Synchronous + atomic: a redeploy/restart right after login must not lose
@@ -140,6 +140,68 @@ function emptyChargeFor(emptyKm, s = db.settings) {
 const OFFER_PCTS = [3, 5, 2, 4, 1];
 const OFFER_THEMES = ['local city rides', 'airport trips', 'family trips', 'outstation trips', 'night rides', 'shopping trips', 'temple trips'];
 function istDateKey(d = new Date()) { return new Date(d.getTime() + 5.5 * 3600e3).toISOString().slice(0, 10); }
+
+// ---- driver online duration (Admin only: never in pubDriver/customer/driver views) ----
+// onlineSince = current session start; completed sessions accumulate into
+// onlineByDay (IST day -> ms), totalOnlineMs, onlineSessionCount (+ per-day).
+function ensureOnlineFields(d) {
+  if (!d.onlineByDay || typeof d.onlineByDay !== 'object') d.onlineByDay = {};
+  if (!d.onlineSessionsByDay || typeof d.onlineSessionsByDay !== 'object') d.onlineSessionsByDay = {};
+  if (typeof d.totalOnlineMs !== 'number') d.totalOnlineMs = 0;
+  if (typeof d.onlineSessionCount !== 'number') d.onlineSessionCount = 0;
+  if (d.onlineSince === undefined) d.onlineSince = null;
+  if (d.lastOnlineAt === undefined) d.lastOnlineAt = null;
+  return d;
+}
+function addOnlineSpan(d, start, end) { // split a finished span across IST days
+  ensureOnlineFields(d);
+  let t = Math.min(start, end);
+  while (t < end) {
+    const day = istDateKey(new Date(t));
+    const nextMidnightIst = Date.parse(day + 'T00:00:00Z') - 5.5 * 3600e3 + 864e5;
+    const segEnd = Math.min(end, nextMidnightIst);
+    d.onlineByDay[day] = (d.onlineByDay[day] || 0) + (segEnd - t);
+    t = segEnd;
+  }
+  d.totalOnlineMs += Math.max(0, end - start);
+}
+function setDriverOnline(d, on, now = Date.now()) {
+  ensureOnlineFields(d);
+  if (on) {
+    if (!d.online) {
+      d.online = true; d.onlineSince = now; d.lastOnlineAt = now;
+      d.onlineSessionCount += 1;
+      const day = istDateKey(new Date(now));
+      d.onlineSessionsByDay[day] = (d.onlineSessionsByDay[day] || 0) + 1;
+    } else if (!d.onlineSince) { // legacy driver already online before tracking
+      d.onlineSince = d.locAt || now; d.lastOnlineAt = d.lastOnlineAt || d.onlineSince;
+    }
+  } else {
+    if (d.online && d.onlineSince) addOnlineSpan(d, d.onlineSince, now);
+    if (d.online) { d.lastOnlineAt = now; d.lastOfflineAt = now; }
+    d.online = false; d.onlineSince = null;
+  }
+  return d;
+}
+function onlineStats(d, now = Date.now()) { // live: current session included
+  ensureOnlineFields(d);
+  const since = d.online ? (d.onlineSince || d.locAt || null) : null;
+  const currentMs = since ? Math.max(0, now - since) : 0;
+  const today = istDateKey(new Date(now));
+  // portion of current session that falls today (IST)
+  const todayStart = Date.parse(today + 'T00:00:00Z') - 5.5 * 3600e3;
+  const currentTodayMs = since ? Math.max(0, now - Math.max(since, todayStart)) : 0;
+  return {
+    onlineSince: since,
+    currentOnlineMs: currentMs,
+    todayOnlineMs: (d.onlineByDay[today] || 0) + currentTodayMs,
+    totalOnlineMs: d.totalOnlineMs + currentMs,
+    sessionsToday: d.onlineSessionsByDay[today] || 0,
+    sessionsTotal: d.onlineSessionCount,
+    lastOnlineAt: d.online ? (d.lastOnlineAt || since) : (d.lastOnlineAt || null),
+    lastOfflineAt: d.lastOfflineAt || null,
+  };
+}
 function dailyOffer(dateKey = istDateKey()) {
   const dayNum = Math.floor(Date.parse(dateKey + 'T00:00:00Z') / 864e5);
   const idx = ((dayNum % OFFER_PCTS.length) + OFFER_PCTS.length) % OFFER_PCTS.length;
@@ -577,7 +639,7 @@ async function applyDriverProfileUpdate(d, b, E) {
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) });
+const adminDriver = d => ({ ...pubDriver(d), ...onlineStats(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) }); // online duration: Admin only
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
   // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
@@ -773,7 +835,7 @@ const server = http.createServer(async (req, res) => {
       if (!b.name || !b.phone || !b.password || !b.vehicleNo) return send(res, 400, { error: E('பெயர், கைபேசி எண், கடவுச்சொல், வாகன எண் வேண்டும்', 'Name, phone, password and vehicle number required') });
       const existingDrv = db.drivers.find(d => d.phone === b.phone);
       if (existingDrv && existingDrv.passHash) return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
-      const d = { id: existingDrv?.id || uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: existingDrv?.walletBalance || 0, walletHistory: existingDrv?.walletHistory || [] };
+      const d = { id: existingDrv?.id || uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0, walletBalance: existingDrv?.walletBalance || 0, walletHistory: existingDrv?.walletHistory || [], onlineSince: null, lastOnlineAt: existingDrv?.lastOnlineAt || null, lastOfflineAt: existingDrv?.lastOfflineAt || null, onlineByDay: existingDrv?.onlineByDay || {}, onlineSessionsByDay: existingDrv?.onlineSessionsByDay || {}, totalOnlineMs: existingDrv?.totalOnlineMs || 0, onlineSessionCount: existingDrv?.onlineSessionCount || 0 };
       d.aiDocs = await verifyDriverDocs(d);
       if (existingDrv) Object.assign(existingDrv, d); else db.drivers.push(d);
       save();
@@ -840,10 +902,10 @@ const server = http.createServer(async (req, res) => {
       const d = db.drivers.find(x => x.id === me.id);
       if (!d) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை', 'Driver not found') });
       if (p === '/api/driver/location') { // ONLINE only with live GPS
-        d.lat = b.lat; d.lng = b.lng; d.locAt = Date.now(); d.online = true; save(); tick();
+        d.lat = b.lat; d.lng = b.lng; d.locAt = Date.now(); setDriverOnline(d, true); save(); tick();
         return send(res, 200, { online: true, blocked: driverBlocked(d) });
       }
-      if (p === '/api/driver/offline') { d.online = false; save(); return send(res, 200, { online: false }); }
+      if (p === '/api/driver/offline') { setDriverOnline(d, false); save(); return send(res, 200, { online: false }); }
       if (p === '/api/driver/state') {
         const offer = db.bookings.find(x => x.status === 'offered' && x.offerDriverId === d.id);
         const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'reached', 'odo_saved', 'started'].includes(x.status));
@@ -962,7 +1024,7 @@ const server = http.createServer(async (req, res) => {
         const d = db.drivers.find(x => x.id === b.driverId);
         if (!d) return send(res, 404, { error: E('ஓட்டுநர் கிடைக்கவில்லை — பக்கத்தைப் புதுப்பித்து மீண்டும் முயலுங்கள்', 'Driver not found — refresh the page and try again') });
         if (!['approved', 'blocked', 'pending'].includes(b.status)) return send(res, 400, { error: E('சரியான நிலை இல்லை', 'Invalid status (approved/blocked)') });
-        d.status = b.status; if (b.status !== 'approved') d.online = false; save(); return send(res, 200, { ok: true });
+        d.status = b.status; if (b.status !== 'approved') setDriverOnline(d, false); save(); return send(res, 200, { ok: true });
       }
       if (p === '/api/admin/add-driver') {
         const name = String(b.name || '').trim(), phone = String(b.phone || '').trim(), password = String(b.password || '');
@@ -983,7 +1045,7 @@ const server = http.createServer(async (req, res) => {
         if (!Number.isFinite(walletAdjust)) return send(res, 400, { error: E('சரிசெய்யும் தொகை சரியில்லை (+500 / -100 போல)', 'Wallet adjust must be a number (like +500 / -100)') });
         const r = await applyDriverProfileUpdate(drv, b, E);
         if (r.error) return send(res, r.status, { error: r.error });
-        if (b.status != null) { drv.status = b.status; if (b.status !== 'approved') drv.online = false; }
+        if (b.status != null) { drv.status = b.status; if (b.status !== 'approved') setDriverOnline(drv, false); }
         if (walletAdjust) walletTxn(drv, 'manual', walletAdjust, String(b.walletNote || 'Admin manual adjust'));
         save(); tick();
         return send(res, 200, { ok: true, reverified: r.reverified, aiOverall: drv.aiDocs?.overall || null, driver: adminDriver(drv), walletBalance: walletBalance(drv) });
@@ -1076,4 +1138,4 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); return send(res, 500, { error: E('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again') }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
-module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, liveAvailability, dailyAdFallback, DAILY_ADS, dailyOffer, todaysOffer, istDateKey };
+module.exports = { fareFor, billFor, emptyChargeFor, normTripType, DROP_MIN_KM, server, verifyDriverDocs, verifyProofScreenshot, verifyPaymentScreenshot, supportFallback, liveAvailability, dailyAdFallback, DAILY_ADS, dailyOffer, todaysOffer, istDateKey, setDriverOnline, onlineStats };
