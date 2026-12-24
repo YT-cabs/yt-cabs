@@ -951,7 +951,7 @@ function drawAdminInner(s, box) {
     ${b.startPhoto ? `<img class="doc" src="${b.startPhoto}">` : ''}${b.endPhoto ? `<img class="doc" src="${b.endPhoto}">` : ''}
     ${['waiting', 'offered'].includes(b.status) ? `<div class="row"><select id="asg_${b.id}">${s.drivers.filter(d => d.status === 'approved').map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select>
     <button class="assignBtn" data-id="${b.id}">${L('ஓட்டுநரை அமர்த்து', 'Assign')}</button><button class="ghost restartBtn" data-id="${b.id}">${L('மீண்டும் தேடு', 'Restart dispatch')}</button></div>` : ''}
-    ${b.bill ? `<button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button>` : ''}</div>`).join('') || '<div class="card">—</div>';
+    <div class="row">${b.bill ? `<button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button>` : ''}<button class="danger delBookingBtn" data-id="${b.id}">🗑 ${L('நீக்கு', 'Delete')}</button></div></div>`).join('') || '<div class="card">—</div>';
   if (adminTab === 'commission') box.innerHTML =
     `<div class="card"><h3>👛 ${L('பணப்பை நிரப்பல் கோரிக்கைகள்', 'Wallet recharge requests')}</h3>${(s.recharges || []).length ? '' : `<p class="muted">${L('நிரப்பல் கோரிக்கை இல்லை', 'No recharge requests')}</p>`}</div>` +
     (s.recharges || []).map(r => `<div class="card"><p><b>${esc(r.driverName)}</b> ${esc(r.driverPhone)} · ₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span></p>
@@ -1010,6 +1010,14 @@ function drawAdminInner(s, box) {
   document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
     () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
   document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => x.id === b.dataset.id)));
+  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
+    const bk = s.bookings.find(x => x.id === b.dataset.id);
+    const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nநீக்கினால் திரும்ப வராது.`,
+      `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nThis cannot be undone.`);
+    if (!confirm(msg)) return;
+    adminAction(b, () => api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'),
+      L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+  });
   const add = $('#adAdd'); if (add) add.onclick = () => {
     const body = { name: $('#adName').value.trim(), phone: $('#adPhone').value.trim(), password: $('#adPass').value, vehicleNo: $('#adVeh').value.trim() };
     const bad = !body.name ? L('ஓட்டுநர் பெயரைக் கொடுங்கள்.', 'Enter the driver name.') : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).') : body.password.length < 4 ? L('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 4 characters.') : '';
