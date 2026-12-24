@@ -12,7 +12,7 @@ let trackBooking = null, driverState = null, adminState = null, adminTab = 'toda
 let wakeLock = null, watchId = null, lastOfferId = null;
 let driverMenuOpen = false, custMenuOpen = false;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
-let driverMenuSection = 'profile'; // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
+let driverMenuSection = ''; // accordion: none open until an option is tapped // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -653,7 +653,7 @@ function drawDriver() {
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
     <nav class="driver-menu" aria-label="Driver menu">
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-pressed="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
     </nav>
     <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}>
       <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
@@ -694,6 +694,12 @@ function drawDriver() {
   // sticky YT Cabs header (z-index:900) covered the profile at the top.
   document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove());
   const drvDrawerEl = $('#drvDrawer'); if (drvDrawerEl) document.body.appendChild(drvDrawerEl);
+  // Accordion: move each panel directly below its own menu option, so the
+  // remaining options stay below the expanded content inside the menu list.
+  document.querySelectorAll('#drvDrawer .driver-menu-item').forEach(btn => {
+    const panel = document.querySelector(`#drvDrawer [data-menu-panel="${btn.dataset.menuSection}"]`);
+    if (panel) btn.after(panel);
+  });
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
   const newDrawer = document.querySelector('#drvDrawer .drawer');
   if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
@@ -702,11 +708,14 @@ function drawDriver() {
   const setMenuSection = sec => {
     driverMenuSection = sec;
     if (sec === 'wallet') driverWalletTab = 'wallet';
-    document.querySelectorAll('.driver-menu-item').forEach(b => { const on = b.dataset.menuSection === sec; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    document.querySelectorAll('.driver-menu-item').forEach(b => { const on = b.dataset.menuSection === sec; b.classList.toggle('on', on); b.setAttribute('aria-expanded', on); });
     document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
-    const d = document.querySelector('#drvDrawer .drawer'); if (d) d.scrollTop = 0;
   };
-  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
+  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => {
+    const sec = b.dataset.menuSection;
+    setMenuSection(driverMenuSection === sec ? '' : sec); // tap again to collapse
+    if (driverMenuSection) b.scrollIntoView({ block: 'nearest' });
+  });
   $('#drvBurger').onclick = () => setDrvMenu(true);
   $('#drvDrawerClose').onclick = () => setDrvMenu(false);
   $('#drvBackdrop').onclick = () => setDrvMenu(false);
