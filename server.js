@@ -230,45 +230,60 @@ function parseDataUrl(u) {
   const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(u || ''));
   return m ? { mimeType: m[1], data: m[2] } : null;
 }
+// Gemini 3.8 Flash: default thinking is "medium" and "minimal" is NOT
+// supported on this model (400) — "low" is the fastest valid level.
+// temperature/topP/topK are deprecated+ignored on Gemini 3.x, so omit them.
+// maxOutputTokens covers thinking + reply together, so keep enough headroom
+// or the reply can come back empty/truncated (MAX_TOKENS) -> fallback.
+async function geminiGenerate(parts, generationConfig, timeoutMs, label) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), timeoutMs);
+  const post = cfg => fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+    method: 'POST', signal: ctl.signal,
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+    body: JSON.stringify({ contents: [{ parts }], generationConfig: cfg })
+  });
+  try {
+    let r = await post(generationConfig);
+    if (r.status === 400 && generationConfig.thinkingConfig) {
+      // Model override may not accept thinkingConfig — retry once without it.
+      const { thinkingConfig, ...rest } = generationConfig;
+      console.error(label, '400 with thinkingConfig, retrying without:', (await r.text()).slice(0, 200));
+      r = await post(rest);
+    }
+    if (!r.ok) { console.error(label, r.status, (await r.text()).slice(0, 200)); return null; }
+    const j = await r.json();
+    const cand = j.candidates?.[0];
+    const text = (cand?.content?.parts || []).filter(x => !x.thought).map(x => x.text || '').join('').trim();
+    if (!text) console.error(label, 'empty reply, finishReason:', cand?.finishReason || 'none');
+    return text || null;
+  } catch (e) { console.error(label, e.name === 'AbortError' ? `timeout ${timeoutMs}ms` : e.message); return null; }
+  finally { clearTimeout(timer); }
+}
 async function geminiVision(prompt, images) {
   if (!GEMINI_API_KEY || !images.length) return null;
   const parts = [{ text: prompt }];
   for (const img of images) parts.push({ inline_data: { mime_type: img.mimeType, data: img.data } });
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 30000);
-  try {
-    const r = await fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-      method: 'POST', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-      body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
-    });
-    if (!r.ok) { console.error('gemini', r.status, (await r.text()).slice(0, 200)); return null; }
-    const j = await r.json();
-    const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
-    return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim());
-  } catch (e) { console.error('gemini', e.message); return null; }
-  finally { clearTimeout(timer); }
+  const text = await geminiGenerate(parts,
+    { maxOutputTokens: 2048, responseMimeType: 'application/json', thinkingConfig: { thinkingLevel: 'low' } },
+    30000, 'gemini');
+  if (!text) return null;
+  try { return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()); }
+  catch (e) { console.error('gemini', 'bad JSON:', e.message); return null; }
 }
 
 // Text-only Gemini call (customer support + daily ad). Key stays server-side.
+// Short replies only, so low thinking + 8s cap; caller falls back on null.
 async function geminiText(prompt, json = false) {
   if (!GEMINI_API_KEY) return null;
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 20000);
-  try {
-    const r = await fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
-      method: 'POST', signal: ctl.signal,
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
-      body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 500, ...(json ? { responseMimeType: 'application/json' } : {}) } })
-    });
-    if (!r.ok) { console.error('gemini-text', r.status, (await r.text()).slice(0, 200)); return null; }
-    const j = await r.json();
-    const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('').trim();
-    if (!text) return null;
-    return json ? JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()) : text;
-  } catch (e) { console.error('gemini-text', e.message); return null; }
-  finally { clearTimeout(timer); }
+  const text = await geminiGenerate([{ text: prompt }],
+    { maxOutputTokens: 384, thinkingConfig: { thinkingLevel: 'low' },
+      ...(json ? { responseMimeType: 'application/json' } : {}) },
+    8000, 'gemini-text');
+  if (!text) return null;
+  if (!json) return text;
+  try { return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()); }
+  catch (e) { console.error('gemini-text', 'bad JSON:', e.message); return null; }
 }
 
 // ---- customer support chat (free Gemini, rule fallback, rate limited) ----
