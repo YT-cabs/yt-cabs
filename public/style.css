@@ -115,6 +115,13 @@ main{max-width:720px;margin:auto;padding:16px 14px 8px}
 .menu-label{font-size:11.5px;font-weight:850;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);margin:20px 2px 4px}
 .menu-actions{display:grid;gap:8px;margin-top:10px}
 .menu-actions button{width:100%;text-align:left;min-height:50px}
+.wallet-menu{display:grid;gap:8px;margin-top:16px}
+.wallet-tab{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;
+  min-height:54px;text-align:left;font-size:15.5px;font-weight:800;background:var(--field);
+  color:var(--ink);border:1.5px solid transparent;border-radius:16px;padding:12px 14px;box-shadow:none}
+.wallet-tab b{font-size:16px;white-space:nowrap}
+.wallet-tab.on{background:var(--yellow);border-color:var(--ink)}
+.wallet-section[hidden]{display:none!important}
 
 /* ---------- driver home: online/offline only ---------- */
 .driver-home{padding:16px}

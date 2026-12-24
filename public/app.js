@@ -10,6 +10,7 @@ let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, ma
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
 let wakeLock = null, watchId = null, lastOfferId = null;
 let driverMenuOpen = false, custMenuOpen = false;
+let driverWalletTab = 'wallet'; // 'wallet' | 'recharge' | 'history' (kept across rerenders)
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -633,7 +634,11 @@ function drawDriver() {
     <div class="drawer-head"><img class="avatar" src="${s.me.photo || ''}">
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.phone || '')}<br>${esc(s.me.vehicleNo || '')}${s.me.carModel ? ' · ' + esc(s.me.carModel) : ''}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}${s.me.rating ? ' · ⭐' + s.me.rating : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
-    <div class="menu-label">👛 ${L('பணப்பை', 'Wallet')}</div>
+    <nav class="wallet-menu" aria-label="${L('பணப்பை', 'Wallet')}">
+      <button type="button" class="wallet-tab${driverWalletTab === 'wallet' ? ' on' : ''}" data-wallet-tab="wallet" aria-pressed="${driverWalletTab === 'wallet'}"><span>👛 ${L('பணப்பை', 'Wallet')}</span><b>₹${(s.wallet || {}).balance ?? s.me.walletBalance ?? 0}</b></button>
+      <button type="button" class="wallet-tab${driverWalletTab === 'recharge' ? ' on' : ''}" data-wallet-tab="recharge" aria-pressed="${driverWalletTab === 'recharge'}"><span>🔋 ${L('நிரப்பு', 'Recharge')}</span></button>
+      <button type="button" class="wallet-tab${driverWalletTab === 'history' ? ' on' : ''}" data-wallet-tab="history" aria-pressed="${driverWalletTab === 'history'}"><span>🧾 ${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</span></button>
+    </nav>
     ${walletHtml(s)}
     <div class="menu-label">💰 ${L('வருவாய் / பயண வரலாறு', 'Earnings / trip history')}</div>
     <div class="stat-grid" style="grid-template-columns:1fr 1fr">
@@ -656,10 +661,16 @@ function drawDriver() {
   const newDrawer = document.querySelector('#drvDrawer .drawer');
   if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
   const setDrvMenu = open => { driverMenuOpen = open; const d = $('#drvDrawer'); if (d) d.classList.toggle('open', open); };
+  const setWalletTab = tab => {
+    driverWalletTab = tab;
+    document.querySelectorAll('.wallet-tab').forEach(b => { const on = b.dataset.walletTab === tab; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+    document.querySelectorAll('.wallet-section').forEach(sec => { sec.hidden = sec.dataset.walletSection !== tab; });
+  };
+  document.querySelectorAll('.wallet-tab').forEach(b => b.onclick = () => setWalletTab(b.dataset.walletTab));
   $('#drvBurger').onclick = () => setDrvMenu(true);
   $('#drvDrawerClose').onclick = () => setDrvMenu(false);
   $('#drvBackdrop').onclick = () => setDrvMenu(false);
-  if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => setDrvMenu(true);
+  if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab('recharge'); setDrvMenu(true); };
   $('#dlogout').onclick = () => { driverMenuOpen = false; clearToken('driver'); stopWatch(); renderDriver(); };
   if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
   if ($('#goOffline')) $('#goOffline').onclick = async () => { stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
@@ -746,8 +757,11 @@ function walletHistoryHtml(history) {
 }
 function walletHtml(s) {
   const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
-  return `<div class="card"><h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><p class="wallet-balance">₹${w.balance}</p>
-  ${w.balance <= 0 ? `<p><b>${L('இருப்பு 0 — பணப்பையை நிரப்புங்கள். கட்டணப் படம் சரியாக இருந்தால் உடனே இருப்பு ஏறும்; இல்லையெனில் நிர்வாகி ஒப்புதல் கொடுத்ததும் ஏறும். அதன் பிறகே புதிய பயணம் வரும்.', 'Balance is zero — recharge to receive new orders. AI-verified screenshots credit instantly; otherwise Admin approval is needed.')}</b></p>` : `<p class="muted">${L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து தானாகக் குறையும்.', 'Commission is auto-deducted from wallet at trip end.')}</p>`}
+  const sec = (tab, inner) => `<section class="card wallet-section" data-wallet-section="${tab}"${driverWalletTab === tab ? '' : ' hidden'}>${inner}</section>`;
+  return sec('wallet', `<h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><p class="wallet-balance">₹${w.balance}</p>
+  ${w.balance <= 0 ? `<p><b>${L('இருப்பு 0 — மேலே உள்ள நிரப்பு பொத்தானை அழுத்திப் பணப்பையை நிரப்புங்கள். அதன் பிறகே புதிய பயணம் வரும்.', 'Balance is zero — tap Recharge above to top up. New orders come only after that.')}</b></p>` : `<p class="muted">${L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து தானாகக் குறையும்.', 'Commission is auto-deducted from wallet at trip end.')}</p>`}`)
+  + sec('recharge', `<h3>🔋 ${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
+  <p class="muted">${L('கட்டணப் படம் சரியாக இருந்தால் உடனே இருப்பு ஏறும்; இல்லையெனில் நிர்வாகி ஒப்புதல் கொடுத்ததும் ஏறும்.', 'AI-verified screenshots credit instantly; otherwise Admin approval is needed.')}</p>
   <label>${L('நிரப்பும் தொகை (எவ்வளவு வேண்டுமானாலும்)', 'Recharge amount (any amount)')}</label>
   <div class="row">${[500, 1000, 2000].map(a => `<button class="ghost rechQuick" data-amt="${a}">₹${a}</button>`).join('')}</div>
   <input id="rechAmt" type="number" min="1" placeholder="500">
@@ -756,9 +770,9 @@ function walletHtml(s) {
   <label>${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
   <label>${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn">
   <button class="big" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
-  ${(w.recharges || []).length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + w.recharges.map(r => `<p>₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span> <span class="muted">${fmtDate(r.createdAt)}${r.aiVerdict ? ' · ' + aiBadge(r.aiVerdict) : ''}</span></p>`).join('') : ''}
-  ${(w.history || []).length ? `<h4>${L('பணப்பை வரலாறு', 'Wallet transaction history')}</h4>` + walletHistoryHtml(w.history) : ''}
-  </div>`;
+  ${(w.recharges || []).length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + w.recharges.map(r => `<p>₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span> <span class="muted">${fmtDate(r.createdAt)}${r.aiVerdict ? ' · ' + aiBadge(r.aiVerdict) : ''}</span></p>`).join('') : ''}`)
+  + sec('history', `<h3>🧾 ${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</h3>
+  ${(w.history || []).length ? walletHistoryHtml(w.history) : `<p class="muted">${L('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
 }
 function wireWallet(s) {
   const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
