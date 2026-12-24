@@ -548,7 +548,7 @@ async function verifyProofScreenshot(bk, proofImg, txnId) {
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d) });
+const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) });
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
   // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
@@ -730,12 +730,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/driver/state') {
         const offer = db.bookings.find(x => x.status === 'offered' && x.offerDriverId === d.id);
         const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'reached', 'odo_saved', 'started'].includes(x.status));
-        const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-10).reverse();
-        const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-10).reverse();
+        const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-200).reverse(); // date search
+        const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-200).reverse();
         return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d), profileUpdatedAt: d.profileUpdatedAt || null, docs: Object.fromEntries(['licence','rc','permit','insurance','pollution'].map(k => [k, { expiry: d.docs?.[k]?.expiry || '', hasImg: !!d.docs?.[k]?.img }])), aiDocs: d.aiDocs ? { overall: d.aiDocs.overall, checkedAt: d.aiDocs.checkedAt, docs: Object.fromEntries(Object.entries(d.aiDocs.docs || {}).map(([k, v]) => [k, { verdict: v.verdict }])) } : null },
-          wallet: { balance: walletBalance(d), history: walletHistoryView(d),
-            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-20).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
-          offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), cancelled: cancelled.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
+          wallet: { balance: walletBalance(d), history: walletHistoryView(d, 200),
+            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-100).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
+          offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), cancelled: cancelled.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), upiId: db.settings.upiId });
       }
       if (p === '/api/driver/profile-update') { // driver re-edits own profile; changed docs re-verified, Admin sees update
         const name = String(b.name ?? d.name).trim(), phone = String(b.phone ?? d.phone).trim(), vehicleNo = String(b.vehicleNo ?? d.vehicleNo).trim();
@@ -917,9 +917,36 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/admin/delete-booking') {
         const i = db.bookings.findIndex(x => x.id === b.bookingId);
         if (i < 0) return send(res, 404, { error: E('முன்பதிவு கிடைக்கவில்லை — பக்கத்தைப் புதுப்பியுங்கள்', 'Booking not found — refresh the page') });
-        if (db.bookings[i].status === 'started') return send(res, 400, { error: E('பயணம் நடந்து கொண்டிருக்கிறது — முடிந்த பிறகு நீக்குங்கள்', 'Trip is in progress — delete after it ends') });
+        const bk = db.bookings[i];
+        if (bk.status === 'started') return send(res, 400, { error: E('பயணம் நடந்து கொண்டிருக்கிறது — முடிந்த பிறகு நீக்குங்கள்', 'Trip is in progress — delete after it ends') });
+        // Refund any commission actually deducted from a driver wallet for
+        // this booking (net of refunds already given — never double-refund).
+        // Removing the booking also removes it from driver + customer views,
+        // which are both built from db.bookings.
+        let refunded = 0, refundDriver = null;
+        for (const drv of db.drivers) {
+          const hist = drv.walletHistory || [];
+          const deducted = hist.filter(h => h.type === 'commission' && h.bookingId === bk.id).reduce((s, h) => s + Math.abs(h.amount || 0), 0);
+          const already = hist.filter(h => h.type === 'commission_refund' && h.bookingId === bk.id).reduce((s, h) => s + Math.abs(h.amount || 0), 0);
+          const due = Math.max(0, deducted - already);
+          if (due > 0) {
+            walletTxn(drv, 'commission_refund', due, 'Commission refund (booking deleted)', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill?.km ?? null, fare: bk.bill?.total ?? null, commission: due });
+            refunded += due; refundDriver = drv;
+          }
+        }
+        // Legacy fallback: wallet-paid but no history entry survived.
+        if (!refunded && bk.commissionVia === 'wallet' && bk.commissionPaid && bk.bill?.commission > 0) {
+          const drv = db.drivers.find(x => x.id === bk.driverId);
+          if (drv && !(drv.walletHistory || []).some(h => h.type === 'commission_refund' && h.bookingId === bk.id)) {
+            walletTxn(drv, 'commission_refund', bk.bill.commission, 'Commission refund (booking deleted)', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill.km, fare: bk.bill.total, commission: bk.bill.commission });
+            refunded = bk.bill.commission; refundDriver = drv;
+          }
+        }
+        // Undo the trip rating too, so the deleted trip leaves no trace.
+        const drv = db.drivers.find(x => x.id === bk.driverId);
+        if (drv && bk.rated && bk.rating) { drv.ratingSum = Math.max(0, (drv.ratingSum || 0) - bk.rating); drv.ratingCount = Math.max(0, (drv.ratingCount || 0) - 1); }
         db.bookings.splice(i, 1); save(); tick();
-        return send(res, 200, { ok: true });
+        return send(res, 200, { ok: true, refunded, walletBalance: refundDriver ? walletBalance(refundDriver) : null });
       }
       if (p === '/api/admin/settings') {
         const numKeys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
