@@ -504,3 +504,5 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .admin-map-row .grow b,.admin-map-row .grow span{overflow-wrap:anywhere}
 .admin-map-row .muted{font-size:12px}
 .admin-locate-ico{flex:none;font-size:19px}
+
+.online-dur{display:block;font-size:12.5px;margin-top:2px}
