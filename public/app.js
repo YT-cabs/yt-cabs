@@ -897,7 +897,7 @@ function renderAdmin() {
   captureAdminForm(); // keep half-typed form across tab switches too
   const tabLabels = { today: L('இன்று', 'Today'), customers: L('வாடிக்கையாளர்கள்', 'Customers'), drivers: L('ஓட்டுநர்கள்', 'Drivers'), bookings: L('முன்பதிவுகள்', 'Bookings'), commission: L('தரகு', 'Commission'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
   app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
-    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div><div id="map"></div>`;
+    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>`;
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; renderAdmin(); });
   if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
   initMap(); refreshAdmin();
@@ -1015,7 +1015,12 @@ function drawAdminInner(s, box) {
   }
   if (adminTab === 'map') {
     box.innerHTML = `<div class="card">${s.drivers.map(d => `<p>${esc(d.name)} <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}</p>`).join('') || L('ஓட்டுநர் யாரும் இல்லை', 'No drivers')}</div>`;
-    s.drivers.filter(d => d.lat).forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, d.name));
+  }
+  if (['map', 'drivers'].includes(adminTab)) {
+    const pts = s.drivers.filter(d => d.lat);
+    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, d.name));
+    if (pts.length && map) { try { map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 }); } catch {} }
+    setTimeout(() => { try { map && map.invalidateSize(); } catch {} }, 300);
   }
   document.querySelectorAll('.drvStatus').forEach(b => b.onclick = () => adminAction(b,
     () => api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'),
