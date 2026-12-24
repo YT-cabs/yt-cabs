@@ -670,9 +670,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 // New native release = bump versionCode/name here + upload the new APK file
 // (yt-cabs-driver.apk / yt-cabs-customer.apk) to the GitHub repo root.
 const APP_VERSION = {
-  driverVersionCode: 6, driverVersionName: '1.5',
+  driverVersionCode: 7, driverVersionName: '1.6',
   driverApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-driver.apk',
-  customerVersionCode: 5, customerVersionName: '1.4',
+  customerVersionCode: 6, customerVersionName: '1.5',
   customerApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-customer.apk',
 };
 
