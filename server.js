@@ -548,7 +548,7 @@ async function verifyProofScreenshot(bk, proofImg, txnId) {
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d) });
+const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d) });
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
   // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
@@ -732,10 +732,36 @@ const server = http.createServer(async (req, res) => {
         const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'reached', 'odo_saved', 'started'].includes(x.status));
         const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-10).reverse();
         const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-10).reverse();
-        return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d) },
+        return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d), profileUpdatedAt: d.profileUpdatedAt || null, docs: Object.fromEntries(['licence','rc','permit','insurance','pollution'].map(k => [k, { expiry: d.docs?.[k]?.expiry || '', hasImg: !!d.docs?.[k]?.img }])), aiDocs: d.aiDocs ? { overall: d.aiDocs.overall, checkedAt: d.aiDocs.checkedAt, docs: Object.fromEntries(Object.entries(d.aiDocs.docs || {}).map(([k, v]) => [k, { verdict: v.verdict }])) } : null },
           wallet: { balance: walletBalance(d), history: walletHistoryView(d),
             recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-20).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
           offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => bookingView(x, 'driver')), cancelled: cancelled.map(x => bookingView(x, 'driver')), upiId: db.settings.upiId });
+      }
+      if (p === '/api/driver/profile-update') { // driver re-edits own profile; changed docs re-verified, Admin sees update
+        const name = String(b.name ?? d.name).trim(), phone = String(b.phone ?? d.phone).trim(), vehicleNo = String(b.vehicleNo ?? d.vehicleNo).trim();
+        if (!name || !vehicleNo) return send(res, 400, { error: E('பெயர், வாகன எண் வேண்டும்', 'Name and vehicle number required') });
+        if (phone.replace(/\D/g, '').length < 10) return send(res, 400, { error: E('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்)', 'Enter a valid mobile number (10 digits)') });
+        if (db.drivers.some(x => x.id !== d.id && String(x.phone || '').replace(/\D/g, '').slice(-10) === phone.replace(/\D/g, '').slice(-10)))
+          return send(res, 409, { error: E('இந்தக் கைபேசி எண் ஏற்கனவே பதிவு செய்யப்பட்டுள்ளது', 'Phone already registered') });
+        if (b.password && String(b.password).length < 4) return send(res, 400, { error: E('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்', 'Password must be at least 4 characters') });
+        let docsChanged = name !== d.name || vehicleNo !== d.vehicleNo || !!(b.photo && b.photo !== d.photo);
+        d.docs = d.docs || {};
+        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) {
+          const nd = b.docs?.[k]; if (!nd) continue;
+          const cur = d.docs[k] || {};
+          if (nd.img && nd.img !== cur.img) docsChanged = true;
+          if (nd.expiry != null && String(nd.expiry) !== String(cur.expiry || '')) docsChanged = true;
+          d.docs[k] = { img: nd.img || cur.img || '', expiry: nd.expiry != null ? String(nd.expiry) : (cur.expiry || '') };
+        }
+        d.name = name; d.phone = phone; d.vehicleNo = vehicleNo;
+        if (b.carModel != null) d.carModel = String(b.carModel).trim();
+        if (['Mini', 'Sedan', 'SUV'].includes(b.carType)) d.carType = b.carType;
+        if (b.photo) d.photo = b.photo;
+        if (b.password) d.passHash = hashPass(String(b.password));
+        d.profileUpdatedAt = Date.now();
+        if (docsChanged) d.aiDocs = await verifyDriverDocs(d); // re-verify only when doc-relevant fields changed
+        save();
+        return send(res, 200, { ok: true, reverified: docsChanged, aiOverall: d.aiDocs?.overall || null, me: pubDriver(d) });
       }
       if (p === '/api/driver/wallet-recharge') {
         const amount = Math.round(Number(b.amount) || 0);
