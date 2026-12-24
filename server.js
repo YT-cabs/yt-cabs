@@ -602,6 +602,17 @@ function body(req) {
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.svg': 'image/svg+xml', '.json': 'application/json', '.txt': 'text/plain; charset=utf-8', '.xml': 'application/xml; charset=utf-8' };
 
+// In-app APK update: Android app checks /api/app-version on open; if its
+// versionCode is lower, it shows an Update dialog and downloads the APK.
+// New native release = bump versionCode/name here + upload the new APK file
+// (yt-cabs-driver.apk / yt-cabs-customer.apk) to the GitHub repo root.
+const APP_VERSION = {
+  driverVersionCode: 3, driverVersionName: '1.2',
+  driverApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-driver.apk',
+  customerVersionCode: 2, customerVersionName: '1.1',
+  customerApkUrl: 'https://github.com/YT-cabs/yt-cabs/raw/main/yt-cabs-customer.apk',
+};
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const p = url.pathname;
@@ -624,6 +635,7 @@ const server = http.createServer(async (req, res) => {
     tick();
 
     if (p === '/api/health') return send(res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
+    if (p === '/api/app-version') return send(res, 200, APP_VERSION); // public: APK in-app update check
     if (p === '/api/public-settings') { const o = todaysOffer(); return send(res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
     if (p === '/api/support-chat') {
