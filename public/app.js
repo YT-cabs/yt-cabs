@@ -9,6 +9,7 @@ let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
+let adminFocusDriverId = ''; // Admin map: driver clicked in list -> map stays centred on them across 5s refresh
 let wakeLock = null, watchId = null, lastOfferId = null;
 let driverMenuOpen = false, custMenuOpen = false;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
@@ -246,7 +247,7 @@ function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet meas
   if (!map) return;
   [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
 }
-function markerIcon(k) { const e = { cab: '🚕', pickup: '🟢', drop: '🏁', me: '🧑‍✈️' }[k] || '📍';
+function markerIcon(k) { const e = k.startsWith('drv') ? '🚕' : ({ cab: '🚕', pickup: '🟢', drop: '🏁', me: '🧑‍✈️' }[k] || '📍');
   return Leaf().divIcon({ className: 'yt-marker', html: `<span>${e}</span>`, iconSize: [34, 34], iconAnchor: [17, 17] }); }
 function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
   const c = center || markerPos.cab || markerPos.pickup || { lat: 10.9601, lng: 78.0766 };
@@ -289,7 +290,7 @@ function setMarker(key, pos, label) {
   if (!pos || pos.lat == null || pos.lng == null) return;
   markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
   if (!map || !Leaf()) { if ($('#map')) initMap(markerPos[key]); return; }
-  if (markers[key]) markers[key].setLatLng([pos.lat, pos.lng]);
+  if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]); if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
   else markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key) }).addTo(map).bindPopup(label || key);
   refreshMapSize(false);
 }
@@ -1001,6 +1002,23 @@ async function adminAction(btn, fn, successMsg, clearKeys) {
     return null;
   } finally { if (btn && btn.isConnected) btn.disabled = false; }
 }
+function adminDriverPopup(d) {
+  return `<b>🚕 ${esc(d.name)}</b><br>${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})<br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>${d.locAt ? '<br>📍 ' + fmtTime(d.locAt) : ''}<br><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a>`;
+}
+function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
+  const d = (adminState?.drivers || []).find(x => x.id === id);
+  if (!d) return;
+  if (d.lat == null || d.lng == null) { showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver is ONLINE with location allowed.')}</p>`); return; }
+  adminFocusDriverId = id;
+  drawAdmin(); // refresh list highlight / show-all button first (focus kept, map not refit)
+  const mapEl = $('#map'); if (mapEl) { mapEl.style.display = 'block'; mapEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  if (!map || !Leaf()) initMap({ lat: +d.lat, lng: +d.lng });
+  setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d));
+  const go = () => { if (!map) return; try { map.invalidateSize(); if (map.flyTo) map.flyTo([+d.lat, +d.lng], 16, { duration: 0.8 }); else map.setView([+d.lat, +d.lng], 16); } catch {}
+    setTimeout(() => { try { markers['drv' + d.id] && markers['drv' + d.id].openPopup(); } catch {} }, 900); };
+  if (map) go(); else setTimeout(go, 600); // Leaflet still loading: centre once ready
+  setTimeout(go, 350);
+}
 function renderAdmin() {
   if (!token('admin')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 ${L('நிர்வாகி', 'Admin')} ${t('login')}</h3>
@@ -1016,7 +1034,7 @@ function renderAdmin() {
   const tabLabels = { today: L('இன்று', 'Today'), customers: L('வாடிக்கையாளர்கள்', 'Customers'), drivers: L('ஓட்டுநர்கள்', 'Drivers'), bookings: L('முன்பதிவுகள்', 'Bookings'), commission: L('தரகு', 'Commission'), devices: L('📱 சாதனங்கள்', '📱 Devices'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
   app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
     `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>`;
-  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; renderAdmin(); });
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; if (!['map','drivers'].includes(adminTab)) adminFocusDriverId = ''; renderAdmin(); });
   if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
   initMap(); refreshAdmin();
 }
@@ -1110,11 +1128,15 @@ function drawAdminInner(s, box) {
     } else {
       box.innerHTML = `<div class="card"><h3>🧑‍✈️ ${L('ஓட்டுநர்கள்','Drivers')} (${s.drivers.length})</h3>
       <p class="muted">${L('சுயவிவரத்தைத் திருத்த ஓட்டுநரைத் தட்டுங்கள்.','Tap a driver to edit their profile.')}</p>
-      ${s.drivers.map(d => `<button type="button" class="admin-driver-row" data-edit-driver="${d.id}">
+      <p class="muted">📍 ${L('இயங்கும் ஓட்டுநரின் 📍 அழுத்தினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போகும். பெயரைத் தட்டினால் சுயவிவரம் திருத்தலாம்.','Tap 📍 on an online driver and the map goes straight to where they are. Tap the name to edit the profile.')}</p>
+      ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
+      ${s.drivers.map(d => `<div class="admin-driver-row${adminFocusDriverId === d.id ? ' focused' : ''}">
+        <button type="button" class="admin-driver-main" data-edit-driver="${d.id}">
         ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
         <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.phone)} · ${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})</span>
         <span><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.blocked ? ' · ' + L('பணப்பை 0 — பயணம் வராது','wallet 0 — no orders') : ''}</span></span>
-        <span class="admin-edit-ico">✏️<i>›</i></span></button>`).join('') || '<p class="muted">—</p>'}</div>` +
+        <span class="admin-edit-ico">✏️<i>›</i></span></button>
+        ${d.online ? `<button type="button" class="admin-locate" data-locate-driver="${d.id}" title="${L('வரைபடத்தில் காட்டு','Show on map')}">📍</button>` : ''}</div>`).join('') || '<p class="muted">—</p>'}</div>` +
       `<div class="card"><h3>${L('ஓட்டுநரைச் சேர்','Add driver')}</h3><label>${t('name')}</label><input id="adName"><label>${t('phone')}</label><input id="adPhone">
        <label>${t('password')}</label><input id="adPass"><label>${L('வாகன எண்','Vehicle')}</label><input id="adVeh">
        <button class="big" id="adAdd">${L('சேர்','Add')}</button></div>`;
@@ -1205,16 +1227,31 @@ function drawAdminInner(s, box) {
     };
   }
   if (adminTab === 'map') {
-    box.innerHTML = `<div class="card">${s.drivers.map(d => `<p>${esc(d.name)} <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}</p>`).join('') || L('ஓட்டுநர் யாரும் இல்லை', 'No drivers')}</div>`;
+    const online = s.drivers.filter(d => d.online), offline = s.drivers.filter(d => !d.online);
+    const mapRow = d => `<button type="button" class="admin-map-row${adminFocusDriverId === d.id ? ' focused' : ''}" data-locate-driver="${d.id}">
+      ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})${d.locAt ? ' · 📍 ' + fmtTime(d.locAt) : ' · ' + L('இருப்பிடம் வரவில்லை','no location yet')}</span></span>
+      <span class="pill on">${L('இயங்குகிறது', 'ONLINE')}</span><span class="admin-locate-ico">📍</span></button>`;
+    box.innerHTML = `<div class="card"><h3>🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')} (${online.length})</h3>
+    <p class="muted">${L('ஓட்டுநரைத் தட்டினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போய்க் காட்டும்.','Tap a driver and the map goes straight to where they are.')}</p>
+    ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
+    ${online.map(mapRow).join('') || `<p class="muted">${L('இப்போது யாரும் இயங்கவில்லை.','Nobody is online now.')}</p>`}
+    ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}</p>`).join('')}` : ''}</div>`;
   }
-  if (['map', 'drivers'].includes(adminTab)) {
-    const pts = s.drivers.filter(d => d.lat);
-    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, d.name));
-    if (pts.length && map) { try { map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 }); } catch {} }
+  if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
+    const pts = s.drivers.filter(d => d.online && d.lat != null && d.lng != null);
+    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d)));
+    s.drivers.filter(d => !d.online).forEach(d => removeMarker('drv' + d.id)); // offline: no stale cab on map
+    const foc = adminFocusDriverId ? pts.find(d => d.id === adminFocusDriverId) : null;
+    if (adminFocusDriverId && !foc) adminFocusDriverId = ''; // went offline / location lost
+    if (foc && map) { try { map.setView([+foc.lat, +foc.lng], Math.max(map.getZoom() || 16, 15), { animate: false }); } catch {} } // stay on clicked driver, follow live
+    else if (pts.length && map) { try { map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 }); } catch {} }
     setTimeout(() => { try { map && map.invalidateSize(); } catch {} }, 300);
   }
   wireHistFilter('admin-hist-input', v => { adminHistDate = v; }, drawAdmin);
   document.querySelectorAll('[data-edit-driver]').forEach(b => b.onclick = () => { clearAdminEditCache(); adminEditDriverId = b.dataset.editDriver; drawAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
+  const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
   const adpSave = $('#adpSaveBtn'); if (adpSave) adpSave.onclick = async () => {
     const body = { driverId: adminEditDriverId, name: $('#adpName').value.trim(), phone: $('#adpPhone').value.trim(), password: $('#adpPass').value,

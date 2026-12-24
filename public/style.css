@@ -488,3 +488,19 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .dev-bar{flex:1;height:14px;border-radius:8px;background:var(--field);border:1px solid var(--line);overflow:hidden}
 .dev-bar i{display:block;height:100%;border-radius:8px;background:var(--yellow)}
 .dev-bar-row>b{flex:0 0 34px;text-align:right}
+
+/* Admin map: click online driver -> map centres on them; edit stays separate */
+.admin-driver-row.focused,.admin-map-row.focused{background:var(--yellow-soft);border-radius:12px}
+.admin-driver-main{display:flex;align-items:center;gap:10px;flex:1;min-width:0;text-align:left;background:transparent;color:var(--ink);border:0;box-shadow:none;padding:0;font-size:13.5px}
+.admin-driver-main .avatar{width:44px;height:44px;flex:none;border-width:2px;font-size:17px}
+.admin-driver-main .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.admin-driver-main .grow b,.admin-driver-main .grow span{overflow-wrap:anywhere}
+.admin-driver-main .muted{font-size:12px}
+.admin-locate{flex:none;width:44px;height:44px;border-radius:50%;background:var(--yellow);color:#000;border:2px solid var(--ink);font-size:19px;box-shadow:none;padding:0}
+.admin-map-row{display:flex;align-items:center;gap:10px;width:100%;min-width:0;text-align:left;background:transparent;color:var(--ink);border:0;border-bottom:1px solid var(--line);border-radius:0;padding:9px 4px;box-shadow:none;font-size:13.5px}
+.admin-map-row:last-child{border-bottom:0}
+.admin-map-row .avatar{width:44px;height:44px;flex:none;border-width:2px;font-size:17px}
+.admin-map-row .grow{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.admin-map-row .grow b,.admin-map-row .grow span{overflow-wrap:anywhere}
+.admin-map-row .muted{font-size:12px}
+.admin-locate-ico{flex:none;font-size:19px}
