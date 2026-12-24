@@ -9,6 +9,8 @@ let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
 let wakeLock = null, watchId = null, lastOfferId = null;
+let driverMenuOpen = false, custMenuOpen = false;
+let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
 // English mode only English (brand/proper nouns, km and ₹ excepted).
@@ -260,14 +262,14 @@ function showModal(html) {
 // ---------- customer booking ----------
 function custAuthForm() {
   return `<div class="card sheet"><div class="grab"></div>
-    <h2 class="hero-title">${L('உள்நுழையுங்கள்', 'Please login')}</h2>
+    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
     <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
-    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" value="${esc(store.get('yt_cust_name') || '')}">
-    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" value="${esc(store.get('yt_cust_phone') || '')}">
-    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password">
-    <button class="big" id="clogin">${t('login')}</button>
-    <button class="big ghost" id="creg">${t('register')}</button>
-    <p class="muted" id="authMsg"></p></div>`;
+    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
+    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
+    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
+    <button class="big" id="clogin">${t('login')} →</button>
+    <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
+    <p class="muted msg" id="authMsg"></p></div>`;
 }
 function wireCustAuth() {
   const custAuth = async path => {
@@ -286,23 +288,36 @@ function renderBook() {
     initMap(myPos); wireCustAuth(); return;
   }
   const savedName = store.get('yt_cust_name') || '', savedPhone = store.get('yt_cust_phone') || '';
-  app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
-    <p>👋 ${esc(savedName)} · ${esc(savedPhone)} <button class="ghost" id="logout">${t('logout')}</button></p>
-    <div class="card" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
+  app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div>
+    <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
+    <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p></div></div>
+    <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
     <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
     <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
-    <div class="row"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')}</button></div>
+    <div class="segmented"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')}</button></div>
     <p class="muted" id="tripTypeMsg">${L('ஒரு வழிப் பயணம்: 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.', 'Drop Taxi: only for trips over 50 km.')}</p>
-    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோடு', 'Erode')}" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
-    <div class="row"><div><label>${t('name')}</label><input id="name" value="${esc(savedName)}" readonly></div>
-    <div><label>${t('phone')}</label><input id="phone" inputmode="tel" value="${esc(savedPhone)}" readonly></div></div>
-    <label>${t('when')}</label><input id="when" type="datetime-local">
+    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-divider"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோடு', 'Erode')}" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
+    <input id="name" type="hidden" value="${esc(savedName)}"><input id="phone" type="hidden" value="${esc(savedPhone)}">
+    <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
     <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
-    <button class="big" id="bookBtn">🚕 ${t('book')}</button>
-    <p class="muted" id="bookMsg"></p>
-    <h3>${L('என் பயணங்கள் / பழைய ரசீதுகள்', 'My trips / old bills')}</h3><div id="myTrips"><p class="muted">…</p></div></div>`;
+    <button class="big yellow" id="bookBtn">🚕 ${t('book')}</button>
+    <p class="muted msg" id="bookMsg"></p></div>
+    <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
+    <aside class="drawer" aria-label="Menu">
+      <div class="drawer-head"><span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>
+      <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
+      <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
+      <div class="menu-label">${L('என் பயணங்கள் / பழைய ரசீதுகள்', 'My trips / old bills')}</div>
+      <div id="myTrips"><p class="muted">…</p></div>
+      <div class="menu-label">${L('கணக்கு', 'Account')}</div>
+      <div class="menu-actions"><button class="ghost" id="logout">🚪 ${t('logout')}</button></div>
+    </aside></div>`;
   initMap(myPos);
   loadMyTrips();
+  const setCustMenu = open => { custMenuOpen = open; const d = $('#custDrawer'); if (d) d.classList.toggle('open', open); };
+  $('#custBurger').onclick = () => setCustMenu(true);
+  $('#custDrawerClose').onclick = () => setCustMenu(false);
+  $('#custBackdrop').onclick = () => setCustMenu(false);
   $('#allowLoc').onclick = () => getLocation(async pos => {
     pickupPos = pos; setMarker('pickup', pos, t('pickup')); map && map.setView([pos.lat, pos.lng], 15);
     try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${lang}&lat=${pos.lat}&lon=${pos.lng}`); const j = await r.json(); if (j.display_name) $('#pickup').value = j.display_name.split(',').slice(0, 3).join(','); } catch {}
@@ -349,12 +364,12 @@ async function loadMyTrips() {
   try {
     const r = await api('/api/my-bookings', {}, 'customer');
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); return; }
-    box.innerHTML = r.bookings.map(b => `<div class="card"><p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
+    box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>${esc(b.pickup)} → ${esc(b.drop)}</p>
       <p class="muted">${fmtDate(b.createdAt)} · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ₹' + b.bill.total : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
       <div class="row"><button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">${t('track')}</button>
       ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
-    box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => showTrackedBooking(btn.dataset.phone, btn.dataset.code, true));
+    box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => { custMenuOpen = false; const d = $('#custDrawer'); if (d) d.classList.remove('open'); showTrackedBooking(btn.dataset.phone, btn.dataset.code, true); });
     box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => x.id === btn.dataset.id)));
     box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => x.id === btn.dataset.id)));
     // Active booking live tracking lives directly on this Book page. If there
@@ -444,12 +459,12 @@ function drawTrack() {
   out.innerHTML = `<p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
   <p class="muted" id="cabLiveNote"></p>${etaMin && ['offered', 'accepted', 'reached', 'odo_saved'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${etaMin} ${L('நிமிடம்', 'min')}</p>` : ''}
   ${['waiting', 'offered'].includes(b.status) ? `<p>${t('waiting')}</p>` : ''}
-  ${d && ['accepted', 'reached', 'odo_saved', 'started', 'completed'].includes(b.status) ? `<div class="row"><img class="avatar" src="${d.photo || ''}"><div>
-    <b>${esc(d.name)}</b> ${d.rating ? '⭐' + d.rating : ''}<br>${esc(d.carModel)} · <b>${esc(d.vehicleNo)}</b><br>
-    <a href="tel:${esc(d.phone)}"><button class="green">📞 ${L('அழை', 'Call')}</button></a></div></div>` : ''}
-  ${b.startPin ? `<div class="card"><p><b>${L('பயணத் தொடக்கக் குறியீடு', 'Trip start code')}</b></p><p class="fare" style="letter-spacing:8px">${esc(b.startPin)}</p><p class="muted">${L('ஓட்டுநர் வந்ததும் இந்த 4 இலக்கக் குறியீட்டை அவரிடம் சொல்லுங்கள். இது இல்லாமல் பயணம் தொடங்காது.', 'Tell this 4-digit code to the driver when he arrives. The trip cannot start without it.')}</p></div>` : ''}
+  ${d && ['accepted', 'reached', 'odo_saved', 'started', 'completed'].includes(b.status) ? `<div class="driver-row"><img class="avatar" src="${d.photo || ''}"><div class="grow">
+    <b style="font-size:17px">${esc(d.name)}</b> ${d.rating ? '⭐' + d.rating : ''}<br><span class="muted">${esc(d.carModel)} · </span><b>${esc(d.vehicleNo)}</b></div>
+    <a href="tel:${esc(d.phone)}"><button class="green">📞 ${L('அழை', 'Call')}</button></a></div>` : ''}
+  ${b.startPin ? `<div class="card pin-card"><p><b>${L('பயணத் தொடக்கக் குறியீடு', 'Trip start code')}</b></p><p class="pin-code">${esc(b.startPin)}</p><p class="muted">${L('ஓட்டுநர் வந்ததும் இந்த 4 இலக்கக் குறியீட்டை அவரிடம் சொல்லுங்கள். இது இல்லாமல் பயணம் தொடங்காது.', 'Tell this 4-digit code to the driver when he arrives. The trip cannot start without it.')}</p></div>` : ''}
   ${!b.bill && emptyLine(b) ? `<p>${emptyLine(b)}</p>` : ''}
-  ${b.bill ? `<p class="fare">₹${b.bill.total}</p><p>${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}</p><p class="muted">${emptyLine(b)}</p>
+  ${b.bill ? `<p class="bill-total">₹${b.bill.total}</p><p>${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}</p><p class="muted">${emptyLine(b)}</p>
     <button id="billBtn">${t('bill')}</button>
     <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>` : ''}
   ${b.status === 'cancelled' ? `<p><b>${L('இந்த முன்பதிவு ரத்து செய்யப்பட்டது. வாகனம் வராது.', 'This booking is cancelled. The cab will not come.')}</b></p>` : ''}
@@ -516,7 +531,7 @@ function renderDriver() {
     };
     return;
   }
-  app.innerHTML = `<div class="card" id="driverBox">${L('வருகிறது…', 'Loading…')}</div><div id="map"></div>`;
+  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>`;
   initMap();
   refreshDriver();
 }
@@ -535,6 +550,7 @@ function ensureAudio() {
   return audioCtx;
 }
 function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
+  if (!alertSoundOn) { if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
   const ctx = ensureAudio(); if (!ctx) return;
   try {
     const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
@@ -566,28 +582,38 @@ function driverFormBusy() {
 }
 function drawDriver() {
   captureDriverForm();
+  const prevDrawer = document.querySelector('#drvDrawer .drawer');
+  const drawerScroll = prevDrawer ? prevDrawer.scrollTop : 0;
   const s = driverState; if (!s) return;
   const box = $('#driverBox'); if (!box) return;
   const offer = s.offer, active = s.active;
   if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
-  box.innerHTML = `<p><b>${esc(s.me.name)}</b> <span class="pill ${s.me.online ? 'on' : 'off'}">${s.me.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>
-    ${s.me.blocked ? `<span class="pill off">${L('பணப்பை இருப்பு 0 — நிரப்பினால்தான் பயணம் வரும்', 'Wallet balance 0 — recharge to get orders')}</span>` : ''}
-    <button class="ghost" id="dlogout">${t('logout')}</button></p>
-  <div class="row"><button class="green" id="goOnline">🟢 ${L('இயக்கு', 'ONLINE')}</button><button class="danger" id="goOffline">🔴 ${L('நிறுத்து', 'OFFLINE')}</button></div>
-  <div class="row"><button class="ghost" id="wakeBtn">${L('திரையை இயக்கி வை', 'Keep screen on')}</button><button class="ghost" id="soundBtn">🔔 ${L('ஒலியைச் சோதி', 'Alert sound test')}</button></div>
-  ${walletHtml(s)}
+  const earnedTotal = (s.done || []).reduce((a, b) => a + (b.bill?.total || 0), 0);
+  box.innerHTML = `<div class="grab"></div>
+  <div class="top-row"><button class="burger" id="drvBurger" aria-label="Menu">☰</button>
+    <div class="grow"><b style="font-size:16.5px">${esc(s.me.name)}</b><div class="muted" style="font-size:13px">${esc(s.me.vehicleNo || '')}${s.me.carModel ? ' · ' + esc(s.me.carModel) : ''}</div></div>
+    <span class="pill ${s.me.online ? 'on' : 'off'}">${s.me.online ? '🟢 ' + L('இயங்குகிறது', 'ONLINE') : '⚪ ' + L('நிறுத்தம்', 'OFFLINE')}</span></div>
+  ${active ? '' : `<div class="online-hero${s.me.online ? ' is-online' : ''}">
+    <div class="state-ico">${s.me.online ? '🚕' : '💤'}</div>
+    <h2>${s.me.online ? L('பயணத்திற்குத் தயார்', 'Ready for trips') : L('நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்', "You're offline")}</h2>
+    <p class="muted">${s.me.online ? L('அருகில் பயணம் வந்தால் உடனே ஒலிக்கும்.', 'New trips near you will ring here.') : L('பயணம் பெற ஆன்லைனில் வாருங்கள்.', 'Go online to start receiving trips.')}</p>
+    ${s.me.blocked ? `<div class="blocked-note">⚠️ ${L('பணப்பை இருப்பு 0 — நிரப்பினால்தான் பயணம் வரும்.', 'Wallet balance is 0 — recharge to get orders.')}<button id="openWalletBtn">👛 ${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</button></div>` : ''}
+    ${s.me.online
+      ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
+      : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
+  </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
     <p><span class="pill">${tripLabel(offer)}</span> ${esc(offer.pickup)} → ${esc(offer.drop)}<br>${esc(offer.name)} · ${esc(offer.phone)} ${offer.estFare ? '· ~₹' + offer.estFare : ''}${offer.offerEmptyKm != null ? `<br>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${Number(offer.offerEmptyKm).toFixed(1)} km · ${L('கூடுதல் கட்டணம்', 'empty charge')} ₹${offer.offerEmptyCharge || 0} (${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம்', 'free')})` : ''}</p>
     ${offer.pickupLat != null ? `<div class="row"><button class="ghost" id="offerMapBtn">🗺 ${L('ஏறும் இடத்தை வரைபடத்தில் பார்', 'Pickup on map')}</button><a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('வழி காட்டு', 'Navigate')}</button></a></div>` : ''}
     <div class="row"><button class="green" id="acceptBtn">${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger" id="rejectBtn">${L('வேண்டாம்', 'Reject')}</button></div></div>` : ''}
-  ${active ? `<div class="card"><h3>${esc(statusLabel(active.status))} · ${tripLabel(active)}: ${esc(active.pickup)} → ${esc(active.drop)}</h3>
+  ${active ? `<div class="card active-trip"><p><span class="pill dark">${esc(statusLabel(active.status))}</span> <span class="pill">${tripLabel(active)}</span></p><p class="route-big">${esc(active.pickup)} → ${esc(active.drop)}</p>
     <p>${esc(active.name)} · <a href="tel:${esc(active.phone)}">${esc(active.phone)}</a></p>
     <p class="muted" id="drvEta"></p>
     <div class="row"><button class="ghost" id="drvMapBtn">🗺 ${L('வரைபடத்தில் பார்', 'View on map')}</button>${active.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.pickupLat},${active.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="green">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}${active.dropLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.dropLat},${active.dropLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('இறங்கும் இடத்திற்கு வழி', 'Navigate to drop')}</button></a>` : ''}</div>
     ${emptyLine(active) ? `<p>${emptyLine(active)}</p>` : ''}
     ${active.status === 'accepted' ? `<p><b>${L('வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள். அடைந்ததும் கீழே அழுத்துங்கள்.', 'Go to the customer location. Tap below when you reach.')}</b></p><button class="big green" id="reachedBtn">📍 ${L('வந்துவிட்டேன்', 'Reached')}</button><p class="muted" id="odoMsg"></p>`
     : active.status === 'reached' ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். படி 2: தொடக்கத் தூரமானியைப் போடுங்கள். பயணம் இன்னும் தொடங்கவில்லை.', 'You have reached. Step 2: Enter the starting odometer. Trip has NOT started yet.')}</b></p><label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>${L('தூரமானிப் படம் (விருப்பம்)', 'Odometer photo (optional)')}</label>${photoField('odoPhoto')}<button class="big" id="saveOdoBtn">💾 ${L('தூரமானியைச் சேமி', 'Save odometer')}</button><p class="muted" id="odoMsg"></p>`
-    : active.status === 'odo_saved' ? `<p><b>${L('தொடக்கத் தூரமானி சேமிக்கப்பட்டது', 'Starting odometer saved')}: ${active.startOdo ?? '-'} km</b></p><p>${L('பயணம் இன்னும் தொடங்கவில்லை. வாடிக்கையாளர் ஏறியதும் கீழே உள்ள பொத்தானை அழுத்துங்கள்.', 'Trip has NOT started yet. When the customer boards, tap the button below.')}</p><label>${L('தொடக்கத் தூரமானி km (மாற்ற வேண்டுமெனில் திருத்துங்கள்)', 'Starting odometer km (edit if wrong)')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" value="${active.startOdo ?? ''}"><label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234" style="letter-spacing:6px;font-size:22px;text-align:center"><p class="muted" id="odoMsg"></p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`
+    : active.status === 'odo_saved' ? `<p><b>${L('தொடக்கத் தூரமானி சேமிக்கப்பட்டது', 'Starting odometer saved')}: ${active.startOdo ?? '-'} km</b></p><p>${L('பயணம் இன்னும் தொடங்கவில்லை. வாடிக்கையாளர் ஏறியதும் கீழே உள்ள பொத்தானை அழுத்துங்கள்.', 'Trip has NOT started yet. When the customer boards, tap the button below.')}</p><label>${L('தொடக்கத் தூரமானி km (மாற்ற வேண்டுமெனில் திருத்துங்கள்)', 'Starting odometer km (edit if wrong)')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" value="${active.startOdo ?? ''}"><label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" class="pin-input" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"><p class="muted" id="odoMsg"></p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`
     : `
     <p>${L('தொடக்கத் தூரமானி', 'Starting odometer')}: <b>${active.startOdo ?? '-'}</b> km</p>
     <label>${L('முடிவுத் தூரமானி km', 'Ending odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45330"><label>${L('தூரமானிப் படம் (விருப்பம்)', 'Odometer photo (optional)')}</label>${photoField('odoPhoto')}<p class="muted" id="odoMsg"></p>
@@ -602,17 +628,52 @@ function drawDriver() {
     <div class="row"><button class="green big" id="acceptBtn2">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
     ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
     </div></div>` : ''}
+  <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
+  <aside class="drawer" aria-label="Menu">
+    <div class="drawer-head"><img class="avatar" src="${s.me.photo || ''}">
+      <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.phone || '')}<br>${esc(s.me.vehicleNo || '')}${s.me.carModel ? ' · ' + esc(s.me.carModel) : ''}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}${s.me.rating ? ' · ⭐' + s.me.rating : ''}</span></div>
+      <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
+    <div class="menu-label">👛 ${L('பணப்பை', 'Wallet')}</div>
+    ${walletHtml(s)}
+    <div class="menu-label">💰 ${L('வருவாய் / பயண வரலாறு', 'Earnings / trip history')}</div>
+    <div class="stat-grid" style="grid-template-columns:1fr 1fr">
+      <div class="stat"><b>${(s.done || []).length}</b><span>${L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
+      <div class="stat"><b>₹${earnedTotal}</b><span>${L('மொத்த வருவாய்', 'Total earnings')}</span></div></div>
   ${(s.cancelled || []).map(b => `<div class="card"><p><span class="pill off">❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}</p></div>`).join('')}
   ${s.done.map(b => `<div class="card"><p><span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)} · ₹${b.bill.total} ${b.rating ? '⭐' + b.rating : ''}</p>
     <p class="muted">${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}<br>${emptyLine(b)}</p>
     <p class="muted">${b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ' · இருப்பு ₹' + b.walletBalanceAfter : ''}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ' · balance ₹' + b.walletBalanceAfter : ''}`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
-    <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}`;
+    <button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div>`).join('')}
+    ${!(s.done || []).length && !(s.cancelled || []).length ? `<p class="muted">${L('இன்னும் பயண வரலாறு இல்லை.', 'No trip history yet.')}</p>` : ''}
+    <div class="menu-label">⚙️ ${L('அமைப்புகள்', 'Settings')}</div>
+    <div class="menu-actions">
+      <button class="ghost" id="soundBtn">${alertSoundOn ? '🔔' : '🔕'} ${L('பயண ஒலி', 'Trip alert sound')}: <b>${alertSoundOn ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
+      <button class="ghost" id="wakeBtn">☀️ ${L('திரையை இயக்கி வை', 'Keep screen on')}: <b>${wakeLock ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
+      <button class="ghost" id="dlogout">🚪 ${t('logout')}</button>
+    </div>
+  </aside></div>`;
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
-  $('#dlogout').onclick = () => { clearToken('driver'); stopWatch(); renderDriver(); };
-  $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
-  $('#goOffline').onclick = async () => { stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
-  $('#soundBtn').onclick = beep;
-  $('#wakeBtn').onclick = async () => { try { wakeLock = await navigator.wakeLock.request('screen'); alert(L('திரை இயங்கிக்கொண்டே இருக்கும் (மின்கலத்தைக் கவனியுங்கள்)', 'Screen will stay on (watch battery)')); } catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); } };
+  const newDrawer = document.querySelector('#drvDrawer .drawer');
+  if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
+  const setDrvMenu = open => { driverMenuOpen = open; const d = $('#drvDrawer'); if (d) d.classList.toggle('open', open); };
+  $('#drvBurger').onclick = () => setDrvMenu(true);
+  $('#drvDrawerClose').onclick = () => setDrvMenu(false);
+  $('#drvBackdrop').onclick = () => setDrvMenu(false);
+  if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => setDrvMenu(true);
+  $('#dlogout').onclick = () => { driverMenuOpen = false; clearToken('driver'); stopWatch(); renderDriver(); };
+  if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
+  if ($('#goOffline')) $('#goOffline').onclick = async () => { stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
+  $('#soundBtn').onclick = () => {
+    alertSoundOn = !alertSoundOn;
+    try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
+    if (alertSoundOn) beep(); // turning on also tests/unlocks audio
+    drawDriver();
+  };
+  $('#wakeBtn').onclick = async () => {
+    if (wakeLock) { try { await wakeLock.release(); } catch {} wakeLock = null; drawDriver(); return; }
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); drawDriver(); }
+    catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); }
+  };
   const doAccept = async () => { stopAlert(); try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
   const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
   if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
@@ -680,18 +741,18 @@ function walletHistoryHtml(history) {
     } else if (h.type === 'recharge') {
       detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
     }
-    return `<p><b>${sign}₹${amt}</b> · ${esc(walletNote(h.note) || h.type)}${detail}<br><span class="muted">${fmtDate(h.at)} · ${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></p>`;
+    return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br><span class="muted">${fmtDate(h.at)} · ${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
   }).join('');
 }
 function walletHtml(s) {
   const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
-  return `<div class="card"><h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}: ₹${w.balance}</h3>
+  return `<div class="card"><h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><p class="wallet-balance">₹${w.balance}</p>
   ${w.balance <= 0 ? `<p><b>${L('இருப்பு 0 — பணப்பையை நிரப்புங்கள். கட்டணப் படம் சரியாக இருந்தால் உடனே இருப்பு ஏறும்; இல்லையெனில் நிர்வாகி ஒப்புதல் கொடுத்ததும் ஏறும். அதன் பிறகே புதிய பயணம் வரும்.', 'Balance is zero — recharge to receive new orders. AI-verified screenshots credit instantly; otherwise Admin approval is needed.')}</b></p>` : `<p class="muted">${L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து தானாகக் குறையும்.', 'Commission is auto-deducted from wallet at trip end.')}</p>`}
   <label>${L('நிரப்பும் தொகை (எவ்வளவு வேண்டுமானாலும்)', 'Recharge amount (any amount)')}</label>
   <div class="row">${[500, 1000, 2000].map(a => `<button class="ghost rechQuick" data-amt="${a}">₹${a}</button>`).join('')}</div>
   <input id="rechAmt" type="number" min="1" placeholder="500">
   <div class="row">${['Google Pay', 'PhonePe', 'Paytm'].map(a => `<button class="payBtn">${a}</button>`).join('')}</div>
-  <img class="doc" id="rechQr" style="width:180px" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}">
+  <img class="doc" id="rechQr" style="width:180px;margin:12px auto" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}">
   <label>${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
   <label>${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn">
   <button class="big" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
@@ -864,11 +925,14 @@ function drawAdmin() {
 function drawAdminInner(s, box) {
   if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
   if (adminTab === 'today') box.innerHTML = `<div class="card"><h3>${L('இன்று', 'Today')}</h3>
-    <p>${L('பயணங்கள்', 'Trips')}: <b>${s.today.trips ?? 0}</b> · ${L('வருவாய்', 'Revenue')}: <b>₹${s.today.revenue ?? 0}</b> · ${L('தரகு', 'Commission')}: <b>₹${s.today.commission ?? 0}</b></p>
-    <p>${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</p>
+    <div class="stat-grid">
+      <div class="stat"><b>${s.today.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
+      <div class="stat"><b>₹${s.today.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
+      <div class="stat"><b>₹${s.today.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
+    <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
     ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
     <button class="ghost" id="alogout">${t('logout')}</button></div>`;
-  if (adminTab === 'customers') box.innerHTML = `<div class="card">${s.customers.map(c => `<p>${esc(c.name)} · ${esc(c.phone)}</p>`).join('') || '—'}</div>`;
+  if (adminTab === 'customers') box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>${s.customers.map(c => `<div class="list-row driver-row"><span class="avatar" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-weight:900;background:var(--yellow-soft);border-color:var(--yellow)">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span><div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div><a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
   if (adminTab === 'drivers') box.innerHTML = s.drivers.map(d => `<div class="card">
     <img class="avatar" src="${d.photo || ''}"><p><b>${esc(d.name)}</b> · ${esc(d.phone)} · ${esc(d.vehicleNo)} ${esc(d.carModel)} (${esc(carTypeLabel(d.carType))})
     <span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span> ${d.rating ? '⭐' + d.rating : ''} ${d.blocked ? '· ' + L('பணப்பை 0 — பயணம் வராது', 'wallet 0 — no orders') : ''} · 👛 ₹${d.walletBalance ?? 0}</p>
@@ -880,7 +944,7 @@ function drawAdminInner(s, box) {
      <label>${t('password')}</label><input id="adPass"><label>${L('வாகன எண்', 'Vehicle')}</label><input id="adVeh">
      <button class="big" id="adAdd">${L('சேர்', 'Add')}</button></div>`;
   if (adminTab === 'bookings') box.innerHTML = s.bookings.map(b => `<div class="card">
-    <p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}<br>${esc(b.name)} ${esc(b.phone)} · ${L('குறியீடு', 'code')} ${esc(b.code)}
+    <p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span></p><p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)} · ${L('குறியீடு', 'code')} ${esc(b.code)}
     ${b.status === 'cancelled' ? `<br>❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}` : ''}${b.bill ? `<br>₹${b.bill.total} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking} (${L('தரகு', 'commission')} ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : b.commissionPaid ? L('செலுத்தப்பட்டது', 'paid') : L('நிலுவை', 'due')})` : ''} ${b.rating ? '⭐' + b.rating : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
     ${b.proofAi ? `<p>${aiBadge(b.proofAi.verdict)} ${L('தரகுக் கட்டணப் படம்', 'commission screenshot')}${b.proofAi.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(b.proofAi.extracted.txnId) + (b.proofAi.extracted.amount ? ' · ₹' + esc(b.proofAi.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
     ${b.proofImg ? `<img class="doc" src="${b.proofImg}">` : ''}
