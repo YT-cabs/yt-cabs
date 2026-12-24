@@ -141,7 +141,7 @@ const OFFER_PCTS = [3, 5, 2, 4, 1];
 const OFFER_THEMES = ['local city rides', 'airport trips', 'family trips', 'outstation trips', 'night rides', 'shopping trips', 'temple trips'];
 function istDateKey(d = new Date()) { return new Date(d.getTime() + 5.5 * 3600e3).toISOString().slice(0, 10); }
 
-// ---- driver online duration (Admin only: never in pubDriver/customer/driver views) ----
+// ---- driver online duration (Admin + driver's OWN state only: never in pubDriver/customer views) ----
 // onlineSince = current session start; completed sessions accumulate into
 // onlineByDay (IST day -> ms), totalOnlineMs, onlineSessionCount (+ per-day).
 function ensureOnlineFields(d) {
@@ -639,7 +639,7 @@ async function applyDriverProfileUpdate(d, b, E) {
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), ...onlineStats(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) }); // online duration: Admin only
+const adminDriver = d => ({ ...pubDriver(d), ...onlineStats(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) }); // online duration: Admin + own driver state, not pubDriver
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
   // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
@@ -911,7 +911,7 @@ const server = http.createServer(async (req, res) => {
         const active = db.bookings.find(x => x.driverId === d.id && ['accepted', 'reached', 'odo_saved', 'started'].includes(x.status));
         const done = db.bookings.filter(x => x.driverId === d.id && x.status === 'completed').slice(-200).reverse(); // date search
         const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-200).reverse();
-        return send(res, 200, { me: { ...pubDriver(d), walletBalance: walletBalance(d), profileUpdatedAt: d.profileUpdatedAt || null, docs: Object.fromEntries(['licence','rc','permit','insurance','pollution'].map(k => [k, { expiry: d.docs?.[k]?.expiry || '', hasImg: !!d.docs?.[k]?.img }])), aiDocs: d.aiDocs ? { overall: d.aiDocs.overall, checkedAt: d.aiDocs.checkedAt, docs: Object.fromEntries(Object.entries(d.aiDocs.docs || {}).map(([k, v]) => [k, { verdict: v.verdict }])) } : null },
+        return send(res, 200, { me: { ...pubDriver(d), ...onlineStats(d), walletBalance: walletBalance(d), profileUpdatedAt: d.profileUpdatedAt || null, docs: Object.fromEntries(['licence','rc','permit','insurance','pollution'].map(k => [k, { expiry: d.docs?.[k]?.expiry || '', hasImg: !!d.docs?.[k]?.img }])), aiDocs: d.aiDocs ? { overall: d.aiDocs.overall, checkedAt: d.aiDocs.checkedAt, docs: Object.fromEntries(Object.entries(d.aiDocs.docs || {}).map(([k, v]) => [k, { verdict: v.verdict }])) } : null },
           wallet: { balance: walletBalance(d), history: walletHistoryView(d, 200),
             recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-100).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
           offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), cancelled: cancelled.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), upiId: db.settings.upiId });
@@ -920,7 +920,7 @@ const server = http.createServer(async (req, res) => {
         const r = await applyDriverProfileUpdate(d, b, E);
         if (r.error) return send(res, r.status, { error: r.error });
         save();
-        return send(res, 200, { ok: true, reverified: r.reverified, aiOverall: d.aiDocs?.overall || null, me: pubDriver(d) });
+        return send(res, 200, { ok: true, reverified: r.reverified, aiOverall: d.aiDocs?.overall || null, me: { ...pubDriver(d), ...onlineStats(d) } });
       }
       if (p === '/api/driver/wallet-recharge') {
         const amount = Math.round(Number(b.amount) || 0);
