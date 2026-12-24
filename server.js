@@ -10,6 +10,9 @@ const crypto = require('crypto');
 const PORT = process.env.PORT || 3000;
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, 'data.json');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'change-me-admin';
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
+const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
 
 const DEFAULT_SETTINGS = {
   first5Fare: 100, rateUpto30: 30, rate31to50: 20, rate51to130: 15, rateAbove130: 13,
@@ -106,14 +109,84 @@ function tick() { // expire offers, retry waiting bookings (drivers may come onl
 }
 setInterval(tick, 5000);
 
+
+// ---- AI verification (Google Gemini free tier, optional) ----
+// No GEMINI_API_KEY (or API error) -> verdict "uncertain", Admin manual review.
+function parseDataUrl(u) {
+  const m = /^data:(image\/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/=]+)$/.exec(String(u || ''));
+  return m ? { mimeType: m[1], data: m[2] } : null;
+}
+async function geminiVision(prompt, images) {
+  if (!GEMINI_API_KEY || !images.length) return null;
+  const parts = [{ text: prompt }];
+  for (const img of images) parts.push({ inline_data: { mime_type: img.mimeType, data: img.data } });
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 30000);
+  try {
+    const r = await fetch(`${GEMINI_API_BASE}/v1beta/models/${GEMINI_MODEL}:generateContent`, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': GEMINI_API_KEY },
+      body: JSON.stringify({ contents: [{ parts }], generationConfig: { temperature: 0, responseMimeType: 'application/json' } })
+    });
+    if (!r.ok) { console.error('gemini', r.status, (await r.text()).slice(0, 200)); return null; }
+    const j = await r.json();
+    const text = (j.candidates?.[0]?.content?.parts || []).map(x => x.text || '').join('');
+    return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim());
+  } catch (e) { console.error('gemini', e.message); return null; }
+  finally { clearTimeout(timer); }
+}
+const DOC_LABELS = { profile: 'profile photo of a person (face clearly visible)', licence: 'Indian driving licence', rc: 'vehicle Registration Certificate (RC book/card)', permit: 'vehicle permit document', insurance: 'vehicle insurance policy/certificate', pollution: 'PUC pollution certificate' };
+const cleanVerdict = v => ['correct', 'wrong', 'uncertain'].includes(v) ? v : 'uncertain';
+async function verifyDriverDocs(d) {
+  const entries = [['profile', d.photo], ...Object.keys(DOC_LABELS).slice(1).map(k => [k, d.docs?.[k]?.img])];
+  const docs = {}; const images = []; const keys = [];
+  for (const [k, img] of entries) {
+    const parsed = parseDataUrl(img);
+    if (!parsed) docs[k] = { verdict: 'uncertain', reason: 'photo missing / unreadable — manual check', extracted: {} };
+    else { images.push(parsed); keys.push(k); }
+  }
+  let status = GEMINI_API_KEY ? 'checked' : 'not_configured';
+  if (keys.length && GEMINI_API_KEY) {
+    const prompt = `You verify driver documents for a cab service in Tamil Nadu, India. The ${keys.length} attached images are, in order: ${keys.map((k, i) => `${i + 1}. ${k} — should be a ${DOC_LABELS[k]}`).join('; ')}.
+Driver entered: name "${d.name}", vehicle number "${d.vehicleNo}".
+For each image decide: "correct" if it clearly is that document type and (where readable) name/vehicle matches and it is not expired; "wrong" if it is a different document/photo, clearly mismatched, or expired; "uncertain" if blurry/unreadable/cannot tell.
+Extract where readable: holder name, vehicle number, document/licence number, expiry date (YYYY-MM-DD if possible).
+Reply ONLY JSON: {"docs":{"<key>":{"verdict":"correct|wrong|uncertain","reason":"short reason","extracted":{"name":"","vehicleNo":"","docNo":"","expiry":""}}}} with one entry per key: ${keys.join(', ')}.`;
+    const out = await geminiVision(prompt, images);
+    if (!out || !out.docs) status = 'api_failed';
+    for (const k of keys) {
+      const v = out?.docs?.[k];
+      docs[k] = v ? { verdict: cleanVerdict(v.verdict), reason: String(v.reason || '').slice(0, 300), extracted: v.extracted || {} }
+                  : { verdict: 'uncertain', reason: 'AI check unavailable — manual check', extracted: {} };
+    }
+  } else {
+    for (const k of keys) docs[k] = { verdict: 'uncertain', reason: 'AI not configured (GEMINI_API_KEY) — manual check', extracted: {} };
+  }
+  const verdicts = Object.values(docs).map(x => x.verdict);
+  const overall = verdicts.includes('wrong') ? 'wrong' : verdicts.every(v => v === 'correct') ? 'correct' : 'uncertain';
+  return { status, overall, model: GEMINI_API_KEY ? GEMINI_MODEL : null, checkedAt: Date.now(), docs };
+}
+async function verifyProofScreenshot(bk, proofImg, txnId) {
+  const img = parseDataUrl(proofImg);
+  if (!img) return { verdict: 'uncertain', reason: 'screenshot unreadable — manual check', extracted: {} };
+  if (!GEMINI_API_KEY) return { verdict: 'uncertain', reason: 'AI not configured (GEMINI_API_KEY) — manual check', extracted: {} };
+  const prompt = `This image should be a UPI payment success screenshot (GPay/PhonePe/Paytm) paying YT Cabs commission of Rs ${bk.bill?.commission} to UPI ID "${db.settings.upiId}". Driver entered transaction ID "${txnId || ''}".
+Decide: "correct" if it is a successful payment screenshot and amount matches Rs ${bk.bill?.commission} (payee/UPI matching where readable); "wrong" if not a payment success screenshot, amount clearly differs, or payment failed; "uncertain" if unreadable.
+Extract where readable: amount (number), payee name, payee UPI ID, transaction/UTR ID, date.
+Reply ONLY JSON: {"verdict":"correct|wrong|uncertain","reason":"short reason","extracted":{"amount":0,"payee":"","upiId":"","txnId":"","date":""}}`;
+  const out = await geminiVision(prompt, [img]);
+  if (!out) return { verdict: 'uncertain', reason: 'AI check unavailable — manual check', extracted: {} };
+  return { verdict: cleanVerdict(out.verdict), reason: String(out.reason || '').slice(0, 300), extracted: out.extracted || {}, checkedAt: Date.now() };
+}
+
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), docs: d.docs });
+const adminDriver = d => ({ ...pubDriver(d), docs: d.docs, aiDocs: d.aiDocs || null });
 function bookingView(b, role) {
   const v = { ...b };
   const drv = db.drivers.find(d => d.id === (b.driverId || b.offerDriverId));
   v.driver = drv ? pubDriver(drv) : null;
-  if (role === 'customer' || role === 'guest') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; }
+  if (role === 'customer' || role === 'guest') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; } delete v.commissionPaid; delete v.proofImg; delete v.txnId; delete v.proofAi; }
   return v;
 }
 
@@ -173,8 +246,9 @@ const server = http.createServer(async (req, res) => {
       if (!b.name || !b.phone || !b.password || !b.vehicleNo) return send(res, 400, { error: 'name, phone, password, vehicle number required' });
       if (db.drivers.some(d => d.phone === b.phone)) return send(res, 409, { error: 'phone already registered' });
       const d = { id: uid(), name: b.name, phone: b.phone, passHash: hashPass(b.password), photo: b.photo || '', docs: b.docs || {}, vehicleNo: b.vehicleNo, carModel: b.carModel || '', carType: b.carType || 'Sedan', status: 'pending', online: false, lat: null, lng: null, locAt: 0, ratingSum: 0, ratingCount: 0 };
+      d.aiDocs = await verifyDriverDocs(d);
       db.drivers.push(d); save();
-      return send(res, 200, { ok: true, status: 'pending' });
+      return send(res, 200, { ok: true, status: 'pending', aiOverall: d.aiDocs.overall });
     }
 
     // booking (guest or customer)
@@ -245,8 +319,12 @@ const server = http.createServer(async (req, res) => {
       if (p === '/api/driver/commission-paid') {
         if (!b.proofImg) return send(res, 400, { error: 'screenshot proof required' });
         if (b.txnId && db.bookings.some(x => x.id !== bk.id && x.txnId === b.txnId)) return send(res, 409, { error: 'duplicate transaction id' });
-        bk.proofImg = b.proofImg; bk.txnId = b.txnId || ''; bk.commissionPaid = true; bk.commissionPaidAt = Date.now(); save();
-        return send(res, 200, { ok: true });
+        bk.proofAi = await verifyProofScreenshot(bk, b.proofImg, b.txnId);
+        const aiTxn = String(bk.proofAi.extracted?.txnId || '');
+        if (aiTxn && db.bookings.some(x => x.id !== bk.id && (x.txnId === aiTxn || x.proofAi?.extracted?.txnId === aiTxn)))
+          return send(res, 409, { error: 'duplicate transaction id (AI check)' });
+        bk.proofImg = b.proofImg; bk.txnId = b.txnId || aiTxn; bk.commissionPaid = true; bk.commissionPaidAt = Date.now(); save();
+        return send(res, 200, { ok: true, aiVerdict: bk.proofAi.verdict });
       }
     }
 
@@ -279,4 +357,4 @@ const server = http.createServer(async (req, res) => {
   } catch (e) { console.error(e); return send(res, 500, { error: String(e.message || e) }); }
 });
 server.listen(PORT, () => console.log('YT Cabs listening on', PORT));
-module.exports = { fareFor, billFor, server };
+module.exports = { fareFor, billFor, server, verifyDriverDocs, verifyProofScreenshot };

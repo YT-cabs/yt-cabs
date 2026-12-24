@@ -55,6 +55,7 @@ npm test   # smoke test
    `node server.js`, Instance type **Free**.
 6. **Environment** section-la add pannunga:
    `ADMIN_PASSWORD` = unga sondha admin password (yaarukum solladhinga).
+   AI document check venumna `GEMINI_API_KEY`-um add pannunga (keezha paarunga).
 7. **Create Web Service** → konja nimishathula
    `https://yt-cabs-xxxx.onrender.com` link varum. Adhu dhaan unga YT Cabs
    link. Phone-la open panni **Add to Home Screen** pannikalam, QR code-um
@@ -77,9 +78,12 @@ npm test   # smoke test
   ~1 nimisham load aagum. Customer booking time-la delay varalam.
 - **Alert:** app close panna driver-ku push notification varadhu (website
   limit). Driver app open vechirukanum.
-- **AI document check / screenshot AI check:** indha version-la illa. Admin
-  document photo paathu approve pannanum; commission screenshot + transaction
-  ID check manual (duplicate transaction ID mattum auto-block aagum).
+- **AI document check / screenshot AI check:** `GEMINI_API_KEY` set pannina
+  Google Gemini (free tier) driver documents (profile/licence/RC/permit/
+  insurance/pollution) + commission screenshot check panni Admin-la
+  correct/wrong/uncertain + reason kaattum. Key illana / API fail aana
+  "uncertain — manual check" varum, Admin photo paathu approve pannanum.
+  Final approve/block eppovum Admin dhaan.
 - Nightly 10pm email chart indha version-la illa (Muse app-la irukku).
 
 ## Files
@@ -88,3 +92,17 @@ npm test   # smoke test
 - `public/` — frontend (index.html, app.js, style.css, manifest.json)
 - `render.yaml` — Render deploy config
 - `test/smoke.js` — `npm test`
+
+## AI document check — Gemini free key setup
+
+1. https://aistudio.google.com/apikey → Google account vechu login →
+   **Create API key** (free tier, card thevai illa; daily limit irukku,
+   driver registration kammi dhaan varum, adhuve podhum).
+2. Hosting-la (Railway/Render) **Variables / Environment**-la add pannunga:
+   `GEMINI_API_KEY` = andha key. **Key-a yaarukum anuppadhinga, chat-la
+   podadhinga.** Optional: `GEMINI_MODEL` (default `gemini-3.8-flash`).
+3. Redeploy/restart aana apram pudhu driver register pannum podhu documents
+   AI check aagum; commission screenshot-um AI check aagum. Result Admin →
+   Drivers / Bookings-la theriyum.
+4. Key illana website normal-a velai seiyum — AI verdict "uncertain" nu
+   varum, neenga photo paathu manual-a approve pannunga.
