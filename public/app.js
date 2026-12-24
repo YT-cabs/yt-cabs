@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = localStorage.getItem('yt_lang') || 'ta';
 let view = 'book';
-let settings = { first5Fare: 100, waitingPerHour: 100, dropRate: 14, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '' };
+let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '' };
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {};
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
@@ -46,9 +46,52 @@ function getLocation(cb) { // must be called from a tap
   navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; cb && cb(myPos); },
     e => alert('Location block: ' + e.message + '\nPhone Settings → Location ON, browser-க்கு Allow கொடுங்க.'), { enableHighAccuracy: true, timeout: 15000 });
 }
-async function geocode(q) {
-  const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q=' + encodeURIComponent(q + ', Tamil Nadu, India'));
-  const j = await r.json(); return j[0] ? { lat: +j[0].lat, lng: +j[0].lon } : null;
+async function searchPlaces(q, signal) { // Nominatim, Tamil Nadu-biased suggestions
+  const params = new URLSearchParams({ format: 'jsonv2', limit: '6', countrycodes: 'in',
+    viewbox: '76.2,13.7,80.5,7.9', bounded: '0', addressdetails: '1', 'accept-language': 'ta,en',
+    q: /tamil nadu/i.test(q) ? q : q + ', Tamil Nadu, India' });
+  const r = await fetch('https://nominatim.openstreetmap.org/search?' + params, { signal });
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (Array.isArray(j) ? j : []).map(x => ({ name: x.name || String(x.display_name || '').split(',')[0],
+    label: String(x.display_name || x.name || '').split(',').slice(0, 4).join(',').trim(),
+    lat: +x.lat, lng: +x.lon })).filter(x => x.label && Number.isFinite(x.lat) && Number.isFinite(x.lng));
+}
+async function geocode(q) { try { const r = await searchPlaces(q); return r[0] ? { lat: r[0].lat, lng: r[0].lng } : null; } catch { return null; } }
+function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical behaviour for both
+  const input = $('#' + kind), list = $('#' + kind + 'Suggest');
+  if (!input || !list) return;
+  let timer = null, seq = 0, ctl = null;
+  const hide = () => { list.hidden = true; list.innerHTML = ''; };
+  input.addEventListener('input', () => {
+    if (kind === 'pickup') pickupPos = null; else dropPos = null; // typed text no longer matches old coords
+    estKm = null;
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { hide(); return; }
+    list.hidden = false;
+    list.innerHTML = `<div class="place-note">${lang==='ta'?'இடம் தேடுறோம்…':'Searching places…'}</div>`;
+    timer = setTimeout(async () => { // debounce: search only after typing pauses
+      const mySeq = ++seq;
+      if (ctl) ctl.abort(); ctl = new AbortController();
+      try {
+        const results = await searchPlaces(q, ctl.signal);
+        if (mySeq !== seq || input.value.trim() !== q) return; // stale response
+        if (!results.length) { list.innerHTML = `<div class="place-note">${lang==='ta'?'இடம் கிடைக்கல — வேற பேர் try பண்ணுங்க':'No place found — try another name'}</div>`; return; }
+        list.innerHTML = results.map((r, i) => `<button type="button" class="place-item" data-i="${i}">📍 <b>${esc(r.name)}</b><span>${esc(r.label)}</span></button>`).join('');
+        list.querySelectorAll('.place-item').forEach(btn => btn.addEventListener('pointerdown', e => {
+          e.preventDefault();
+          const r = results[+btn.dataset.i];
+          input.value = r.label;
+          if (kind === 'pickup') pickupPos = { lat: r.lat, lng: r.lng }; else dropPos = { lat: r.lat, lng: r.lng };
+          setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? 'Pickup' : 'Drop');
+          map && map.setView([r.lat, r.lng], 13);
+          hide(); updateFare();
+        }));
+      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq) list.innerHTML = `<div class="place-note">${lang==='ta'?'Search வேலை செய்யல — net check பண்ணுங்க':'Search failed — check connection'}</div>`; }
+    }, 350);
+  });
+  input.addEventListener('blur', () => setTimeout(hide, 200));
 }
 async function routeKm(a, b) {
   try {
@@ -75,7 +118,7 @@ function setMarker(key, pos, label) {
 function fareInfo() {
   const km = estKm ? estKm.toFixed(1) : '?';
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
-  ${tripType === 'drop' ? `<p>Drop Taxi: ₹${settings.dropRate}/km (எல்லா km-க்கும்)</p>` : `<p>${lang==='ta'?'முதல் 5 km':'First 5 km'} ₹${settings.first5Fare}</p>`}
+  ${tripType === 'drop' ? `<p>${lang==='ta'?'ஒரு வழி trip — மேலே காட்டுற fare தான் தோராய கட்டணம்':'One-way trip — the fare shown above is the approximate charge'}</p>` : `<p>${lang==='ta'?'முதல் 5 km':'First 5 km'} ₹${settings.first5Fare}</p>`}
   <p>Waiting: ₹${settings.waitingPerHour}/hour${tripType === 'drop' ? ' (Drop Taxi: free hour கிடையாது, முதல் hour-ல இருந்தே charge)' : estKm > 50 ? ' (முதல் 1 hour free — 50 km-க்கு மேல்)' : ' (50 km-க்குள் free hour கிடையாது)'}</p>
   <p>${lang==='ta'?'Cab pickup-க்கு வர்ற empty distance':'Empty distance for cab to reach pickup'}: first ${settings.emptyFreeKm ?? 2} km free, ${lang==='ta'?'அதுக்கு மேல':'beyond that'} ₹${settings.emptyRate ?? 10}/km extra ${lang==='ta'?'(driver accept பண்ணதும் exact charge தெரியும்)':'(exact charge shown once a driver accepts)'}</p>
   <p><b>Toll/Parking Extra — customer தான் கட்டணும்</b></p><p class="muted">Final fare odometer படி.</p>`);
@@ -131,9 +174,9 @@ function renderBook() {
     <div class="card" id="activeBooking" hidden><h3>📍 ${lang==='ta'?'உங்க cab':'Your cab'}</h3><div id="trackOut"></div></div>
     <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
     <label>${lang==='ta'?'Trip type தேர்ந்தெடுங்க':'Choose trip type'}</label>
-    <div class="row"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')} ₹${settings.dropRate}/km</button></div>
+    <div class="row"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')}</button></div>
     <p class="muted" id="tripTypeMsg">${lang==='ta'?'Drop Taxi: 50 km-க்கு மேல் போற trip-க்கு மட்டும்.':'Drop Taxi: only for trips over 50 km.'}</p>
-    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><input id="pickup" placeholder="Karur bus stand"></div></div><div class="route-line"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><input id="drop" placeholder="Erode"></div></div></div>
+    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="Karur bus stand" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="Erode" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
     <div class="row"><div><label>${t('name')}</label><input id="name" value="${esc(savedName)}" readonly></div>
     <div><label>${t('phone')}</label><input id="phone" inputmode="tel" value="${esc(savedPhone)}" readonly></div></div>
     <label>${t('when')}</label><input id="when" type="datetime-local">
@@ -151,9 +194,11 @@ function renderBook() {
   document.querySelectorAll('.tripTypeBtn').forEach(btn => btn.onclick = () => {
     if (btn.dataset.trip === 'drop' && estKm && estKm <= (settings.dropMinKm || 50)) { showModal(`<h3>${t('dropTaxi')}</h3><p>Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். இந்த trip ${estKm.toFixed(1)} km — Round Trip தேர்ந்தெடுங்க.</p>`); return; }
     tripType = btn.dataset.trip; document.querySelectorAll('.tripTypeBtn').forEach(x => x.classList.toggle('ghost', x.dataset.trip !== tripType)); refreshEstimate(); });
+  wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
   const upd = () => updateFare();
   $('#pickup').onchange = upd; $('#drop').onchange = upd;
   $('#bookBtn').onclick = async () => {
+    await updateFare(); // ensure typed pickup/drop coords + distance are fresh
     if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>Drop Taxi 50 km-க்கு மேல் போற trip-க்கு மட்டும். 50 km-க்குள் Round Trip தேர்ந்தெடுங்க.</p>`); return; }
     try {
       const r = await api('/api/book', { body: { pickup: $('#pickup').value, drop: $('#drop').value, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, pickupLat: pickupPos?.lat, pickupLng: pickupPos?.lng, dropLat: dropPos?.lat, dropLng: dropPos?.lng, estKm } }, 'customer');
@@ -168,17 +213,34 @@ function renderBook() {
   };
   $('#logout').onclick = () => { localStorage.removeItem('yt_token_customer'); localStorage.removeItem('yt_track'); trackBooking = null; renderBook(); };
 }
+
+const cancellable = b => b && ['waiting', 'offered', 'accepted'].includes(b.status);
+async function cancelBooking(b) {
+  if (!cancellable(b)) return;
+  const msg = lang==='ta'
+    ? `இந்த booking-ஐ cancel பண்ணவா?\n${b.pickup} → ${b.drop}\nCancel பண்ணினா cab வராது.`
+    : `Cancel this booking?\n${b.pickup} → ${b.drop}\nThe cab will not come.`;
+  if (!confirm(msg)) return;
+  try {
+    const r = await api('/api/cancel-booking', { body: { bookingId: b.id, code: b.code } }, 'customer');
+    trackBooking = r.booking;
+    alert(lang==='ta' ? '❌ Booking cancel ஆயிடுச்சு.' : '❌ Booking cancelled.');
+    drawTrack(); loadMyTrips();
+  } catch (e) { alert(e.message); loadMyTrips(); }
+}
 async function loadMyTrips() {
   const box = $('#myTrips'); if (!box) return;
   try {
     const r = await api('/api/my-bookings', {}, 'customer');
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${lang==='ta'?'இன்னும் trip இல்லை':'No trips yet'}</p>`; hideActiveBooking(); return; }
-    box.innerHTML = r.bookings.map(b => `<div class="card"><p><span class="pill">${esc(b.status)}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
+    box.innerHTML = r.bookings.map(b => `<div class="card"><p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p>
       <p class="muted">${new Date(b.createdAt).toLocaleString()} · Code ${esc(b.code)}${b.bill ? ' · ₹' + b.bill.total : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
       <div class="row"><button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">${t('track')}</button>
-      ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}</div></div>`).join('');
+      ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}
+      ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${lang==='ta'?'Booking cancel பண்ணு':'Cancel booking'}</button>` : ''}</div></div>`).join('');
     box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => showTrackedBooking(btn.dataset.phone, btn.dataset.code, true));
     box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => x.id === btn.dataset.id)));
+    box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => x.id === btn.dataset.id)));
     // Active booking live tracking lives directly on this Book page. If there
     // is no active trip, keep the last selected/completed trip visible so its
     // rating and bill remain reachable after it finishes.
@@ -197,7 +259,7 @@ async function updateFare() {
   const p = $('#pickup')?.value, d = $('#drop')?.value;
   if (!p || !d) return;
   if (!pickupPos) pickupPos = await geocode(p);
-  dropPos = await geocode(d);
+  if (!dropPos) dropPos = await geocode(d);
   if (!pickupPos || !dropPos) return;
   setMarker('pickup', pickupPos, 'Pickup'); setMarker('drop', dropPos, 'Drop');
   estKm = await routeKm(pickupPos, dropPos);
@@ -206,7 +268,7 @@ async function updateFare() {
 async function refreshEstimate() {
   if (!estKm) return;
   const est = await api('/api/estimate?km=' + estKm.toFixed(2) + '&tripType=' + tripType);
-  if (est.dropRate) settings.dropRate = est.dropRate; if (est.emptyRate != null) settings.emptyRate = est.emptyRate; if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
+  if (est.emptyRate != null) settings.emptyRate = est.emptyRate; if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
   const dropBtn = $('#dropBtn');
   if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
   if (tripType === 'drop' && est.dropEligible === false) {
@@ -247,7 +309,8 @@ const statusLabel = s => ({
   offered: lang==='ta' ? 'Driver-க்கு order போயிருக்கு' : 'Offered to a driver',
   accepted: lang==='ta' ? 'Driver வர்றார்' : 'Driver is coming',
   started: lang==='ta' ? 'Trip நடக்குது' : 'Trip started',
-  completed: lang==='ta' ? 'Trip முடிஞ்சது' : 'Trip completed'
+  completed: lang==='ta' ? 'Trip முடிஞ்சது' : 'Trip completed',
+  cancelled: lang==='ta' ? '❌ Cancel ஆயிடுச்சு' : '❌ Cancelled'
 }[s] || s);
 function drawTrack() {
   const b = trackBooking, out = $('#trackOut'), box = $('#activeBooking');
@@ -270,6 +333,8 @@ function drawTrack() {
   ${b.bill ? `<p class="fare">₹${b.bill.total}</p><p>${b.bill.km} km · fare ₹${b.bill.distanceFare} · waiting ₹${b.bill.waitingCharge} · empty ₹${b.bill.emptyCharge || 0} · toll ₹${b.bill.toll} · parking ₹${b.bill.parking}</p><p class="muted">${emptyLine(b)}</p>
     <button id="billBtn">${t('bill')}</button>
     <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>` : ''}
+  ${b.status === 'cancelled' ? `<p><b>${lang==='ta'?'இந்த booking cancel ஆயிடுச்சு. Cab வராது.':'This booking is cancelled. The cab will not come.'}</b></p>` : ''}
+  ${cancellable(b) ? `<button class="danger big" id="cancelBtn">❌ ${lang==='ta'?'Booking cancel பண்ணு':'Cancel booking'}</button>` : ''}
   ${['accepted', 'started'].includes(b.status) ? `<button class="sos" id="sosBtn">🆘 SOS</button>` : ''}`;
   if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, 'Pickup');
   if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, 'Drop');
@@ -277,6 +342,7 @@ function drawTrack() {
   else if (markers.cab && map) { map.removeLayer(markers.cab); delete markers.cab; }
   else if (b.pickupLat != null && ['waiting', 'offered', 'accepted', 'started'].includes(b.status)) map && map.setView([b.pickupLat, b.pickupLng], 14);
   const bb = $('#billBtn'); if (bb) bb.onclick = () => downloadBill(b);
+  const cb = $('#cancelBtn'); if (cb) cb.onclick = () => cancelBooking(b);
   document.querySelectorAll('#stars button').forEach(s => s.onclick = async () => {
     await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +s.dataset.n } }, 'customer');
     b.rating = +s.dataset.n; drawTrack(); alert('⭐ Thanks!');
@@ -364,6 +430,7 @@ function drawDriver() {
     <div class="row"><div><label>Toll ₹</label><input id="toll" type="number" value="0"></div><div><label>Parking ₹</label><input id="park" type="number" value="0"></div></div>
     <button class="big" id="endBtn">⏹ Trip End</button>`}
     <button class="sos" id="dSos">🆘 SOS</button></div>` : ''}
+  ${(s.cancelled || []).map(b => `<div class="card"><p><span class="pill off">❌ ${lang==='ta'?'Customer cancel பண்ணிட்டாங்க':'Cancelled by customer'}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)}${b.cancelledAt ? ' · ' + new Date(b.cancelledAt).toLocaleString() : ''}</p></div>`).join('')}
   ${s.done.map(b => `<div class="card"><p><span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)} · ₹${b.bill.total} ${b.rating ? '⭐' + b.rating : ''}</p>
     <p class="muted">${b.bill.km} km · fare ₹${b.bill.distanceFare} · waiting ₹${b.bill.waitingCharge} · empty ₹${b.bill.emptyCharge || 0} · toll ₹${b.bill.toll} · parking ₹${b.bill.parking}<br>${emptyLine(b)}</p>
     <p class="muted">${b.bill.commission > 0 ? `Commission ₹${b.bill.commission} wallet-ல இருந்து deduct ஆச்சு${b.walletBalanceAfter != null ? ' · balance ₹' + b.walletBalanceAfter : ''}` : 'Commission இல்லை (5 km-க்குள்)'}</p>
@@ -510,8 +577,8 @@ function drawAdminInner(s, box) {
      <label>${t('password')}</label><input id="adPass"><label>Vehicle</label><input id="adVeh">
      <button class="big" id="adAdd">Add</button></div>`;
   if (adminTab === 'bookings') box.innerHTML = s.bookings.map(b => `<div class="card">
-    <p><span class="pill">${esc(b.status)}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}<br>${esc(b.name)} ${esc(b.phone)} · code ${esc(b.code)}
-    ${b.bill ? `<br>₹${b.bill.total} · fare ₹${b.bill.distanceFare} · waiting ₹${b.bill.waitingCharge} · empty ₹${b.bill.emptyCharge || 0} · toll ₹${b.bill.toll} · parking ₹${b.bill.parking} (commission ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? 'wallet deduct' : b.commissionPaid ? 'paid' : 'due'})` : ''} ${b.rating ? '⭐' + b.rating : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
+    <p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}<br>${esc(b.name)} ${esc(b.phone)} · code ${esc(b.code)}
+    ${b.status === 'cancelled' ? `<br>❌ Customer cancel பண்ணிட்டாங்க${b.cancelledAt ? ' · ' + new Date(b.cancelledAt).toLocaleString() : ''}` : ''}${b.bill ? `<br>₹${b.bill.total} · fare ₹${b.bill.distanceFare} · waiting ₹${b.bill.waitingCharge} · empty ₹${b.bill.emptyCharge || 0} · toll ₹${b.bill.toll} · parking ₹${b.bill.parking} (commission ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? 'wallet deduct' : b.commissionPaid ? 'paid' : 'due'})` : ''} ${b.rating ? '⭐' + b.rating : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
     ${b.proofAi ? `<p>${aiBadge(b.proofAi.verdict)} commission screenshot${b.proofAi.reason ? ' — ' + esc(b.proofAi.reason) : ''}${b.proofAi.extracted?.txnId ? '<br><span class="muted">txn: ' + esc(b.proofAi.extracted.txnId) + (b.proofAi.extracted.amount ? ' · ₹' + esc(b.proofAi.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
     ${b.proofImg ? `<img class="doc" src="${b.proofImg}">` : ''}
     ${b.startPhoto ? `<img class="doc" src="${b.startPhoto}">` : ''}${b.endPhoto ? `<img class="doc" src="${b.endPhoto}">` : ''}
