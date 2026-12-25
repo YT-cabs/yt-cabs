@@ -1,0 +1,56 @@
+name: Apply Live Blood final9 package
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'yt-cabs-live-blood-final9.tar.gz'
+      - '.github/workflows/deploy-final9.yml'
+permissions:
+  contents: write
+concurrency: apply-live-blood-final9
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate and apply final9 preserving live data
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f yt-cabs-live-blood-final9.tar.gz
+          sha256sum yt-cabs-live-blood-final9.tar.gz
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          tar -tzf yt-cabs-live-blood-final9.tar.gz > /tmp/list.txt
+          wc -l /tmp/list.txt; cat /tmp/list.txt
+          if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.git(/|$)|(^|/)node_modules(/|$)|(^|/)\.env($|\.)|\.db$|\.sqlite3?$)' /tmp/list.txt; then echo 'Unsafe or data/secret file in package' >&2; exit 1; fi
+          tar -xzf yt-cabs-live-blood-final9.tar.gz -C /tmp/pkg
+          ROOT=/tmp/pkg
+          if [ ! -f "$ROOT/Dockerfile" ]; then d=$(find /tmp/pkg -maxdepth 2 -name Dockerfile -print -quit); test -n "$d"; ROOT=$(dirname "$d"); fi
+          echo "Package root: $ROOT"
+          test -f "$ROOT/Dockerfile"
+          test -f "$ROOT/railway.json"
+          test -f "$ROOT/ytcabs-blood"
+          test -f "$ROOT/public/index.html"
+          ls -l "$ROOT/public/downloads"/*.apk
+          grep -q '/data' "$ROOT/Dockerfile"
+          grep -Rqs 'YT Cabs' "$ROOT/public/index.html" "$ROOT/public"/c-app*.js
+          file "$ROOT/ytcabs-blood" "$ROOT/public/downloads"/*.apk
+          python3 -m json.tool "$ROOT/railway.json" >/dev/null
+          if command -v node >/dev/null; then for j in "$ROOT/public"/c-app*.js; do node --check "$j"; done; fi
+          for f in "$ROOT"/FINAL9*.md "$ROOT"/FINAL8*.md "$ROOT"/CUTOVER*.md; do if [ -f "$f" ]; then echo "--- $f"; head -80 "$f"; fi; done
+          rsync -a --exclude='.git/' --exclude='.env' --exclude='.env.*' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' "$ROOT"/ ./
+          chmod +x ytcabs-blood || true
+          rm -f yt-cabs-live-blood-final8.tar.gz yt-cabs-live-blood-final9.tar.gz .github/workflows/deploy-final8.yml .github/workflows/deploy-final9.yml
+          git status --short
+      - name: Commit applied final9
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then echo 'No changes'; exit 0; fi
+          git commit -m 'Deploy Live Blood final9'
+          git push origin HEAD:main
