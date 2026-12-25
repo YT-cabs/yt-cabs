@@ -599,8 +599,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                         let sent: u64 = 0
                         while sent < resp.len() {
                             let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
-                            if w <= 0 { break }
-                            sent = sent + w.to_u64()
+                            if w < 0 { let _ = Net.usleep(1000) } else if w == 0 { break } else { sent = sent + w.to_u64() }
                         }
                         let _ = Net.close(c.fd)
                         clients[ci] = Client { fd: -1, buf: "", last: 0 }
@@ -609,8 +608,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                         let sent: u64 = 0
                         while sent < resp.len() {
                             let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
-                            if w <= 0 { break }
-                            sent = sent + w.to_u64()
+                            if w < 0 { let _ = Net.usleep(1000) } else if w == 0 { break } else { sent = sent + w.to_u64() }
                         }
                         let _ = Net.close(c.fd)
                         clients[ci] = Client { fd: -1, buf: "", last: 0 }

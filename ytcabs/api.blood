@@ -176,10 +176,21 @@ fn make_token(mut db: Db, role: str, user_id: u64, name: str, phone: str, seed: 
     t
 }
 
+fn phone10(p: str) -> str {
+    let d = ""
+    let i: u64 = 0
+    while i < p.len() {
+        let c = p[i..i + 1]
+        if c >= "0" && c <= "9" { d.push(c) }
+        i = i + 1
+    }
+    if d.len() > 10 { return d[d.len() - 10..d.len()].clone() }
+    d
+}
 fn cust_idx(db: Db, phone: str) -> u64 {
     let i: u64 = 0
     while i < db.customers.len() {
-        if db.customers[i].phone == phone { return i + 1 }
+        if phone10(db.customers[i].phone) == phone10(phone) { return i + 1 }
         i = i + 1
     }
     0
@@ -188,7 +199,7 @@ fn cust_idx(db: Db, phone: str) -> u64 {
 fn drv_idx(db: Db, phone: str) -> u64 {
     let i: u64 = 0
     while i < db.drivers.len() {
-        if db.drivers[i].phone == phone { return i + 1 }
+        if phone10(db.drivers[i].phone) == phone10(phone) { return i + 1 }
         i = i + 1
     }
     0

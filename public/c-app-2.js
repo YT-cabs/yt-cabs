@@ -1,4 +1,43 @@
-oking && trackBooking.id === b.id) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); }
+', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
+  <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.')}</p>`);
+}
+const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
+  const badge = v.verdict === 'match' ? L('✅ AI சரிபார்த்தது', '✅ AI verified') : v.verdict === 'unavailable' ? L('⚠️ AI கிடைக்கவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI unavailable — manual check') : L('❌ AI தடுத்தது', '❌ AI blocked');
+  return `<p>${badge} ${kind === 'start' ? L('தொடக்கத் தூரமானி', 'start odometer') : L('முடிவுத் தூரமானி', 'end odometer')}<br><span class="muted">${L('போட்ட எண்', 'typed')} ${esc(v.typed ?? '-')} km${v.aiReading != null ? ' · AI ' + esc(v.aiReading) + ' km' : ''}${b[kind + 'OdoAiAttempts'] > 1 ? ' · ' + b[kind + 'OdoAiAttempts'] + ' ' + L('முயற்சிகள்', 'attempts') : ''}${v.reason ? ' · ' + esc(v.reason) : ''}</span></p>`; };
+const aiBadge = v => v === 'correct' ? L('✅ சரியாக உள்ளது', '✅ AI correct') : v === 'wrong' ? L('❌ தவறாக உள்ளது', '❌ AI wrong') : L('⚠️ உறுதியாகத் தெரியவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI uncertain — manual check');
+function aiDocHtml(d) {
+  if (!d.aiDocs) return `<p class="muted">${L('ஆவணச் சரிபார்ப்பு நடக்கவில்லை (பழைய பதிவு) — நேரடியாகச் சரிபாருங்கள்', 'AI document check not run (old registration) — manual check')}</p>`;
+  const a = d.aiDocs;
+  return `<p><b>${aiBadge(a.overall)}</b>${a.checkedAt ? ` <span class="muted">(${fmtDate(a.checkedAt)})</span>` : ''}</p>` +
+    Object.entries(a.docs || {}).map(([k, v]) => {
+      const e = v.extracted || {};
+      const bits = [e.name && L('பெயர்: ', 'name: ') + e.name, e.vehicleNo && L('வாகன எண்: ', 'vehicle: ') + e.vehicleNo, e.docNo && L('எண்: ', 'no: ') + e.docNo, e.expiry && L('காலாவதி: ', 'expiry: ') + e.expiry].filter(Boolean).join(' · ');
+      return `<p>${aiBadge(v.verdict)} <b>${esc(docLabel(k))}</b>${bits ? '<br><span class="muted">' + esc(bits) + '</span>' : ''}</p>`;
+    }).join('');
+}
+function showModal(html) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="card">${html}<button class="big" onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
+  document.body.appendChild(m);
+  return m;
+}
+
+
+// Customer online payment at trip end — button only when server says
+// available (Razorpay + Route approved + driver bank linked). Else cash.
+async function payTripOnline(b, msgEl) {
+  try {
+    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code } }, 'customer');
+    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+    const rz = new window.Razorpay({
+      key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
+      handler: async resp => {
+        try {
+          const v = await api('/api/customer/razorpay-verify', { body: resp }, 'customer');
+          b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
+          if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
+          if (trackBooking && trackBooking.id === b.id) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); }
         } catch (e) { if (msgEl) msgEl.textContent = L('கட்டணம் முடிந்தது; சிறிது நேரத்தில் உறுதியாகும்.', 'Payment done; it will confirm shortly.'); }
       },
       modal: { ondismiss: () => {} },
@@ -195,66 +234,4 @@ function renderBook() {
 const cancellable = b => b && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(b.status);
 async function cancelBooking(b) {
   if (!cancellable(b)) return;
-  const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.drop}\nரத்து செய்தால் வாகனம் வராது.`,
-    `Cancel this booking?\n${b.pickup} → ${b.drop}\nThe cab will not come.`);
-  if (!confirm(msg)) return;
-  try {
-    const r = await api('/api/cancel-booking', { body: { bookingId: b.id, code: b.code } }, 'customer');
-    trackBooking = r.booking;
-    alert(L('❌ முன்பதிவு ரத்து செய்யப்பட்டது.', '❌ Booking cancelled.'));
-    drawTrack(); loadMyTrips();
-  } catch (e) { alert(e.message); loadMyTrips(); }
-}
-async function loadMyTrips() {
-  const box = $('#myTrips'); if (!box) return;
-  try {
-    const r = await api('/api/my-bookings', {}, 'customer');
-    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); return; }
-    box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>${esc(b.pickup)} → ${esc(b.drop)}</p>
-      <p class="muted">${fmtDate(b.createdAt)} · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ₹' + b.bill.total : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
-      <div class="row"><button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">${t('track')}</button>
-      ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}
-      ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
-    box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => { custMenuOpen = false; const d = $('#custDrawer'); if (d) d.classList.remove('open'); showTrackedBooking(btn.dataset.phone, btn.dataset.code, true); });
-    box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => x.id === btn.dataset.id)));
-    box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => x.id === btn.dataset.id)));
-    // Active booking live tracking lives directly on this Book page. If there
-    // is no active trip, keep the last selected/completed trip visible so its
-    // rating and bill remain reachable after it finishes.
-    const saved = JSON.parse(localStorage.getItem('yt_track') || '{}');
-    const selected = r.bookings.find(b => ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(b.status))
-      || r.bookings.find(b => b.phone === saved.phone && b.code === saved.code)
-      || (trackBooking && r.bookings.find(b => b.id === trackBooking.id));
-    const hasActive = r.bookings.some(b => ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(b.status));
-    if (!hasActive) { const recentDone = r.bookings.find(b => b.status === 'completed' && b.bill); if (recentDone) maybeShowTripThanks(recentDone); }
-    if (selected) await showTrackedBooking(selected.phone, selected.code);
-    else hideActiveBooking();
-  } catch (e) {
-    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
-    else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
-  }
-}
-async function updateFare() {
-  const p = $('#pickup')?.value, d = $('#drop')?.value;
-  if (!p || !d) return;
-  if (!pickupPos) pickupPos = await geocode(p);
-  if (!dropPos) dropPos = await geocode(d);
-  if (!pickupPos || !dropPos) return;
-  setMarker('pickup', pickupPos, t('pickup')); setMarker('drop', dropPos, t('drop'));
-  ensurePickupDropRoute(); refreshMapSize(true); // line + both markers visible at once
-  estKm = await routeKm(pickupPos, dropPos);
-  drawRouteLine(); refreshMapSize(true); // refit with the real road shape
-  await refreshEstimate();
-}
-async function refreshEstimate() {
-  if (!estKm) return;
-  const est = await api('/api/estimate?km=' + estKm.toFixed(2) + '&tripType=' + tripType);
-  lastEstimate = est;
-  if (est.emptyRate != null) settings.emptyRate = est.emptyRate; if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
-  if (est.offerPct != null) { settings.offerPct = est.offerPct; settings.offerDate = est.offerDate || ''; }
-  const dropBtn = $('#dropBtn');
-  if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
-  if (tripType === 'drop' && est.dropEligible === false) {
-    tripType = 'round';
-    document.querySelectorAll('.tripTypeBtn').forEach(x => x.classList.toggle('ghost', x.dataset.trip !== tripType));
-    showModal(`<h3>${t('dropTaxi')}</h3><p>${esc(est.message || L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Choos
+  const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.d

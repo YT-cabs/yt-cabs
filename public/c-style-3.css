@@ -1,4 +1,180 @@
-estivalGreeting{display:none!important}}
+ba(255,246,214,.98),rgba(255,233,138,.96));
+  box-shadow:0 16px 36px rgba(245,197,24,.3),inset 0 1px 0 rgba(255,255,255,.95)}
+.stat:nth-child(3){background:linear-gradient(150deg,rgba(30,30,32,.98),rgba(11,11,12,.97));color:#fff;
+  box-shadow:0 16px 36px rgba(11,11,12,.36),inset 0 1px 0 rgba(255,255,255,.26)}
+.stat:nth-child(3) span{color:#d8d8d2}
+.stat:nth-child(4){background:linear-gradient(150deg,rgba(255,233,138,.98),rgba(245,197,24,.96));color:#141000;
+  box-shadow:0 16px 36px rgba(245,197,24,.36),inset 0 1px 0 rgba(255,255,255,.9)}
+.stat:nth-child(5){background:linear-gradient(150deg,rgba(244,244,240,.98),rgba(231,231,225,.96))}
+.stat:nth-child(6){background:linear-gradient(150deg,rgba(255,255,255,.97),rgba(255,246,214,.95))}
+.stat b{font-size:23px}.stat span{color:var(--muted)}
+.stat:nth-child(4) span{color:#5c4700}
+.admin-tabs{background:rgba(255,255,255,.94);border:1px solid rgba(11,11,12,.1);border-radius:999px;
+  padding:6px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 16px 36px rgba(11,11,12,.16),inset 0 1px 0 #fff}
+.admin-tabs button:not(.ghost){background:linear-gradient(150deg,#ffe97a,var(--yellow));color:#141000;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 24px rgba(245,197,24,.45)}
+.dev-bar{background:rgba(244,244,240,.95)}
+.dev-bar i{background:linear-gradient(90deg,var(--gold),var(--yellow),#ffe97a)}
+.admin-driver-row.focused,.admin-map-row.focused{background:linear-gradient(140deg,#fff6d6,#ffe97a)}
+
+/* support + modal: solid black/yellow glass */
+.support-fab{background:linear-gradient(150deg,rgba(30,30,32,.97),rgba(11,11,12,.96));color:var(--yellow);
+  border:1.5px solid rgba(245,197,24,.75);
+  box-shadow:0 22px 48px rgba(11,11,12,.44),inset 0 1px 0 rgba(255,255,255,.28);
+  animation:fabGlow 2.4s ease-in-out infinite}
+@keyframes fabGlow{0%,100%{box-shadow:0 22px 48px rgba(11,11,12,.44),inset 0 1px 0 rgba(255,255,255,.28)}
+  50%{box-shadow:0 22px 48px rgba(11,11,12,.44),0 0 0 7px rgba(245,197,24,.2),inset 0 1px 0 rgba(255,255,255,.28)}}
+.support-panel{background:var(--glass);border:1px solid var(--glass-line);border-radius:30px;
+  backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3);
+  box-shadow:0 30px 68px rgba(11,11,12,.3),var(--glass-edge)}
+.support-head{background:linear-gradient(150deg,rgba(30,30,32,.98),rgba(11,11,12,.97))}
+.sup-msg.bot{background:rgba(255,246,214,.97);border-color:rgba(234,179,8,.55);color:var(--ink)}
+.sup-msg.user{background:linear-gradient(150deg,#2b2b2e,#0b0b0c);color:#fff}
+.modal{background:rgba(11,11,12,.58);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.offer-card{background:linear-gradient(155deg,rgba(255,253,245,.98),rgba(255,246,214,.97));border-radius:34px}
+.place-suggest{background:rgba(255,255,255,.97);border:1px solid rgba(11,11,12,.12);border-radius:24px;
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
+  box-shadow:0 24px 54px rgba(11,11,12,.22),inset 0 1px 0 #fff}
+.place-item{background:transparent}
+footer{color:var(--muted);font-weight:750}
+
+/* dark mode: black glass, yellow glow, still mostly solid */
+@media(prefers-color-scheme:dark){
+  body{background:linear-gradient(170deg,#141310 0%,#0b0b0c 52%,#111008 100%)}
+  body::before{background:
+    radial-gradient(56vmax 40vmax at 88% -8%,rgba(245,197,24,.26),transparent 62%),
+    radial-gradient(44vmax 34vmax at -12% 104%,rgba(245,197,24,.13),transparent 62%),
+    radial-gradient(rgba(255,255,255,.05) 1px,transparent 1.4px);
+    background-size:auto,auto,22px 22px}
+  :root{--glass:linear-gradient(150deg,rgba(36,35,32,.96),rgba(22,21,18,.94));
+    --glass-line:rgba(255,255,255,.16);
+    --glass-edge:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(0,0,0,.4);
+    --glow:0 24px 56px rgba(0,0,0,.6),0 8px 22px rgba(245,197,24,.12)}
+  .card .card{background:linear-gradient(150deg,rgba(44,42,38,.95),rgba(30,29,25,.93))}
+  .hero-title{color:#fff}
+  .hero-chips span{color:#fff;background:linear-gradient(150deg,rgba(44,42,38,.96),rgba(36,32,18,.95));
+    border-color:rgba(245,197,24,.55)}
+  button.ghost{background:linear-gradient(150deg,rgba(44,42,38,.96),rgba(32,31,27,.94));color:var(--ink);
+    border-color:rgba(255,255,255,.16)}
+  button.danger{background:linear-gradient(150deg,rgba(44,42,38,.97),rgba(32,31,27,.95));color:#fff;
+    border-color:rgba(255,255,255,.55)}
+  input,select,textarea{background:rgba(34,33,29,.95);border-color:rgba(255,255,255,.16);color:var(--ink);
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
+  input:focus,select:focus,textarea:focus{background:#23221d;border-color:var(--yellow)}
+  .segmented{background:rgba(34,33,29,.94);border-color:rgba(255,255,255,.14)}
+  .segmented button:not(.ghost){background:linear-gradient(150deg,#ffe97a,var(--yellow));color:#141000}
+  .route-box{background:linear-gradient(150deg,rgba(40,38,34,.97),rgba(28,27,23,.95));
+    border-color:rgba(255,255,255,.16)}
+  .drawer{background:linear-gradient(165deg,rgba(34,33,29,.98),rgba(22,21,18,.97))}
+  .driver-menu-item.on{background:linear-gradient(140deg,#8a6d00,#b45309);color:#fff}
+  .admin-tabs{background:rgba(30,29,25,.95);border-color:rgba(255,255,255,.14)}
+  .stat{background:linear-gradient(150deg,rgba(44,42,38,.97),rgba(32,31,27,.95));color:#fff;
+    border-color:rgba(255,255,255,.16)}
+  .stat:nth-child(2),.stat:nth-child(4){color:#141000}
+  .stat:nth-child(5),.stat:nth-child(6){background:linear-gradient(150deg,rgba(52,50,44,.97),rgba(38,36,30,.95));color:#fff}
+  .stat span{color:#b9b9b0}.stat:nth-child(2) span,.stat:nth-child(4) span{color:#5c4700}
+  .wallet-balance{color:#fff}
+  .pill{background:rgba(44,42,38,.95);border-color:rgba(255,255,255,.16);color:var(--ink)}
+  .pill.on{color:#141000}
+  .profile-chip{background:rgba(44,42,38,.95);border-color:rgba(255,255,255,.16)}
+  .place-suggest{background:rgba(34,33,29,.98);border-color:rgba(255,255,255,.16)}
+  .offer-card{background:linear-gradient(155deg,rgba(40,36,20,.98),rgba(30,26,12,.97));color:#fff}
+  .sup-msg.bot{background:rgba(52,44,14,.97);color:#fff}
+  footer{color:#b9b9b0}
+}
+@media(prefers-reduced-motion:reduce){
+  .support-fab,.online-hero.is-online .state-ico{animation:none}
+}
+@media(prefers-contrast:more){
+  .card,.sheet,nav,header{border-color:var(--line)}
+}
+@media print{
+  body{background:#fff}body::before{display:none}
+  header{margin:0;border-radius:0;background:#fff;color:#000;box-shadow:none;border-bottom:1px solid #ccc}
+  .brand h1{color:#000}.sub{color:#444}
+  .card,.sheet{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
+  .hero-chips{display:none}
+}
+
+/* Public business contact footer (gateway verification): visible without
+   login, compact footer — address/phone/email stay clearly readable,
+   policy links small plain text (12.5px, 32px tap height, underlined,
+   focus-visible) instead of big pills. Single-colour Liquid Glass. */
+footer{margin:18px 14px 0;padding:12px 14px 10px;text-align:center;color:var(--ink);
+  background:var(--glass);border:1px solid var(--glass-line);border-radius:20px;
+  backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
+  box-shadow:var(--glow),var(--glass-edge);font-size:13px;line-height:1.45}
+.footer-business{font-size:14px}.footer-business strong{letter-spacing:.02em}
+.footer-note{color:var(--muted);font-weight:650}
+.business-contact{font-style:normal;display:flex;flex-direction:column;gap:2px;margin-top:5px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.business-contact a{color:var(--ink);text-decoration-color:var(--yellow);text-decoration-thickness:2px;text-underline-offset:3px}
+.footer-links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 2px;margin-top:6px}
+.footer-links a{display:inline-flex;align-items:center;min-height:32px;padding:5px 8px;border-radius:8px;
+  color:var(--muted);font-size:12.5px;font-weight:700;
+  text-decoration:underline;text-decoration-color:var(--yellow);text-decoration-thickness:2px;text-underline-offset:3px}
+.footer-links a:hover{color:var(--ink)}
+.footer-links a:focus-visible,.business-contact a:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+@media(prefers-color-scheme:dark){footer{color:#fff}.business-contact a{color:#fff}
+  .footer-links a{color:#c9c9c2}.footer-links a:hover{color:#fff}}
+@media print{footer{display:none!important}}
+
+/* ---------- Interface AI polish 3 (2026-12-25): futuristic finish,
+   safe — visual only; no fare, commission, data, privacy or flow change.
+   Single-colour yellow/black/white Liquid Glass kept throughout. */
+/* native controls (checkbox/radio/range) + text cursor in brand yellow */
+:root{accent-color:#b45309}
+input,textarea{caret-color:#b45309}
+/* browser autofill stays readable in light + dark (was pale-on-pale) */
+input:-webkit-autofill{-webkit-text-fill-color:var(--ink);
+  box-shadow:inset 0 0 0 60px #fff6d6;transition:background-color 9999s}
+@media(prefers-color-scheme:dark){
+  input:-webkit-autofill{-webkit-text-fill-color:#fff;box-shadow:inset 0 0 0 60px #2a2618}
+}
+/* placeholder text: clearly a hint, never mistaken for a filled value */
+::placeholder{color:var(--muted);opacity:.75}
+/* headings wrap evenly, body text avoids lonely last words (Tamil + English) */
+h1,h2,h3{text-wrap:balance}
+p,.muted,.sub{text-wrap:pretty}
+/* futuristic page-to-page fade where the browser supports it */
+@view-transition{navigation:auto}
+@media(prefers-reduced-motion:reduce){
+  ::view-transition-old(root),::view-transition-new(root){animation:none}
+}
+/* busy buttons (booking/accept saving) show progress, not a frozen tap */
+button[aria-busy="true"]{pointer-events:none;opacity:.75}
+button[aria-busy="true"]::after{content:"";display:inline-block;width:14px;height:14px;
+  margin-left:8px;vertical-align:-2px;border-radius:50%;
+  border:2px solid rgba(11,11,12,.3);border-top-color:currentColor;
+  animation:ifaceSpin .7s linear infinite}
+@keyframes ifaceSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){button[aria-busy="true"]::after{animation:none}}
+
+/* ---------- festival greetings (2026-12-25): auto banner, single-colour
+   yellow/black/white Liquid Glass, solid frosted (not too transparent).
+   Sits in page flow under the offer banner — never covers booking. */
+#festivalGreeting{margin:12px auto 0;max-width:688px;width:calc(100% - 28px)}
+#festivalGreeting[hidden]{display:none!important}
+.festival-greeting{display:flex;gap:12px;align-items:center;position:relative;overflow:hidden;
+  background:linear-gradient(140deg,rgba(255,246,214,.97),rgba(255,233,138,.95) 55%,rgba(245,197,24,.94));
+  border:1px solid rgba(255,255,255,.9);border-radius:26px;color:#141000;padding:14px 16px;
+  box-shadow:0 20px 44px rgba(245,197,24,.34),inset 0 1px 0 rgba(255,255,255,.95);
+  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
+  animation:rise .32s cubic-bezier(.2,.9,.3,1)}
+.festival-greeting::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
+  background-image:radial-gradient(circle,rgba(11,11,12,.28) 1.6px,transparent 1.7px),radial-gradient(circle,rgba(255,255,255,.95) 1.6px,transparent 1.7px);
+  background-size:34px 34px,46px 46px;background-position:0 0,17px 23px}
+.festival-ico{font-size:40px;flex:none;position:relative;filter:drop-shadow(0 3px 5px rgba(0,0,0,.18))}
+.festival-greeting .grow{flex:1;min-width:0;position:relative}
+.festival-greeting b{font-size:18px;line-height:1.25}
+.festival-greeting p{margin:2px 0 0;font-size:13.5px;color:#4a3d08}
+.festival-close{flex:none;position:relative;width:38px;height:38px;border-radius:50%;border:1px solid rgba(11,11,12,.25);
+  background:rgba(255,255,255,.92);color:#141000;font-size:15px;font-weight:900;cursor:pointer;
+  box-shadow:inset 0 1px 0 rgba(255,255,255,1),0 6px 16px rgba(11,11,12,.14)}
+@media(prefers-color-scheme:dark){
+  .festival-greeting{background:linear-gradient(140deg,rgba(255,246,214,.97),rgba(255,233,138,.95) 55%,rgba(245,197,24,.94));color:#141000}
+}
+@media print{#festivalGreeting{display:none!important}}
 
 /* ---------- footer overlap fix foot2 (2026-12-25) ----------
    Root cause: the generic `nav{position:fixed;bottom:0}` bottom-tab rule
@@ -101,158 +277,4 @@ footer{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-web
   .sup-msg.bot{background:#2a250f;color:#fff}
   footer{color:#aeaeb2}
 }
-/* bright1: thank-you popup also single-colour (no rainbow) */
-.modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fffdf2,#fff3b0)}
-.thanks-rainbow .thanks-ray,.thanks-rainbow .thanks-ray:nth-child(n){background:var(--yellow)}
-.thanks-rainbow .thanks-center{background:linear-gradient(160deg,#ffe95c,var(--yellow))}
-
-/* ---------- Bright2: Muse-like separate clean screens (2026-12-25) ----------
-   Ponnuvel: not only menu/settings — everything like Muse UI, each click
-   opens a separate clean screen/page, attractive menu/settings options.
-   VISUAL ONLY: flows already separate per tab/driver-section/admin-tab;
-   this layer makes every screen feel like its own clean page. Single
-   colour yellow/black/white, Liquid Glass mostly solid, readable. */
-/* each view = own clean page: soft enter, airy page rhythm */
-main>*{animation:ytPageIn .32s cubic-bezier(.2,.9,.25,1) both}
-@keyframes ytPageIn{from{opacity:0;transform:translateY(14px) scale(.995)}to{opacity:1;transform:none}}
-@media(prefers-reduced-motion:reduce){main>*,.drawer,.driver-menu-item,.admin-tabs button{animation:none!important;transition:none!important}}
-main{padding-top:22px}
-.card{margin:0 0 16px}
-.card-title{letter-spacing:-.02em;line-height:1.15;margin:2px 0 14px}
-.hero-title{letter-spacing:-.03em;line-height:1.05}
-.hero-sub{font-size:16px;line-height:1.5;color:var(--muted)}
-.hero-chips{gap:8px}.hero-chips .pill,.pill{padding:8px 14px;font-weight:800;border-radius:999px}
-/* bottom tabs: floating pill dock, icon + label, clear active */
-#tabs{padding:7px;gap:6px}
-#tabs button{border-radius:23px;padding:9px 4px 7px;min-height:58px;transition:transform .18s,background .18s,color .18s}
-#tabs button:active{transform:scale(.96)}
-#tabs .tab-ico{font-size:22px}
-#tabs .tab-label{font-size:12.5px;font-weight:850;letter-spacing:.01em}
-#tabs button.on .tab-ico{transform:translateY(-1px) scale(1.06)}
-/* drawer = clean separate menu page */
-.drawer{border-radius:0 34px 34px 0;padding-left:20px;padding-right:20px;
-  background:linear-gradient(180deg,#ffffff,#fffdf2);box-shadow:24px 0 60px rgba(0,0,0,.18)}
-.drawer-head{border-bottom:0;padding:6px 2px 16px}
-.drawer-head .avatar{width:60px;height:60px;border:3px solid #fff;box-shadow:0 8px 22px rgba(255,214,10,.45),0 0 0 1px rgba(0,0,0,.07)}
-.drawer-head b{font-size:19px;letter-spacing:-.01em}
-.drawer-close{width:44px;height:44px;border-radius:50%;background:#f5f5f7;font-weight:900;transition:transform .15s}
-.drawer-close:active{transform:scale(.92)}
-.menu-label{margin:22px 6px 10px;color:var(--muted)}
-/* menu/settings rows: attractive pill-glass rows like Muse settings */
-.driver-menu{gap:10px;margin:10px 0 4px}
-.driver-menu-item{min-height:64px;padding:12px 14px;border:1px solid rgba(0,0,0,.06);border-bottom:1px solid rgba(0,0,0,.06);
-  border-radius:22px;background:rgba(255,255,255,.96);font-size:16px;font-weight:850;gap:12px;
-  box-shadow:0 6px 20px rgba(0,0,0,.05),inset 0 1px 0 #fff;transition:transform .16s,box-shadow .16s,background .16s}
-.driver-menu-item:hover{box-shadow:0 10px 26px rgba(0,0,0,.08),inset 0 1px 0 #fff}
-.driver-menu-item:active{transform:scale(.98)}
-.driver-menu-item span{line-height:1.25}
-.driver-menu-item b{background:#111;color:var(--yellow);border-radius:999px;padding:6px 12px;font-size:14px}
-.driver-menu-item i{flex:none;width:32px;height:32px;border-radius:50%;background:#f5f5f7;color:var(--muted);
-  display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:900}
-.driver-menu-item.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111;border-color:rgba(0,0,0,.05)}
-.driver-menu-item.on i{background:rgba(255,255,255,.85);color:#111;transform:translateX(2px)}
-.driver-menu-item.on b{background:#111;color:var(--yellow)}
-.menu-actions{gap:10px}
-.menu-actions button,.wallet-tab{min-height:60px;border-radius:22px;padding:14px 16px;font-size:16px;font-weight:850;
-  background:rgba(255,255,255,.96);border:1px solid rgba(0,0,0,.06);color:var(--ink);
-  box-shadow:0 6px 20px rgba(0,0,0,.05),inset 0 1px 0 #fff;transition:transform .16s}
-.menu-actions button:active,.wallet-tab:active{transform:scale(.98)}
-.wallet-tab b{background:#f5f5f7;border-radius:999px;padding:6px 12px}
-.wallet-tab.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
-.wallet-tab.on b{background:#111;color:var(--yellow)}
-/* driver section = its own clean screen inside drawer */
-.driver-section{font-size:15px;animation:ytPageIn .28s cubic-bezier(.2,.9,.25,1) both}
-.driver-section .card{border-radius:26px;padding:18px;margin:12px 0}
-.driver-section h3{font-size:19px;letter-spacing:-.01em}
-.driver-section button{min-height:48px;border-radius:999px;font-size:15px;padding:10px 16px}
-.driver-section button.big{min-height:58px;border-radius:999px;font-size:16px}
-.driver-section label{font-size:13.5px;font-weight:800;color:var(--muted);margin:14px 4px 6px}
-.driver-section input,.driver-section select{min-height:52px;border-radius:18px;padding:12px 14px;font-size:16px}
-.drv-back{min-height:44px!important;border-radius:999px!important;padding:8px 16px!important;font-size:14px!important;font-weight:850;margin:4px 0 12px}
-/* admin tabs: pill dock, each tab its own screen */
-.admin-tabs{gap:8px;padding:8px;border-radius:999px;top:78px}
-.admin-tabs button{min-height:48px;padding:11px 18px;font-size:14.5px;font-weight:850;background:#f5f5f7;color:var(--muted);box-shadow:none;transition:transform .16s}
-.admin-tabs button:active{transform:scale(.96)}
-.admin-tabs button:not(.ghost){background:#111;color:#fff;box-shadow:0 8px 20px rgba(0,0,0,.22)}
-.admin-driver-row,.admin-map-row,.list-row{border-radius:20px;padding:14px 10px}
-.admin-driver-row:hover,.admin-map-row:hover{background:#fffdf2}
-.stat{border-radius:24px;padding:16px 10px}.stat b{font-size:23px}
-/* settings forms everywhere: grouped clean rows */
-label{font-weight:800;color:var(--ink2)}
-input,select,textarea{min-height:54px;padding:13px 16px;font-size:16px}
-.kv{padding:13px 2px;font-size:15px}
-.segmented{padding:5px;gap:5px}.segmented button{min-height:50px;font-weight:850}
-.profile-chip{padding:7px 8px 7px 7px;box-shadow:var(--shadow-sm)}
-.profile-chip .avatar-mini{width:36px;height:36px}
-.profile-chip button{min-height:40px;padding:8px 14px;font-weight:850}
-.burger{width:48px;height:48px;font-size:19px;box-shadow:0 8px 20px rgba(0,0,0,.18)}
-/* modal/sheet = separate clean page sheet */
-.modal .card,.sheet{border-radius:34px;padding:24px}
-.support-panel{border-radius:30px}
-.support-fab{border-radius:999px;padding:14px 20px;font-weight:900}
-.footer-links a{display:inline-block;background:rgba(255,255,255,.92);border:1px solid rgba(0,0,0,.06);
-  border-radius:999px;padding:10px 20px;font-weight:850;color:var(--ink);text-decoration:none;box-shadow:var(--shadow-sm)}
-button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid rgba(255,214,10,.85);outline-offset:2px}
-@media(prefers-color-scheme:dark){
-  .drawer{background:linear-gradient(180deg,#1c1c1e,#171612)}
-  .drawer-close{background:#2c2c2e;color:#fff}
-  .driver-menu-item,.menu-actions button,.wallet-tab{background:rgba(36,36,38,.97);border-color:rgba(255,255,255,.1);color:#fff;box-shadow:0 8px 24px rgba(0,0,0,.4)}
-  .driver-menu-item i{background:#2c2c2e;color:#aeaeb2}
-  .driver-menu-item.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
-  .wallet-tab b{background:#2c2c2e}.wallet-tab.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
-  .admin-tabs button{background:#1c1c1e;color:#aeaeb2}
-  .admin-tabs button:not(.ghost){background:var(--yellow);color:#111}
-  .admin-driver-row:hover,.admin-map-row:hover{background:#242426}
-  .footer-links a{background:rgba(28,28,30,.95);color:#fff;border-color:rgba(255,255,255,.12)}
-}
-
-/* ===== bright3: Muse-style sidebar list, one click = separate screen ===== */
-.side-btn{flex:none;width:48px;height:48px;border-radius:50%;border:1px solid rgba(0,0,0,.06);
-  background:rgba(255,255,255,.96);color:#111;font-size:20px;font-weight:900;cursor:pointer;
-  box-shadow:0 6px 20px rgba(0,0,0,.08),inset 0 1px 0 #fff;transition:transform .15s}
-.side-btn:active{transform:scale(.92)}
-#sideBackdrop{position:fixed;inset:0;background:rgba(10,10,10,.38);backdrop-filter:blur(3px);z-index:890}
-#sideNav{position:fixed;top:0;left:0;bottom:0;width:min(86vw,330px);z-index:950;overflow-y:auto;
-  padding:calc(18px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
-  background:linear-gradient(180deg,rgba(255,255,255,.98),rgba(255,253,242,.97));
-  border-right:1px solid rgba(0,0,0,.06);border-radius:0 34px 34px 0;
-  box-shadow:24px 0 60px rgba(0,0,0,.2);transform:translateX(-105%);transition:transform .3s cubic-bezier(.2,.9,.25,1)}
-#sideNav.open{transform:none}
-.side-head{display:flex;align-items:center;gap:12px;padding:4px 4px 16px}
-.side-logo{flex:none;width:54px;height:54px;border-radius:18px;display:flex;align-items:center;justify-content:center;
-  background:linear-gradient(150deg,#ffe95c,var(--yellow));font-weight:950;font-size:17px;color:#111;
-  box-shadow:0 8px 22px rgba(255,214,10,.45)}
-.side-head b{font-size:20px;letter-spacing:-.01em;display:block}
-.side-head small{color:var(--muted);font-weight:750}
-.side-head .drawer-close{margin-left:auto}
-.side-group{margin:20px 8px 8px;font-size:12.5px;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
-.side-item{width:100%;display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 12px;margin:0 0 8px;
-  border:1px solid rgba(0,0,0,.05);border-radius:20px;background:rgba(255,255,255,.96);color:var(--ink);
-  font-size:16px;font-weight:850;text-align:left;cursor:pointer;
-  box-shadow:0 5px 18px rgba(0,0,0,.045),inset 0 1px 0 #fff;transition:transform .15s,box-shadow .15s}
-.side-item:hover{box-shadow:0 9px 24px rgba(0,0,0,.08)}
-.side-item:active{transform:scale(.98)}
-.side-ico{flex:none;width:42px;height:42px;border-radius:50%;background:#fff8d6;display:flex;align-items:center;justify-content:center;font-size:20px}
-.side-label{flex:1}
-.side-item b{background:#111;color:var(--yellow);border-radius:999px;padding:5px 11px;font-size:13.5px}
-.side-item i{flex:none;width:30px;height:30px;border-radius:50%;background:#f5f5f7;color:var(--muted);
-  display:flex;align-items:center;justify-content:center;font-style:normal;font-size:19px;font-weight:900}
-.side-item.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
-.side-item.on .side-ico{background:rgba(255,255,255,.9)}
-.side-item.on i{background:rgba(255,255,255,.9);color:#111}
-/* each section = own clean screen feel */
-#app>*{animation:ytPageIn .28s cubic-bezier(.2,.9,.25,1) both}
-@media(min-width:1024px){
-  #sideNav{transform:none;box-shadow:none}
-  #sideBackdrop{display:none!important}
-  .side-btn,#sideClose{display:none}
-  body{padding-left:330px}
-  #tabs{left:calc(330px + (100% - 330px)/2);transform:translateX(-50%)}
-}
-@media(prefers-color-scheme:dark){
-  .side-btn{background:rgba(36,36,38,.97);color:#fff;border-color:rgba(255,255,255,.1)}
-  #sideNav{background:linear-gradient(180deg,rgba(28,28,30,.98),rgba(23,22,18,.97));border-color:rgba(255,255,255,.08)}
-  .side-item{background:rgba(36,36,38,.97);border-color:rgba(255,255,255,.09);color:#fff}
-  .side-ico{background:#2c2c2e}.side-item i{background:#2c2c2e;color:#aeaeb2}
-  .side-item.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
-}
+/* bright1: thank-you popup also sing

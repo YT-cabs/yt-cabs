@@ -220,32 +220,4 @@ function rankPlaces(results, q, anchor) {
     else if (tokens.length) s += 30 * tokens.filter(w => nn.includes(w)).length / tokens.length;
     if (tokens.length) s += 10 * tokens.filter(w => nl.includes(w)).length / tokens.length;
     s += PLACE_TYPE_BOOST[r.type] ?? 5;
-    const inTN = r.lat >= 7.9 && r.lat <= 13.7 && r.lng >= 76.2 && r.lng <= 80.5;
-    if (/tamil nadu|தமிழ்நாடு/i.test(r.state || '')) s += 26; else if (inTN) s += 13; else s -= 12;
-    r.distKm = anchor ? havKm(anchor, r) : null;
-    if (anchor) s -= 20 * Math.log10(1 + r.distKm / 5); // nearby first, gently
-    return { ...r, score: s };
-  }).sort((a, b) => b.score - a.score);
-  const out = [];
-  for (const r of scored) { // dedupe: same place from both sources / near-identical pins
-    if (out.some(o => (normPlace(o.name) === normPlace(r.name) && havKm(o, r) < 0.6)
-      || (o.osmId && r.osmId && o.osmId === r.osmId))) continue;
-    out.push(r); if (out.length >= 6) break;
-  }
-  return out;
-}
-async function fetchPlacesJson(url, signal) {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4500);
-  const onAbort = () => ctl.abort(); if (signal) signal.addEventListener('abort', onAbort, { once: true });
-  try { const r = await fetch(url, { signal: ctl.signal }); return r.ok ? await r.json() : null; }
-  catch { return null; } finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); }
-}
-async function searchPlaces(q, signal, anchor) {
-  anchor = anchor || myPos || pickupPos || null;
-  const cacheKey = normPlace(q) + '|' + lang + '|' + (anchor ? anchor.lat.toFixed(1) + ',' + anchor.lng.toFixed(1) : '-');
-  const hit = placeCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 300000) return hit.results;
-  const viewbox = anchor
-    ? [anchor.lng - 0.7, anchor.lat + 0.6, anchor.lng + 0.7, anchor.lat - 0.6].map(n => n.toFixed(3)).join(',')
-    : '76.2,13.7,80.5,7.9'; // Tamil Nadu box when no GPS yet
-  const nomParams = new URLSearchParams({ format: 'jsonv2', limit: '12
+    const inTN = r.lat >= 7.9 && r.lat <= 13.7 && r.lng >= 76.2 && r.l

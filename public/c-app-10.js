@@ -1,39 +1,8 @@
-  sideOpen=open;
-  const nav=$('#sideNav'), bd=$('#sideBackdrop'), btn=$('#sideBtn');
-  if(nav){nav.classList.toggle('open',open);nav.setAttribute('aria-hidden',String(!open));}
-  if(bd) bd.hidden=!open;
-  if(btn) btn.setAttribute('aria-expanded',String(open));
-  if(open) drawSideNav();
-}
-function goSide(k){
-  sideSection=k; setSide(false);
-  if(k==='contact'){ location.href='/contact.html'; return; }
-  if(k==='help'){ supportOpen=true; drawSupport(); const i=$('#supInput'); if(i)i.focus(); return; }
-  if(k==='mytrips'){ view='book'; custMenuOpen=true; render(); const d=$('#custDrawer'); if(d)d.classList.add('open'); return; }
-  if(k.startsWith('drv-')){
-    view='driver'; driverMenuOpen=true; driverMenuSection=k.slice(4); render();
-    const d=$('#drvDrawer'); if(d)d.classList.add('open'); return;
-  }
-  view=k; custMenuOpen=false; driverMenuOpen=false; render();
-  window.scrollTo({top:0,behavior:'smooth'});
-}
-
-function syncTabs() { drawSideNav(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
-function render() {
-  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
-  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
-  syncTabs();
-  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
-  catch (e) { // visible error + retry, never a silent loading screen
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
-      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
-      <p class="muted">${esc(e && e.message || e)}</p>
-      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
   }
   window.__ytRendered = true; // boot watchdog + APK overlay: real render done
 }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { sideSection=b.dataset.view; view = b.dataset.view; render(); });
-{ const sb=$('#sideBtn'); if(sb) sb.onclick=()=>setSide(!sideOpen); const sc=$('#sideClose'); if(sc) sc.onclick=()=>setSide(false); const bd=$('#sideBackdrop'); if(bd) bd.onclick=()=>setSide(false); document.addEventListener('keydown',e=>{if(e.key==='Escape')setSide(false);}); }
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
   document.documentElement.lang = lang;

@@ -1,4 +1,107 @@
-ton:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.55}
+tent:center;margin:2px 0;position:relative}
+.thanks-popup .stars button{font-size:44px}
+/* extra rotating designs: moon/lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks */
+.modal .card.thanks-card-moon{background:linear-gradient(160deg,#141433 0%,#2b2b5e 55%,#4a3a6b 130%);color:#fff}
+.modal .card.thanks-card-moon .muted{color:#cfd2f5}.modal .card.thanks-card-moon .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-lotus{background:linear-gradient(160deg,#f3e8ff 0%,#e9d5ff 50%,#fff 100%)}
+.modal .card.thanks-card-butterfly{background:linear-gradient(160deg,#e0f2fe 0%,#bae6fd 45%,#fce7f3 100%)}
+.modal .card.thanks-card-diya{background:linear-gradient(160deg,#3b1d00 0%,#7c2d12 55%,#b45309 130%);color:#fff7ed}
+.modal .card.thanks-card-diya .muted{color:#fed7aa}.modal .card.thanks-card-diya .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-balloon{background:linear-gradient(160deg,#fff7ed 0%,#ffedd5 40%,#e0f2fe 100%)}
+.modal .card.thanks-card-crown{background:linear-gradient(160deg,#1c1917 0%,#44403c 55%,#713f12 130%);color:#fef3c7}
+.modal .card.thanks-card-crown .muted{color:#e7e5e4}.modal .card.thanks-card-crown .kv{border-color:rgba(255,255,255,.25)}
+.modal .card.thanks-card-diamond{background:linear-gradient(160deg,#ecfeff 0%,#a5f3fc 50%,#e0e7ff 100%)}
+.modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fef9c3,#dcfce7 35%,#dbeafe 65%,#fce7f3)}
+.modal .card.thanks-card-fireworks{background:linear-gradient(160deg,#0f172a 0%,#312e81 55%,#831843 130%);color:#fff}
+.modal .card.thanks-card-fireworks .muted{color:#e0e7ff}.modal .card.thanks-card-fireworks .kv{border-color:rgba(255,255,255,.25)}
+.thanks-moon .thanks-float{color:#fde68a}.thanks-lotus .thanks-float{color:#a855f7}
+.thanks-butterfly .thanks-float{color:#0284c7}.thanks-diya .thanks-float{color:#fbbf24;opacity:.8}
+.thanks-balloon .thanks-float{color:#f97316}.thanks-crown .thanks-float{color:#f5c518;opacity:.8}
+.thanks-diamond .thanks-float{color:#0891b2}.thanks-rainbow .thanks-float{color:#fff;opacity:.9}
+.thanks-fireworks .thanks-float{color:#f472b6;opacity:.85}
+.thanks-moon .thanks-ray{color:#fde68a;text-shadow:0 0 12px rgba(253,230,138,.9)}
+.thanks-lotus .thanks-ray{border-radius:50% 50% 50% 50%/62% 62% 38% 38%;
+  background:linear-gradient(180deg,#e9d5ff,#a855f7);box-shadow:inset 0 -8px 14px rgba(88,28,135,.35)}
+.thanks-lotus .thanks-ray:nth-child(even){background:linear-gradient(180deg,#f5d0fe,#d946ef)}
+.thanks-butterfly .thanks-ray{font-size:22px}
+.thanks-diya .thanks-ray{color:#fbbf24;text-shadow:0 0 16px rgba(251,191,36,.95)}
+.thanks-balloon .thanks-ray{font-size:20px;color:#ef4444}
+.thanks-balloon .thanks-ray:nth-child(3n){color:#3b82f6}.thanks-balloon .thanks-ray:nth-child(3n+1){color:#22c55e}
+.thanks-crown .thanks-ray{color:#f5c518;font-size:20px;text-shadow:0 0 12px rgba(245,197,24,.8)}
+.thanks-diamond .thanks-ray{color:#06b6d4;font-size:22px;text-shadow:0 0 12px rgba(6,182,212,.7)}
+.thanks-diamond .thanks-ray:nth-child(even){color:#818cf8}
+.thanks-rainbow .thanks-ray{width:14px;margin-left:-7px;border-radius:99px;background:#ef4444}
+.thanks-rainbow .thanks-ray:nth-child(2n){background:#f97316}.thanks-rainbow .thanks-ray:nth-child(3n){background:#eab308}
+.thanks-rainbow .thanks-ray:nth-child(4n){background:#22c55e}.thanks-rainbow .thanks-ray:nth-child(5n){background:#3b82f6}
+.thanks-rainbow .thanks-ray:nth-child(6n){background:#a855f7}
+.thanks-fireworks .thanks-ray{color:#f472b6;text-shadow:0 0 16px rgba(244,114,182,.95)}
+.thanks-fireworks .thanks-ray:nth-child(even){color:#facc15;font-size:20px}
+.thanks-moon .thanks-center{background:radial-gradient(circle at 32% 28%,#fef9c3,#f59e0b 72%);color:#451a03;box-shadow:0 0 38px rgba(245,158,11,.8)}
+.thanks-lotus .thanks-center{background:radial-gradient(circle at 32% 28%,#f5d0fe,#9333ea 72%)}
+.thanks-butterfly .thanks-center{background:radial-gradient(circle at 32% 28%,#bae6fd,#0284c7 72%)}
+.thanks-diya .thanks-center{background:radial-gradient(circle at 32% 28%,#fde68a,#ea580c 72%);box-shadow:0 0 42px rgba(234,88,12,.85)}
+.thanks-balloon .thanks-center{background:radial-gradient(circle at 32% 28%,#fecaca,#dc2626 72%)}
+.thanks-crown .thanks-center{background:radial-gradient(circle at 32% 28%,#fef3c7,#d97706 72%);color:#451a03;box-shadow:0 0 38px rgba(217,119,6,.8)}
+.thanks-diamond .thanks-center{background:radial-gradient(circle at 32% 28%,#cffafe,#0891b2 72%);box-shadow:0 0 38px rgba(8,145,178,.7)}
+.thanks-rainbow .thanks-center{background:linear-gradient(160deg,#fca5a5,#fde68a 35%,#86efac 60%,#93c5fd)}
+.thanks-fireworks .thanks-center{background:radial-gradient(circle at 32% 28%,#fbcfe8,#db2777 72%);box-shadow:0 0 42px rgba(219,39,119,.85)}
+@media (prefers-reduced-motion:reduce){.thanks-ring,.thanks-center,.thanks-float{animation:none}
+  .thanks-ray{animation:none;transform:rotate(calc(var(--i) * 30deg)) scale(1)}}
+
+/* ---------- Interface AI polish (2026-12-25): futuristic, accessible,
+   safe — visual/tap/focus only; no fare, commission, data or flow change.
+   Customer booking, driver and Admin all benefit from the same rules. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:84px}
+body{overflow-wrap:break-word}
+button,a,input,select,textarea,summary,label{touch-action:manipulation}
+img,iframe{max-width:100%}
+.card,.sheet,section{scroll-margin-top:84px}
+/* clear keyboard / switch-control focus everywhere (was invisible) */
+:focus-visible{outline:3px solid var(--yellow);outline-offset:2px;
+  box-shadow:0 0 0 5px rgba(11,11,12,.85)!important}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0}
+/* comfortable tap targets (fare info was 27px, stars/close were small) */
+.info{width:40px;height:40px;min-height:40px;font-size:16px}
+.drawer-close{min-width:44px;min-height:44px}
+.driver-drawer .drawer-close{min-width:40px;min-height:40px;width:40px;height:40px}
+.stars button{min-width:44px;min-height:44px}
+.lang-btn{min-height:42px}
+.profile-chip button{min-height:38px}
+.place-item{min-height:52px}
+.driver-menu-item{min-height:46px}
+.admin-driver-row,.admin-map-row{min-height:56px}
+/* 16px inputs stop iPhone auto-zoom on focus; padding stays compact */
+.driver-section input,.driver-section select,.admin-edit-card input,
+.admin-edit-card select,.support-row input{font-size:16px}
+/* active bottom tab: soft glow dot so the current view is unmistakable */
+nav button{position:relative}
+nav button.on::after{content:"";position:absolute;left:50%;bottom:3px;width:18px;height:3px;
+  border-radius:99px;background:var(--yellow);transform:translateX(-50%)}
+/* gentle lift only where a real pointer exists (no sticky hover on touch) */
+@media(hover:hover) and (pointer:fine){
+  .card{transition:transform .18s ease,box-shadow .18s ease}
+  .card:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
+  nav button:hover{color:var(--ink)} nav button.on:hover{color:#fff}
+}
+/* boot shell shimmer instead of a plain loading card */
+#bootShell{position:relative;overflow:hidden}
+#bootShell::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(100deg,transparent 30%,rgba(245,197,24,.18) 50%,transparent 70%);
+  animation:bootShimmer 1.4s ease-in-out infinite}
+@keyframes bootShimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+/* Windows forced-colours / high-contrast: keep controls visible */
+@media(forced-colors:active){
+  button,nav button.on,.pill,.info{forced-color-adjust:none}
+  :focus-visible{outline:3px solid Highlight;box-shadow:none!important}
+}
+@media(prefers-reduced-motion:reduce){#bootShell::after{animation:none}}
+
+/* ---------- Interface AI polish 2 (2026-12-25): print/contrast/landscape,
+   safe — visual only; no fare, commission, data, privacy or flow change. */
+/* money figures line up digit-for-digit (fare, wallet, bill, Admin totals) */
+.fare,.fare-bar,.wallet-balance,.bill-total{font-variant-numeric:tabular-nums}
+/* disabled controls read as disabled, not broken */
+button:disabled,input:disabled,select:disabled,textarea:disabled{cursor:not-allowed;opacity:.55}
 [aria-disabled="true"]{cursor:not-allowed;opacity:.55}
 /* system "increase contrast" setting: darker secondary text, firmer lines */
 @media(prefers-contrast:more){
@@ -178,180 +281,4 @@ input:focus,select:focus,textarea:focus{background:#fff;border-color:var(--ink);
 .stat{border:1px solid rgba(255,255,255,.95);border-radius:22px;color:var(--ink);
   background:linear-gradient(150deg,rgba(255,255,255,.97),rgba(250,250,246,.94));
   box-shadow:0 16px 36px rgba(11,11,12,.13),inset 0 1px 0 #fff}
-.stat:nth-child(2){background:linear-gradient(150deg,rgba(255,246,214,.98),rgba(255,233,138,.96));
-  box-shadow:0 16px 36px rgba(245,197,24,.3),inset 0 1px 0 rgba(255,255,255,.95)}
-.stat:nth-child(3){background:linear-gradient(150deg,rgba(30,30,32,.98),rgba(11,11,12,.97));color:#fff;
-  box-shadow:0 16px 36px rgba(11,11,12,.36),inset 0 1px 0 rgba(255,255,255,.26)}
-.stat:nth-child(3) span{color:#d8d8d2}
-.stat:nth-child(4){background:linear-gradient(150deg,rgba(255,233,138,.98),rgba(245,197,24,.96));color:#141000;
-  box-shadow:0 16px 36px rgba(245,197,24,.36),inset 0 1px 0 rgba(255,255,255,.9)}
-.stat:nth-child(5){background:linear-gradient(150deg,rgba(244,244,240,.98),rgba(231,231,225,.96))}
-.stat:nth-child(6){background:linear-gradient(150deg,rgba(255,255,255,.97),rgba(255,246,214,.95))}
-.stat b{font-size:23px}.stat span{color:var(--muted)}
-.stat:nth-child(4) span{color:#5c4700}
-.admin-tabs{background:rgba(255,255,255,.94);border:1px solid rgba(11,11,12,.1);border-radius:999px;
-  padding:6px;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-  box-shadow:0 16px 36px rgba(11,11,12,.16),inset 0 1px 0 #fff}
-.admin-tabs button:not(.ghost){background:linear-gradient(150deg,#ffe97a,var(--yellow));color:#141000;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 10px 24px rgba(245,197,24,.45)}
-.dev-bar{background:rgba(244,244,240,.95)}
-.dev-bar i{background:linear-gradient(90deg,var(--gold),var(--yellow),#ffe97a)}
-.admin-driver-row.focused,.admin-map-row.focused{background:linear-gradient(140deg,#fff6d6,#ffe97a)}
-
-/* support + modal: solid black/yellow glass */
-.support-fab{background:linear-gradient(150deg,rgba(30,30,32,.97),rgba(11,11,12,.96));color:var(--yellow);
-  border:1.5px solid rgba(245,197,24,.75);
-  box-shadow:0 22px 48px rgba(11,11,12,.44),inset 0 1px 0 rgba(255,255,255,.28);
-  animation:fabGlow 2.4s ease-in-out infinite}
-@keyframes fabGlow{0%,100%{box-shadow:0 22px 48px rgba(11,11,12,.44),inset 0 1px 0 rgba(255,255,255,.28)}
-  50%{box-shadow:0 22px 48px rgba(11,11,12,.44),0 0 0 7px rgba(245,197,24,.2),inset 0 1px 0 rgba(255,255,255,.28)}}
-.support-panel{background:var(--glass);border:1px solid var(--glass-line);border-radius:30px;
-  backdrop-filter:blur(22px) saturate(1.3);-webkit-backdrop-filter:blur(22px) saturate(1.3);
-  box-shadow:0 30px 68px rgba(11,11,12,.3),var(--glass-edge)}
-.support-head{background:linear-gradient(150deg,rgba(30,30,32,.98),rgba(11,11,12,.97))}
-.sup-msg.bot{background:rgba(255,246,214,.97);border-color:rgba(234,179,8,.55);color:var(--ink)}
-.sup-msg.user{background:linear-gradient(150deg,#2b2b2e,#0b0b0c);color:#fff}
-.modal{background:rgba(11,11,12,.58);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
-.offer-card{background:linear-gradient(155deg,rgba(255,253,245,.98),rgba(255,246,214,.97));border-radius:34px}
-.place-suggest{background:rgba(255,255,255,.97);border:1px solid rgba(11,11,12,.12);border-radius:24px;
-  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-  box-shadow:0 24px 54px rgba(11,11,12,.22),inset 0 1px 0 #fff}
-.place-item{background:transparent}
-footer{color:var(--muted);font-weight:750}
-
-/* dark mode: black glass, yellow glow, still mostly solid */
-@media(prefers-color-scheme:dark){
-  body{background:linear-gradient(170deg,#141310 0%,#0b0b0c 52%,#111008 100%)}
-  body::before{background:
-    radial-gradient(56vmax 40vmax at 88% -8%,rgba(245,197,24,.26),transparent 62%),
-    radial-gradient(44vmax 34vmax at -12% 104%,rgba(245,197,24,.13),transparent 62%),
-    radial-gradient(rgba(255,255,255,.05) 1px,transparent 1.4px);
-    background-size:auto,auto,22px 22px}
-  :root{--glass:linear-gradient(150deg,rgba(36,35,32,.96),rgba(22,21,18,.94));
-    --glass-line:rgba(255,255,255,.16);
-    --glass-edge:inset 0 1px 0 rgba(255,255,255,.18),inset 0 -1px 0 rgba(0,0,0,.4);
-    --glow:0 24px 56px rgba(0,0,0,.6),0 8px 22px rgba(245,197,24,.12)}
-  .card .card{background:linear-gradient(150deg,rgba(44,42,38,.95),rgba(30,29,25,.93))}
-  .hero-title{color:#fff}
-  .hero-chips span{color:#fff;background:linear-gradient(150deg,rgba(44,42,38,.96),rgba(36,32,18,.95));
-    border-color:rgba(245,197,24,.55)}
-  button.ghost{background:linear-gradient(150deg,rgba(44,42,38,.96),rgba(32,31,27,.94));color:var(--ink);
-    border-color:rgba(255,255,255,.16)}
-  button.danger{background:linear-gradient(150deg,rgba(44,42,38,.97),rgba(32,31,27,.95));color:#fff;
-    border-color:rgba(255,255,255,.55)}
-  input,select,textarea{background:rgba(34,33,29,.95);border-color:rgba(255,255,255,.16);color:var(--ink);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.1)}
-  input:focus,select:focus,textarea:focus{background:#23221d;border-color:var(--yellow)}
-  .segmented{background:rgba(34,33,29,.94);border-color:rgba(255,255,255,.14)}
-  .segmented button:not(.ghost){background:linear-gradient(150deg,#ffe97a,var(--yellow));color:#141000}
-  .route-box{background:linear-gradient(150deg,rgba(40,38,34,.97),rgba(28,27,23,.95));
-    border-color:rgba(255,255,255,.16)}
-  .drawer{background:linear-gradient(165deg,rgba(34,33,29,.98),rgba(22,21,18,.97))}
-  .driver-menu-item.on{background:linear-gradient(140deg,#8a6d00,#b45309);color:#fff}
-  .admin-tabs{background:rgba(30,29,25,.95);border-color:rgba(255,255,255,.14)}
-  .stat{background:linear-gradient(150deg,rgba(44,42,38,.97),rgba(32,31,27,.95));color:#fff;
-    border-color:rgba(255,255,255,.16)}
-  .stat:nth-child(2),.stat:nth-child(4){color:#141000}
-  .stat:nth-child(5),.stat:nth-child(6){background:linear-gradient(150deg,rgba(52,50,44,.97),rgba(38,36,30,.95));color:#fff}
-  .stat span{color:#b9b9b0}.stat:nth-child(2) span,.stat:nth-child(4) span{color:#5c4700}
-  .wallet-balance{color:#fff}
-  .pill{background:rgba(44,42,38,.95);border-color:rgba(255,255,255,.16);color:var(--ink)}
-  .pill.on{color:#141000}
-  .profile-chip{background:rgba(44,42,38,.95);border-color:rgba(255,255,255,.16)}
-  .place-suggest{background:rgba(34,33,29,.98);border-color:rgba(255,255,255,.16)}
-  .offer-card{background:linear-gradient(155deg,rgba(40,36,20,.98),rgba(30,26,12,.97));color:#fff}
-  .sup-msg.bot{background:rgba(52,44,14,.97);color:#fff}
-  footer{color:#b9b9b0}
-}
-@media(prefers-reduced-motion:reduce){
-  .support-fab,.online-hero.is-online .state-ico{animation:none}
-}
-@media(prefers-contrast:more){
-  .card,.sheet,nav,header{border-color:var(--line)}
-}
-@media print{
-  body{background:#fff}body::before{display:none}
-  header{margin:0;border-radius:0;background:#fff;color:#000;box-shadow:none;border-bottom:1px solid #ccc}
-  .brand h1{color:#000}.sub{color:#444}
-  .card,.sheet{background:#fff;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none}
-  .hero-chips{display:none}
-}
-
-/* Public business contact footer (gateway verification): visible without
-   login, compact footer — address/phone/email stay clearly readable,
-   policy links small plain text (12.5px, 32px tap height, underlined,
-   focus-visible) instead of big pills. Single-colour Liquid Glass. */
-footer{margin:18px 14px 0;padding:12px 14px 10px;text-align:center;color:var(--ink);
-  background:var(--glass);border:1px solid var(--glass-line);border-radius:20px;
-  backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
-  box-shadow:var(--glow),var(--glass-edge);font-size:13px;line-height:1.45}
-.footer-business{font-size:14px}.footer-business strong{letter-spacing:.02em}
-.footer-note{color:var(--muted);font-weight:650}
-.business-contact{font-style:normal;display:flex;flex-direction:column;gap:2px;margin-top:5px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
-.business-contact a{color:var(--ink);text-decoration-color:var(--yellow);text-decoration-thickness:2px;text-underline-offset:3px}
-.footer-links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 2px;margin-top:6px}
-.footer-links a{display:inline-flex;align-items:center;min-height:32px;padding:5px 8px;border-radius:8px;
-  color:var(--muted);font-size:12.5px;font-weight:700;
-  text-decoration:underline;text-decoration-color:var(--yellow);text-decoration-thickness:2px;text-underline-offset:3px}
-.footer-links a:hover{color:var(--ink)}
-.footer-links a:focus-visible,.business-contact a:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
-@media(prefers-color-scheme:dark){footer{color:#fff}.business-contact a{color:#fff}
-  .footer-links a{color:#c9c9c2}.footer-links a:hover{color:#fff}}
-@media print{footer{display:none!important}}
-
-/* ---------- Interface AI polish 3 (2026-12-25): futuristic finish,
-   safe — visual only; no fare, commission, data, privacy or flow change.
-   Single-colour yellow/black/white Liquid Glass kept throughout. */
-/* native controls (checkbox/radio/range) + text cursor in brand yellow */
-:root{accent-color:#b45309}
-input,textarea{caret-color:#b45309}
-/* browser autofill stays readable in light + dark (was pale-on-pale) */
-input:-webkit-autofill{-webkit-text-fill-color:var(--ink);
-  box-shadow:inset 0 0 0 60px #fff6d6;transition:background-color 9999s}
-@media(prefers-color-scheme:dark){
-  input:-webkit-autofill{-webkit-text-fill-color:#fff;box-shadow:inset 0 0 0 60px #2a2618}
-}
-/* placeholder text: clearly a hint, never mistaken for a filled value */
-::placeholder{color:var(--muted);opacity:.75}
-/* headings wrap evenly, body text avoids lonely last words (Tamil + English) */
-h1,h2,h3{text-wrap:balance}
-p,.muted,.sub{text-wrap:pretty}
-/* futuristic page-to-page fade where the browser supports it */
-@view-transition{navigation:auto}
-@media(prefers-reduced-motion:reduce){
-  ::view-transition-old(root),::view-transition-new(root){animation:none}
-}
-/* busy buttons (booking/accept saving) show progress, not a frozen tap */
-button[aria-busy="true"]{pointer-events:none;opacity:.75}
-button[aria-busy="true"]::after{content:"";display:inline-block;width:14px;height:14px;
-  margin-left:8px;vertical-align:-2px;border-radius:50%;
-  border:2px solid rgba(11,11,12,.3);border-top-color:currentColor;
-  animation:ifaceSpin .7s linear infinite}
-@keyframes ifaceSpin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){button[aria-busy="true"]::after{animation:none}}
-
-/* ---------- festival greetings (2026-12-25): auto banner, single-colour
-   yellow/black/white Liquid Glass, solid frosted (not too transparent).
-   Sits in page flow under the offer banner — never covers booking. */
-#festivalGreeting{margin:12px auto 0;max-width:688px;width:calc(100% - 28px)}
-#festivalGreeting[hidden]{display:none!important}
-.festival-greeting{display:flex;gap:12px;align-items:center;position:relative;overflow:hidden;
-  background:linear-gradient(140deg,rgba(255,246,214,.97),rgba(255,233,138,.95) 55%,rgba(245,197,24,.94));
-  border:1px solid rgba(255,255,255,.9);border-radius:26px;color:#141000;padding:14px 16px;
-  box-shadow:0 20px 44px rgba(245,197,24,.34),inset 0 1px 0 rgba(255,255,255,.95);
-  backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);
-  animation:rise .32s cubic-bezier(.2,.9,.3,1)}
-.festival-greeting::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.5;
-  background-image:radial-gradient(circle,rgba(11,11,12,.28) 1.6px,transparent 1.7px),radial-gradient(circle,rgba(255,255,255,.95) 1.6px,transparent 1.7px);
-  background-size:34px 34px,46px 46px;background-position:0 0,17px 23px}
-.festival-ico{font-size:40px;flex:none;position:relative;filter:drop-shadow(0 3px 5px rgba(0,0,0,.18))}
-.festival-greeting .grow{flex:1;min-width:0;position:relative}
-.festival-greeting b{font-size:18px;line-height:1.25}
-.festival-greeting p{margin:2px 0 0;font-size:13.5px;color:#4a3d08}
-.festival-close{flex:none;position:relative;width:38px;height:38px;border-radius:50%;border:1px solid rgba(11,11,12,.25);
-  background:rgba(255,255,255,.92);color:#141000;font-size:15px;font-weight:900;cursor:pointer;
-  box-shadow:inset 0 1px 0 rgba(255,255,255,1),0 6px 16px rgba(11,11,12,.14)}
-@media(prefers-color-scheme:dark){
-  .festival-greeting{background:linear-gradient(140deg,rgba(255,246,214,.97),rgba(255,233,138,.95) 55%,rgba(245,197,24,.94));color:#141000}
-}
-@media print{#f
+.stat:nth-child(2){background:linear-gradient(150deg,rg
