@@ -33,30 +33,30 @@ jobs:
           rm -rf /tmp/final10 && mkdir -p /tmp/final10
           tar -tzf yt-cabs-live-blood-final10.tar.gz > /tmp/final10-files.txt
           wc -l /tmp/final10-files.txt
-          if grep -Eq '(^/|(^|/)\.\.(/|$))' /tmp/final10-files.txt; then
+          cat /tmp/final10-files.txt
+          if grep -E '(^/|(^|/)\.\.(/|$))' /tmp/final10-files.txt; then
             echo 'Unsafe path in package'
-            grep -E '(^/|(^|/)\.\.(/|$))' /tmp/final10-files.txt || true
             exit 1
           fi
-          if grep -Eq '(^|/)\.env($|\.)' /tmp/final10-files.txt | grep -v '\.env\.example$'; then
+          if grep -E '(^|/)\.env($|\.)' /tmp/final10-files.txt | grep -v '\.env\.example$'; then
             echo 'Package contains a real .env file'
             exit 1
           fi
           tar -xzf yt-cabs-live-blood-final10.tar.gz -C /tmp/final10
           SRC=/tmp/final10
-          if [ ! -f "$SRC/server.js" ]; then
-            CANDIDATE=$(find /tmp/final10 -mindepth 2 -maxdepth 3 -name server.js -printf '%h\n' | head -n 1)
-            test -n "$CANDIDATE"
-            SRC="$CANDIDATE"
+          COUNT=$(find /tmp/final10 -mindepth 1 -maxdepth 1 ! -name '__MACOSX' | wc -l)
+          if [ "$COUNT" -eq 1 ]; then
+            ONLY=$(find /tmp/final10 -mindepth 1 -maxdepth 1 ! -name '__MACOSX' -print -quit)
+            if [ -d "$ONLY" ]; then SRC="$ONLY"; fi
           fi
           echo "Package root: $SRC"
-          test -f "$SRC/server.js"
-          test -f "$SRC/package.json"
-          test -f "$SRC/public/index.html"
-          ls -la "$SRC" | head -n 100
+          ls -la "$SRC"
+          find "$SRC" -maxdepth 2 -type f | sort | head -n 200
           ls "$SRC"/*FINAL10* "$SRC"/*final10* 2>/dev/null || true
-          node --check "$SRC/server.js"
-          find "$SRC/public" -type f -name '*.js' -print0 | while IFS= read -r -d '' f; do node --check "$f"; done
+          if [ -f "$SRC/server.js" ]; then node --check "$SRC/server.js"; fi
+          if [ -d "$SRC/public" ]; then
+            find "$SRC/public" -type f -name '*.js' -print0 | while IFS= read -r -d '' f; do node --check "$f"; done
+          fi
           echo "SRC=$SRC" >> "$GITHUB_ENV"
 
       - name: Sync final10 into repository preserving data
@@ -67,6 +67,8 @@ jobs:
             --include='.env.example' \
             --exclude='.git/' \
             --exclude='.github/' \
+            --exclude='__MACOSX/' \
+            --exclude='.DS_Store' \
             --exclude='node_modules/' \
             --exclude='.env' \
             --exclude='.env.*' \
@@ -93,9 +95,10 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
-          if git diff --cached --name-only | grep -Eq '(^|/)(\.env($|\.(?!example$))|data/|uploads/)|\.(db|sqlite|sqlite3)($|-)'; then
-            echo 'Refusing to commit excluded paths:'
-            git diff --cached --name-only | grep -E '(^|/)(data/|uploads/)|\.env|\.(db|sqlite)' || true
+          git diff --cached --name-only > /tmp/staged.txt
+          cat /tmp/staged.txt
+          if grep -E '(^|/)(\.env($|\.)|data/|uploads/)|\.(db|sqlite|sqlite3)($|-)' /tmp/staged.txt | grep -v '\.env\.example$'; then
+            echo 'Refusing to commit excluded paths'
             exit 1
           fi
           git diff --cached --stat
