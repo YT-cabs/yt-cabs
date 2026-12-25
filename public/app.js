@@ -15,6 +15,7 @@ let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBooking
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
+let routeLayers = [], routePts = [], routeKey = '', routeSeq = 0, routeFetch = { key: '', promise: null }; // pickup->drop road line
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
 let adminFocusDriverId = ''; // Admin map: driver clicked in list -> map stays centred on them across 5s refresh
 let wakeLock = null, watchId = null, lastOfferId = null;
@@ -316,7 +317,7 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
       if (kind === 'pickup') pickupPos = { lat: r.lat, lng: r.lng }; else dropPos = { lat: r.lat, lng: r.lng };
       rememberPlace(r);
       setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? t('pickup') : t('drop'));
-      map && map.setView([r.lat, r.lng], 13);
+      if (pickupPos && dropPos) refreshMapSize(true); else if (map) map.setView([r.lat, r.lng], 13);
       hide(); updateFare();
     }));
   };
@@ -325,6 +326,7 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
   });
   input.addEventListener('input', () => {
     if (kind === 'pickup') pickupPos = null; else dropPos = null; // typed text no longer matches old coords
+    removeMarker(kind); // old marker + route line must not stay for a changed place
     estKm = null;
     clearTimeout(timer);
     const q = input.value.trim();
@@ -344,14 +346,64 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
   });
   input.addEventListener('blur', () => setTimeout(hide, 200));
 }
-async function routeKm(a, b) {
-  try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`);
-    const j = await r.json(); if (j.routes && j.routes[0]) return j.routes[0].distance / 1000;
-  } catch {}
-  const R = 6371, rad = x => x * Math.PI / 180;
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h)) * 1.3;
+// ---- Pickup -> drop route line on the map ----
+// The road geometry comes from the same free OSRM call that measures the
+// fare distance (overview=full + geojson), so no extra service/key. A bold
+// straight line is drawn the moment both places are known, then replaced by
+// the real road shape; if OSRM fails the straight line stays visible.
+const routeKeyFor = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(n => (+n).toFixed(5)).join(',');
+function clearRouteLayers() {
+  if (map) routeLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  routeLayers = [];
+}
+function clearRouteLine() { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+function drawRouteLine() {
+  clearRouteLayers();
+  if (!map || !Leaf() || view === 'admin') return;
+  const a = markerPos.pickup, b = markerPos.drop;
+  if (!a || !b) return;
+  const pts = (routeKey === routeKeyFor(a, b) && routePts.length >= 2) ? routePts : [[a.lat, a.lng], [b.lat, b.lng]];
+  const casing = Leaf().polyline(pts, { color: '#111111', weight: 8, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  const core = Leaf().polyline(pts, { color: '#f5c518', weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  routeLayers = [casing, core];
+  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
+}
+function fetchRoute(a, b) { // shared by fare km + map line; one OSRM call per pair
+  const key = routeKeyFor(a, b);
+  if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
+  const promise = (async () => {
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, { signal: ctl.signal });
+      clearTimeout(to);
+      const j = await r.json(); const rt = j.routes && j.routes[0];
+      if (rt) {
+        const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
+        return { km: rt.distance / 1000, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
+      }
+    } catch {}
+    const R = 6371, rad = x => x * Math.PI / 180;
+    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, pts: [[a.lat, a.lng], [b.lat, b.lng]] };
+  })();
+  routeFetch = { key, promise };
+  return promise;
+}
+async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
+function ensurePickupDropRoute() {
+  if (view === 'admin') { clearRouteLayers(); return; }
+  const a = markerPos.pickup, b = markerPos.drop;
+  if (!a || !b) { clearRouteLine(); return; }
+  const key = routeKeyFor(a, b);
+  if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
+    routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
+    const seq = ++routeSeq;
+    fetchRoute(a, b).then(rt => {
+      if (seq !== routeSeq || routeKey !== key) return; // pair changed meanwhile
+      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers
+    }).catch(() => {});
+  }
+  drawRouteLine();
 }
 const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
 function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
@@ -386,9 +438,11 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
 }
 function fitMapMarkers() {
   if (!map || !Leaf()) return;
-  const pts = Object.values(markerPos).filter(x => x && x.lat != null).map(x => [x.lat, x.lng]);
+  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv')));
+  let pts = entries.map(([, x]) => [x.lat, x.lng]);
+  if (view !== 'admin' && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts);
   try {
-    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { padding: [36, 36], maxZoom: 15 });
+    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { paddingTopLeft: [38, 38], paddingBottomRight: [38, 72], maxZoom: 15 });
     else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
   } catch {}
 }
@@ -411,7 +465,7 @@ function initMap(center) {
     return;
   }
   try {
-    if (map) { try { map.remove(); } catch {} map = null; markers = {}; }
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; }
     if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
     el.innerHTML = '';
     map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
@@ -428,7 +482,8 @@ function initMap(center) {
     setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
     tiles.addTo(map);
     // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
-    Object.entries(markerPos).forEach(([k, pos]) => { if (pos) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv'))) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
+    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
   } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
@@ -441,9 +496,10 @@ function setMarker(key, pos, label) {
   if (!map || !Leaf()) { if ($('#map')) initMap(markerPos[key]); return; }
   if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]); if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
   else markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key) }).addTo(map).bindPopup(label || key);
+  if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
   refreshMapSize(false);
 }
-function removeMarker(key) { delete markerPos[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; }
+function removeMarker(key) { delete markerPos[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
 function fareInfo() {
   const km = estKm ? estKm.toFixed(1) : '?';
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
@@ -622,7 +678,7 @@ function renderBook() {
   $('#custDrawerClose').onclick = () => setCustMenu(false);
   $('#custBackdrop').onclick = () => setCustMenu(false);
   $('#allowLoc').onclick = () => getLocation(async pos => {
-    pickupPos = pos; setMarker('pickup', pos, t('pickup')); map && map.setView([pos.lat, pos.lng], 15);
+    pickupPos = pos; setMarker('pickup', pos, t('pickup')); if (dropPos) refreshMapSize(true); else if (map) map.setView([pos.lat, pos.lng], 15);
     try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${lang}&lat=${pos.lat}&lon=${pos.lng}`); const j = await r.json(); if (j.display_name) $('#pickup').value = j.display_name.split(',').slice(0, 3).join(','); } catch {}
     updateFare();
   });
@@ -701,8 +757,10 @@ async function updateFare() {
   if (!pickupPos) pickupPos = await geocode(p);
   if (!dropPos) dropPos = await geocode(d);
   if (!pickupPos || !dropPos) return;
-  setMarker('pickup', pickupPos, t('pickup')); setMarker('drop', dropPos, t('drop')); refreshMapSize(true);
+  setMarker('pickup', pickupPos, t('pickup')); setMarker('drop', dropPos, t('drop'));
+  ensurePickupDropRoute(); refreshMapSize(true); // line + both markers visible at once
   estKm = await routeKm(pickupPos, dropPos);
+  drawRouteLine(); refreshMapSize(true); // refit with the real road shape
   await refreshEstimate();
 }
 async function refreshEstimate() {
