@@ -249,8 +249,12 @@ const haversine = (a, b, c, d) => {
   return 2 * R * Math.asin(Math.sqrt(h));
 };
 
-// ---- AI dispatch: fastest (nearest) within 2km, rotate 30s, widen 5/10/any ----
-const RADII = [2, 5, 10, Infinity];
+// ---- AI dispatch: fastest (nearest) within 2km, rotate 30s, widen 5/10/50 ----
+// Booking rule (Ponnuvel): a booking is accepted ONLY if an available driver
+// (approved, online, fresh GPS, wallet > 0, not on a trip) is within 50 km of
+// the pickup. Otherwise: driver-not-available message, no booking created.
+const MAX_BOOKING_RADIUS_KM = 50;
+const RADII = [2, 5, 10, MAX_BOOKING_RADIUS_KM];
 function walletBalance(d) { return typeof d.walletBalance === 'number' ? d.walletBalance : 0; }
 function driverBlocked(d) { // wallet zero/negative -> no new orders until recharge approved
   return walletBalance(d) <= 0;
@@ -299,8 +303,8 @@ function eligibleDrivers(b) {
 }
 function dispatch(b) {
   if (!['waiting', 'offered'].includes(b.status)) return;
-  b.offeredTo = b.offeredTo || []; b.radiusStage = 0; // re-scan 2/5/10/any each retry (wallet recharge / driver online)
-  const pool = eligibleDrivers(b);
+  b.offeredTo = b.offeredTo || []; b.radiusStage = 0; // re-scan 2/5/10/50 each retry (never beyond 50 km)
+  const pool = eligibleDrivers(b).filter(x => b.pickupLat == null || x.dist <= MAX_BOOKING_RADIUS_KM);
   while (b.radiusStage < RADII.length) {
     const cand = pool.find(x => x.dist <= RADII[b.radiusStage] && !b.offeredTo.includes(x.d.id));
     if (cand) {
@@ -410,8 +414,8 @@ function availabilityReply(lang) {
     ? `ஆமாங்க! 🚕 இப்போ ${count} வாகனம் இணையத்தில் உள்ளது (${types}). ஏறும் இடம், இறங்கும் இடம் போட்டு முன்பதிவு செய்யுங்கள் — அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும். எங்கிருந்து எங்கே போகணும்?`
     : `Yes! 🚕 ${count} cab(s) available now (${types}). Enter pickup and drop and book — your booking goes automatically to a nearby cab. Where are you travelling from and to?`;
   return ta
-    ? 'இப்போ எந்த வாகனமும் இணையத்தில் இல்லைங்க. முன்பதிவு செய்து வைத்தால், ஓட்டுநர் இணையத்தில் வந்ததும் முன்பதிவு அவருக்குச் செல்லும்; அல்லது சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.'
-    : 'No cab is online right now. You can still book — the booking will go to a driver as soon as one comes online — or please try again in a little while.';
+    ? 'இப்போ எந்த வாகனமும் இணையத்தில் இல்லைங்க. ஏறும் இடத்தில் இருந்து 50 km-க்குள் ஓட்டுநர் இருந்தால் மட்டுமே முன்பதிவு செய்ய முடியும்; சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.'
+    : 'No cab is online right now. Booking needs an available driver within 50 km of your pickup place — please try again in a little while.';
 }
 
 // Help-chat language is SEPARATE from the website interface language:
@@ -492,6 +496,158 @@ const SUPPORT_FALLBACK_GENERIC = {
   as:'নমস্কাৰ! YT Cabs সহায়। চহৰ সীমাৰ ভিতৰত প্ৰথম 5 km মাত্ৰ ₹{f}। ভাড়া, বুকিং সম্পৰ্কে সোধক।',
   ne:'नमस्ते! YT Cabs सहायता। शहर सीमा भित्र पहिलो 5 km मात्र ₹{f}। भाडा, बुकिङबारे सोध्नुहोस्।',
 };
+
+// ---- Help AI map/fare access: place pair -> road distance -> real fare ----
+// Deterministic (never Gemini-invented): known TN places + Nominatim geocode
+// (same source as booking autocomplete) + OSRM road route (same as booking
+// estimate), haversine fallback. Fare = Ponnuvel rules via fareFor/billFor
+// logic + today's offer. Per-km rates are never quoted.
+const KNOWN_PLACES = [
+  ['Karur','கரூர்',10.9601,78.0766,['karur','கரூர்']],
+  ['Erode','ஈரோடு',11.3410,77.7172,['erode','ஈரோடு','eerodu']],
+  ['Tiruchirappalli','திருச்சி',10.7905,78.7047,['tiruchirappalli','trichy','tiruchi','திருச்சி','திருச்சிராப்பள்ளி']],
+  ['Coimbatore','கோயம்புத்தூர்',11.0168,76.9558,['coimbatore','kovai','கோயம்புத்தூர்','கோவை']],
+  ['Salem','சேலம்',11.6643,78.1460,['salem','சேலம்']],
+  ['Namakkal','நாமக்கல்',11.2189,78.1674,['namakkal','நாமக்கல்']],
+  ['Dindigul','திண்டுக்கல்',10.3673,77.9803,['dindigul','திண்டுக்கல்']],
+  ['Madurai','மதுரை',9.9252,78.1198,['madurai','மதுரை']],
+  ['Chennai','சென்னை',13.0827,80.2707,['chennai','madras','சென்னை']],
+  ['Tiruppur','திருப்பூர்',11.1085,77.3411,['tiruppur','tirupur','திருப்பூர்']],
+  ['Palani','பழனி',10.4500,77.5200,['palani','பழனி']],
+  ['Thanjavur','தஞ்சாவூர்',10.7870,79.1378,['thanjavur','tanjore','தஞ்சாவூர்']],
+  ['Kumbakonam','கும்பகோணம்',10.9602,79.3845,['kumbakonam','கும்பகோணம்']],
+  ['Pollachi','பொள்ளாச்சி',10.6580,77.0081,['pollachi','பொள்ளாச்சி']],
+  ['Udumalpet','உடுமலைப்பேட்டை',10.5828,77.2447,['udumalpet','udumalai','உடுமலை']],
+  ['Aravakurichi','அரவக்குறிச்சி',10.7700,77.9100,['aravakurichi','அரவக்குறிச்சி']],
+  ['Kulithalai','குளித்தலை',10.9400,78.4200,['kulithalai','குளித்தலை']],
+  ['Musiri','முசிறி',10.9500,78.4400,['musiri','முசிறி']],
+  ['Perambalur','பெரம்பலூர்',11.2320,78.8820,['perambalur','பெரம்பலூர்']],
+  ['Ariyalur','அரியலூர்',11.1400,79.0780,['ariyalur','அரியலூர்']],
+  ['Pudukkottai','புதுக்கோட்டை',10.3797,78.8208,['pudukkottai','புதுக்கோட்டை']],
+  ['Theni','தேனி',10.0104,77.4768,['theni','தேனி']],
+  ['Tirunelveli','திருநெல்வேலி',8.7139,77.7567,['tirunelveli','nellai','திருநெல்வேலி']],
+  ['Kanyakumari','கன்னியாகுமரி',8.0883,77.5385,['kanyakumari','கன்னியாகுமரி']],
+  ['Vellore','வேலூர்',12.9165,79.1325,['vellore','வேலூர்']],
+  ['Puducherry','புதுச்சேரி',11.9416,79.8083,['puducherry','pondicherry','புதுச்சேரி','பாண்டிச்சேரி']],
+  ['Bengaluru','பெங்களூரு',12.9716,77.5946,['bengaluru','bangalore','பெங்களூரு']],
+  ['Mysuru','மைசூரு',12.2958,76.6394,['mysuru','mysore','மைசூரு']],
+  ['Kochi','கொச்சி',9.9312,76.2673,['kochi','cochin','கொச்சி']],
+  ['Thiruvananthapuram','திருவனந்தபுரம்',8.5241,76.9366,['thiruvananthapuram','trivandrum','திருவனந்தபுரம்']],
+  ['Coimbatore Airport','கோயம்புத்தூர் விமான நிலையம்',11.0300,77.0434,['coimbatore airport','kovai airport']],
+  ['Trichy Airport','திருச்சி விமான நிலையம்',10.7654,78.7097,['trichy airport','tiruchirappalli airport']],
+  ['Madurai Airport','மதுரை விமான நிலையம்',9.8345,78.0934,['madurai airport']],
+  ['Chennai Airport','சென்னை விமான நிலையம்',13.0600,80.1660,['chennai airport']],
+].map(([en,ta,lat,lng,aliases]) => ({ en, ta, lat, lng, aliases }));
+const geoCache = new Map();
+function knownPlacesIn(text) {
+  const m = ' ' + String(text || '').toLowerCase() + ' ';
+  const hits = [];
+  for (const pl of KNOWN_PLACES) for (const a of pl.aliases) {
+    const at = m.indexOf(a.toLowerCase());
+    if (at >= 0) { hits.push({ pl, at, len: a.length }); break; }
+  }
+  // Drop a shorter place contained inside a longer match (airport vs city).
+  return hits.filter(h => !hits.some(o => o !== h && o.at <= h.at && o.at + o.len >= h.at + h.len && o.len > h.len))
+    .sort((a, b) => a.at - b.at).map(h => h.pl);
+}
+async function fetchJsonTimeout(url, ms = 3500, headers = {}) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { const r = await fetch(url, { signal: ctl.signal, headers }); if (!r.ok) return null; return await r.json(); }
+  catch { return null; } finally { clearTimeout(t); }
+}
+async function geocodePlace(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  const known = KNOWN_PLACES.find(pl => pl.aliases.some(a => a.toLowerCase() === key) || pl.en.toLowerCase() === key);
+  if (known) return known;
+  if (geoCache.has(key)) return geoCache.get(key);
+  const params = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'in',
+    viewbox: '76.2,13.7,80.5,7.9', bounded: '0', q: /tamil nadu|india/i.test(name) ? name : name + ', Tamil Nadu, India' });
+  const j = await fetchJsonTimeout('https://nominatim.openstreetmap.org/search?' + params, 3500,
+    { 'User-Agent': 'YT-Cabs-Support/1.0 (cab booking help chat)' });
+  const hit = Array.isArray(j) && j[0] ? { en: String(name).trim().replace(/\b\w/g, c => c.toUpperCase()),
+    ta: String(name).trim(), lat: +j[0].lat, lng: +j[0].lon } : null;
+  const out = hit && Number.isFinite(hit.lat) && Number.isFinite(hit.lng) ? hit : null;
+  if (geoCache.size > 500) geoCache.clear();
+  geoCache.set(key, out);
+  return out;
+}
+async function roadKm(a, b) {
+  const j = await fetchJsonTimeout(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=false`);
+  const d = j?.routes?.[0]?.distance;
+  if (d > 0) return d / 1000;
+  return haversine(a.lat, a.lng, b.lat, b.lng) * 1.25; // approx road distance
+}
+const FARE_INTENT = /(fare|charge|price|cost|how much|evlo|evvalavu|evlavu|rate|amount|pay|கட்டண|எவ்வளவு|விலை|காசு|செலவு|ரேட்)/i;
+function cleanPlaceName(x) {
+  return String(x || '').replace(/[?.!,]/g, ' ')
+    .replace(/\b(fare|charge|price|cost|how much|evlo|evvalavu|rate|amount|cab|taxi|booking|book|panna|venum|poganum|travel|trip|round trip|drop taxi|one way|please|yt cabs|yt|ku|kku|la|ilirundhu|irundhu|from|to)\b/gi, ' ')
+    .replace(/(கட்டணம்|எவ்வளவு|விலை|முன்பதிவு|போகணும்|வேண்டும்|சென்று திரும்பும்|ஒரு வழி|க்கு|வரை)/g, ' ')
+    .replace(/\s+/g, ' ').trim();
+}
+function parsePlacePair(msg, history) {
+  const text = String(msg || '');
+  const known = knownPlacesIn(text);
+  const uniq = [...new Map(known.map(p => [p.en, p])).values()];
+  if (uniq.length >= 2) return { fromName: uniq[0].en, toName: uniq[1].en };
+  const m = text.match(/(?:from\s+)?(.+?)\s+(?:to|→|->)\s+(.+)/i)
+    || text.match(/(.+?)\s+(?:la irundhu|ilirundhu|irundhu|இலிருந்து|இருந்து)\s+(.+)/i);
+  if (m) {
+    const a = cleanPlaceName(m[1]), b = cleanPlaceName(m[2]);
+    if (a.length >= 3 && b.length >= 3) return { fromName: a, toName: b };
+  }
+  if (uniq.length === 1 && FARE_INTENT.test(text)) {
+    // Follow-up: previous user message named the other place.
+    const prev = (Array.isArray(history) ? history : []).filter(h => h.role === 'user').map(h => knownPlacesIn(h.text)).flat();
+    const other = prev.find(p => p.en !== uniq[0].en);
+    if (other) return { fromName: other.en, toName: uniq[0].en };
+    if (uniq[0].en !== 'Karur') return { fromName: 'Karur', toName: uniq[0].en, assumedFrom: true };
+  }
+  return null;
+}
+function fareEstimateText(from, to, km, lang, assumedFrom) {
+  const s = db.settings, offer = todaysOffer();
+  const net = gross => gross - (km > 5 ? Math.round(gross * offer.pct / 100) : 0);
+  const kmTxt = (Math.round(km * 10) / 10).toFixed(km < 10 ? 1 : 0);
+  const dropTxt = km > DROP_MIN_KM ? net(fareFor(km, s, 'drop')) : null;
+  const roundKm = km * 2;
+  const roundNet = (g => g - (roundKm > 5 ? Math.round(g * offer.pct / 100) : 0))(fareFor(roundKm, s, 'round'));
+  const oneNet = net(fareFor(km, s, 'round'));
+  const name = p => lang === 'ta' ? p.ta : p.en;
+  const route = `${name(from)} → ${name(to)}`;
+  if (lang === 'ta') {
+    const main = km <= 5 ? `முதல் 5 km கட்டணம் ₹${s.first5Fare} மட்டும்`
+      : dropTxt ? `ஒரு வழி Drop Taxi தோராயமாக ₹${dropTxt} (இன்றைய ${offer.pct}% சலுகையுடன்). சென்று திரும்பும் Round Trip மொத்தம் சுமார் ${Math.round(roundKm)} km, தோராயமாக ₹${roundNet}`
+      : `தோராயக் கட்டணம் ₹${oneNet} (இன்றைய ${offer.pct}% சலுகையுடன்)`;
+    return `🚕 ${route}: சுமார் ${kmTxt} km. ${main}. சுங்கம்/பார்க்கிங் கூடுதல்; இறுதிக் கட்டணம் odometer தூரப்படி. ${assumedFrom ? 'கரூரில் இருந்து என்று கணக்கிட்டேன். ' : ''}Booking page-ல் ஏறும்/இறங்கும் இடம் போட்டு முன்பதிவு செய்யுங்கள் — எப்போ போகணும்?`;
+  }
+  const main = km <= 5 ? `first 5 km fare is ₹${s.first5Fare} only`
+    : dropTxt ? `one-way Drop Taxi approx ₹${dropTxt} (with today's ${offer.pct}% offer). Round Trip go + return is about ${Math.round(roundKm)} km total, approx ₹${roundNet}`
+    : `approx fare ₹${oneNet} (with today's ${offer.pct}% offer)`;
+  return `🚕 ${route}: about ${kmTxt} km, ${main}. Toll/parking extra; final fare follows the odometer. ${assumedFrom ? 'I calculated from Karur. ' : ''}Enter pickup and drop on the booking page to book — when do you want to travel?`;
+}
+async function supportFareReply(msg, history, lang) {
+  const text = String(msg || '');
+  const kmMatch = text.match(/(\d+(?:\.\d+)?)\s*(?:km|கி\.?\s*மீ|kilomet)/i);
+  if (kmMatch && FARE_INTENT.test(text) && !parsePlacePair(text, history)) {
+    const km = Number(kmMatch[1]);
+    if (km > 0 && km <= 2000)
+      return fareEstimateText({ en: 'Your trip', ta: 'உங்கள் பயணம்' }, { en: km + ' km', ta: km + ' km' }, km, lang, false)
+        .replace(/Your trip → [\d.]+ km: about [\d.]+ km,/, `For ${km} km:`)
+        .replace(/உங்கள் பயணம் → [\d.]+ km: சுமார் [\d.]+ km\./, `${km} km பயணத்திற்கு:`);
+  }
+  const pair = parsePlacePair(text, history);
+  if (!pair) return null;
+  if (!FARE_INTENT.test(text) && !/(poganum|travel|trip|book|போகணும்|பயணம்|முன்பதிவு)/i.test(text)) return null;
+  const [from, to] = await Promise.all([geocodePlace(pair.fromName), geocodePlace(pair.toName)]);
+  if (!from || !to) return lang === 'ta'
+    ? 'அந்த இடம் map-ல் கிடைக்கலைங்க. இடத்தின் பெயரைச் சரியாகச் சொல்லுங்கள், இல்லை booking page-ல் ஏறும்/இறங்கும் இடம் போட்டால் கட்டணம் தெரியும்.'
+    : 'I could not find that place on the map. Please check the place name, or enter pickup and drop on the booking page to see the fare.';
+  const km = await roadKm(from, to);
+  if (!(km > 0)) return null;
+  return fareEstimateText(from, to, km, lang, pair.assumedFrom);
+}
+
 function supportFallback(msg, lang) {
   const s = db.settings, m = String(msg || '').toLowerCase();
   if (lang && lang !== 'ta' && lang !== 'en') // AI down: still answer in chat language (generic)
@@ -589,6 +745,8 @@ async function supportReply(msg, history, lang) {
   const words = String(msg || '').trim().split(/\s+/).filter(Boolean);
   if (switchTo && words.length <= 5 && !/[?？]/.test(msg) && !/(fare|offer|book|price|cab|கட்டண|சலுகை|முன்பதிவு)/i.test(msg))
     return { reply: supportConfirm(lang), ai: false, lang };
+  const fareReply = await supportFareReply(msg, history, lang);
+  if (fareReply) return { reply: fareReply, ai: false, lang };
   const s = db.settings;
   const avail = liveAvailability();
   const offer = todaysOffer();
@@ -599,15 +757,16 @@ THINK SMART: understand the real intent even from Tanglish/transliterated Tamil/
 PRIVACY (strict): never reveal or repeat any person's personal data — no personal names of owner/admin/other customers or drivers, no phone numbers, UPI IDs, addresses, vehicle-owner details, another person's trip/location/wallet, commission or internal rates per km. If asked for someone else's data, politely refuse and say personal data is never shared. Do not ask users to share OTP, password, card or bank details in chat; warn them never to share those. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
 LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
     ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
-    : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, invite them to book anyway (booking waits and goes to a driver as soon as one comes online) or try again in a little while. Never claim a cab is available.'}
+    : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, booking needs an available driver within 50 km of pickup, so ask them to try again in a little while. Never claim a cab is available.'}
 Complete YT Cabs knowledge (answer any of these):
 - Website: YT Cabs Karur cab booking, works across Tamil Nadu (any pincode). Tamil/English website toggle button at top; this Help chat language is separate — user can say Tamil pesu / Hindi bolo / Speak in Telugu etc. (any Indian language) and only the chat switches. A daily advertisement card shows on the home page; this support chat is the floating Help button.
 - Account: customers must register/login first (name, mobile number, password) before booking; login is remembered on the phone. Menu has profile, My trips/old bills, logout.
 - Booking: enter pickup and drop (place suggestions appear; pickup can use phone GPS location), choose date/time if shown, tap Book. Approx fare estimate appears from pickup/drop distance; the ⓘ info symbol beside fare shows distance, fare, waiting charge and toll/parking extra. Final fare follows the odometer.
 - Trip types: Round Trip (go and return) and Drop Taxi (one way, only for trips over 50 km, no free waiting on Drop Taxi).
 - TODAY'S OFFER (real, checked just now): ${offer.pct}% discount applied automatically to every booking made today (${offer.date}) for trips above 5 km, for all customers; discount is on distance fare + waiting charge, shown in estimate and bill; first 5 km fixed fare unchanged; toll/parking/empty charge not discounted. Mention it when relevant (fare/offer/booking questions) with the exact ${offer.pct}% and invite them to book today. Never quote any other percentage or discount.
+- Fare for a named route (e.g. Karur to Erode): the system calculates road distance from the map and the exact fare estimate with today's offer before you reply, so never guess a route distance or fare yourself; if no calculated fare is given, ask pickup and drop place.
 - Fare: city limits first 5 km Rs ${s.first5Fare} fixed. Above that the estimate on the booking page shows the fare for that trip (do not quote per-km rates). Empty/pickup distance: cab coming to pickup first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra added to bill. Waiting Rs ${s.waitingPerHour}/hour; Round Trip over 50 km first waiting hour free, at/under 50 km and on Drop Taxi waiting is charged from the first hour. Toll and parking extra, paid by customer.
-- Dispatch: booking goes automatically to the nearest/fastest online cab within 2 km first; if not accepted in about 30 seconds it moves to the next driver and widens to 5 km, 10 km, then any distance. Drivers must keep live GPS on to be online/receive orders.
+- Dispatch: booking is accepted ONLY if an available driver is within 50 km of the pickup place, otherwise the customer sees a driver-not-available message and no booking is created. Dispatch goes to the nearest/fastest online cab within 2 km first; if not accepted in about 30 seconds it moves to the next driver and widens to 5 km, 10 km, then up to 50 km maximum. Drivers must keep live GPS on to be online/receive orders.
 - Trip flow: driver accepts -> customer sees driver name/photo, car model, vehicle number, rating and live cab location on map, and a random 4-digit start code (new every booking). Driver taps Reached at pickup, saves start odometer number WITH photo (photo is mandatory; AI reads the photo and verifies it matches the typed number — mismatch/blur blocks until corrected/retaken), enters customer's 4-digit code, only then Start Trip. End Trip after final odometer number + photo (AI-verified the same way); bill breakup shows distance fare, waiting, empty charge, toll, parking, total. Bill downloadable; old bills in My trips.
 - Cancel: customer can cancel free before trip start from My trips; after trip starts cannot cancel.
 - Rating: after trip, customer rates driver 1-5 stars.
@@ -1045,14 +1204,14 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/app-version') return send(req, res, 200, APP_VERSION); // public: APK in-app update check
     if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(req, res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); if (secBlocked('device', d.key)) return send(req, res, 403, { ok: false, blocked: true }); return send(req, res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
-    if (p === '/api/public-settings') { const o = todaysOffer(); return send(req, res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date }); }
+    if (p === '/api/public-settings') { const o = todaysOffer(); return send(req, res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date, maxBookingRadiusKm: MAX_BOOKING_RADIUS_KM }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(req, res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
     if (p === '/api/support-chat') {
       const msg = String(b.message || '').trim().slice(0, 500);
       if (!msg) return send(req, res, 400, { error: E('கேள்வியை எழுதுங்கள்', 'Type your question') });
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'x').split(',')[0].trim();
       const chatLang = SUPPORT_LANGS[b.chatLang] ? b.chatLang : (SUPPORT_LANGS[b.lang] ? b.lang : lang);
-      if (supportRateLimited(ip)) { const eff = detectSupportLangSwitch(msg) || chatLang; return send(req, res, 429, { error: E('சிறிது நேரம் கழித்து மீண்டும் கேளுங்கள்', 'Please wait a little and ask again'), reply: supportFallback(msg, eff), lang: eff }); }
+      if (supportRateLimited(ip)) { const eff = detectSupportLangSwitch(msg) || chatLang; const fr = await supportFareReply(msg, b.history, eff); return send(req, res, 429, { error: E('சிறிது நேரம் கழித்து மீண்டும் கேளுங்கள்', 'Please wait a little and ask again'), reply: fr || supportFallback(msg, eff), lang: eff }); }
       const r = await supportReply(msg, b.history, chatLang);
       return send(req, res, 200, r);
     }
@@ -1128,10 +1287,17 @@ const server = http.createServer(async (req, res) => {
       if (b.tripType && !['round', 'drop'].includes(b.tripType)) return send(req, res, 400, { error: E('பயண வகை சரியில்லை', 'Trip type must be round or drop') });
       const tripType = normTripType(b.tripType);
       if (tripType === 'drop' && !(Number(b.estKm) > DROP_MIN_KM)) return send(req, res, 400, { error: E('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.') });
+      // 50 km rule: pickup location required + available driver within 50 km.
+      const pickupLat = Number(b.pickupLat), pickupLng = Number(b.pickupLng);
+      if (!Number.isFinite(pickupLat) || !Number.isFinite(pickupLng))
+        return send(req, res, 400, { error: E('ஏறும் இடத்தைப் பரிந்துரையில் இருந்து தேர்ந்தெடுங்கள் அல்லது இருப்பிடத்தை அனுமதிக்கவும்', 'Please select the pickup place from suggestions or allow location'), code: 'pickup_location_required' });
+      const nearDriver = eligibleDrivers({ pickupLat, pickupLng }).find(x => x.dist <= MAX_BOOKING_RADIUS_KM);
+      if (!nearDriver)
+        return send(req, res, 409, { error: E('மன்னிக்கவும், உங்கள் ஏறும் இடத்தில் இருந்து 50 km-க்குள் ஓட்டுநர் இல்லை. சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.', 'Sorry, no driver is available within 50 km of your pickup place. Please try again in a little while.'), code: 'driver_not_available', radiusKm: MAX_BOOKING_RADIUS_KM });
       const offer = todaysOffer(); // lock today's offer on the booking (all customers, that IST day)
       const estGrossFare = b.estKm ? fareFor(b.estKm, db.settings, tripType) : null;
       const estDiscount = (b.estKm > 5 && estGrossFare != null) ? Math.round(estGrossFare * offer.pct / 100) : 0;
-      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat: b.pickupLat ?? null, pickupLng: b.pickupLng ?? null, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: estGrossFare != null ? estGrossFare - estDiscount : null, estGrossFare, estDiscount, offerPct: offer.pct, offerDate: offer.date, when: b.when || '', status: 'waiting', startPin: String(crypto.randomInt(1000, 10000)), driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
+      const bk = { id: uid(), code: code10(), customerId: cust.id, name: cust.name, phone: cust.phone, pickup: b.pickup, drop: b.drop, pickupLat, pickupLng, dropLat: b.dropLat ?? null, dropLng: b.dropLng ?? null, tripType, estKm: b.estKm || null, estFare: estGrossFare != null ? estGrossFare - estDiscount : null, estGrossFare, estDiscount, offerPct: offer.pct, offerDate: offer.date, when: b.when || '', status: 'waiting', startPin: String(crypto.randomInt(1000, 10000)), driverId: null, offeredTo: [], radiusStage: 0, emptyKm: null, emptyCharge: null, createdAt: Date.now(), sos: [] };
       db.bookings.push(bk); dispatch(bk); save();
       return send(req, res, 200, { booking: bookingView(bk, 'customer') });
     }
