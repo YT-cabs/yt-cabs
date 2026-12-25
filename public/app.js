@@ -663,7 +663,7 @@ function wireCustAuth() {
   const custAuth = async path => {
     try {
       const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value } });
-      saveToken('customer', r.token); store.set('yt_cust_name', r.name); store.set('yt_cust_phone', r.phone);
+      saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
       view = 'book'; syncTabs(); renderBook();
     } catch (e) { $('#authMsg').textContent = e.message; }
   };
@@ -675,7 +675,7 @@ function renderBook() {
     app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm();
     initMap(myPos); wireCustAuth(); return;
   }
-  const savedName = store.get('yt_cust_name') || '', savedPhone = store.get('yt_cust_phone') || '';
+  const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
   app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div>
     <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
     <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
@@ -763,8 +763,8 @@ async function loadMyTrips() {
       ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
     box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => { custMenuOpen = false; const d = $('#custDrawer'); if (d) d.classList.remove('open'); showTrackedBooking(btn.dataset.phone, btn.dataset.code, true); });
-    box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => x.id === btn.dataset.id)));
-    box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => x.id === btn.dataset.id)));
+    box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => String(x.id) === String(btn.dataset.id))));
+    box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => String(x.id) === String(btn.dataset.id))));
     // Active booking live tracking lives directly on this Book page. If there
     // is no active trip, keep the last selected/completed trip visible so its
     // rating and bill remain reachable after it finishes.
@@ -1216,7 +1216,7 @@ function drawDriver() {
       await refreshDriver();
     } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
   };
-  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = () => downloadBill(s.done.find(x => x.id === btn.dataset.id)));
+  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = () => downloadBill(s.done.find(x => String(x.id) === String(btn.dataset.id))));
   // Driver live map: own GPS + customer pickup + drop, fitted together
   if (s.me.lat != null) setMarker('me', { lat: s.me.lat, lng: s.me.lng }, '🧑‍✈️ ' + L('நீங்கள்', 'You'));
   const focus = active || offer;
@@ -1343,6 +1343,8 @@ let adminMsg = '';
 // values+focus after any redraw that does happen.
 let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
 let adminEditDriverId = ''; // '' = drivers list only; else that driver alone, edit form separate with Back
+let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
+const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
 const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
 function findAdminField(key) {
   const box = $('#adminBox'); if (!box) return null;
@@ -1375,7 +1377,7 @@ function adminFormBusy() {
 function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
 // Edit-form fields share ids across drivers: drop cached values when opening/
 // leaving an edit so one driver's typed values never prefill another's form.
-function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|adDoc|adExp)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
+function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
 document.addEventListener('input', e => {
   if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
 });
@@ -1407,7 +1409,7 @@ function adminDriverPopup(d) {
   return `<b>🚕 ${esc(d.name)}</b><br>${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})<br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>${d.locAt ? '<br>📍 ' + fmtTime(d.locAt) : ''}${onlineDurLine(d) ? '<br>' + onlineDurLine(d) : ''}<br><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a>`;
 }
 function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
-  const d = (adminState?.drivers || []).find(x => x.id === id);
+  const d = (adminState?.drivers || []).find(x => String(x.id) === String(id));
   if (!d) return;
   if (d.lat == null || d.lng == null) { showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver is ONLINE with location allowed.')}</p>`); return; }
   adminFocusDriverId = id;
@@ -1500,9 +1502,32 @@ function drawAdminInner(s, box) {
     <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
     ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
     <button class="ghost" id="alogout">${t('logout')}</button></div>`; }
-  if (adminTab === 'customers') box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>${s.customers.map(c => `<div class="list-row driver-row"><span class="avatar" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-weight:900;background:var(--yellow-soft);border-color:var(--yellow)">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span><div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div><a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
+  if (adminTab === 'customers') {
+    const editC = adminEditCustomerId ? s.customers.find(c => String(c.id) === String(adminEditCustomerId)) : null;
+    if (adminEditCustomerId && !editC) adminEditCustomerId = '';
+    if (editC) { const c = editC;
+      box.innerHTML = `<button type="button" class="ghost" id="acpBack">← ${L('பின்','Back')}</button>
+      <div class="card admin-edit-card"><h3>👤 ${L('வாடிக்கையாளர் சுயவிவரம்','Customer profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="row" style="align-items:center"><span class="avatar avatar-initial" style="width:56px;height:56px">${esc((c.name||'C').trim().charAt(0).toUpperCase())}</span>
+      <div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div>
+      <a href="tel:${esc(c.phone)}"><button class="ghost">📞 ${esc(c.phone)}</button></a></div>
+      <label>${t('name')}</label><input id="acpName" value="${esc(c.name)}">
+      <label>${t('phone')}</label><input id="acpPhone" inputmode="tel" value="${esc(c.phone || '')}">
+      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="acpPass" type="password" autocomplete="new-password">
+      <button class="big" id="acpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      <p class="muted">${L('காலியாக விட்ட கடவுச்சொல் பழையதே இருக்கும். எண் மாறினால் புதிய எண்ணில் தான் login செய்ய முடியும்.','Blank password keeps the old one. If the number changes, login works only with the new number.')}</p></div>`;
+    } else {
+      box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>
+      <p class="muted">${L('சுயவிவரத்தைத் திருத்த வாடிக்கையாளரைத் தட்டுங்கள்.','Tap a customer to edit their profile.')}</p>
+      ${s.customers.map(c => `<div class="admin-driver-row"><button type="button" class="admin-driver-main" data-edit-customer="${c.id}">
+        <span class="avatar avatar-initial">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span>
+        <span class="grow"><b>${esc(c.name)}</b><span class="muted">${esc(c.phone)}</span></span>
+        <span class="admin-edit-ico">✏️<i>›</i></span></button>
+        <a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
+    }
+  }
   if (adminTab === 'drivers') {
-    const editD = adminEditDriverId ? s.drivers.find(d => d.id === adminEditDriverId) : null;
+    const editD = adminEditDriverId ? s.drivers.find(d => String(d.id) === String(adminEditDriverId)) : null;
     const mapEl = $('#map'); if (mapEl) mapEl.style.display = editD ? 'none' : 'block'; // edit view separate: no map above the form
     if (adminEditDriverId && !editD) adminEditDriverId = ''; // driver gone: back to list
     if (editD) { const d = editD;
@@ -1534,7 +1559,7 @@ function drawAdminInner(s, box) {
       <p class="muted">${L('சுயவிவரத்தைத் திருத்த ஓட்டுநரைத் தட்டுங்கள்.','Tap a driver to edit their profile.')}</p>
       <p class="muted">📍 ${L('இயங்கும் ஓட்டுநரின் 📍 அழுத்தினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போகும். பெயரைத் தட்டினால் சுயவிவரம் திருத்தலாம்.','Tap 📍 on an online driver and the map goes straight to where they are. Tap the name to edit the profile.')}</p>
       ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
-      ${s.drivers.map(d => `<div class="admin-driver-row${adminFocusDriverId === d.id ? ' focused' : ''}">
+      ${s.drivers.map(d => `<div class="admin-driver-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}">
         <button type="button" class="admin-driver-main" data-edit-driver="${d.id}">
         ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
         <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.phone)} · ${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})</span>
@@ -1662,7 +1687,7 @@ function drawAdminInner(s, box) {
   }
   if (adminTab === 'map') {
     const online = s.drivers.filter(d => d.online), offline = s.drivers.filter(d => !d.online);
-    const mapRow = d => `<button type="button" class="admin-map-row${adminFocusDriverId === d.id ? ' focused' : ''}" data-locate-driver="${d.id}">
+    const mapRow = d => `<button type="button" class="admin-map-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}" data-locate-driver="${d.id}">
       ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
       <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})${d.locAt ? ' · 📍 ' + fmtTime(d.locAt) : ' · ' + L('இருப்பிடம் வரவில்லை','no location yet')}</span>${onlineDurLine(d)}</span>
       <span class="pill on">${L('இயங்குகிறது', 'ONLINE')}</span><span class="admin-locate-ico">📍</span></button>`;
@@ -1676,7 +1701,7 @@ function drawAdminInner(s, box) {
     const pts = s.drivers.filter(d => d.online && d.lat != null && d.lng != null);
     pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d)));
     s.drivers.filter(d => !d.online).forEach(d => removeMarker('drv' + d.id)); // offline: no stale cab on map
-    const foc = adminFocusDriverId ? pts.find(d => d.id === adminFocusDriverId) : null;
+    const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
     if (adminFocusDriverId && !foc) adminFocusDriverId = ''; // went offline / location lost
     if (foc && map) { try { map.setView([+foc.lat, +foc.lng], Math.max(map.getZoom() || 16, 15), { animate: false }); } catch {} } // stay on clicked driver, follow live
     else if (pts.length && map) { try { map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 }); } catch {} }
@@ -1684,6 +1709,12 @@ function drawAdminInner(s, box) {
   }
   wireHistFilter('admin-hist-input', v => { adminHistDate = v; }, drawAdmin);
   document.querySelectorAll('[data-edit-driver]').forEach(b => b.onclick = () => { clearAdminEditCache(); adminEditDriverId = b.dataset.editDriver; drawAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-edit-customer]').forEach(b => b.onclick = () => { clearAdminEditCache(); adminEditCustomerId = b.dataset.editCustomer; drawAdmin(); window.scrollTo(0, 0); });
+  const acpBack = $('#acpBack'); if (acpBack) acpBack.onclick = () => { clearAdminEditCache(); adminEditCustomerId = ''; drawAdmin(); };
+  const acpSave = $('#acpSaveBtn'); if (acpSave) acpSave.onclick = () => adminAction(acpSave, async () => {
+    const r = await api('/api/admin/customer-profile-update', { body: { customerId: adminEditCustomerId, name: $('#acpName').value.trim(), phone: $('#acpPhone').value.trim(), password: $('#acpPass').value } }, 'admin');
+    clearAdminEditCache(); adminEditCustomerId = ''; return r;
+  }, L('✅ வாடிக்கையாளர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Customer profile saved'));
   document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
   const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
@@ -1724,9 +1755,9 @@ function drawAdminInner(s, box) {
   });
   document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
     () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
-  document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => x.id === b.dataset.id)));
+  document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))));
   document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
-    const bk = s.bookings.find(x => x.id === b.dataset.id);
+    const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
     const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
       `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
     if (!confirm(msg)) return;

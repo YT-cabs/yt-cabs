@@ -1,4 +1,5 @@
-rop}\nரத்து செய்தால் வாகனம் வராது.`,
+(!cancellable(b)) return;
+  const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.drop}\nரத்து செய்தால் வாகனம் வராது.`,
     `Cancel this booking?\n${b.pickup} → ${b.drop}\nThe cab will not come.`);
   if (!confirm(msg)) return;
   try {
@@ -19,8 +20,8 @@ async function loadMyTrips() {
       ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">${t('bill')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
     box.querySelectorAll('.myTrack').forEach(btn => btn.onclick = () => { custMenuOpen = false; const d = $('#custDrawer'); if (d) d.classList.remove('open'); showTrackedBooking(btn.dataset.phone, btn.dataset.code, true); });
-    box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => x.id === btn.dataset.id)));
-    box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => x.id === btn.dataset.id)));
+    box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => String(x.id) === String(btn.dataset.id))));
+    box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => String(x.id) === String(btn.dataset.id))));
     // Active booking live tracking lives directly on this Book page. If there
     // is no active trip, keep the last selected/completed trip visible so its
     // rating and bill remain reachable after it finishes.
@@ -242,5 +243,4 @@ function startAlert(offerId) {
 function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
 function beep() { ensureAudio(); ringOnce(); } // sound test button also unlocks audio
 let driverFormCache = {};
-const PROFILE_FIELDS = ['#pName', '#pPhone', '#pPass', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER
+const PROFILE_FIELDS = ['#pName', '#pPhone', '#pPass', '

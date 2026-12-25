@@ -23,7 +23,7 @@ loader = f"""<script>
 // final chunk loader: large static files truncated live, load in parts
 (function(){{var S={ns},A={na};
 function get(u){{return fetch(u).then(function(r){{if(!r.ok)throw new Error(u);return r.text();}});}}
-function all(p,n,e){{var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final'));return Promise.all(ps).then(function(x){{return x.join('');}});}}
+function all(p,n,e){{var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final2'));return Promise.all(ps).then(function(x){{return x.join('');}});}}
 all('c-style-',S,'css').then(function(css){{var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);}});
 all('c-app-',A,'js').then(function(js){{var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);}});
 }})();
@@ -32,6 +32,7 @@ f = pub / "index.html"; s = f.read_text(encoding="utf-8")
 s = re.sub(r'<link rel="stylesheet" href="style\.css\?v=[^"]+">', '', s)
 s = re.sub(r'<script src="app\.js\?v=[^"]+"></script>', loader, s)
 s = re.sub(r'var S=\d+,A=\d+;', f'var S={ns},A={na};', s)
+s = re.sub(r'\?v=final\d*', '?v=final2', s)
 assert 'sideBtn' not in s and 'id="tabs"' in s and 'c-app-' in s
 f.write_text(s, encoding="utf-8")
 print(f"style chunks={ns} app chunks={na}")

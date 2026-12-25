@@ -1,4 +1,5 @@
- L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
+ 'OFF')}</b></button>
+      <button class="ghost" id="wakeBtn">☀️ ${L('திரையை இயக்கி வை', 'Keep screen on')}: <b>${wakeLock ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
       <button class="ghost" id="dlogout">🚪 ${t('logout')}</button>
     </div>
     </section>
@@ -108,7 +109,7 @@
       await refreshDriver();
     } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
   };
-  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = () => downloadBill(s.done.find(x => x.id === btn.dataset.id)));
+  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = () => downloadBill(s.done.find(x => String(x.id) === String(btn.dataset.id))));
   // Driver live map: own GPS + customer pickup + drop, fitted together
   if (s.me.lat != null) setMarker('me', { lat: s.me.lat, lng: s.me.lng }, '🧑‍✈️ ' + L('நீங்கள்', 'You'));
   const focus = active || offer;
@@ -214,6 +215,4 @@ function wireWallet(s) {
     } catch (e) { alert(e.message); }
   };
 }
-function startWatch() {
-  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  stopWatch()
+function startWatch

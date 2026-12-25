@@ -155,7 +155,7 @@ function wireCustAuth() {
   const custAuth = async path => {
     try {
       const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value } });
-      saveToken('customer', r.token); store.set('yt_cust_name', r.name); store.set('yt_cust_phone', r.phone);
+      saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
       view = 'book'; syncTabs(); renderBook();
     } catch (e) { $('#authMsg').textContent = e.message; }
   };
@@ -167,7 +167,7 @@ function renderBook() {
     app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm();
     initMap(myPos); wireCustAuth(); return;
   }
-  const savedName = store.get('yt_cust_name') || '', savedPhone = store.get('yt_cust_phone') || '';
+  const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
   app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div>
     <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
     <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
@@ -233,5 +233,4 @@ function renderBook() {
 
 const cancellable = b => b && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(b.status);
 async function cancelBooking(b) {
-  if (!cancellable(b)) return;
-  const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.d
+  if 
