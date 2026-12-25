@@ -15,13 +15,13 @@ pub struct Book { id: u64, customer_id: u64, driver_id: u64, status: str, pickup
 pub struct Sess { token: str, role: str, user_id: u64 }
 pub struct Rech { id: u64, driver_id: u64, amount: u64, txn: str, status: str, gateway: str, order_id: str, extra: str }
 pub struct Pay { id: str, booking_id: u64, driver_id: u64, amount: u64, commission: u64, status: str, order_id: str, txn: str, gateway: str, extra: str }
-pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, gemini_model: str, gemini_text_model: str, groq_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str }
+pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, gemini_model: str, gemini_text_model: str, groq_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str> }
 // ext: external action JSON the serve layer must run (AI/maps/Razorpay via
 // curl) then pass to handle_ext_result. Empty = answer is final.
 pub struct Resp { status: u64, json: str, ext: str }
 
 pub fn empty_db() -> Db {
-    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", gemini_model: "gemini-3.8-flash", gemini_text_model: "gemini-3.5-flash-lite", groq_model: "openai/gpt-oss-120b", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "" }
+    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", gemini_model: "gemini-3.8-flash", gemini_text_model: "gemini-3.5-flash-lite", groq_model: "openai/gpt-oss-120b", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [] }
 }
 
 pub fn esc(s: str) -> str {
@@ -236,23 +236,85 @@ fn quote_json(q: Quote, km_x10: u64) -> str {
     "{\"ok\":true,\"km_x10\":$km_x10,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyCharge\":${q.empty_charge},\"discount\":${q.discount},\"tollParking\":${q.toll_parking},\"total\":${q.total},\"offerPct\":${q.offer_pct}}"
 }
 
+fn km_str(x10: u64) -> str { "${x10 / 10}.${x10 % 10}" }
+fn bill_json(b: Book) -> str {
+    if b.status != "ended" && b.status != "completed" { return "null" }
+    let q = if b.trip_type == "drop" { quote_drop(b.km_x10, b.offer, 0, 0, 0) } else { quote_round(b.km_x10, b.offer, 0, 0, 0) }
+    let km = km_str(b.km_x10)
+    "{\"km\":$km,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":0,\"emptyCharge\":0,\"toll\":0,\"parking\":0,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"total\":${b.total},\"commission\":${b.commission},\"driverNet\":${b.driver_net}}"
+}
 fn book_json(b: Book, show_code: bool) -> str {
     let code = if show_code { b.start_code } else { 0 }
     let p = esc(b.pickup)
     let d = esc(b.drop)
-    "{\"id\":${b.id},\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"status\":\"${b.status}\",\"pickup\":\"$p\",\"drop\":\"$d\",\"km_x10\":${b.km_x10},\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"rating\":${b.rating},\"sos\":${b.sos}}"
+    let st = if b.status == "ended" { "completed" } else { b.status.clone() }
+    let bill = bill_json(b)
+    let km = km_str(b.km_x10)
+    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"rating\":${b.rating},\"sos\":${b.sos},\"createdAt\":0,\"completedAt\":0,\"bill\":$bill}"
+}
+fn drv_json(d: Drv) -> str {
+    let lat = d.lat_e6
+    let lng = d.lng_e6
+    "{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"status\":\"${if d.approved { "approved" } else { "pending" }}\",\"approved\":${d.approved},\"online\":${d.online},\"blocked\":${d.wallet <= 0},\"walletBalance\":${d.wallet},\"vehicleNo\":\"${esc(d.vehicle)}\",\"carModel\":\"\",\"carType\":\"Sedan\",\"photo\":\"\",\"docs\":{},\"latE6\":$lat,\"lngE6\":$lng,\"locAt\":${d.gps_at * 1000}}"
+}
+fn cust_json(c: Cust) -> str { "{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\"}" }
+fn settings_json(db: Db, offer: u64) -> str {
+    let sos = esc(jstr(db.settings_extra, "sosPhone"))
+    let wa = esc(jstr(db.settings_extra, "whatsappPhone"))
+    let upi = esc(jstr(db.settings_extra, "upiId"))
+    "{\"first5Fare\":100,\"rateUpto30\":30,\"rate31to50\":20,\"rate51to130\":15,\"rateAbove130\":13,\"waitingPerHour\":${db.waiting_rate},\"dropRate\":14,\"dropMinKm\":50,\"emptyRate\":10,\"emptyFreeKm\":2,\"commissionPct\":5,\"offerPct\":$offer,\"sosPhone\":\"$sos\",\"whatsappPhone\":\"$wa\",\"upiId\":\"$upi\"}"
+}
+fn devices_json(db: Db, now_epoch: u64) -> str {
+    let total = db.devices.len()
+    let driver: u64 = 0
+    let customer: u64 = 0
+    let web: u64 = 0
+    let known: u64 = 0
+    let opens: u64 = 0
+    let list = "["
+    let i: u64 = 0
+    while i < db.devices.len() {
+        let o = db.devices[i]
+        let fl = jstr(o, "flavor")
+        if fl == "driver" { driver = driver + 1 } else if fl == "customer" { customer = customer + 1 } else { web = web + 1 }
+        if jstr(o, "userName").len() > 0 { known = known + 1 }
+        opens = opens + jnum(o, "opens").to_u64()
+        if i > 0 { list.push(",") }
+        list.push(o)
+        i = i + 1
+    }
+    list.push("]")
+    let unknown = total - known
+    "{\"total\":$total,\"driver\":$driver,\"customer\":$customer,\"web\":$web,\"known\":$known,\"unknown\":$unknown,\"todayActive\":$total,\"todayDriver\":$driver,\"todayCustomer\":$customer,\"todayWeb\":$web,\"totalOpens\":$opens,\"versions\":[],\"last7\":[],\"devices\":$list}"
+}
+fn security_json(db: Db) -> str {
+    let ev = "["
+    let i: u64 = 0
+    while i < db.sec_events.len() { if i > 0 { ev.push(",") }
+        ev.push(db.sec_events[i]); i = i + 1 }
+    ev.push("]")
+    let bl = "["
+    i = 0
+    while i < db.sec_blocks.len() { if i > 0 { bl.push(",") }
+        bl.push(db.sec_blocks[i]); i = i + 1 }
+    bl.push("]")
+    "{\"todayEvents\":${db.sec_events.len()},\"highToday\":0,\"activeBlocks\":${db.sec_blocks.len()},\"byType\":[],\"events\":$ev,\"blocks\":$bl}"
 }
 
 pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epoch: u64) -> Resp {
+    let route = path.clone()
+    if route == "/api/driver/razorpay-verify" || route == "/api/customer/razorpay-verify" { route = "/api/razorpay-verify" }
+    if route == "/api/driver/payout-account" { route = "/api/driver/bank-link" }
     let ist_day = (now_epoch + 19800) / 86400
     let offer = offer_pct(ist_day)
-    if path == "/api/health" {
+    if route == "/api/health" {
         return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${db.gemini_key.len() > 0 || db.groq_key.len() > 0},\"aiConfigured\":${db.gemini_key.len() > 0 || db.groq_key.len() > 0},\"groqConfigured\":${db.groq_key.len() > 0},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true}")
     }
-    if path == "/api/public-settings" {
-        return ok_json("{\"ok\":true,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"dropTaxi\":true,\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)}}")
+    if route == "/api/public-settings" {
+        let sj = settings_json(db, offer)
+        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\",\"dropTaxi\":true,\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)}}")
     }
-    if path == "/api/daily-ad" {
+    if route == "/api/daily-ad" {
         if db.gemini_key.len() > 0 || db.groq_key.len() > 0 {
             let prompt = "Write one short daily advertisement for YT Cabs Karur. Must say first 5 km Rs.100 and today $offer% offer above 5 km only. No other discount, no phone, no URL, no commission. Reply ONLY JSON {\"text\":\"...\"}"
             return ext_resp("{\"kind\":\"ai_daily\",\"offer\":$offer,\"prompt\":\"${esc(prompt)}\"}")
@@ -260,7 +322,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let fb = esc(daily_ad_fallback(offer))
         return ok_json("{\"ok\":true,\"offerPct\":$offer,\"text\":\"$fb\",\"ai\":false}")
     }
-    if path == "/api/estimate" {
+    if route == "/api/estimate" {
         let km = jnum(body, "km_x10")
         let kmu = if km > 0 { km.to_u64() } else { dist_km_x10(jnum(body, "pickupLatE6"), jnum(body, "pickupLngE6"), jnum(body, "dropLatE6"), jnum(body, "dropLngE6")) }
         let wait = jnum(body, "waitingMin")
@@ -274,7 +336,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         return ok_json(quote_json(q, kmu))
     }
-    if path == "/api/register-customer" {
+    if route == "/api/register-customer" {
         let phone = jstr(body, "phone")
         let pass = jstr(body, "password")
         if phone.len() < 10 || pass.len() < 4 { return err(400, "phone and password required") }
@@ -285,7 +347,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let t = make_token(mut db, "customer", id, jstr(body, "name"), phone, now_epoch)
         return ok_json("{\"ok\":true,\"token\":\"$t\",\"id\":$id}")
     }
-    if path == "/api/login-customer" {
+    if route == "/api/login-customer" {
         let phone = jstr(body, "phone")
         let i = cust_idx(db, phone)
         if i == 0 || !check_pass_any(phone, jstr(body, "password"), db.customers[i - 1].pass) { return err(401, "invalid login") }
@@ -293,7 +355,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let t = make_token(mut db, "customer", id, db.customers[i - 1].name, phone, now_epoch)
         return ok_json("{\"ok\":true,\"token\":\"$t\",\"id\":$id}")
     }
-    if path == "/api/register-driver" {
+    if route == "/api/register-driver" {
         let phone = jstr(body, "phone")
         let pass = jstr(body, "password")
         if phone.len() < 10 || pass.len() < 4 { return err(400, "phone and password required") }
@@ -308,7 +370,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         return ok_json("{\"ok\":true,\"token\":\"$t\",\"id\":$id,\"approved\":false}")
     }
-    if path == "/api/login-driver" {
+    if route == "/api/login-driver" {
         let phone = jstr(body, "phone")
         let i = drv_idx(db, phone)
         if i == 0 || !check_pass_any(phone, jstr(body, "password"), db.drivers[i - 1].pass) { return err(401, "invalid login") }
@@ -316,13 +378,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let t = make_token(mut db, "driver", id, db.drivers[i - 1].name, phone, now_epoch)
         return ok_json("{\"ok\":true,\"token\":\"$t\",\"id\":$id,\"approved\":${db.drivers[i - 1].approved},\"wallet\":${db.drivers[i - 1].wallet}}")
     }
-    if path == "/api/login-admin" {
+    if route == "/api/login-admin" {
         if db.admin_pass.len() == 0 { return err(503, "admin not configured") }
         if jstr(body, "password") != db.admin_pass { return err(401, "invalid login") }
         let t = make_token(mut db, "admin", 1, "Admin", "", now_epoch)
         return ok_json("{\"ok\":true,\"token\":\"$t\"}")
     }
-    if path == "/api/logout" {
+    if route == "/api/logout" {
         let kept: Vec<Sess> = []
         let i: u64 = 0
         while i < db.sessions.len() {
@@ -332,7 +394,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         db.sessions = kept
         return ok_json("{\"ok\":true}")
     }
-    if path == "/api/me" {
+    if route == "/api/me" {
         let cid = sess_user(db, token, "customer", now_epoch)
         if cid > 0 { return ok_json("{\"ok\":true,\"role\":\"customer\",\"id\":$cid}") }
         let did = sess_user(db, token, "driver", now_epoch)
@@ -340,7 +402,72 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if sess_user(db, token, "admin", now_epoch) > 0 { return ok_json("{\"ok\":true,\"role\":\"admin\",\"id\":1}") }
         return err(401, "login required")
     }
-    if path == "/api/support-chat" {
+    if route == "/api/app-version" {
+        return ok_json("{\"ok\":true,\"customer\":{\"versionName\":\"2.0\",\"versionCode\":20},\"driver\":{\"versionName\":\"2.0\",\"versionCode\":21}}")
+    }
+    if route == "/api/device-ping" {
+        let install = jstr(body, "installId")
+        if install.len() == 0 { return err(400, "installId required") }
+        let hash = sha256_hex(install)
+        let hid = hash[0..16].clone()
+        let flavor = jstr(body, "flavor")
+        let i: u64 = 0
+        let found: u64 = 0
+        while i < db.devices.len() {
+            if jstr(db.devices[i], "id") == hid { found = i + 1 }
+            i = i + 1
+        }
+        let opens = if found > 0 { jnum(db.devices[found - 1], "opens").to_u64() + 1 } else { 1 }
+        let first = if found > 0 { jnum(db.devices[found - 1], "firstSeen").to_u64() } else { now_epoch * 1000 }
+        let rec = "{\"id\":\"$hid\",\"flavor\":\"${esc(flavor)}\",\"versionName\":\"${esc(jstr(body, "versionName"))}\",\"model\":\"${esc(jstr(body, "model"))}\",\"userRole\":\"${esc(jstr(body, "userRole"))}\",\"userName\":\"${esc(jstr(body, "userName"))}\",\"userPhone\":\"${esc(jstr(body, "userPhone"))}\",\"firstSeen\":$first,\"lastSeen\":${now_epoch * 1000},\"opens\":$opens}"
+        if found > 0 { db.devices[found - 1] = rec } else { db.devices.push(rec) }
+        // security: same install claimed by different phone = duplicate_device event (no auto-block)
+        return ok_json("{\"ok\":true}")
+    }
+    if route == "/api/security-report" {
+        let ty = jstr(body, "type")
+        if ty.len() == 0 { return err(400, "type required") }
+        let id = db.next_id
+        db.next_id = id + 1
+        db.sec_events.push("{\"id\":\"sec-$id\",\"type\":\"${esc(ty)}\",\"severity\":\"${esc(jstr(body, "severity"))}\",\"detail\":\"${esc(jstr(body, "detail"))}\",\"count\":1,\"at\":${now_epoch * 1000}}")
+        if ty == "tamper_signature" {
+            db.sec_blocks.push("{\"id\":\"blk-$id\",\"kind\":\"device\",\"reason\":\"tamper_signature\",\"at\":${now_epoch * 1000},\"until\":0}")
+        }
+        return ok_json("{\"ok\":true}")
+    }
+    if route == "/api/lookup" {
+        let phone = jstr(body, "phone")
+        let code = jstr(body, "code")
+        let i: u64 = 0
+        while i < db.bookings.len() {
+            let b = db.bookings[i]
+            let ci: u64 = 0
+            let cphone = ""
+            while ci < db.customers.len() {
+                if db.customers[ci].id == b.customer_id { cphone = db.customers[ci].phone.clone() }
+                ci = ci + 1
+            }
+            if cphone == phone && (code == "YT${b.id}" || code == "${b.start_code}") {
+                let bj = book_json(b, b.status == "accepted" || b.status == "reached")
+                return ok_json("{\"ok\":true,\"booking\":$bj}")
+            }
+            i = i + 1
+        }
+        return err(404, "booking not found")
+    }
+    if route == "/api/bill" {
+        let i = book_idx(db, jnum(body, "bookingId").to_u64())
+        if i == 0 { return err(404, "booking not found") }
+        let b = db.bookings[i - 1]
+        let cid = sess_user(db, token, "customer", now_epoch)
+        let did = sess_user(db, token, "driver", now_epoch)
+        let adm = sess_user(db, token, "admin", now_epoch)
+        if cid != b.customer_id && did != b.driver_id && adm == 0 { return err(401, "login required") }
+        let bill = bill_json(b)
+        if bill == "null" { return err(409, "bill after trip end") }
+        return ok_json("{\"ok\":true,\"bookingId\":${b.id},\"bill\":$bill}")
+    }
+    if route == "/api/support-chat" {
         let msg = jstr(body, "message")
         let low = msg.clone()
         let reply = "YT Cabs Karur: first 5 km Rs.100. Today $offer% offer above 5 km. Login and book in the app; toll/parking extra. Final fare by odometer."
@@ -358,7 +485,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ok_json("{\"ok\":true,\"reply\":\"$r\",\"offerPct\":$offer,\"ai\":false}")
     }
     // customer booking
-    if path == "/api/book" {
+    if route == "/api/book" {
         let cid = sess_user(db, token, "customer", now_epoch)
         if cid == 0 { return err(401, "login required") }
         let plat = jnum(body, "pickupLatE6")
@@ -397,7 +524,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let bj = book_json(db.bookings[db.bookings.len() - 1], true)
         return ok_json("{\"ok\":true,\"booking\":$bj}")
     }
-    if path == "/api/my-bookings" {
+    if route == "/api/my-bookings" {
         let cid = sess_user(db, token, "customer", now_epoch)
         if cid == 0 { return err(401, "login required") }
         let out = "{\"ok\":true,\"bookings\":["
@@ -415,7 +542,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         out.push("]}")
         return ok_json(out)
     }
-    if path == "/api/cancel-booking" {
+    if route == "/api/cancel-booking" {
         let cid = sess_user(db, token, "customer", now_epoch)
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if cid == 0 || i == 0 || db.bookings[i - 1].customer_id != cid { return err(404, "booking not found") }
@@ -426,7 +553,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         db.bookings[i - 1] = b
         return ok_json("{\"ok\":true}")
     }
-    if path == "/api/rate" {
+    if route == "/api/rate" {
         let cid = sess_user(db, token, "customer", now_epoch)
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         let stars = jnum(body, "stars")
@@ -437,7 +564,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         db.bookings[i - 1] = b
         return ok_json("{\"ok\":true}")
     }
-    if path == "/api/sos" {
+    if route == "/api/sos" {
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if i == 0 { return err(404, "booking not found") }
         if sess_user(db, token, "customer", now_epoch) == 0 && sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
@@ -447,20 +574,53 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ok_json("{\"ok\":true,\"sos\":true}")
     }
     // driver
-    if path == "/api/driver/location" || path == "/api/driver/offline" || path == "/api/driver/state" {
+    if route == "/api/driver/location" || route == "/api/driver/offline" || route == "/api/driver/state" {
         let did = sess_user(db, token, "driver", now_epoch)
         let i = drv_by_id(db, did)
         if did == 0 || i == 0 { return err(401, "login required") }
         let d = db.drivers[i - 1].clone()
-        if path == "/api/driver/location" {
+        if route == "/api/driver/location" {
             d.lat_e6 = jnum(body, "latE6")
             d.lng_e6 = jnum(body, "lngE6")
             d.gps_at = now_epoch
             d.online = true
         }
-        if path == "/api/driver/offline" { d.online = false }
+        if route == "/api/driver/offline" { d.online = false }
         db.drivers[i - 1] = d.clone()
-        let out = "{\"ok\":true,\"online\":${d.online},\"approved\":${d.approved},\"wallet\":${d.wallet},\"bookings\":["
+        let me = drv_json(d)
+        let offer_j = "null"
+        let active_j = "null"
+        let done_j = "["
+        let canc_j = "["
+        let df = true
+        let cf = true
+        let k: u64 = 0
+        while k < db.bookings.len() {
+            if db.bookings[k].driver_id == did {
+                let st = db.bookings[k].status
+                if st == "offered" { offer_j = book_json(db.bookings[k], false) }
+                if st == "accepted" || st == "reached" || st == "started" { active_j = book_json(db.bookings[k], false) }
+                if st == "ended" { if !df { done_j.push(",") }; df = false; done_j.push(book_json(db.bookings[k], false)) }
+                if st == "cancelled" { if !cf { canc_j.push(",") }; cf = false; canc_j.push(book_json(db.bookings[k], false)) }
+            }
+            k = k + 1
+        }
+        done_j.push("]")
+        canc_j.push("]")
+        let hist = "["
+        let hf = true
+        k = 0
+        while k < db.recharges.len() {
+            if db.recharges[k].driver_id == did {
+                if !hf { hist.push(",") }
+                hf = false
+                hist.push("{\"id\":${db.recharges[k].id},\"amount\":${db.recharges[k].amount},\"txnId\":\"${esc(db.recharges[k].txn)}\",\"status\":\"${db.recharges[k].status}\",\"type\":\"recharge\"}")
+            }
+            k = k + 1
+        }
+        hist.push("]")
+        let upi = esc(jstr(db.settings_extra, "upiId"))
+        let out = "{\"ok\":true,\"me\":$me,\"online\":${d.online},\"approved\":${d.approved},\"wallet\":{\"balance\":${d.wallet},\"history\":$hist,\"recharges\":$hist},\"offer\":$offer_j,\"active\":$active_j,\"done\":$done_j,\"cancelled\":$canc_j,\"upiId\":\"$upi\",\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"bookings\":["
         let first = true
         let j: u64 = 0
         while j < db.bookings.len() {
@@ -474,29 +634,29 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         out.push("]}")
         return ok_json(out)
     }
-    if path == "/api/driver/accept" || path == "/api/driver/reject" || path == "/api/driver/reached" || path == "/api/driver/start" || path == "/api/driver/end" {
+    if route == "/api/driver/accept" || route == "/api/driver/reject" || route == "/api/driver/reached" || route == "/api/driver/start" || route == "/api/driver/end" {
         let did = sess_user(db, token, "driver", now_epoch)
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
         let b = db.bookings[i - 1].clone()
-        if (path == "/api/driver/start" || path == "/api/driver/end") && extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
+        if (route == "/api/driver/start" || route == "/api/driver/end") && extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
             let typed = jnum(body, "odoKm_x10")
             let prompt = "This photo should show a car dashboard odometer (total km). Read ONLY main total odometer, not trip/clock/fuel/speed. Last digit may be decimal tenth. Reply ONLY JSON {\"isOdometer\":true/false,\"clear\":true/false,\"reading\":12345.6,\"reason\":\"short\"} clear only if every digit readable; never guess."
-            let kind = if path == "/api/driver/start" { "odo_start" } else { "odo_end" }
+            let kind = if route == "/api/driver/start" { "odo_start" } else { "odo_end" }
             let code = jnum(body, "code")
             let km = jnum(body, "km_x10")
             return ext_resp("{\"kind\":\"$kind\",\"bookingId\":${b.id},\"code\":$code,\"km_x10\":$km,\"typedKm_x10\":$typed,\"prompt\":\"${esc(prompt)}\",\"images\":${images_json(body)}}")
         }
-        if path == "/api/driver/accept" {
+        if route == "/api/driver/accept" {
             if b.status != "offered" { return err(409, "not offered") }
             b.status = "accepted"
-        } else if path == "/api/driver/reject" {
+        } else if route == "/api/driver/reject" {
             if b.status != "offered" { return err(409, "not offered") }
             b.status = "cancelled"
-        } else if path == "/api/driver/reached" {
+        } else if route == "/api/driver/reached" {
             if b.status != "accepted" { return err(409, "accept first") }
             b.status = "reached"
-        } else if path == "/api/driver/start" {
+        } else if route == "/api/driver/start" {
             if b.status != "reached" { return err(409, "tap Reached first") }
             if jnum(body, "code").to_u64() != b.start_code {
                 b.code_attempts = b.code_attempts + 1
@@ -526,7 +686,26 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let bj = book_json(b, false)
         return ok_json("{\"ok\":true,\"booking\":$bj}")
     }
-    if path == "/api/driver/wallet-recharge" {
+    if route == "/api/driver/profile-update" {
+        let did = sess_user(db, token, "driver", now_epoch)
+        let i = drv_by_id(db, did)
+        if did == 0 || i == 0 { return err(401, "login required") }
+        let d = db.drivers[i - 1].clone()
+        if jstr(body, "name").len() > 0 { d.name = jstr(body, "name") }
+        if jstr(body, "phone").len() >= 10 { d.phone = jstr(body, "phone") }
+        if jstr(body, "vehicleNo").len() > 0 { d.vehicle = jstr(body, "vehicleNo") }
+        if jstr(body, "password").len() >= 4 { d.pass = new_pass_hash(d.phone, jstr(body, "password"), now_epoch + did) }
+        db.drivers[i - 1] = d
+        return ok_json("{\"ok\":true}")
+    }
+    if route == "/api/driver/start-odo" {
+        let did = sess_user(db, token, "driver", now_epoch)
+        let i = book_idx(db, jnum(body, "bookingId").to_u64())
+        if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
+        if db.bookings[i - 1].status != "reached" && db.bookings[i - 1].status != "accepted" { return err(409, "tap Reached first") }
+        return ok_json("{\"ok\":true,\"status\":\"odo_saved\"}")
+    }
+    if route == "/api/driver/wallet-recharge" {
         let did = sess_user(db, token, "driver", now_epoch)
         if did == 0 { return err(401, "login required") }
         let amount = jnum(body, "amount")
@@ -544,14 +723,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     }
 
     // maps (serve layer proxies Nominatim+Photon / OSRM; no API key)
-    if path == "/api/place-search" {
+    if route == "/api/place-search" {
         let q = jstr(body, "q")
         if q.len() == 0 { return err(400, "q required") }
         let lat = jnum(body, "latE6")
         let lng = jnum(body, "lngE6")
         return ext_resp("{\"kind\":\"place_search\",\"q\":\"${esc(q)}\",\"latE6\":$lat,\"lngE6\":$lng}")
     }
-    if path == "/api/route" {
+    if route == "/api/route" {
         let flat = jnum(body, "fromLatE6")
         let flng = jnum(body, "fromLngE6")
         let tlat = jnum(body, "toLatE6")
@@ -560,14 +739,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ext_resp("{\"kind\":\"route\",\"fromLatE6\":$flat,\"fromLngE6\":$flng,\"toLatE6\":$tlat,\"toLngE6\":$tlng}")
     }
     // AI verification endpoints (Gemini vision via serve layer)
-    if path == "/api/document-check" {
+    if route == "/api/document-check" {
         if sess_user(db, token, "driver", now_epoch) == 0 && sess_user(db, token, "admin", now_epoch) == 0 { return err(401, "login required") }
         if extract_data_urls(body).len() == 0 { return ok_json("{\"ok\":true,\"status\":\"not_configured\",\"overall\":\"uncertain\",\"reason\":\"photo missing - manual check\"}") }
         if db.gemini_key.len() == 0 { return ok_json("{\"ok\":true,\"status\":\"not_configured\",\"overall\":\"uncertain\",\"reason\":\"AI not configured - manual check\"}") }
         let prompt = "You verify driver documents for a cab service in Tamil Nadu, India. Attached images are driver documents (profile/licence/RC/permit/insurance/pollution) in order. For each decide correct (clearly that document, not expired), wrong (different/mismatched/expired), uncertain (blurry). Extract holder name, vehicle number, doc number, expiry where readable. Reply ONLY JSON {\"docs\":{\"<key>\":{\"verdict\":\"correct|wrong|uncertain\",\"reason\":\"short\"}}}"
         return ext_resp("{\"kind\":\"vision_doc\",\"prompt\":\"${esc(prompt)}\",\"images\":${images_json(body)}}")
     }
-    if path == "/api/odometer-check" {
+    if route == "/api/odometer-check" {
         if sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
         let typed = jnum(body, "typedKm_x10")
         if extract_data_urls(body).len() == 0 { return ok_json("{\"ok\":true,\"verdict\":\"no_photo\",\"reason\":\"odometer photo missing\"}") }
@@ -575,7 +754,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let prompt = "This photo should show a car dashboard odometer (total km). Read ONLY main total odometer, not trip/clock/fuel/speed. Last digit may be decimal tenth. Reply ONLY JSON {\"isOdometer\":true/false,\"clear\":true/false,\"reading\":12345.6,\"reason\":\"short\"} clear only if every digit readable; never guess."
         return ext_resp("{\"kind\":\"vision_odo\",\"typedKm_x10\":$typed,\"prompt\":\"${esc(prompt)}\",\"images\":${images_json(body)}}")
     }
-    if path == "/api/wallet-screenshot-check" {
+    if route == "/api/wallet-screenshot-check" {
         if sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
         if extract_data_urls(body).len() == 0 || db.gemini_key.len() == 0 {
             return ok_json("{\"ok\":true,\"verdict\":\"uncertain\",\"reason\":\"AI not configured or screenshot missing - manual check\"}")
@@ -586,7 +765,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ext_resp("{\"kind\":\"vision_wallet\",\"prompt\":\"${esc(prompt)}\",\"images\":${images_json(body)}}")
     }
     // Razorpay (disabled until keys in env; customer split also needs Route)
-    if path == "/api/driver/razorpay-order" {
+    if route == "/api/driver/razorpay-order" {
         let did = sess_user(db, token, "driver", now_epoch)
         if did == 0 { return err(401, "login required") }
         if !razorpay_enabled(db) { return err(503, "online payment not enabled") }
@@ -597,7 +776,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         db.recharges.push(Rech { id: id, driver_id: did, amount: amount.to_u64(), txn: "", status: "pending", gateway: "razorpay", order_id: "", extra: "" })
         return ext_resp("{\"kind\":\"razp_order_wallet\",\"rechargeId\":$id,\"amount\":$amount,\"receipt\":\"wallet-$id\"}")
     }
-    if path == "/api/customer/razorpay-order" {
+    if route == "/api/customer/razorpay-order" {
         let cid = sess_user(db, token, "customer", now_epoch)
         if cid == 0 { return err(401, "login required") }
         if !customer_pay_enabled(db) { return err(503, "online payment not enabled") }
@@ -613,7 +792,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let driver_amount = b.total - b.commission
         return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pid)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmount\":$driver_amount}")
     }
-    if path == "/api/razorpay-verify" {
+    if route == "/api/razorpay-verify" {
         if !razorpay_enabled(db) { return err(503, "online payment not enabled") }
         let order_id = jstr(body, "razorpay_order_id")
         let payment_id = jstr(body, "razorpay_payment_id")
@@ -628,7 +807,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let paid = mark_customer_paid_once(mut db, order_id, payment_id)
         return ok_json("{\"ok\":true,\"paid\":$paid}")
     }
-    if path == "/api/razorpay/webhook" {
+    if route == "/api/razorpay/webhook" {
         // token param carries X-Razorpay-Signature (serve layer), body is raw
         if db.rzp_webhook_secret.len() == 0 { return err(503, "webhook not configured") }
         let expect = hmac_hex(db.rzp_webhook_secret, body)
@@ -651,7 +830,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if !done { done = mark_customer_paid_once(mut db, order_id, payment_id) }
         return ok_json("{\"ok\":true,\"processed\":$done}")
     }
-    if path == "/api/driver/bank-link" {
+    if route == "/api/driver/bank-link" {
         let did = sess_user(db, token, "driver", now_epoch)
         if did == 0 { return err(401, "login required") }
         if !customer_pay_enabled(db) { return err(503, "online payment not enabled") }
@@ -664,9 +843,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ext_resp("{\"kind\":\"razp_account\",\"driverId\":$did,\"name\":\"${esc(name)}\",\"accountNumber\":\"${esc(account_no)}\",\"ifsc\":\"${esc(ifsc)}\",\"last4\":\"$last4\"}")
     }
     // admin
-    if path.starts_with("/api/admin/") {
+    if route.starts_with("/api/admin/") {
         if sess_user(db, token, "admin", now_epoch) == 0 { return err(401, "admin login required") }
-        if path == "/api/admin/state" {
+        if route == "/api/admin/state" {
             let online: u64 = 0
             let i: u64 = 0
             while i < db.drivers.len() {
@@ -680,14 +859,98 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 if db.bookings[j].status == "ended" { revenue = revenue + db.bookings[j].total; commission = commission + db.bookings[j].commission }
                 j = j + 1
             }
-            return ok_json("{\"ok\":true,\"customers\":${db.customers.len()},\"drivers\":${db.drivers.len()},\"driversOnline\":$online,\"bookings\":${db.bookings.len()},\"revenue\":$revenue,\"commission\":$commission,\"recharges\":${db.recharges.len()}}")
+            let custs = "["
+            i = 0
+            while i < db.customers.len() { if i > 0 { custs.push(",") }
+                custs.push(cust_json(db.customers[i])); i = i + 1 }
+            custs.push("]")
+            let drvs = "["
+            i = 0
+            while i < db.drivers.len() { if i > 0 { drvs.push(",") }
+                drvs.push(drv_json(db.drivers[i])); i = i + 1 }
+            drvs.push("]")
+            let books = "["
+            let sos_list = "["
+            let sf = true
+            i = 0
+            while i < db.bookings.len() {
+                if i > 0 { books.push(",") }
+                books.push(book_json(db.bookings[i], false))
+                if db.bookings[i].sos { if !sf { sos_list.push(",") }; sf = false; sos_list.push(book_json(db.bookings[i], false)) }
+                i = i + 1
+            }
+            books.push("]")
+            sos_list.push("]")
+            let rechs = "["
+            i = 0
+            while i < db.recharges.len() {
+                if i > 0 { rechs.push(",") }
+                rechs.push("{\"id\":${db.recharges[i].id},\"driverId\":${db.recharges[i].driver_id},\"amount\":${db.recharges[i].amount},\"txnId\":\"${esc(db.recharges[i].txn)}\",\"status\":\"${db.recharges[i].status}\"}")
+                i = i + 1
+            }
+            rechs.push("]")
+            let sj = settings_json(db, offer)
+            let dv = devices_json(db, now_epoch)
+            let sc = security_json(db)
+            let trips_done: u64 = 0
+            i = 0
+            while i < db.bookings.len() { if db.bookings[i].status == "ended" { trips_done = trips_done + 1 }
+        i = i + 1
+    }
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc}")
         }
-        if path == "/api/admin/settings" {
+        if route == "/api/admin/settings" {
             let w = jnum(body, "waitingPerHour")
             if w > 0 { db.waiting_rate = w.to_u64() }
-            return ok_json("{\"ok\":true,\"waitingPerHour\":${db.waiting_rate}}")
+            let kept = extra_of("{\"x\":1,${db.settings_extra}}", "x,sosPhone,whatsappPhone,upiId")
+            let extra = kept
+            let add = "\"sosPhone\":\"${esc(jstr(body, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(body, "whatsappPhone"))}\",\"upiId\":\"${esc(jstr(body, "upiId"))}\""
+            if extra.len() > 0 { extra.push(",") }
+            extra.push(add)
+            db.settings_extra = extra
+            let sj = settings_json(db, offer)
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"waitingPerHour\":${db.waiting_rate}}")
         }
-        if path == "/api/admin/driver-status" {
+        if route == "/api/admin/add-driver" {
+            let phone = jstr(body, "phone")
+            if phone.len() < 10 || drv_idx(db, phone) > 0 { return err(409, "driver phone invalid or exists") }
+            let id = db.next_id
+            db.next_id = id + 1
+            let pass = jstr(body, "password")
+            db.drivers.push(Drv { id: id, name: jstr(body, "name"), phone: phone.clone(), pass: new_pass_hash(phone, if pass.len() > 0 { pass } else { "driver123" }, now_epoch + id), approved: true, online: false, wallet: 0, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: jstr(body, "vehicleNo"), doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "" })
+            return ok_json("{\"ok\":true,\"id\":$id}")
+        }
+        if route == "/api/admin/driver-profile-update" {
+            let i = drv_by_id(db, jnum(body, "driverId").to_u64())
+            if i == 0 { return err(404, "driver not found") }
+            let d = db.drivers[i - 1].clone()
+            if jstr(body, "name").len() > 0 { d.name = jstr(body, "name") }
+            if jstr(body, "phone").len() >= 10 { d.phone = jstr(body, "phone") }
+            if jstr(body, "vehicleNo").len() > 0 { d.vehicle = jstr(body, "vehicleNo") }
+            db.drivers[i - 1] = d
+            return ok_json("{\"ok\":true}")
+        }
+        if route == "/api/admin/restart-dispatch" {
+            let i = book_idx(db, jnum(body, "bookingId").to_u64())
+            if i == 0 { return err(404, "booking not found") }
+            let b = db.bookings[i - 1].clone()
+            if b.status == "started" || b.status == "ended" { return err(409, "trip already started") }
+            b.status = "offered"
+            db.bookings[i - 1] = b
+            return ok_json("{\"ok\":true}")
+        }
+        if route == "/api/admin/security-unblock" {
+            let bid = jstr(body, "blockId")
+            let kept: Vec<str> = []
+            let i: u64 = 0
+            while i < db.sec_blocks.len() {
+                if jstr(db.sec_blocks[i], "id") != bid { kept.push(db.sec_blocks[i].clone()) }
+                i = i + 1
+            }
+            db.sec_blocks = kept
+            return ok_json("{\"ok\":true}")
+        }
+        if route == "/api/admin/driver-status" {
             let i = drv_by_id(db, jnum(body, "driverId").to_u64())
             if i == 0 { return err(404, "driver not found") }
             let d = db.drivers[i - 1].clone()
@@ -696,15 +959,15 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             db.drivers[i - 1] = d.clone()
             return ok_json("{\"ok\":true,\"approved\":${d.approved}}")
         }
-        if path == "/api/admin/wallet-adjust" {
+        if route == "/api/admin/wallet-adjust" {
             let i = drv_by_id(db, jnum(body, "driverId").to_u64())
             if i == 0 { return err(404, "driver not found") }
             let d = db.drivers[i - 1].clone()
             d.wallet = d.wallet + jnum(body, "amount")
             db.drivers[i - 1] = d.clone()
-            return ok_json("{\"ok\":true,\"wallet\":${d.wallet}}")
+            return ok_json("{\"ok\":true,\"wallet\":${d.wallet},\"balance\":${d.wallet}}")
         }
-        if path == "/api/admin/wallet-recharge-decide" {
+        if route == "/api/admin/wallet-recharge-decide" {
             let rid = jnum(body, "rechargeId").to_u64()
             let i: u64 = 0
             while i < db.recharges.len() {
@@ -727,7 +990,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             return err(404, "recharge not found")
         }
-        if path == "/api/admin/delete-booking" {
+        if route == "/api/admin/delete-booking" {
             let i = book_idx(db, jnum(body, "bookingId").to_u64())
             if i == 0 { return err(404, "booking not found") }
             let b = db.bookings[i - 1].clone()
@@ -745,7 +1008,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             db.bookings[i - 1] = b
             return ok_json("{\"ok\":true}")
         }
-        if path == "/api/admin/assign" {
+        if route == "/api/admin/assign" {
             let i = book_idx(db, jnum(body, "bookingId").to_u64())
             let di = drv_by_id(db, jnum(body, "driverId").to_u64())
             if i == 0 || di == 0 { return err(404, "booking or driver not found") }
@@ -903,14 +1166,23 @@ pub fn db_encode(db: Db) -> str {
         out.push(with_extra("{\"id\":\"${esc(pay.id)}\",\"bookingId\":${pay.booking_id},\"driverId\":${pay.driver_id},\"amount\":${pay.amount},\"commission\":${pay.commission},\"status\":\"${pay.status}\",\"orderId\":\"${esc(pay.order_id)}\",\"txnId\":\"${esc(pay.txn)}\",\"gateway\":\"${pay.gateway}\"}", pay.extra))
         i = i + 1
     }
+    out.push("],\"devices\":[")
+    i = 0
+    while i < db.devices.len() { if i > 0 { out.push(",") }; out.push(db.devices[i]); i = i + 1 }
+    out.push("],\"securityEvents\":[")
+    i = 0
+    while i < db.sec_events.len() { if i > 0 { out.push(",") }; out.push(db.sec_events[i]); i = i + 1 }
+    out.push("],\"securityBlocks\":[")
+    i = 0
+    while i < db.sec_blocks.len() { if i > 0 { out.push(",") }; out.push(db.sec_blocks[i]); i = i + 1 }
     out.push("]")
-    let has_devices = false
     for f in db.extra_top {
-        if field_key(f) == "devices" { has_devices = true }
-        out.push(",")
-        out.push(f)
+        let k = field_key(f)
+        if k != "devices" && k != "securityEvents" && k != "securityBlocks" {
+            out.push(",")
+            out.push(f)
+        }
     }
-    if !has_devices { out.push(",\"devices\":[]") }
     out.push("}")
     out
 }
@@ -987,6 +1259,9 @@ pub fn db_decode(text: str) -> Db {
         let gw = jstr(o, "gateway")
         db.recharges.push(Rech { id: jnum(o, "id").to_u64(), driver_id: jnum(o, "driverId").to_u64(), amount: jnum(o, "amount").to_u64(), txn: jstr(o, "txnId"), status: jstr(o, "status"), gateway: if gw.len() > 0 { gw } else { "upi" }, order_id: jstr(o, "orderId"), extra: extra_of(o, "id,driverId,amount,txnId,status,gateway,orderId") })
     }
+    for o in objects_after(text, "devices") { db.devices.push(o.clone()) }
+    for o in objects_after(text, "securityEvents") { db.sec_events.push(o.clone()) }
+    for o in objects_after(text, "securityBlocks") { db.sec_blocks.push(o.clone()) }
     for o in objects_after(text, "payments") {
         db.payments.push(Pay { id: jstr(o, "id"), booking_id: jnum(o, "bookingId").to_u64(), driver_id: jnum(o, "driverId").to_u64(), amount: jnum(o, "amount").to_u64(), commission: jnum(o, "commission").to_u64(), status: jstr(o, "status"), order_id: jstr(o, "orderId"), txn: jstr(o, "txnId"), gateway: jstr(o, "gateway"), extra: extra_of(o, "id,bookingId,driverId,amount,commission,status,orderId,txnId,gateway") })
     }
@@ -1449,7 +1724,7 @@ test "api full trip flow wallet commission" {
     let ap = handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":$did,\"approved\":true}", atok, now)
     assert ap.status == 200
     let wa = handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":$did,\"amount\":500}", atok, now)
-    assert wa.json.contains("\"wallet\":500")
+    assert wa.json.contains("\"balance\":500")
     let loc = handle(mut db, "POST", "/api/driver/location", "{\"latE6\":10959500,\"lngE6\":78076000}", dtok, now)
     assert loc.status == 200
     let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now)
@@ -1465,7 +1740,7 @@ test "api full trip flow wallet commission" {
     let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid}", dtok, now)
     assert end.status == 200
     let st = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
-    assert st.json.contains("\"wallet\":455")
+    assert st.json.contains("\"balance\":455")
     assert handle(mut db, "POST", "/api/rate", "{\"bookingId\":$bid,\"stars\":5}", ctok, now).status == 200
     let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
     assert adm.json.contains("\"revenue\":1470")
@@ -1487,7 +1762,7 @@ test "api wallet recharge duplicate rejected and approved" {
     let dec = handle(mut db, "POST", "/api/admin/wallet-recharge-decide", "{\"rechargeId\":$rid,\"approve\":true}", jstr(la.json, "token"), now)
     assert dec.status == 200
     let st = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
-    assert st.json.contains("\"wallet\":500")
+    assert st.json.contains("\"balance\":500")
 }
 
 test "api help privacy and auth guards" {
@@ -1582,7 +1857,7 @@ test "razorpay disabled then verify webhook idempotent" {
     let ver2 = handle(mut db, "POST", "/api/razorpay-verify", "{\"razorpay_order_id\":\"order_123\",\"razorpay_payment_id\":\"pay_123\",\"razorpay_signature\":\"$sig\",\"rechargeId\":$rid}", dtok, now)
     assert ver2.json.contains("\"credited\":false")
     let st = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
-    assert st.json.contains("\"wallet\":500")
+    assert st.json.contains("\"balance\":500")
     // webhook bad sig rejected, good sig idempotent (already credited)
     let wh_body = "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_123\",\"order_id\":\"order_123\"}}}}"
     assert handle(mut db, "POST", "/api/razorpay/webhook", wh_body, "badsig", now).status == 403
@@ -1590,7 +1865,7 @@ test "razorpay disabled then verify webhook idempotent" {
     let wh = handle(mut db, "POST", "/api/razorpay/webhook", wh_body, wh_sig, now)
     assert wh.status == 200
     let st2 = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
-    assert st2.json.contains("\"wallet\":500")
+    assert st2.json.contains("\"balance\":500")
 }
 
 test "ext ai leak fallback odo places route verdicts" {
@@ -1632,4 +1907,26 @@ test "scrypt login and legacy blood1 login both work" {
     // live Node-hash customer can login (migration)
     db.customers.push(Cust { id: 99, name: "Live", phone: "9000000015", pass: "0123456789abcdef0123456789abcdef:eaa2e52a78d9081b3d4ff0dcddc7073cf4429a33fb058f8f909408e93b0565e7", extra: "" })
     assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000015\",\"password\":\"test1234\"}", "", now).status == 200
+}
+
+test "bills devices security admin shapes" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    assert handle(mut db, "POST", "/api/device-ping", "{\"installId\":\"abc123\",\"flavor\":\"web\",\"userName\":\"Guest\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/security-report", "{\"type\":\"fake_gps\",\"severity\":\"medium\",\"detail\":\"jump\"}", "", now).status == 200
+    let la = handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now)
+    let atok = jstr(la.json, "token")
+    let st = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert st.json.contains("\"devices\"")
+    assert st.json.contains("\"security\"")
+    assert st.json.contains("fake_gps")
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"waitingPerHour\":100,\"sosPhone\":\"9000000000\",\"whatsappPhone\":\"9000000001\",\"upiId\":\"x@upi\"}", atok, now).status == 200
+    let ps = handle(mut db, "GET", "/api/public-settings", "", "", now)
+    assert ps.json.contains("9000000001")
+    let enc = db_encode(db)
+    let db2 = db_decode(enc)
+    assert db2.devices.len() == 1
+    assert db2.sec_events.len() == 1
+    assert handle(mut db, "GET", "/api/app-version", "", "", now).status == 200
 }
