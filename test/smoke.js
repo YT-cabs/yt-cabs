@@ -51,10 +51,11 @@ const rzpOrders = [];
 const mockRzp = http.createServer((req, res) => { let body=''; req.on('data',c=>body+=c); req.on('end',()=>{
   const j = JSON.parse(body||'{}'); rzpOrders.push({ url:req.url, auth:req.headers.authorization, j });
   res.writeHead(200, {'Content-Type':'application/json'});
+  if (req.url === '/v2/accounts') return res.end(JSON.stringify({ id:'acc_test123', entity:'linked_account', type:'route', status:'created' }));
   res.end(JSON.stringify({ id:'order_test'+rzpOrders.length, amount:j.amount, currency:j.currency, status:'created' }));
 });});
 mockRzp.listen(3460);
-const env = { ...process.env, PORT: 3456, DATA_FILE: dataFile, ADMIN_PASSWORD: 'test-admin', GEMINI_API_KEY: 'test-key', GEMINI_API_BASE: 'http://localhost:3457', NODE_ENV: 'test', OFFER_PCT_OVERRIDE: '3', RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'rzp_test_secret', RAZORPAY_WEBHOOK_SECRET: 'rzp_wh_secret', RAZORPAY_API_BASE: 'http://localhost:3460' }; // pin daily offer 3% for exact bill math
+const env = { ...process.env, PORT: 3456, DATA_FILE: dataFile, ADMIN_PASSWORD: 'test-admin', GEMINI_API_KEY: 'test-key', GEMINI_API_BASE: 'http://localhost:3457', NODE_ENV: 'test', OFFER_PCT_OVERRIDE: '3', RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'rzp_test_secret', RAZORPAY_WEBHOOK_SECRET: 'rzp_wh_secret', RAZORPAY_API_BASE: 'http://localhost:3460', RAZORPAY_ROUTE_ENABLED: '1' }; // pin daily offer 3% for exact bill math
 const srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env });
 const B = 'http://localhost:3456';
 const odoPhoto = n => 'data:image/png;base64,' + Buffer.from('ODO:' + n).toString('base64');
@@ -483,6 +484,45 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     await fetch(B + '/api/razorpay/webhook', { method:'POST', headers:{'Content-Type':'application/json','x-razorpay-signature':crypto2.createHmac('sha256','rzp_wh_secret').update(wh2Body).digest('hex')}, body: wh2Body });
     ok('razorpay webhook-only credits +200, history gateway tagged', (await call('/api/driver/state', null, dTok)).j.wallet.balance === balR0 + 500 && (await call('/api/driver/state', null, dTok)).j.wallet.history.some(h => h.gateway === 'razorpay' && h.amount === 200));
     ok('frontend razorpay checkout.js lazy-load + YT Cabs name + verify, old UPI kept', appJs.includes('checkout.razorpay.com/v1/checkout.js') && appJs.includes("name: 'YT Cabs'") && appJs.includes('/api/driver/razorpay-verify') && appJs.includes('id="rechBtn"') && home.includes('razor1'));
+    // ---- Customer online payment + Route split (enabled only with keys+Route flag) ----
+    ok('customer online pay enabled flag in health/public-settings, no secret', (await call('/api/health')).j.customerOnlinePayEnabled === true && (await call('/api/public-settings')).j.customerOnlinePay === true);
+    await call('/api/driver/location', { lat: 10.9605, lng: 78.0768 }, dTok);
+    const bkPay = (await call('/api/book', { pickup: 'Karur bus stand', drop: 'Erode', pickupLat: 10.9605, pickupLng: 78.0768, estKm: 100 }, cTok)).j.booking;
+    await call('/api/driver/accept', { bookingId: bkPay.id }, dTok);
+    await call('/api/driver/reached', { bookingId: bkPay.id }, dTok); await call('/api/driver/start-odo', { bookingId: bkPay.id, odo: 9000, photo: odoPhoto(9000) }, dTok); await call('/api/driver/start', { bookingId: bkPay.id, pin: await pinFor(bkPay) }, dTok);
+    const balBeforeEnd = (await call('/api/driver/state', null, dTok)).j.wallet.balance;
+    const ePay = (await call('/api/driver/end', { bookingId: bkPay.id, odo: 9100, photo: odoPhoto(9100), waitingHrs: 0, toll: 0, parking: 0 }, dTok)).j;
+    ok('cash default at trip end: total 1455, commission 30 wallet-deducted, unpaid', ePay.booking.bill.total === 1455 && ePay.booking.bill.commission === 30 && ePay.walletBalance === balBeforeEnd - 30 && ePay.booking.onlinePayment.status === 'unpaid');
+    ok('online pay unavailable before driver bank linked (409, cash fallback)', (await call('/api/customer/razorpay-order', { bookingId: bkPay.id, code: bkPay.code }, cTok)).status === 409);
+    ok('payout-account needs driver login + tnc + valid ifsc', (await call('/api/driver/payout-account', { beneficiaryName: 'Test Driver', accountNumber: '123456789012', ifsc: 'HDFC0000317', tncAccepted: true })).status === 401
+      && (await call('/api/driver/payout-account', { beneficiaryName: 'Test Driver', accountNumber: '123456789012', ifsc: 'BAD', tncAccepted: true }, dTok)).status === 400
+      && (await call('/api/driver/payout-account', { beneficiaryName: 'Test Driver', accountNumber: '123456789012', ifsc: 'HDFC0000317' }, dTok)).status === 400);
+    const rzBefore = rzpOrders.length;
+    const payout = await call('/api/driver/payout-account', { beneficiaryName: 'Test Driver', accountNumber: '123456789012', ifsc: 'HDFC0000317', tncAccepted: true }, dTok);
+    const accReq = rzpOrders[rzBefore];
+    ok('driver bank -> Razorpay linked account, only masked last4 stored/returned', payout.j.payout.linked === true && payout.j.payout.bankLast4 === '9012'
+      && accReq.url === '/v2/accounts' && accReq.j.type === 'route' && accReq.j.settlement_accounts[0].bank_account.account_number === '123456789012'
+      && !JSON.stringify((await call('/api/driver/state', null, dTok)).j).includes('123456789012')
+      && !JSON.stringify((await call('/api/admin/state', null, admin)).j).includes('123456789012'));
+    const custViewPay = (await call('/api/my-bookings', null, cTok)).j.bookings.find(x => x.id === bkPay.id);
+    ok('customer sees onlinePayAvailable, never commission/split', custViewPay.onlinePayment.onlinePayAvailable === true && !JSON.stringify(custViewPay).includes('commission') && !JSON.stringify(custViewPay).includes('driverAmount'));
+    const cpOrd = await call('/api/customer/razorpay-order', { bookingId: bkPay.id, code: bkPay.code }, cTok);
+    const cpReq = rzpOrders[rzpOrders.length - 1];
+    ok('customer order total 1455 with Route transfer 1425 to driver, commission 30 stays owner', cpOrd.j.amount === 145500 && cpReq.j.amount === 145500
+      && cpReq.j.transfers[0].account === 'acc_test123' && cpReq.j.transfers[0].amount === 142500 && cpReq.j.transfers[0].on_hold === false);
+    const cpOrd2 = await call('/api/customer/razorpay-order', { bookingId: bkPay.id, code: bkPay.code }, cTok);
+    ok('double-tap reuses same unpaid order (no double charge)', cpOrd2.j.orderId === cpOrd.j.orderId);
+    ok('customer verify bad signature rejected, still unpaid', (await call('/api/customer/razorpay-verify', { razorpay_order_id: cpOrd.j.orderId, razorpay_payment_id: 'pay_cust1', razorpay_signature: 'bad' }, cTok)).status === 400);
+    const cpSig = crypto2.createHmac('sha256','rzp_test_secret').update(cpOrd.j.orderId+'|pay_cust1').digest('hex');
+    const cpVer = await call('/api/customer/razorpay-verify', { razorpay_order_id: cpOrd.j.orderId, razorpay_payment_id: 'pay_cust1', razorpay_signature: cpSig }, cTok);
+    const dsPay = (await call('/api/driver/state', null, dTok)).j;
+    ok('online paid: wallet commission refunded +30 once (no double commission), driver bank amount recorded', cpVer.j.status === 'paid' && dsPay.wallet.balance === balBeforeEnd
+      && dsPay.done.find(x => x.id === bkPay.id).onlinePayment.driverAmount === 1425 && dsPay.done.find(x => x.id === bkPay.id).commissionVia === 'online_split');
+    const cpWhBody = JSON.stringify({ event:'payment.captured', payload:{ payment:{ entity:{ id:'pay_cust1', order_id: cpOrd.j.orderId, amount:145500, currency:'INR' } } } });
+    await fetch(B + '/api/razorpay/webhook', { method:'POST', headers:{'Content-Type':'application/json','x-razorpay-signature':crypto2.createHmac('sha256','rzp_wh_secret').update(cpWhBody).digest('hex')}, body: cpWhBody });
+    ok('webhook after verify idempotent (no second refund), already-paid order 409', (await call('/api/driver/state', null, dTok)).j.wallet.balance === balBeforeEnd
+      && (await call('/api/customer/razorpay-order', { bookingId: bkPay.id, code: bkPay.code }, cTok)).status === 409);
+    ok('frontend customer pay + driver bank form hidden unless enabled, pay1 cache', appJs.includes('payTripOnline') && appJs.includes('/api/customer/razorpay-order') && appJs.includes('onlinePayAvailable') && appJs.includes('s.customerOnlinePayEnabled ?') && appJs.includes('payoutSaveBtn') && home.includes('foot5-pay1'));
     // ---- Strict language separation: Tamil mode Tamil only, English only English ----
     ok('banner single language (no bilingual join)', appJs.includes("$('#banner').textContent = T[lang].banner(settings.first5Fare);") && !appJs.includes("T[lang === 'ta' ? 'en' : 'ta'].banner"));
     ok('no mixed Tamil+English UI literals (km/brand excepted)', !appJs.split('\n').some(l => { const m = l.match(/'([^']*[\u0B80-\u0BFF][^']*)'/g) || []; return m.some(x => /[A-Za-z]{3,}/.test(x.replace(/km/g, '').replace(/YT Cabs/g, ''))); }));
