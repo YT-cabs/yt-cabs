@@ -1,0 +1,46 @@
+name: Fix static serving inline
+on:
+  push:
+    paths:
+      - '.github/workflows/fix-static.yml'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Diagnose live static headers and counts
+        run: |
+          for u in / /style.css '/style.css?v=bright4' /app.js '/app.js?v=bright4' /svelte.html /assets/index-GWz8lT_h.js /assets/index-DbJwX0o-.css /api/health /api/stats /api/drivers /api/bookings /api/public/stats; do echo "== $u"; curl -sS -I "https://yt-cabs.islive.here$u" | head -n 8 || true; done
+          echo '--- health body'; curl -sS https://yt-cabs.islive.here/api/health; echo
+          for u in /api/stats /api/drivers /api/bookings /api/public/stats /api/admin/stats; do echo "== $u"; curl -sS "https://yt-cabs.islive.here$u" | head -c 500; echo; done
+      - name: Inline CSS and JS into HTML
+        run: |
+          python3 - <<'PY'
+          import pathlib, re, glob
+          def inline(html_path, css_path, js_path, css_pat, js_pat, module=False):
+              p=pathlib.Path(html_path)
+              if not p.exists(): print('missing',html_path); return
+              h=p.read_text()
+              orig=h
+              if css_path and pathlib.Path(css_path).exists():
+                  css=pathlib.Path(css_path).read_text().replace('</style','<\\/style')
+                  h,n=re.subn(css_pat, lambda m:'<style>\n'+css+'\n</style>', h, count=1)
+                  print(html_path,'css inlined',n,len(css))
+              if js_path and pathlib.Path(js_path).exists():
+                  js=pathlib.Path(js_path).read_text().replace('</script','<\\/script')
+                  tag='<script type="module">' if module else '<script>'
+                  h,n=re.subn(js_pat, lambda m:tag+'\n'+js+'\n</script>', h, count=1)
+                  print(html_path,'js inlined',n,len(js))
+              if h!=orig: p.write_text(h)
+          inline('public/index.html','public/style.css','public/app.js',r'<link[^>]*style\.css[^>]*>',r'<script[^>]*app\.js[^>]*>\s*</script>')
+          css=glob.glob('public/assets/*.css'); js=glob.glob('public/assets/*.js')
+          inline('public/svelte.html',css[0] if css else None,js[0] if js else None,r'<link[^>]*assets/[^>]*\.css[^>]*>',r'<script[^>]*assets/[^>]*\.js[^>]*>\s*</script>',module=True)
+          PY
+          ls -lh public/index.html public/svelte.html; grep -c 'style.css' public/index.html || true; grep -c 'app.js' public/index.html || true
+          rm -f .github/workflows/fix-static.yml; rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name 'github-actions[bot]'; git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A; git status --short
+          git commit -m 'Fix static serving: inline CSS/JS into index and svelte HTML'
+          git push origin HEAD:main
