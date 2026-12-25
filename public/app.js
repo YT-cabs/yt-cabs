@@ -2084,7 +2084,7 @@ function applyLang() {
   $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
   const city = $('#brandCity'); if (city) city.textContent = L('· கரூர்', '· Karur');
   const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
-  const foot = $('#footer'); if (foot) { foot.hidden = true; foot.innerHTML = ''; }
+  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
   const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
   document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
   drawFestivalGreeting(); // festival banner follows interface language
