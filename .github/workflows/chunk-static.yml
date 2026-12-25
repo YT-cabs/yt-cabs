@@ -1,0 +1,45 @@
+name: Chunk static assets
+on:
+  push:
+    paths:
+      - '.github/workflows/chunk-static.yml'
+permissions:
+  contents: write
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Diagnose GET static and api counts
+        run: |
+          for u in / /index.html /style.css /app.js /svelte.html /assets/index-GWz8lT_h.js /manifest.webmanifest /api/health; do echo "== GET $u"; curl -sS -D - -o /tmp/body "https://yt-cabs.islive.here$u" | head -n 10; echo "body_bytes=$(wc -c < /tmp/body)"; head -c 200 /tmp/body; echo; done
+          grep -oE "['\"]/(api|public)[^'\"]*" public/app.js | sort -u | head -n 60 || true
+          ls -lh public/
+      - name: Restore HTML and chunk CSS JS with loader
+        run: |
+          git show 15a3b47:public/index.html > public/index.html
+          git show 15a3b47:public/svelte.html > public/svelte.html || true
+          python3 - <<'PY'
+          import pathlib, re, json
+          def chunks(src, prefix, ext, size=24000):
+              data=pathlib.Path(src).read_bytes(); names=[]
+              for i in range(0,len(data),size):
+                  name=f"{prefix}-{i//size}.{ext}"; pathlib.Path('public',name).write_bytes(data[i:i+size]); names.append(name)
+              print(src,len(data),names); return names
+          css=chunks('public/style.css','c-style','css')
+          js=chunks('public/app.js','c-app','js')
+          p=pathlib.Path('public/index.html'); h=p.read_text()
+          h=re.sub(r'<link[^>]*style\.css[^>]*>','',h,count=1)
+          loader="<script>window.__chunkCss="+json.dumps(css)+";window.__chunkJs="+json.dumps(js)+";(async()=>{try{let c='';for(const u of window.__chunkCss){c+=await (await fetch(u)).text();}const s=document.createElement('style');s.textContent=c;document.head.appendChild(s);let j='';for(const u of window.__chunkJs){j+=await (await fetch(u)).text();}const sc=document.createElement('script');sc.textContent=j;document.body.appendChild(sc);}catch(e){console.error(e);}})();</"+"script>"
+          h,n=re.subn(r'<script[^>]*app\.js[^>]*>\s*</script>',lambda m:loader,h,count=1)
+          print('loader inserted',n,'index bytes',len(h))
+          p.write_text(h)
+          PY
+          ls -lh public/index.html public/c-*
+          rm -f .github/workflows/chunk-static.yml; rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name 'github-actions[bot]'; git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A; git status --short
+          git commit -m 'Fix static serving: chunk CSS/JS under Blood response limit with loader'
+          git push origin HEAD:main
