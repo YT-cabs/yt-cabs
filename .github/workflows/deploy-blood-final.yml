@@ -19,18 +19,21 @@ jobs:
           set -euo pipefail
           test -f yt-cabs-live-blood-final.tar.gz
           tar -tzf yt-cabs-live-blood-final.tar.gz > /tmp/list.txt
-          head -50 /tmp/list.txt
-          grep -qx './server.js' /tmp/list.txt || grep -qx 'server.js' /tmp/list.txt
-          grep -qx './package.json' /tmp/list.txt || grep -qx 'package.json' /tmp/list.txt
-          if grep -Eq '(^|/)(\.env|data)(/|$)|\.db$' /tmp/list.txt; then echo 'Package contains data/env - aborting to protect persistent data'; exit 1; fi
+          cat /tmp/list.txt
+          grep -qx './ytcabs-blood' /tmp/list.txt
+          grep -qx './Dockerfile' /tmp/list.txt
+          grep -qx './public/index.html' /tmp/list.txt
+          if grep -Eq '^\./(\.env|data)(/|$)|\.db$' /tmp/list.txt; then echo 'Package contains data/env - aborting'; exit 1; fi
           mkdir -p /tmp/pkg
           tar -xzf yt-cabs-live-blood-final.tar.gz -C /tmp/pkg
-          test -f /tmp/pkg/server.js
-          test -f /tmp/pkg/package.json
+          test -f /tmp/pkg/ytcabs-blood
+          test -f /tmp/pkg/Dockerfile
+          test -f /tmp/pkg/public/index.html
+          grep -qi blood /tmp/pkg/Dockerfile
           ls -la /tmp/pkg
           for p in * .[^.]*; do
             case "$p" in
-              .git|.github|Cargo.toml|Cargo.lock|src|nixpacks.toml|yt-cabs-live-blood-final.tar.gz) echo "preserve $p" ;;
+              .git|.github|Cargo.toml|Cargo.lock|src|nixpacks.toml|server.js|package.json|yt-cabs-live-blood-final.tar.gz) echo "preserve $p" ;;
               *) rm -rf -- "$p" ;;
             esac
           done
