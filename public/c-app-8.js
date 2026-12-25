@@ -1,4 +1,6 @@
-known guest')}</b>${d.userRole ? ` <span class="pill">${esc(roleLabel(d.userRole))}</span>` : ''}<br>
+rd"><h3>${L('யார் பயன்படுத்துகிறார்கள்', 'Who is using')}</h3>
+    ${dv.devices.map(d => `<div class="list-row driver-row"><span class="avatar" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--yellow-soft);border-color:var(--yellow)">${d.flavor === 'driver' ? '🧑‍✈️' : d.flavor === 'customer' ? '👤' : '🌐'}</span>
+      <div class="grow"><b>${d.userName ? esc(d.userName) : L('தெரியாத விருந்தினர்', 'Unknown guest')}</b>${d.userRole ? ` <span class="pill">${esc(roleLabel(d.userRole))}</span>` : ''}<br>
       <span class="muted">${d.userPhone ? esc(d.userPhone) + ' · ' : ''}${flavorLabel(d.flavor)}${d.versionName ? ' v' + esc(d.versionName) : ''}${d.model ? ' · ' + esc(d.model) : ''}</span><br>
       <span class="muted">📥 ${L('முதலில் நிறுவிய / வந்தது', 'First seen')}: <b>${fmtDate(d.firstSeen)}</b> IST · 👁 ${L('கடைசியாகப் பயன்படுத்தியது', 'Last used')}: <b>${fmtDate(d.lastSeen)}</b> IST · ${L('திறந்தது', 'Opens')}: <b>${d.opens}</b></span></div>
       ${d.userPhone ? `<a href="tel:${esc(d.userPhone)}"><button class="ghost">📞</button></a>` : ''}</div>`).join('') || `<p class="muted">${L('இன்னும் சாதனம் எதுவும் வரவில்லை. புதிய செயலி திறந்ததும் இங்கே காட்டும்.', 'No devices yet. They appear here when the new app is opened.')}</p>`}</div>`; }
@@ -157,8 +159,4 @@ known guest')}</b>${d.userRole ? ` <span class="pill">${esc(roleLabel(d.userRole
   });
   document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
     () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
-  document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))));
-  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
-    const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
-    const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
-      `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for
+  document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))

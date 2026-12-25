@@ -1,4 +1,5 @@
-ng charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
+t charge shown once a driver accepts)')}</p>
+  ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண்டு.', 'Applied automatically on trips above 5 km; waiting charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.')}</p>`);
 }
 const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
@@ -248,12 +249,4 @@ function renderBook() {
       <div class="menu-label">${L('கணக்கு', 'Account')}</div>
       <div class="menu-actions"><button class="ghost" id="logout">🚪 ${t('logout')}</button></div>
     </aside></div>`;
-  initMap(myPos);
-  loadMyTrips();
-  { const draft = bookingDraftLoad(); // restore saved draft once, clearly NOT booked
-    if (draft && !draftRestored) { draftRestored = true;
-      if (draft.pickup) $('#pickup').value = draft.pickup;
-      if (draft.drop) $('#drop').value = draft.drop;
-      if (draft.when) $('#when').value = draft.when;
-      if (draft.vehicleCategory) vehicleCategory = draft.vehicleCategory;
-      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dro
+  initMap(myPos

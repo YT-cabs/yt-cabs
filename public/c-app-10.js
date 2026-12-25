@@ -1,4 +1,11 @@
-',names:['gujarati','ગુજરાતી']},
+,names:['english','ஆங்கிலம்']},
+  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
+  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
+  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
+  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
+  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
+  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
+  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
   pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
   or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
   as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
@@ -247,7 +254,4 @@ function drawSupport() {
     ${supportOpen ? `<section class="support-panel" aria-label="Support">
       <div class="support-head"><b>💬 ${supT('title')}</b>
       <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
-      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
-      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${support
+      <button class="drawer-cl

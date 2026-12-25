@@ -1,4 +1,12 @@
-pPos || dropPos; estKm = draft.estKm || estKm;
+);
+  loadMyTrips();
+  { const draft = bookingDraftLoad(); // restore saved draft once, clearly NOT booked
+    if (draft && !draftRestored) { draftRestored = true;
+      if (draft.pickup) $('#pickup').value = draft.pickup;
+      if (draft.drop) $('#drop').value = draft.drop;
+      if (draft.when) $('#when').value = draft.when;
+      if (draft.vehicleCategory) vehicleCategory = draft.vehicleCategory;
+      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dropPos || dropPos; estKm = draft.estKm || estKm;
       if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
         '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
     }
@@ -228,9 +236,3 @@ const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-titl
   <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.3)</button></a>
   <p class="muted">Android · 3.2 MB</p></div>`;
 function renderDriver() {
-  if (!token('driver')) {
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
-    <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
-    ${turnstileSlot('ts-dlogin')}
-    <button class="big" id="dlogin">${t('login')}</button></div>
-    <div

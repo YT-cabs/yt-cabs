@@ -1,4 +1,8 @@
- the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
+));
+  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
+    const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
+    const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
+      `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
     if (!confirm(msg)) return;
     adminAction(b, () => api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'),
       L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
@@ -212,11 +216,4 @@ let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_v
 // switches ONLY this chat (text + mic + voice reply), never the full site.
 const SUPPORT_LANGS = {
   ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
-  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
-  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
-  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
-  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
-  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
-  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
-  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
-  gu:{name:'Gujarati',speech:'gu-IN
+  en:{name:'English',speech:'en-IN'
