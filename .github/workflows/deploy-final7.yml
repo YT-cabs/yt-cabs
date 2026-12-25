@@ -26,29 +26,37 @@ jobs:
           tar -tzf "$PKG" > /tmp/final7-list.txt
           echo "Package contents:"
           cat /tmp/final7-list.txt
-          if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)data(/|$)|(^|/)uploads(/|$)|(^|/)\.env($|\.)|\.(db|sqlite|sqlite3)$)' /tmp/final7-list.txt; then
-            echo "Package contains a protected path; refusing to deploy." >&2
+          grep -vE '(^|/)\.env\.example$' /tmp/final7-list.txt > /tmp/final7-check.txt || true
+          if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)data(/|$)|(^|/)uploads(/|$)|(^|/)\.env($|\.)|\.(db|sqlite|sqlite3)$)' /tmp/final7-check.txt; then
+            echo "Package contains a protected path:" >&2
+            grep -E '(^/|(^|/)\.\.(/|$)|(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)data(/|$)|(^|/)uploads(/|$)|(^|/)\.env($|\.)|\.(db|sqlite|sqlite3)$)' /tmp/final7-check.txt >&2 || true
             exit 1
           fi
-          if tar -tvzf "$PKG" | grep -q '^l'; then
+          tar -tvzf "$PKG" > /tmp/final7-types.txt
+          if grep -q '^l' /tmp/final7-types.txt; then
             echo "Package contains symlinks; refusing to deploy." >&2
             exit 1
           fi
           tar -xzf "$PKG" -C /tmp/final7
           ROOT=/tmp/final7
-          if [ ! -f "$ROOT/server.js" ]; then
-            CANDIDATE="$(find /tmp/final7 -mindepth 2 -maxdepth 3 -name server.js -print -quit)"
+          if [ ! -f "$ROOT/Dockerfile" ]; then
+            CANDIDATE="$(find /tmp/final7 -mindepth 2 -maxdepth 3 -name Dockerfile -print -quit)"
             test -n "$CANDIDATE"
             ROOT="$(dirname "$CANDIDATE")"
           fi
           echo "Package root: $ROOT"
-          test -f "$ROOT/server.js"
-          test -f "$ROOT/package.json"
+          test -f "$ROOT/Dockerfile"
           test -f "$ROOT/public/index.html"
-          python3 -m json.tool "$ROOT/package.json" > /dev/null
-          node --check "$ROOT/server.js"
-          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='.env' --exclude='.env.*' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude="$PKG" "$ROOT"/ ./
-          node --check server.js
+          test -f "$ROOT/public/yt-cabs.apk"
+          test -f "$ROOT/ytcabs-blood"
+          echo "--- Dockerfile ---"
+          cat "$ROOT/Dockerfile"
+          grep -q '/data' "$ROOT/Dockerfile"
+          if [ -f "$ROOT/railway.toml" ]; then echo "--- railway.toml ---"; cat "$ROOT/railway.toml"; fi
+          file "$ROOT/ytcabs-blood" "$ROOT/public/yt-cabs.apk"
+          grep -Rqi 'blood' "$ROOT/public/index.html" || echo "Note: no blood marker in index.html"
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='.env' --exclude='.env.local' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude="$PKG" "$ROOT"/ ./
+          test -f Dockerfile && test -f public/index.html && test -f public/yt-cabs.apk
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git rm -f --ignore-unmatch "$PKG" .github/workflows/deploy-final7.yml
