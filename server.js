@@ -463,14 +463,38 @@ function supportFallback(msg, lang) {
     return ta ? 'ஓட்டுநர் ஏற்றதும் வாகனத்தின் நேரடி இருப்பிடம் வரைபடத்தில் தெரியும்; ஓட்டுநர் பெயர், வாகன எண், மதிப்பீடும் தெரியும்.'
               : 'Once a driver accepts, the cab live location shows on the map, with driver name, vehicle number and rating.';
   if (has('reached', 'odometer', 'start trip', 'end trip', 'தூரமானி', 'வந்துவிட்ட'))
-    return ta ? 'ஓட்டுநர் வந்ததும் "வந்துவிட்டேன்" அழுத்தி, தொடக்கத் தூரமானி பதிந்து, உங்கள் 4 இலக்கக் குறியீட்டைப் போட்டால்தான் பயணம் தொடங்கும். முடிவில் இறுதித் தூரமானி போட்டு ரசீது வரும்.'
-              : 'The driver taps Reached, saves the start odometer, then enters your 4-digit code to start the trip. At the end he enters the final odometer and the bill is generated.';
+    return ta ? 'ஓட்டுநர் வந்ததும் "வந்துவிட்டேன்" அழுத்தி, தொடக்கத் தூரமானி எண்ணையும் அதன் படத்தையும் போடுவார்; AI படத்தில் உள்ள எண்ணைச் சரிபார்க்கும். பிறகு உங்கள் 4 இலக்கக் குறியீட்டைப் போட்டால்தான் பயணம் தொடங்கும். முடிவிலும் இறுதித் தூரமானி படத்துடன் சரிபார்க்கப்பட்டு ரசீது வரும்.'
+              : 'The driver taps Reached, enters the start odometer with its photo (AI verifies the number in the photo), then enters your 4-digit code to start. At the end the final odometer photo is verified too and the bill is generated.';
   if (has('mini', 'sedan', 'suv', 'car type', 'வாகன வகை'))
     return ta ? 'மினி, செடான், எஸ்யூவி வகை வாகனங்கள் உள்ளன. அருகில் உள்ள வாகனமே முன்பதிவுக்கு வரும்.'
               : 'Mini, Sedan and SUV cars are on YT Cabs. The nearby available cab gets your booking.';
   if (has('language', 'english', 'tamil', 'மொழி', 'ஆங்கிலம்'))
     return ta ? 'மேலே உள்ள பொத்தானில் தமிழ் / ஆங்கிலம் மாற்றலாம்.'
               : 'Use the button at the top to switch between Tamil and English.';
+  if (has('privacy', 'personal data', 'data leak', 'leak', 'தனிப்பட்ட தகவல', 'தகவல் பாதுகாப்ப'))
+    return ta ? 'உங்கள் தனிப்பட்ட தகவல் வெளியே யாருக்கும் கொடுக்கப்படாதுங்க. பயணத்திற்குத் தேவையான அளவு மட்டுமே ஓட்டுநர்/வாடிக்கையாளருக்குத் தெரியும்.'
+              : 'Your personal data is never shared outside. Only what is needed for the trip is visible to the driver/customer.';
+  if (has('mic', 'microphone', 'voice', 'speak', 'குரல்', 'பேசி', 'மைக்'))
+    return ta ? 'உதவி பகுதியில் 🎤 அழுத்திப் பேசியே கேட்கலாம்ங்க; நான் குரலிலேயே பதில் சொல்வேன். 🔊 பொத்தானில் குரல் பதிலை நிறுத்தலாம்/இயக்கலாம். குரல் வசதி இல்லாத கைபேசியில் எழுதிக் கேளுங்கள்.'
+              : 'Tap 🎤 in this Help chat and speak your question; I will reply by voice. Use the 🔊 button to turn voice reply on/off. If voice is unavailable on your phone, type instead.';
+  if (has('app download', 'download app', 'install', 'iphone', 'ios', 'android app', 'செயலி பதிவிறக்க'))
+    return ta ? 'Android-ல் YT Cabs செயலி உள்ளதுங்க; புதிய பதிப்பு வந்தால் செயலியிலேயே update கேட்கும். iPhone-ல் இந்த website-ஐயே பயன்படுத்துங்கள் — எல்லா வசதியும் இங்கேயே உள்ளது.'
+              : 'On Android there is a YT Cabs app and updates are offered inside the app. On iPhone, use this website — all features work here.';
+  if (has('joining', 'join fee', 'attach', 'cab attachment', 'சேர கட்டண', 'இணைக்க'))
+    return ta ? 'ஓட்டுநராகச் சேர joining fees கிடையாதுங்க. ஓட்டுநர் பகுதியில் பதிவு செய்து ஆவணங்களைப் போடுங்கள்; சரிபார்ப்பு மற்றும் நிர்வாகி ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும்.'
+              : 'There is no joining fee to join as a driver. Register in the Driver section and upload your documents; trips come after verification and Admin approval.';
+  if (has('dark', 'theme', 'இருள்'))
+    return ta ? 'கைபேசியின் dark/light mode-க்கு ஏற்ப website தானாக மாறும்ங்க.'
+              : 'The website follows your phone dark/light mode automatically.';
+  if (has('history', 'date search', 'வரலாறு', 'தேதி தேட'))
+    return ta ? 'பயண வரலாறு/பணப்பை வரலாற்றில் தேதி போட்டுத் தேடலாம்ங்க; இன்று/நேற்று/எல்லாம் என்றும் பார்க்கலாம். ஒவ்வொன்றிலும் தேதி, நேரம் தெரியும்.'
+              : 'In trip/wallet history you can search by date, or view Today/Yesterday/All. Each entry shows date and time.';
+  if (has('bubble', 'floating', 'மிதக்கும்'))
+    return ta ? 'ஓட்டுநர் online-ல் இருக்கும்போது மட்டும் பக்கவாட்டில் YT CABS bubble தெரியும்ங்க; அதை அழுத்தினால் செயலி திறக்கும். Offline என்றால் bubble வராது.'
+              : 'The side YT CABS bubble shows only while the driver is online; tap it to reopen the app. It does not show when offline.';
+  if (has('profile edit', 'change photo', 'document', 'ஆவண', 'சுயவிவர'))
+    return ta ? 'ஓட்டுநர் மெனுவில் Profile-ல் படம், பெயர், வாகன விவரம், ஆவணங்களை மாற்றலாம்ங்க. மாற்றிய ஆவணம் மீண்டும் AI சரிபார்ப்புக்குப் போகும்.'
+              : 'Drivers can edit photo, name, vehicle details and documents under Profile in the driver menu. Changed documents are AI-verified again.';
   if (has('driver', 'ஓட்டுநர்'))
     return ta ? 'ஓட்டுநராகச் சேர, மேலே உள்ள ஓட்டுநர் பகுதியில் பதிவு செய்து உரிமம், RC, அனுமதி, காப்பீடு, மாசுக் கட்டுப்பாடு படங்களைப் போடுங்கள். நிர்வாகி ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும்.'
               : 'To join as a driver, register in the Driver section with licence, RC, permit, insurance and pollution photos. Trips come after Admin approval.';
@@ -483,7 +507,9 @@ async function supportReply(msg, history, lang) {
   const offer = todaysOffer();
   const hist = (Array.isArray(history) ? history : []).slice(-6)
     .map(h => `${h.role === 'user' ? 'Customer' : 'Support'}: ${String(h.text || '').slice(0, 300)}`).join('\n');
-  const prompt = `You are the customer-support assistant for "YT Cabs", a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (today's ${offer.pct}% offer, first 5 km fare, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee. Never mention any person's personal name, phone number, UPI ID, commission, or internal rates per km. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
+  const prompt = `You are the smart customer-support assistant for "YT Cabs" (helping both customers and drivers), a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (today's ${offer.pct}% offer, first 5 km fare, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee.
+THINK SMART: understand the real intent even from Tanglish/transliterated Tamil/short or misspelled messages; use the conversation context and do not repeat what was already said; for how-to questions give clear step-by-step; if truly ambiguous ask ONE short clarifying question; if you do not know, say so honestly and suggest the nearest helpful action; never invent features, prices or policies.
+PRIVACY (strict): never reveal or repeat any person's personal data — no personal names of owner/admin/other customers or drivers, no phone numbers, UPI IDs, addresses, vehicle-owner details, another person's trip/location/wallet, commission or internal rates per km. If asked for someone else's data, politely refuse and say personal data is never shared. Do not ask users to share OTP, password, card or bank details in chat; warn them never to share those. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
 LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
     ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
     : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, invite them to book anyway (booking waits and goes to a driver as soon as one comes online) or try again in a little while. Never claim a cab is available.'}
@@ -495,20 +521,25 @@ Complete YT Cabs knowledge (answer any of these):
 - TODAY'S OFFER (real, checked just now): ${offer.pct}% discount applied automatically to every booking made today (${offer.date}) for trips above 5 km, for all customers; discount is on distance fare + waiting charge, shown in estimate and bill; first 5 km fixed fare unchanged; toll/parking/empty charge not discounted. Mention it when relevant (fare/offer/booking questions) with the exact ${offer.pct}% and invite them to book today. Never quote any other percentage or discount.
 - Fare: city limits first 5 km Rs ${s.first5Fare} fixed. Above that the estimate on the booking page shows the fare for that trip (do not quote per-km rates). Empty/pickup distance: cab coming to pickup first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra added to bill. Waiting Rs ${s.waitingPerHour}/hour; Round Trip over 50 km first waiting hour free, at/under 50 km and on Drop Taxi waiting is charged from the first hour. Toll and parking extra, paid by customer.
 - Dispatch: booking goes automatically to the nearest/fastest online cab within 2 km first; if not accepted in about 30 seconds it moves to the next driver and widens to 5 km, 10 km, then any distance. Drivers must keep live GPS on to be online/receive orders.
-- Trip flow: driver accepts -> customer sees driver name/photo, car model, vehicle number, rating and live cab location on map, and a random 4-digit start code (new every booking). Driver taps Reached at pickup, saves start odometer (photo optional), enters customer's 4-digit code, only then Start Trip. End Trip after final odometer; bill breakup shows distance fare, waiting, empty charge, toll, parking, total. Bill downloadable; old bills in My trips.
+- Trip flow: driver accepts -> customer sees driver name/photo, car model, vehicle number, rating and live cab location on map, and a random 4-digit start code (new every booking). Driver taps Reached at pickup, saves start odometer number WITH photo (photo is mandatory; AI reads the photo and verifies it matches the typed number — mismatch/blur blocks until corrected/retaken), enters customer's 4-digit code, only then Start Trip. End Trip after final odometer number + photo (AI-verified the same way); bill breakup shows distance fare, waiting, empty charge, toll, parking, total. Bill downloadable; old bills in My trips.
 - Cancel: customer can cancel free before trip start from My trips; after trip starts cannot cancel.
 - Rating: after trip, customer rates driver 1-5 stars.
 - Safety/SOS: SOS button for customer and driver during trip alerts Admin with location; emergency call 112.
 - Cars: Mini, Sedan and SUV types.
 - Drivers: register in Driver section with name, mobile login, password, profile photo, licence, RC, vehicle number, car model/type, permit, insurance, pollution documents; documents are AI-checked and Admin approves before trips. Driver goes online only with live GPS. Driver wallet: recharge any amount with payment screenshot + transaction ID, verified (AI/Admin) then credited; trip charges are deducted from wallet at trip end (never state any percentage); zero balance means no new orders until recharge. Driver sees earnings, trip history, wallet history and bills in the menu.
 - Payments: customer pays the bill amount to the driver as shown; toll/parking extra.
+- Thank-you popup: when a trip ends, the customer sees a thank-you popup with fare breakup, bill download and 5-star rating; it auto-closes in a few seconds unless tapped.
+- Voice help: this support chat has a mic button — tap and speak in Tamil/English, the assistant replies in text and voice; speaker toggle turns voice reply on/off. If voice is unavailable on the phone, type instead.
+- App: Android customer/driver apps exist; new versions are offered as an in-app update (install over the old app, do not delete — login/data stays). iPhone users use this website with all features. Website follows phone dark/light mode automatically.
+- Driver extras: side menu has Profile / Wallet / Trip History / Settings, each opening separately with Back. Profile can edit photo/name/vehicle/documents (changed documents re-verified by AI). Trip and wallet history can be searched by date (Today/Yesterday/All) with IST date+time and balance after each entry. Online timer shows current session and today total. Floating side bubble appears only while online (needs display-over-apps permission). NO joining fee to attach a cab as driver. Duplicate/reused payment screenshots or transaction IDs are rejected.
+- Privacy promise: customer/driver personal data is never shared or leaked outside; only trip-necessary details (driver name/photo/vehicle/rating to the booked customer) are shown.
 If the question is outside YT Cabs, politely say you can help only with YT Cabs booking/fare/trip questions.
 ${hist ? 'Conversation so far:\n' + hist + '\n' : ''}Customer: ${msg}
 Support reply:`;
   const out = await geminiText(prompt);
   const clean = out && out.replace(/\s+/g, ' ').trim().slice(0, 900);
   // Safety: never leak a phone-like number or UPI id from the model.
-  if (!clean || /\b\d{10}\b/.test(clean) || clean.includes('@oksbi')) return { reply: supportFallback(msg, lang), ai: false };
+  if (!clean || /\b\d{10}\b/.test(clean) || /\+?91[\s-]?\d{5}[\s-]?\d{5}\b/.test(clean) || /[\w.-]+@(?:oksbi|okhdfcbank|okicici|okaxis|paytm|ybl|upi)\b/i.test(clean)) return { reply: supportFallback(msg, lang), ai: false };
   return { reply: clean, ai: true };
 }
 
