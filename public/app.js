@@ -1505,24 +1505,36 @@ function drawAdminInner(s, box) {
 // Support is a small floating button above the bottom tabs; panel opens on tap.
 let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
 let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null; // continuous call-like conversation until user taps stop/close
 let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
 const supportSpeechLang = () => lang === 'ta' ? 'ta-IN' : 'en-IN';
-function speakSupport(text) {
+function speakSupport(text, onDone) {
+  const done = () => { supportSpeaking = false; if (onDone) onDone(); };
   try {
-    if (!supportVoiceReply || !window.speechSynthesis || !text) return;
+    if (!supportVoiceReply || !window.speechSynthesis || !text) { done(); return; }
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(String(text).replace(/[💬🚕🎉🙏⭐🧾]/g, ''));
     u.lang = /[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : supportSpeechLang();
     u.rate = 0.95;
     const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
     if (v) u.voice = v;
+    u.onend = done; u.onerror = done;
+    supportSpeaking = true;
     speechSynthesis.speak(u);
-  } catch {}
+    setTimeout(() => { if (supportSpeaking) done(); }, Math.min(60000, 4000 + String(text).length * 180)); // never leave mic stuck off
+  } catch { done(); }
 }
-function stopSupportVoice() {
+function stopSupportVoice() { // user stop / panel close: end the continuous conversation
+  supportVoiceMode = false; supportSpeaking = false;
+  clearTimeout(supportRestartTimer);
   try { if (supportRecog) supportRecog.stop(); } catch {}
-  supportListening = false;
+  supportListening = false; supportRecog = null;
   try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+}
+function restartSupportListening(delay = 350) {
+  clearTimeout(supportRestartTimer);
+  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
+  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
 }
 function waShareLink() {
   const ad = dailyAdData || {};
@@ -1547,6 +1559,63 @@ async function loadDailyAd() {
   catch { dailyAdData = null; }
   drawDailyAd();
 }
+
+async function sendSupport(qOverride, viaVoice) {
+  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
+  if (!q || supportBusy) { restartSupportListening(); return; }
+  supportDraft = '';
+  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
+  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
+  let reply = '';
+  try {
+    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1) } });
+    reply = r.reply || '';
+  } catch (e) { reply = e.message; }
+  supportMsgs.push({ role: 'bot', text: reply });
+  supportBusy = false; drawSupport();
+  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
+  if (viaVoice || supportVoiceMode) {
+    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
+    speakSupport(reply, () => restartSupportListening());
+    if (supportOpen) drawSupport();
+  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
+}
+function startSupportListening() {
+  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    supportVoiceMode = false;
+    supportMsgs.push({ role: 'bot', text: L('இந்தக் கைபேசியில் குரல் வசதி இல்லைங்க. கேள்வியை எழுதி அனுப்புங்கள், நான் பதில் சொல்றேன்.', 'Voice input is not available on this phone. Please type your question and I will reply.') });
+    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+  }
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+  const rec = new SR();
+  supportRecog = rec;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  let finalText = '', fatal = false;
+  rec.onresult = e => {
+    let interim = '';
+    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
+    supportDraft = (finalText || interim).trim();
+    const i = $('#supInput'); if (i) i.value = supportDraft;
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      fatal = true; supportVoiceMode = false;
+      supportMsgs.push({ role: 'bot', text: L('மைக் அனுமதி கொடுங்க, அப்புறம் 🎤 அழுத்திப் பேசுங்கள். இல்லைன்னா எழுதியும் கேட்கலாம்.', 'Please allow microphone permission, then tap 🎤 and speak. Or type your question.') });
+    }
+    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
+  };
+  rec.onend = () => {
+    supportListening = false; if (supportRecog === rec) supportRecog = null;
+    const q = finalText.trim();
+    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+    if (q) sendSupport(q, true);
+    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
+  };
+  try { rec.start(); supportListening = true; drawSupport(); }
+  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
+}
 function drawSupport() {
   const root = $('#supportRoot'); if (!root) return;
   const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${L('குரலில் கேளுங்கள்', 'Listen')}">🔊</button>` : ''}</div>`).join('');
@@ -1555,73 +1624,25 @@ function drawSupport() {
       <div class="support-head"><b>💬 ${L('YT Cabs உதவி', 'YT Cabs Support')}</b>
       <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${L('குரல் பதில்', 'Voice reply')}" title="${L('குரல் பதில்', 'Voice reply')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
       <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${L('வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 அழுத்திப் பேசியும் கேட்கலாம்.', 'Hello! Ask about fare or booking. Tap 🎤 and speak too.')}</div>`}</div>
-      ${supportListening ? `<div class="sup-status">🎤 ${L('கேட்கிறேன்… பேசுங்கள்', 'Listening… speak now')}</div>` : ''}
-      <div class="support-row"><button class="sup-mic${supportListening ? ' listening' : ''}" id="supMic" aria-label="${L('குரலில் கேளுங்கள்', 'Ask by voice')}">🎤</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${L('உங்கள் கேள்வி…', 'Your question…')}">
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${L('வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 ஒரு தடவை அழுத்தினா தொடர்ந்து பேசலாம், நிறுத்த ⏹ அழுத்துங்கள்.', 'Hello! Ask about fare or booking. Tap 🎤 once and keep talking — tap ⏹ to stop.')}</div>`}</div>
+      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + L('பதில் சொல்றேன்…', 'Speaking…') : supportBusy ? '⏳ ' + L('யோசிக்கிறேன்…', 'Thinking…') : '🎤 ' + L('கேட்கிறேன்… பேசுங்கள் · நிறுத்த ⏹ அழுத்துங்கள்', 'Listening… speak now · tap ⏹ to stop')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? L('குரல் உரையாடலை நிறுத்து', 'Stop voice conversation') : L('குரலில் கேளுங்கள்', 'Ask by voice')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${L('உங்கள் கேள்வி…', 'Your question…')}">
       <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : L('அனுப்பு', 'Send')}</button></div>
     </section>` : ''}
     <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
   const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
   const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
-  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { try { speechSynthesis.cancel(); } catch {} } drawSupport(); };
+  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { try { speechSynthesis.cancel(); } catch {} supportSpeaking = false; restartSupportListening(); } drawSupport(); };
   root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => { const was = supportVoiceReply; supportVoiceReply = true; speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || ''); supportVoiceReply = was; });
-  const send = async (qOverride, viaVoice) => {
-    const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
-    if (!q || supportBusy) return;
-    supportDraft = '';
-    supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
-    const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
-    let reply = '';
-    try {
-      const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1) } });
-      reply = r.reply || '';
-      supportMsgs.push({ role: 'bot', text: reply });
-    } catch (e) {
-      reply = e.message;
-      supportMsgs.push({ role: 'bot', text: reply });
-    }
-    supportBusy = false; drawSupport();
-    if (viaVoice) speakSupport(reply);
-    const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
-    const i2 = $('#supInput'); if (i2) i2.focus();
-  };
-  const btn = $('#supSend'); if (btn) btn.onclick = () => send();
+  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
   const input = $('#supInput');
-  if (input) { input.onkeydown = e => { if (e.key === 'Enter') send(); }; input.oninput = () => { supportDraft = input.value; }; }
+  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
   const mic = $('#supMic');
   if (mic) mic.onclick = () => {
-    if (supportListening) { stopSupportVoice(); drawSupport(); return; }
-    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SR) { // fallback: text only (e.g. some WebViews / iOS)
-      supportMsgs.push({ role: 'bot', text: L('இந்தக் கைபேசியில் குரல் வசதி இல்லைங்க. கேள்வியை எழுதி அனுப்புங்கள், நான் பதில் சொல்றேன்.', 'Voice input is not available on this phone. Please type your question and I will reply.') });
-      drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
-    }
-    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
-    const rec = new SR();
-    supportRecog = rec;
-    rec.lang = supportSpeechLang(); rec.interimResults = true; rec.maxAlternatives = 1;
-    let finalText = '';
-    rec.onresult = e => {
-      let interim = '';
-      for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
-      supportDraft = (finalText || interim).trim();
-      const i = $('#supInput'); if (i) i.value = supportDraft;
-    };
-    rec.onerror = e => {
-      supportListening = false;
-      if (e.error !== 'aborted') supportMsgs.push({ role: 'bot', text: e.error === 'not-allowed'
-        ? L('மைக் அனுமதி கொடுங்க, அப்புறம் 🎤 அழுத்திப் பேசுங்கள். இல்லைன்னா எழுதியும் கேட்கலாம்.', 'Please allow microphone permission, then tap 🎤 and speak. Or type your question.')
-        : L('சரியா கேட்கலைங்க. மறுபடியும் 🎤 அழுத்திப் பேசுங்கள், இல்லைன்னா எழுதுங்கள்.', 'I could not hear that clearly. Tap 🎤 and speak again, or type it.') });
-      drawSupport();
-    };
-    rec.onend = () => {
-      const wasListening = supportListening;
-      supportListening = false; supportRecog = null;
-      const q = finalText.trim();
-      if (wasListening && q) send(q, true); else if (supportOpen) drawSupport();
-    };
-    try { rec.start(); supportListening = true; drawSupport(); }
-    catch { supportListening = false; drawSupport(); }
+    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
+    supportVoiceMode = true; supportVoiceReply = true;
+    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
+    startSupportListening();
   };
 }
 
