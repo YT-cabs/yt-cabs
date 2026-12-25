@@ -413,8 +413,89 @@ function availabilityReply(lang) {
     ? 'இப்போ எந்த வாகனமும் இணையத்தில் இல்லைங்க. முன்பதிவு செய்து வைத்தால், ஓட்டுநர் இணையத்தில் வந்ததும் முன்பதிவு அவருக்குச் செல்லும்; அல்லது சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.'
     : 'No cab is online right now. You can still book — the booking will go to a driver as soon as one comes online — or please try again in a little while.';
 }
+
+// Help-chat language is SEPARATE from the website interface language:
+// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
+// switches ONLY this chat (text + mic + voice reply), never the full site.
+const SUPPORT_LANGS = {
+  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
+  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
+  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
+  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
+  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
+  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
+  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
+  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
+  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
+  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
+  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
+  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
+  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
+  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
+  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
+  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
+  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
+  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
+  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
+  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
+  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
+  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
+  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
+};
+const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollunga','bolo','boliye','matladu','matladandi','samsarikku','samsaarikk','matanadi','matanadri','katha','பேசு','பேசுங்க','பேசணும்','சொல்லு','சொல்லுங்க','बोलो','बोलिए','మాట్లాడు','మాట్లాడండి','സംസാരിക്കൂ','ಮಾತನಾಡಿ','বলুন','बोला','બોલો','ਬੋਲੋ','କୁହନ୍ତୁ','কওক','بولیں','switch','change'];
+function detectSupportLangSwitch(q) {
+  const m = ' ' + String(q || '').toLowerCase().trim() + ' ';
+  let best = null, bestAt = -1;
+  for (const [code, info] of Object.entries(SUPPORT_LANGS)) {
+    for (const n of info.names) {
+      const at = m.indexOf(n); if (at < 0) continue;
+      const around = m.slice(Math.max(0, at - 14), at + n.length + 18);
+      const wants = SUPPORT_SPEECH_VERBS.some(v => /^[a-z]+$/.test(v) ? new RegExp('\\b' + v + '\\b').test(around) : around.includes(v))
+        || /(^|\s)(in|la|li|lo|alli|madhye|mein|me|il|yil)\s*$/.test(m.slice(0, at))
+        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|alli|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
+        || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
+        || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
+      if (wants && at >= bestAt) { best = code; bestAt = at; }
+    }
+  }
+  return best;
+}
+
+const SUPPORT_CONFIRM = {
+  ta:'சரிங்க, இனிமே இந்த உதவி chat-ல தமிழ்லயே பேசுறேன். Website அப்படியே இருக்கும். என்ன தெரியணும், கேளுங்க!',
+  en:'Sure! I will speak in English in this Help chat from now. The website will stay as it is. What would you like to know?',
+  te:'సరే, ఇక నుంచి ఈ సహాయ చాట్‌లో తెలుగులోనే మాట్లాడతాను. వెబ్‌సైట్ అలాగే ఉంటుంది. ఏమి తెలుసుకోవాలి, అడగండి!',
+  ml:'ശരി, ഇനി ഈ സഹായ ചാറ്റിൽ മലയാളത്തിൽ തന്നെ സംസാരിക്കാം. വെബ്സൈറ്റ് അതുപോലെ തന്നെ ഇരിക്കും. എന്താണ് അറിയേണ്ടത്, ചോദിക്കൂ!',
+  kn:'ಸರಿ, ಇನ್ನು ಮುಂದೆ ಈ ಸಹಾಯ ಚಾಟ್‌ನಲ್ಲಿ ಕನ್ನಡದಲ್ಲೇ ಮಾತನಾಡುತ್ತೇನೆ. ವೆಬ್‌ಸೈಟ್ ಹಾಗೆಯೇ ಇರುತ್ತದೆ. ಏನು ತಿಳಿಯಬೇಕು, ಕೇಳಿ!',
+  hi:'ठीक है, अब से इस सहायता चैट में हिंदी में ही बात करूँगा। वेबसाइट वैसी ही रहेगी। क्या जानना है, पूछिए!',
+  bn:'ঠিক আছে, এখন থেকে এই সহায়তা চ্যাটে বাংলাতেই কথা বলব। ওয়েবসাইট যেমন আছে তেমনই থাকবে। কী জানতে চান, জিজ্ঞাসা করুন!',
+  mr:'ठीक आहे, आता या मदत चॅटमध्ये मराठीतच बोलेन. वेबसाइट तशीच राहील. काय जाणून घ्यायचे आहे, विचारा!',
+  gu:'બરાબર, હવેથી આ મદદ ચેટમાં ગુજરાતીમાં જ વાત કરીશ. વેબસાઇટ એવી જ રહેશે. શું જાણવું છે, પૂછો!',
+  pa:'ਠੀਕ ਹੈ, ਹੁਣ ਤੋਂ ਇਸ ਮਦਦ ਚੈਟ ਵਿੱਚ ਪੰਜਾਬੀ ਵਿੱਚ ਹੀ ਗੱਲ ਕਰਾਂਗਾ। ਵੈੱਬਸਾਈਟ ਉਵੇਂ ਹੀ ਰਹੇਗੀ। ਕੀ ਜਾਣਨਾ ਹੈ, ਪੁੱਛੋ!',
+  or:'ଠିକ୍ ଅଛି, ଏବେଠାରୁ ଏହି ସହାୟତା ଚାଟ୍‌ରେ ଓଡ଼ିଆରେ ହିଁ କଥା ହେବି। ୱେବସାଇଟ୍ ସେମିତି ରହିବ। କଣ ଜାଣିବାକୁ ଚାହାଁନ୍ତି, ପଚାରନ୍ତୁ!',
+  ur:'ٹھیک ہے، اب سے اس مدد چیٹ میں اردو میں ہی بات کروں گا۔ ویب سائٹ ویسی ہی رہے گی۔ کیا جاننا ہے، پوچھیں!',
+  as:'ঠিক আছে, এতিয়াৰ পৰা এই সহায় চেটত অসমীয়াতে কথা পাতিম। ৱেবছাইটটো যেনেকৈ আছে তেনেকৈ থাকিব। কি জানিব বিচাৰে, সোধক!',
+  ne:'ठीक छ, अबदेखि यो सहायता च्याटमा नेपालीमै कुरा गर्नेछु। वेबसाइट त्यस्तै रहनेछ। के जान्न चाहनुहुन्छ, सोध्नुहोस्!',
+};
+const supportConfirm = code => SUPPORT_CONFIRM[code] || `Sure! I will speak in ${(SUPPORT_LANGS[code] || {}).name || code} in this Help chat from now. The website will stay as it is. What would you like to know?`;
+const SUPPORT_FALLBACK_GENERIC = {
+  te:'నమస్కారం! YT Cabs సహాయం. నగర పరిధిలో మొదటి 5 km కేవలం ₹{f}. ఛార్జీ, బుకింగ్ గురించి అడగండి.',
+  ml:'നമസ്കാരം! YT Cabs സഹായം. നഗരപരിധിയിൽ ആദ്യ 5 km വെറും ₹{f}. നിരക്ക്, ബുക്കിംഗ് എന്നിവ ചോദിക്കൂ.',
+  kn:'ನಮಸ್ಕಾರ! YT Cabs ಸಹಾಯ. ನಗರ ಮಿತಿಯಲ್ಲಿ ಮೊದಲ 5 km ಕೇವಲ ₹{f}. ದರ, ಬುಕಿಂಗ್ ಬಗ್ಗೆ ಕೇಳಿ.',
+  hi:'नमस्ते! YT Cabs सहायता। शहर सीमा में पहले 5 km सिर्फ ₹{f}। किराया, बुकिंग के बारे में पूछिए।',
+  bn:'নমস্কার! YT Cabs সহায়তা। শহরের সীমায় প্রথম 5 km মাত্র ₹{f}। ভাড়া, বুকিং সম্পর্কে জিজ্ঞাসা করুন।',
+  mr:'नमस्कार! YT Cabs मदत. शहर मर्यादेत पहिले 5 km फक्त ₹{f}. भाडे, बुकिंगबद्दल विचारा.',
+  gu:'નમસ્તે! YT Cabs મદદ. શહેર મર્યાદામાં પહેલા 5 km ફક્ત ₹{f}. ભાડું, બુકિંગ વિશે પૂછો.',
+  pa:'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! YT Cabs ਮਦਦ। ਸ਼ਹਿਰ ਹੱਦ ਵਿੱਚ ਪਹਿਲੇ 5 km ਸਿਰਫ਼ ₹{f}। ਕਿਰਾਇਆ, ਬੁਕਿੰਗ ਬਾਰੇ ਪੁੱਛੋ।',
+  or:'ନମସ୍କାର! YT Cabs ସହାୟତା। ସହର ସୀମା ଭିତରେ ପ୍ରଥମ 5 km ମାତ୍ର ₹{f}। ଭଡ଼ା, ବୁକିଂ ବିଷୟରେ ପଚାରନ୍ତୁ।',
+  ur:'السلام علیکم! YT Cabs مدد۔ شہر کی حد میں پہلے 5 km صرف ₹{f}۔ کرایہ، بکنگ کے بارے میں پوچھیں۔',
+  as:'নমস্কাৰ! YT Cabs সহায়। চহৰ সীমাৰ ভিতৰত প্ৰথম 5 km মাত্ৰ ₹{f}। ভাড়া, বুকিং সম্পৰ্কে সোধক।',
+  ne:'नमस्ते! YT Cabs सहायता। शहर सीमा भित्र पहिलो 5 km मात्र ₹{f}। भाडा, बुकिङबारे सोध्नुहोस्।',
+};
 function supportFallback(msg, lang) {
   const s = db.settings, m = String(msg || '').toLowerCase();
+  if (lang && lang !== 'ta' && lang !== 'en') // AI down: still answer in chat language (generic)
+    return (SUPPORT_FALLBACK_GENERIC[lang] || supportConfirm(lang)).replace('{f}', s.first5Fare);
   const ta = lang !== 'en';
   const has = (...ws) => ws.some(w => m.includes(w));
   // Offer question first (may also contain irukka/kidaikkuma)
@@ -468,9 +549,9 @@ function supportFallback(msg, lang) {
   if (has('mini', 'sedan', 'suv', 'car type', 'வாகன வகை'))
     return ta ? 'மினி, செடான், எஸ்யூவி வகை வாகனங்கள் உள்ளன. அருகில் உள்ள வாகனமே முன்பதிவுக்கு வரும்.'
               : 'Mini, Sedan and SUV cars are on YT Cabs. The nearby available cab gets your booking.';
-  if (has('language', 'english', 'tamil', 'மொழி', 'ஆங்கிலம்'))
-    return ta ? 'மேலே உள்ள பொத்தானில் தமிழ் / ஆங்கிலம் மாற்றலாம்.'
-              : 'Use the button at the top to switch between Tamil and English.';
+  if (has('language', 'english', 'tamil', 'hindi', 'telugu', 'malayalam', 'kannada', 'மொழி', 'ஆங்கிலம்'))
+    return ta ? 'இந்த chat-லயே “English la pesu”, “Hindi bolo”, “Telugu matladu”னு சொல்லுங்க — இந்த chat மட்டும் மாறும், website அப்படியே இருக்கும். Website மொழிக்கு மேலே உள்ள பொத்தான்.'
+              : 'Just say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” here — only this chat changes, the website stays as it is. For the website language, use the button at the top.';
   if (has('privacy', 'personal data', 'data leak', 'leak', 'தனிப்பட்ட தகவல', 'தகவல் பாதுகாப்ப'))
     return ta ? 'உங்கள் தனிப்பட்ட தகவல் வெளியே யாருக்கும் கொடுக்கப்படாதுங்க. பயணத்திற்குத் தேவையான அளவு மட்டுமே ஓட்டுநர்/வாடிக்கையாளருக்குத் தெரியும்.'
               : 'Your personal data is never shared outside. Only what is needed for the trip is visible to the driver/customer.';
@@ -502,19 +583,25 @@ function supportFallback(msg, lang) {
             : `Hello! YT Cabs support. First 5 km within city limits is ₹${s.first5Fare} only. Ask me about fare, booking, cancellation or waiting.`;
 }
 async function supportReply(msg, history, lang) {
+  const switchTo = detectSupportLangSwitch(msg);
+  if (switchTo) lang = switchTo; // chat-only switch; website interface untouched
+  if (!SUPPORT_LANGS[lang]) lang = 'ta';
+  const words = String(msg || '').trim().split(/\s+/).filter(Boolean);
+  if (switchTo && words.length <= 5 && !/[?？]/.test(msg) && !/(fare|offer|book|price|cab|கட்டண|சலுகை|முன்பதிவு)/i.test(msg))
+    return { reply: supportConfirm(lang), ai: false, lang };
   const s = db.settings;
   const avail = liveAvailability();
   const offer = todaysOffer();
   const hist = (Array.isArray(history) ? history : []).slice(-6)
     .map(h => `${h.role === 'user' ? 'Customer' : 'Support'}: ${String(h.text || '').slice(0, 300)}`).join('\n');
-  const prompt = `You are the smart customer-support assistant for "YT Cabs" (helping both customers and drivers), a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple Tamil only (Tamil script)'}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (today's ${offer.pct}% offer, first 5 km fare, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee.
+  const prompt = `You are the smart customer-support assistant for "YT Cabs" (helping both customers and drivers), a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple ' + SUPPORT_LANGS[lang].name + ' only (native script)'}${switchTo ? '; first briefly confirm in that language that you will now speak ' + SUPPORT_LANGS[lang].name + ' in this chat only, then answer' : ''}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (today's ${offer.pct}% offer, first 5 km fare, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee.
 THINK SMART: understand the real intent even from Tanglish/transliterated Tamil/short or misspelled messages; use the conversation context and do not repeat what was already said; for how-to questions give clear step-by-step; if truly ambiguous ask ONE short clarifying question; if you do not know, say so honestly and suggest the nearest helpful action; never invent features, prices or policies.
 PRIVACY (strict): never reveal or repeat any person's personal data — no personal names of owner/admin/other customers or drivers, no phone numbers, UPI IDs, addresses, vehicle-owner details, another person's trip/location/wallet, commission or internal rates per km. If asked for someone else's data, politely refuse and say personal data is never shared. Do not ask users to share OTP, password, card or bank details in chat; warn them never to share those. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
 LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
     ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
     : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, invite them to book anyway (booking waits and goes to a driver as soon as one comes online) or try again in a little while. Never claim a cab is available.'}
 Complete YT Cabs knowledge (answer any of these):
-- Website: YT Cabs Karur cab booking, works across Tamil Nadu (any pincode). Tamil/English toggle button at top. A daily advertisement card shows on the home page; this support chat is the floating Help button.
+- Website: YT Cabs Karur cab booking, works across Tamil Nadu (any pincode). Tamil/English website toggle button at top; this Help chat language is separate — user can say Tamil pesu / Hindi bolo / Speak in Telugu etc. (any Indian language) and only the chat switches. A daily advertisement card shows on the home page; this support chat is the floating Help button.
 - Account: customers must register/login first (name, mobile number, password) before booking; login is remembered on the phone. Menu has profile, My trips/old bills, logout.
 - Booking: enter pickup and drop (place suggestions appear; pickup can use phone GPS location), choose date/time if shown, tap Book. Approx fare estimate appears from pickup/drop distance; the ⓘ info symbol beside fare shows distance, fare, waiting charge and toll/parking extra. Final fare follows the odometer.
 - Trip types: Round Trip (go and return) and Drop Taxi (one way, only for trips over 50 km, no free waiting on Drop Taxi).
@@ -529,7 +616,7 @@ Complete YT Cabs knowledge (answer any of these):
 - Drivers: register in Driver section with name, mobile login, password, profile photo, licence, RC, vehicle number, car model/type, permit, insurance, pollution documents; documents are AI-checked and Admin approves before trips. Driver goes online only with live GPS. Driver wallet: recharge any amount with payment screenshot + transaction ID, verified (AI/Admin) then credited; trip charges are deducted from wallet at trip end (never state any percentage); zero balance means no new orders until recharge. Driver sees earnings, trip history, wallet history and bills in the menu.
 - Payments: customer pays the bill amount to the driver as shown; toll/parking extra.
 - Thank-you popup: when a trip ends, the customer sees a thank-you popup with fare breakup, bill download and 5-star rating; it auto-closes in a few seconds unless tapped.
-- Voice help: this support chat has a mic button — tap and speak in Tamil/English, the assistant replies in text and voice; speaker toggle turns voice reply on/off. If voice is unavailable on the phone, type instead.
+- Voice help: this support chat has a mic button — tap once and keep talking in any Indian language (Tamil, Telugu, Malayalam, Kannada, Hindi, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu and more), the assistant replies in text and voice in the chat language; saying e.g. Hindi bolo switches only this chat, not the website; speaker toggle turns voice reply on/off. If voice is unavailable on the phone, type instead.
 - App: Android customer/driver apps exist; new versions are offered as an in-app update (install over the old app, do not delete — login/data stays). iPhone users use this website with all features. Website follows phone dark/light mode automatically.
 - Driver extras: side menu has Profile / Wallet / Trip History / Settings, each opening separately with Back. Profile can edit photo/name/vehicle/documents (changed documents re-verified by AI). Trip and wallet history can be searched by date (Today/Yesterday/All) with IST date+time and balance after each entry. Online timer shows current session and today total. Floating side bubble appears only while online (needs display-over-apps permission). NO joining fee to attach a cab as driver. Duplicate/reused payment screenshots or transaction IDs are rejected.
 - Privacy promise: customer/driver personal data is never shared or leaked outside; only trip-necessary details (driver name/photo/vehicle/rating to the booked customer) are shown.
@@ -539,8 +626,8 @@ Support reply:`;
   const out = await geminiText(prompt);
   const clean = out && out.replace(/\s+/g, ' ').trim().slice(0, 900);
   // Safety: never leak a phone-like number or UPI id from the model.
-  if (!clean || /\b\d{10}\b/.test(clean) || /\+?91[\s-]?\d{5}[\s-]?\d{5}\b/.test(clean) || /[\w.-]+@(?:oksbi|okhdfcbank|okicici|okaxis|paytm|ybl|upi)\b/i.test(clean)) return { reply: supportFallback(msg, lang), ai: false };
-  return { reply: clean, ai: true };
+  if (!clean || /\b\d{10}\b/.test(clean) || /\+?91[\s-]?\d{5}[\s-]?\d{5}\b/.test(clean) || /[\w.-]+@(?:oksbi|okhdfcbank|okicici|okaxis|paytm|ybl|upi)\b/i.test(clean)) return { reply: supportFallback(msg, lang), ai: false, lang };
+  return { reply: clean, ai: true, lang };
 }
 
 // ---- daily rotating advertisement (AI text, safe built-in fallback) ----
@@ -964,8 +1051,9 @@ const server = http.createServer(async (req, res) => {
       const msg = String(b.message || '').trim().slice(0, 500);
       if (!msg) return send(req, res, 400, { error: E('கேள்வியை எழுதுங்கள்', 'Type your question') });
       const ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || 'x').split(',')[0].trim();
-      if (supportRateLimited(ip)) return send(req, res, 429, { error: E('சிறிது நேரம் கழித்து மீண்டும் கேளுங்கள்', 'Please wait a little and ask again'), reply: supportFallback(msg, lang) });
-      const r = await supportReply(msg, b.history, lang);
+      const chatLang = SUPPORT_LANGS[b.chatLang] ? b.chatLang : (SUPPORT_LANGS[b.lang] ? b.lang : lang);
+      if (supportRateLimited(ip)) { const eff = detectSupportLangSwitch(msg) || chatLang; return send(req, res, 429, { error: E('சிறிது நேரம் கழித்து மீண்டும் கேளுங்கள்', 'Please wait a little and ask again'), reply: supportFallback(msg, eff), lang: eff }); }
+      const r = await supportReply(msg, b.history, chatLang);
       return send(req, res, 200, r);
     }
     if (p === '/api/estimate') { const km = +url.searchParams.get('km') || 0; const tripType = normTripType(url.searchParams.get('tripType')); const dropEligible = km > DROP_MIN_KM;
