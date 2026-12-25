@@ -414,8 +414,8 @@ function availabilityReply(lang) {
     ? `ஆமாங்க! 🚕 இப்போ ${count} வாகனம் இணையத்தில் உள்ளது (${types}). ஏறும் இடம், இறங்கும் இடம் போட்டு முன்பதிவு செய்யுங்கள் — அருகில் உள்ள வாகனத்திற்கு முன்பதிவு தானாகச் செல்லும். எங்கிருந்து எங்கே போகணும்?`
     : `Yes! 🚕 ${count} cab(s) available now (${types}). Enter pickup and drop and book — your booking goes automatically to a nearby cab. Where are you travelling from and to?`;
   return ta
-    ? 'இப்போ எந்த வாகனமும் இணையத்தில் இல்லைங்க. ஏறும் இடத்தில் இருந்து 50 km-க்குள் ஓட்டுநர் இருந்தால் மட்டுமே முன்பதிவு செய்ய முடியும்; சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.'
-    : 'No cab is online right now. Booking needs an available driver within 50 km of your pickup place — please try again in a little while.';
+    ? 'இந்த இடத்தில் வாகனம் இல்லை. சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.'
+    : 'Cab not available at this location. Please try again in a little while.';
 }
 
 // Help-chat language is SEPARATE from the website interface language:
@@ -757,7 +757,7 @@ THINK SMART: understand the real intent even from Tanglish/transliterated Tamil/
 PRIVACY (strict): never reveal or repeat any person's personal data — no personal names of owner/admin/other customers or drivers, no phone numbers, UPI IDs, addresses, vehicle-owner details, another person's trip/location/wallet, commission or internal rates per km. If asked for someone else's data, politely refuse and say personal data is never shared. Do not ask users to share OTP, password, card or bank details in chat; warn them never to share those. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
 LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
     ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
-    : '0 cabs online right now. If asked about availability, honestly say no cab is online right now, booking needs an available driver within 50 km of pickup, so ask them to try again in a little while. Never claim a cab is available.'}
+    : '0 cabs online right now. If asked about availability, honestly say only: cab not available at this location, and ask them to try again in a little while. Never mention any distance/radius limit. Never claim a cab is available.'}
 Complete YT Cabs knowledge (answer any of these):
 - Website: YT Cabs Karur cab booking, works across Tamil Nadu (any pincode). Tamil/English website toggle button at top; this Help chat language is separate — user can say Tamil pesu / Hindi bolo / Speak in Telugu etc. (any Indian language) and only the chat switches. A daily advertisement card shows on the home page; this support chat is the floating Help button.
 - Account: customers must register/login first (name, mobile number, password) before booking; login is remembered on the phone. Menu has profile, My trips/old bills, logout.
@@ -766,7 +766,7 @@ Complete YT Cabs knowledge (answer any of these):
 - TODAY'S OFFER (real, checked just now): ${offer.pct}% discount applied automatically to every booking made today (${offer.date}) for trips above 5 km, for all customers; discount is on distance fare + waiting charge, shown in estimate and bill; first 5 km fixed fare unchanged; toll/parking/empty charge not discounted. Mention it when relevant (fare/offer/booking questions) with the exact ${offer.pct}% and invite them to book today. Never quote any other percentage or discount.
 - Fare for a named route (e.g. Karur to Erode): the system calculates road distance from the map and the exact fare estimate with today's offer before you reply, so never guess a route distance or fare yourself; if no calculated fare is given, ask pickup and drop place.
 - Fare: city limits first 5 km Rs ${s.first5Fare} fixed. Above that the estimate on the booking page shows the fare for that trip (do not quote per-km rates). Empty/pickup distance: cab coming to pickup first ${s.emptyFreeKm} km free, beyond that Rs ${s.emptyRate}/km extra added to bill. Waiting Rs ${s.waitingPerHour}/hour; Round Trip over 50 km first waiting hour free, at/under 50 km and on Drop Taxi waiting is charged from the first hour. Toll and parking extra, paid by customer.
-- Dispatch: booking is accepted ONLY if an available driver is within 50 km of the pickup place, otherwise the customer sees a driver-not-available message and no booking is created. Dispatch goes to the nearest/fastest online cab within 2 km first; if not accepted in about 30 seconds it moves to the next driver and widens to 5 km, 10 km, then up to 50 km maximum. Drivers must keep live GPS on to be online/receive orders.
+- Dispatch: if no cab is available for the pickup place, the customer sees only 'Cab not available at this location' and no booking is created — NEVER mention any distance/radius limit to the customer. Booking goes automatically to a nearby online cab. Drivers must keep live GPS on to be online/receive orders.
 - Trip flow: driver accepts -> customer sees driver name/photo, car model, vehicle number, rating and live cab location on map, and a random 4-digit start code (new every booking). Driver taps Reached at pickup, saves start odometer number WITH photo (photo is mandatory; AI reads the photo and verifies it matches the typed number — mismatch/blur blocks until corrected/retaken), enters customer's 4-digit code, only then Start Trip. End Trip after final odometer number + photo (AI-verified the same way); bill breakup shows distance fare, waiting, empty charge, toll, parking, total. Bill downloadable; old bills in My trips.
 - Cancel: customer can cancel free before trip start from My trips; after trip starts cannot cancel.
 - Rating: after trip, customer rates driver 1-5 stars.
@@ -1293,7 +1293,7 @@ const server = http.createServer(async (req, res) => {
         return send(req, res, 400, { error: E('ஏறும் இடத்தைப் பரிந்துரையில் இருந்து தேர்ந்தெடுங்கள் அல்லது இருப்பிடத்தை அனுமதிக்கவும்', 'Please select the pickup place from suggestions or allow location'), code: 'pickup_location_required' });
       const nearDriver = eligibleDrivers({ pickupLat, pickupLng }).find(x => x.dist <= MAX_BOOKING_RADIUS_KM);
       if (!nearDriver)
-        return send(req, res, 409, { error: E('மன்னிக்கவும், உங்கள் ஏறும் இடத்தில் இருந்து 50 km-க்குள் ஓட்டுநர் இல்லை. சிறிது நேரம் கழித்து மீண்டும் முயலுங்கள்.', 'Sorry, no driver is available within 50 km of your pickup place. Please try again in a little while.'), code: 'driver_not_available', radiusKm: MAX_BOOKING_RADIUS_KM });
+        return send(req, res, 409, { error: E('இந்த இடத்தில் வாகனம் இல்லை', 'Cab not available at this location'), code: 'driver_not_available' });
       const offer = todaysOffer(); // lock today's offer on the booking (all customers, that IST day)
       const estGrossFare = b.estKm ? fareFor(b.estKm, db.settings, tripType) : null;
       const estDiscount = (b.estKm > 5 && estGrossFare != null) ? Math.round(estGrossFare * offer.pct / 100) : 0;
