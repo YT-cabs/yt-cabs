@@ -561,12 +561,27 @@ async function geocodePlace(name) {
   const known = KNOWN_PLACES.find(pl => pl.aliases.some(a => a.toLowerCase() === key) || pl.en.toLowerCase() === key);
   if (known) return known;
   if (geoCache.has(key)) return geoCache.get(key);
-  const params = new URLSearchParams({ format: 'jsonv2', limit: '1', countrycodes: 'in',
-    viewbox: '76.2,13.7,80.5,7.9', bounded: '0', q: /tamil nadu|india/i.test(name) ? name : name + ', Tamil Nadu, India' });
-  const j = await fetchJsonTimeout('https://nominatim.openstreetmap.org/search?' + params, 3500,
+  // Google-style free ranking: fetch candidates, prefer exact name + Tamil
+  // Nadu + importance (no blind ", Tamil Nadu" suffix hurting POI names).
+  const params = new URLSearchParams({ format: 'jsonv2', limit: '8', countrycodes: 'in',
+    viewbox: '76.2,13.7,80.5,7.9', bounded: '0', addressdetails: '1', dedupe: '1', q: name });
+  let j = await fetchJsonTimeout('https://nominatim.openstreetmap.org/search?' + params, 3500,
     { 'User-Agent': 'YT-Cabs-Support/1.0 (cab booking help chat)' });
-  const hit = Array.isArray(j) && j[0] ? { en: String(name).trim().replace(/\b\w/g, c => c.toUpperCase()),
-    ta: String(name).trim(), lat: +j[0].lat, lng: +j[0].lon } : null;
+  if ((!Array.isArray(j) || !j.length) && !/tamil nadu|india/i.test(name)) {
+    params.set('q', name + ', Tamil Nadu, India');
+    j = await fetchJsonTimeout('https://nominatim.openstreetmap.org/search?' + params, 3500,
+      { 'User-Agent': 'YT-Cabs-Support/1.0 (cab booking help chat)' });
+  }
+  const nq = String(name).trim().toLowerCase();
+  const best = (Array.isArray(j) ? j : []).map(x => {
+    const nm = String(x.name || String(x.display_name || '').split(',')[0]).toLowerCase();
+    let s = (+x.importance || 0) * 22 + (nm === nq ? 90 : nm.startsWith(nq) ? 40 : nm.includes(nq) ? 36 : 0);
+    if (/tamil nadu/i.test((x.address || {}).state || '')) s += 26;
+    else if (+x.lat >= 7.9 && +x.lat <= 13.7 && +x.lon >= 76.2 && +x.lon <= 80.5) s += 13; else s -= 12;
+    return { x, s };
+  }).sort((a, b) => b.s - a.s)[0]?.x;
+  const hit = best ? { en: String(name).trim().replace(/\b\w/g, c => c.toUpperCase()),
+    ta: String(name).trim(), lat: +best.lat, lng: +best.lon } : null;
   const out = hit && Number.isFinite(hit.lat) && Number.isFinite(hit.lng) ? hit : null;
   if (geoCache.size > 500) geoCache.clear();
   geoCache.set(key, out);
