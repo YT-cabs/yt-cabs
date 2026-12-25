@@ -1,4 +1,4 @@
-த் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
+', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.')}</p>`);
 }
 const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
@@ -230,6 +230,8 @@ function renderBook() {
     <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
     <div class="segmented"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')}</button></div>
     <p class="muted" id="tripTypeMsg">${L('ஒரு வழிப் பயணம்: 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.', 'Drop Taxi: only for trips over 50 km.')}</p>
+    <label>${L('வாகன வகை', 'Vehicle category')}</label>
+    <div class="segmented" id="catSeg">${(settings.categories || [{ id: 'sedan', name: 'Sedan', enabled: true }]).filter(c => c.enabled).map(c => `<button class="${vehicleCategory === c.id ? '' : 'ghost'} catBtn" data-cat="${c.id}">${carTypeLabel(c.name)}${c.first5Fare ? ` · 5km ₹${c.first5Fare}` : ''}</button>`).join('')}</div>
     <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-divider"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோடு', 'Erode')}" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
     <input id="name" type="hidden" value="${esc(savedName)}"><input id="phone" type="hidden" value="${esc(savedPhone)}">
     <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
@@ -253,13 +255,6 @@ function renderBook() {
       if (draft.pickup) $('#pickup').value = draft.pickup;
       if (draft.drop) $('#drop').value = draft.drop;
       if (draft.when) $('#when').value = draft.when;
+      if (draft.vehicleCategory) vehicleCategory = draft.vehicleCategory;
       pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dropPos || dropPos; estKm = draft.estKm || estKm;
-      if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
-        '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
-    }
-    ['pickup', 'drop', 'when'].forEach(id => { const el = document.getElementById(id);
-      if (el) el.addEventListener('input', bookingDraftSave); });
-  }
-  const setCustMenu = open => { custMenuOpen = open; const d = $('#custDrawer'); if (d) d.classList.toggle('open', open); };
-  $('#custBurger').onclick = () => setCustMenu(true);
-  $('#custDrawerClose').onclick = () => setCustMenu(fal
+      if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்ன

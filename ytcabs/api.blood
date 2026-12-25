@@ -15,13 +15,13 @@ pub struct Book { id: u64, customer_id: u64, driver_id: u64, status: str, pickup
 pub struct Sess { token: str, role: str, user_id: u64 }
 pub struct Rech { id: u64, driver_id: u64, amount: u64, txn: str, status: str, gateway: str, order_id: str, extra: str }
 pub struct Pay { id: str, booking_id: u64, driver_id: u64, amount: u64, commission: u64, status: str, order_id: str, txn: str, gateway: str, extra: str }
-pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, openrouter_key: str, cerebras_key: str, mistral_key: str, hf_key: str, cf_key: str, cf_account: str, cohere_key: str, together_key: str, turnstile_site: str, turnstile_secret: str, gemini_model: str, gemini_text_model: str, groq_model: str, openrouter_model: str, cerebras_model: str, mistral_model: str, hf_model: str, cf_model: str, cohere_model: str, together_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str> }
+pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, openrouter_key: str, cerebras_key: str, mistral_key: str, hf_key: str, cf_key: str, cf_account: str, cohere_key: str, together_key: str, turnstile_site: str, turnstile_secret: str, gemini_model: str, gemini_text_model: str, groq_model: str, openrouter_model: str, cerebras_model: str, mistral_model: str, hf_model: str, cf_model: str, cohere_model: str, together_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str>, data_enc_key: str, data_mac_key: str, data_at_rest: bool, write_counter: u64, waf: Vec<str> }
 // ext: external action JSON the serve layer must run (AI/maps/Razorpay via
 // curl) then pass to handle_ext_result. Empty = answer is final.
 pub struct Resp { status: u64, json: str, ext: str }
 
 pub fn empty_db() -> Db {
-    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-3.8-flash", gemini_text_model: "gemini-3.5-flash-lite", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [] }
+    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-3.8-flash", gemini_text_model: "gemini-3.5-flash-lite", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [], data_enc_key: "", data_mac_key: "", data_at_rest: false, write_counter: 0, waf: [] }
 }
 
 pub fn ai_configured(db: Db) -> bool { db.gemini_key.len() > 0 || db.groq_key.len() > 0 || db.openrouter_key.len() > 0 || db.cerebras_key.len() > 0 || db.mistral_key.len() > 0 || db.hf_key.len() > 0 || (db.cf_key.len() > 0 && db.cf_account.len() > 0) || db.cohere_key.len() > 0 || db.together_key.len() > 0 }
@@ -332,13 +332,13 @@ fn quote_json(q: Quote, km_x10: u64) -> str {
 }
 
 fn km_str(x10: u64) -> str { "${x10 / 10}.${x10 % 10}" }
-fn bill_json(b: Book) -> str {
+fn bill_json(db: Db, b: Book) -> str {
     if b.status != "ended" && b.status != "completed" { return "null" }
     let wait_min = extra_num(b.extra, "waitingMin").to_u64()
     let toll = extra_num(b.extra, "toll").to_u64()
     let parking = extra_num(b.extra, "parking").to_u64()
     let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
-    let q = if b.trip_type == "drop" { quote_drop(b.km_x10, b.offer, wait_min, empty_x10, toll + parking) } else { quote_round(b.km_x10, b.offer, wait_min, empty_x10, toll + parking) }
+    let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
     let km = km_str(b.km_x10)
     let ekm = km_str(empty_x10)
     "{\"km\":$km,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"total\":${b.total},\"commission\":${b.commission},\"driverNet\":${b.driver_net}}"
@@ -348,7 +348,7 @@ fn book_json(db: Db, b: Book, show_code: bool) -> str {
     let p = esc(b.pickup)
     let d = esc(b.drop)
     let st = if b.status == "ended" { "completed" } else { b.status.clone() }
-    let bill = bill_json(b)
+    let bill = bill_json(db, b)
     let km = km_str(b.km_x10)
     let ci = cust_by_id(db, b.customer_id)
     let cname = if ci > 0 { db.customers[ci - 1].name.clone() } else { extra_str(b.extra, "name") }
@@ -366,7 +366,7 @@ fn book_json(db: Db, b: Book, show_code: bool) -> str {
     let empty_km = extra_raw(b.extra, "emptyKm")
     let empty_ch = extra_raw(b.extra, "emptyCharge")
     let pin = if show_code { "$code" } else { "null" }
-    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${if b.trip_type == "drop" { quote_drop(b.km_x10, b.offer, 0, 0, 0).discount } else { quote_round(b.km_x10, b.offer, 0, 0, 0).discount }},\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"createdAt\":$created,\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"bill\":$bill}"
+    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"createdAt\":$created,\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"bill\":$bill}"
 }
 fn drv_json(d: Drv) -> str {
     let lat = d.lat_e6
@@ -377,14 +377,145 @@ fn drv_json(d: Drv) -> str {
     let docs = extra_raw(d.extra, "docs")
     let lat_s = if lat != 0 { e6_str(lat) } else { "null" }
     let lng_s = if lng != 0 { e6_str(lng) } else { "null" }
-    "{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"status\":\"${if extra_str(d.extra, "status") == "blocked" { "blocked" } else if d.approved { "approved" } else { "pending" }}\",\"approved\":${d.approved},\"online\":${d.online},\"blocked\":${d.wallet <= 0},\"walletBalance\":${d.wallet},\"vehicleNo\":\"${esc(d.vehicle)}\",\"carModel\":\"${esc(model)}\",\"carType\":\"${esc(if ctype.len() > 0 { ctype } else { "Sedan" })}\",\"photo\":\"${esc(photo)}\",\"docs\":${if docs.len() > 0 { docs } else { "{}" }},\"lat\":$lat_s,\"lng\":$lng_s,\"latE6\":$lat,\"lngE6\":$lng,\"locAt\":${d.gps_at * 1000}}"
+    "{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"status\":\"${if extra_str(d.extra, "status") == "blocked" { "blocked" } else if d.approved { "approved" } else { "pending" }}\",\"approved\":${d.approved},\"online\":${d.online},\"blocked\":${d.wallet <= 0},\"walletBalance\":${d.wallet},\"vehicleNo\":\"${esc(d.vehicle)}\",\"carModel\":\"${esc(model)}\",\"carType\":\"${category_label(norm_category(ctype))}\",\"photo\":\"${esc(photo)}\",\"docs\":${if docs.len() > 0 { docs } else { "{}" }},\"lat\":$lat_s,\"lng\":$lng_s,\"latE6\":$lat,\"lngE6\":$lng,\"locAt\":${d.gps_at * 1000}}"
 }
 fn cust_json(c: Cust) -> str { "{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\"}" }
+// ---------- vehicle categories: Mini / Sedan / SUV (final6) ----------
+// Sedan = current live rate card (defaults below, unchanged). Mini and SUV
+// have separate Admin rate cards stored in settings; both are DISABLED
+// until Ponnuvel enters a complete card in Admin (first5 + all slabs +
+// drop rate > 0). No invented Mini/SUV prices. Offer % and 5% commission
+// rules apply per category exactly as Sedan; booking snapshots the card so
+// a later Admin rate change never changes a booked trip's fare.
+
+pub struct RateCard { first5: u64, r30: u64, r50: u64, r130: u64, r_above: u64, drop_rate: u64, waiting: u64 }
+
+pub fn norm_category(s: str) -> str {
+    let low = waf_lower(s)
+    if low.contains("mini") { "mini" } else if low.contains("suv") { "suv" } else { "sedan" }
+}
+
+pub fn category_label(cat: str) -> str {
+    if cat == "mini" { "Mini" } else if cat == "suv" { "SUV" } else { "Sedan" }
+}
+
+fn setting_num(db: Db, key: str) -> u64 {
+    let v = extra_num(db.settings_extra, key)
+    if v > 0 { v.to_u64() } else { 0 }
+}
+
+pub fn rate_card(db: Db, cat: str) -> RateCard {
+    if cat == "mini" || cat == "suv" {
+        let p = cat
+        let waiting = setting_num(db, "${p}WaitingPerHour")
+        return RateCard {
+            first5: setting_num(db, "${p}First5Fare"),
+            r30: setting_num(db, "${p}RateUpto30"),
+            r50: setting_num(db, "${p}Rate31to50"),
+            r130: setting_num(db, "${p}Rate51to130"),
+            r_above: setting_num(db, "${p}RateAbove130"),
+            drop_rate: setting_num(db, "${p}DropRate"),
+            waiting: if waiting > 0 { waiting } else { db.waiting_rate },
+        }
+    }
+    RateCard { first5: 100, r30: 30, r50: 20, r130: 15, r_above: 13, drop_rate: 14, waiting: db.waiting_rate }
+}
+
+pub fn category_enabled(db: Db, cat: str) -> bool {
+    if cat == "sedan" { return true }
+    let c = rate_card(db, cat)
+    c.first5 > 0 && c.r30 > 0 && c.r50 > 0 && c.r130 > 0 && c.r_above > 0 && c.drop_rate > 0
+}
+
+pub fn quote_category(card: RateCard, is_drop: bool, km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64, toll: u64) -> Quote {
+    let dist = if is_drop {
+        if km_x10 <= 500 { 0 } else { (km_x10 * card.drop_rate + 5) / 10 }
+    } else if km_x10 <= 50 {
+        card.first5
+    } else {
+        let rate = if km_x10 <= 300 { card.r30 } else if km_x10 <= 500 { card.r50 } else if km_x10 <= 1300 { card.r130 } else { card.r_above }
+        (km_x10 * rate + 5) / 10
+    }
+    let billable = if !is_drop && km_x10 > 500 && waiting_min > 60 {
+        waiting_min - 60
+    } else if !is_drop && km_x10 > 500 {
+        0
+    } else {
+        waiting_min
+    }
+    let wait = if billable == 0 { 0 } else { ((billable + 59) / 60) * card.waiting }
+    let empty = empty_charge(empty_km_x10)
+    let first5 = !is_drop && km_x10 <= 50
+    let applied_offer = if first5 { 0 } else { offer }
+    let base = dist + wait
+    let discount = (base * applied_offer + 50) / 100
+    let eff_comm_pct = if first5 { 0 } else if applied_offer >= 5 { 0 } else { 5 - applied_offer }
+    let commission = (base * eff_comm_pct + 50) / 100
+    let total = base - discount + empty + toll
+    Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: applied_offer }
+}
+
+fn booking_category(b: Book) -> str {
+    norm_category(extra_str(b.extra, "vehicleCategory"))
+}
+
+// Fare for an existing booking: snapshot card from booking time wins.
+pub fn booking_quote(db: Db, b: Book, waiting_min: u64, empty_km_x10: u64, toll: u64) -> Quote {
+    let snap_first5 = extra_num(b.extra, "catFirst5Fare")
+    let card = if snap_first5 > 0 {
+        RateCard {
+            first5: snap_first5.to_u64(),
+            r30: extra_num(b.extra, "catRateUpto30").to_u64(),
+            r50: extra_num(b.extra, "catRate31to50").to_u64(),
+            r130: extra_num(b.extra, "catRate51to130").to_u64(),
+            r_above: extra_num(b.extra, "catRateAbove130").to_u64(),
+            drop_rate: extra_num(b.extra, "catDropRate").to_u64(),
+            waiting: extra_num(b.extra, "catWaitingPerHour").to_u64(),
+        }
+    } else {
+        rate_card(db, booking_category(b))
+    }
+    quote_category(card, b.trip_type == "drop", b.km_x10, b.offer, waiting_min, empty_km_x10, toll)
+}
+
+fn categories_public_json(db: Db) -> str {
+    // customer-safe: name/enabled/first-5 only, never per-km rates
+    let out = "["
+    let cats: Vec<str> = ["mini", "sedan", "suv"]
+    let i: u64 = 0
+    while i < cats.len() {
+        if i > 0 { out.push(",") }
+        let c = rate_card(db, cats[i])
+        out.push("{\"id\":\"${cats[i]}\",\"name\":\"${category_label(cats[i])}\",\"enabled\":${category_enabled(db, cats[i])},\"first5Fare\":${c.first5}}")
+        i = i + 1
+    }
+    out.push("]")
+    out
+}
+
+fn rate_cards_admin_json(db: Db) -> str {
+    let out = "{"
+    let cats: Vec<str> = ["mini", "sedan", "suv"]
+    let i: u64 = 0
+    while i < cats.len() {
+        if i > 0 { out.push(",") }
+        let c = rate_card(db, cats[i])
+        out.push("\"${cats[i]}\":{\"enabled\":${category_enabled(db, cats[i])},\"first5Fare\":${c.first5},\"rateUpto30\":${c.r30},\"rate31to50\":${c.r50},\"rate51to130\":${c.r130},\"rateAbove130\":${c.r_above},\"dropRate\":${c.drop_rate},\"waitingPerHour\":${c.waiting}}")
+        i = i + 1
+    }
+    out.push("}")
+    out
+}
+
+fn driver_category(d: Drv) -> str {
+    norm_category(extra_str(d.extra, "carType"))
+}
+
 fn settings_json(db: Db, offer: u64) -> str {
     let sos = esc(jstr(db.settings_extra, "sosPhone"))
     let wa = esc(jstr(db.settings_extra, "whatsappPhone"))
     let upi = esc(jstr(db.settings_extra, "upiId"))
-    "{\"first5Fare\":100,\"rateUpto30\":30,\"rate31to50\":20,\"rate51to130\":15,\"rateAbove130\":13,\"waitingPerHour\":${db.waiting_rate},\"dropRate\":14,\"dropMinKm\":50,\"emptyRate\":10,\"emptyFreeKm\":2,\"commissionPct\":5,\"offerPct\":$offer,\"sosPhone\":\"$sos\",\"whatsappPhone\":\"$wa\",\"upiId\":\"$upi\"}"
+    "{\"first5Fare\":100,\"rateUpto30\":30,\"rate31to50\":20,\"rate51to130\":15,\"rateAbove130\":13,\"waitingPerHour\":${db.waiting_rate},\"dropRate\":14,\"dropMinKm\":50,\"emptyRate\":10,\"emptyFreeKm\":2,\"commissionPct\":5,\"offerPct\":$offer,\"sosPhone\":\"$sos\",\"whatsappPhone\":\"$wa\",\"upiId\":\"$upi\",\"categories\":${categories_public_json(db)}}"
 }
 fn devices_json(db: Db, now_epoch: u64) -> str {
     let total = db.devices.len()
@@ -420,7 +551,289 @@ fn security_json(db: Db) -> str {
     while i < db.sec_blocks.len() { if i > 0 { bl.push(",") }
         bl.push(db.sec_blocks[i]); i = i + 1 }
     bl.push("]")
-    "{\"todayEvents\":${db.sec_events.len()},\"highToday\":0,\"activeBlocks\":${db.sec_blocks.len()},\"byType\":[],\"events\":$ev,\"blocks\":$bl}"
+    let high: u64 = 0
+    i = 0
+    while i < db.sec_events.len() {
+        if jstr(db.sec_events[i], "severity") == "high" { high = high + 1 }
+        i = i + 1
+    }
+    "{\"todayEvents\":${db.sec_events.len()},\"highToday\":$high,\"activeBlocks\":${db.sec_blocks.len()},\"byType\":[],\"events\":$ev,\"blocks\":$bl}"
+}
+
+// ---------- in-app WAF / firewall (final6) ----------
+// Free subdomain has no external Cloudflare WAF (needs own domain+account),
+// so the strongest possible layer runs inside the server, BEFORE routing.
+// Design rule: NO customer lockout. Limits are generous (mobile CGNAT puts
+// many customers on one IP), blocks are short, scoped to IP+account or one
+// route category, and a correct login from another IP always works. State
+// is in-memory only (db.waf, never persisted): restart clears all blocks.
+// Admin sees waf_* events + ip blocks in the existing Security panel and
+// can unblock via /api/admin/security-unblock {blockId, ip}.
+
+pub struct WafGate { status: u64, json: str }
+
+pub fn waf_lower(s: str) -> str {
+    // byte-wise ASCII lower; UTF-8 (Tamil) bytes pass through untouched
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 { out.push(b + 32) } else { out.push(b) }
+        i = i + 1
+    }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => s.clone() }
+}
+
+pub fn waf_ip(raw: str) -> str {
+    // first X-Forwarded-For hop, sanitised; used ONLY for rate limiting
+    let first = raw.split(",")[0].trim()
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < first.len() && out.len() < 45 {
+        let b = first.byte(i)
+        if (b >= 48 && b <= 57) || (b >= 97 && b <= 102) || (b >= 65 && b <= 70) || b == 46 || b == 58 {
+            out.push(b)
+        }
+        i = i + 1
+    }
+    if out.len() == 0 { return "unknown" }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => "unknown" }
+}
+
+fn waf_parse(rec: str) -> Vec<str> { rec.split("|") }
+
+fn waf_find(db: Db, key: str) -> u64 {
+    let i: u64 = 0
+    while i < db.waf.len() {
+        let parts = waf_parse(db.waf[i])
+        if parts.len() >= 4 && parts[0] == key { return i + 1 }
+        i = i + 1
+    }
+    0
+}
+
+fn waf_num(s: str) -> u64 {
+    try { std.num.parse_u64(s)? } catch { std.Malformed => 0, std.Overflow => 0 }
+}
+
+pub fn waf_blocked(db: Db, key: str, now_epoch: u64) -> bool {
+    let i = waf_find(db, key)
+    if i == 0 { return false }
+    let parts = waf_parse(db.waf[i - 1])
+    waf_num(parts[3]) > now_epoch
+}
+
+// Count one hit; returns true if allowed. Over limit -> blocked for block_s.
+pub fn waf_hit(mut db: Db, key: str, limit: u64, window_s: u64, block_s: u64, now_epoch: u64) -> bool {
+    // prune occasionally so the in-memory list cannot grow without bound
+    if db.waf.len() > 4000 {
+        let kept: Vec<str> = []
+        let i: u64 = 0
+        while i < db.waf.len() {
+            let parts = waf_parse(db.waf[i])
+            if parts.len() >= 4 && (waf_num(parts[3]) > now_epoch || now_epoch - waf_num(parts[1]) < 3600) {
+                kept.push(db.waf[i].clone())
+            }
+            i = i + 1
+        }
+        db.waf = kept
+    }
+    let idx = waf_find(db, key)
+    if idx == 0 {
+        db.waf.push("$key|$now_epoch|1|0")
+        return true
+    }
+    let parts = waf_parse(db.waf[idx - 1])
+    let win = waf_num(parts[1])
+    let count = waf_num(parts[2])
+    let until = waf_num(parts[3])
+    if until > now_epoch { return false }
+    if now_epoch >= win + window_s {
+        db.waf[idx - 1] = "$key|$now_epoch|1|0"
+        return true
+    }
+    let next = count + 1
+    if next > limit {
+        let blocked_until = now_epoch + block_s
+        db.waf[idx - 1] = "$key|$win|$next|$blocked_until"
+        return false
+    }
+    db.waf[idx - 1] = "$key|$win|$next|0"
+    true
+}
+
+pub fn waf_clear(mut db: Db, key: str) {
+    let kept: Vec<str> = []
+    let i: u64 = 0
+    while i < db.waf.len() {
+        let parts = waf_parse(db.waf[i])
+        if parts.len() == 0 || parts[0] != key { kept.push(db.waf[i].clone()) }
+        i = i + 1
+    }
+    db.waf = kept
+}
+
+// Admin alert, deduped 10 min per type+detail, capped at 200 events.
+pub fn waf_event(mut db: Db, ty: str, severity: str, detail: str, now_epoch: u64) {
+    let i: u64 = 0
+    while i < db.sec_events.len() {
+        let ev = db.sec_events[i]
+        if jstr(ev, "type") == ty && jstr(ev, "detail") == detail {
+            let at = jnum(ev, "at").to_u64() / 1000
+            if now_epoch >= at && now_epoch - at < 600 { return }
+        }
+        i = i + 1
+    }
+    let id = db.next_id
+    db.next_id = id + 1
+    db.sec_events.push("{\"id\":\"sec-$id\",\"type\":\"${esc(ty)}\",\"severity\":\"${esc(severity)}\",\"detail\":\"${esc(detail)}\",\"count\":1,\"at\":${now_epoch * 1000}}")
+    while db.sec_events.len() > 200 {
+        let kept: Vec<str> = []
+        let j: u64 = 1
+        while j < db.sec_events.len() { kept.push(db.sec_events[j].clone()); j = j + 1 }
+        db.sec_events = kept
+    }
+}
+
+fn waf_ip_block(mut db: Db, ip: str, reason: str, until_epoch: u64, now_epoch: u64) {
+    let bid = "blk-waf-${sha256_hex(ip)[0..12]}"
+    let i: u64 = 0
+    while i < db.sec_blocks.len() {
+        if jstr(db.sec_blocks[i], "id") == bid {
+            db.sec_blocks[i] = "{\"id\":\"$bid\",\"kind\":\"ip\",\"ip\":\"${esc(ip)}\",\"reason\":\"${esc(reason)}\",\"at\":${now_epoch * 1000},\"until\":${until_epoch * 1000}}"
+            return
+        }
+        i = i + 1
+    }
+    db.sec_blocks.push("{\"id\":\"$bid\",\"kind\":\"ip\",\"ip\":\"${esc(ip)}\",\"reason\":\"${esc(reason)}\",\"at\":${now_epoch * 1000},\"until\":${until_epoch * 1000}}")
+    while db.sec_blocks.len() > 200 {
+        let kept: Vec<str> = []
+        let j: u64 = 1
+        while j < db.sec_blocks.len() { kept.push(db.sec_blocks[j].clone()); j = j + 1 }
+        db.sec_blocks = kept
+    }
+}
+
+fn waf_auth_account(path: str, body: str) -> str {
+    if path == "/api/login-admin" { return "admin" }
+    let p = phone10(jstr(body, "phone"))
+    if p.len() == 10 { p } else { "unknown" }
+}
+
+fn waf_is_auth(path: str) -> bool {
+    path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin"
+}
+
+fn waf_is_image_route(path: str) -> bool {
+    // routes that legitimately carry base64 photos/documents/screenshots
+    path == "/api/register-driver" || path.contains("odo") || path.contains("wallet") || path.contains("document") || path.contains("photo") || path == "/api/admin/driver-profile-update"
+}
+
+pub fn waf_gate(mut db: Db, method: str, path: str, body: str, token: str, ip_raw: str, ua_raw: str, now_epoch: u64) -> WafGate {
+    let ip = waf_ip(ip_raw)
+    let low_path = waf_lower(path)
+    let low_ua = waf_lower(ua_raw)
+    if method != "GET" && method != "POST" {
+        waf_event(mut db, "waf_method", "medium", "$method $path from $ip", now_epoch)
+        return WafGate { status: 405, json: "{\"ok\":false,\"error\":\"method not allowed\"}" }
+    }
+    // scanner / probe paths and user agents
+    if low_path.contains("..") || low_path.contains("%2e") || low_path.contains(".env") || low_path.contains(".git") || low_path.contains("wp-admin") || low_path.contains("wp-login") || low_path.contains(".php") || low_path.contains("phpmyadmin") || low_path.contains("/etc/passwd") {
+        waf_event(mut db, "waf_probe", "high", "$path from $ip", now_epoch)
+        return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
+    }
+    if low_ua.contains("sqlmap") || low_ua.contains("nikto") || low_ua.contains("nmap") || low_ua.contains("masscan") || low_ua.contains("zgrab") || low_ua.contains("hydra") {
+        waf_event(mut db, "waf_scanner", "high", "scanner UA from $ip", now_epoch)
+        return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
+    }
+    if !path.starts_with("/api/") {
+        return WafGate { status: 0, json: "" }
+    }
+    // payload limits (global 2 MB cap already in transport)
+    let limit = if waf_is_image_route(path) { 2097152 } else if waf_is_auth(path) || path == "/api/register-customer" || path == "/api/support-chat" { 16384 } else { 65536 }
+    if body.len() > limit {
+        waf_event(mut db, "waf_payload", "medium", "$path ${body.len()} bytes from $ip", now_epoch)
+        return WafGate { status: 413, json: "{\"ok\":false,\"error\":\"request too large\"}" }
+    }
+    // narrow attack patterns on text-input routes only (never on photo data,
+    // pickup/drop addresses or names beyond these unambiguous payloads)
+    if waf_is_auth(path) || path == "/api/register-customer" || path == "/api/support-chat" || path == "/api/lookup" {
+        let low = waf_lower(body)
+        if low.contains("<script") || low.contains("javascript:") || low.contains("union select") || low.contains("drop table") || low.contains("' or 1=1") || low.contains("\" or 1=1") || low.contains("../") {
+            waf_event(mut db, "waf_injection", "high", "$path from $ip", now_epoch)
+            return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
+        }
+    }
+    // login brute-force cooldown: scoped IP+account, never account-wide
+    if waf_is_auth(path) {
+        let acct = waf_auth_account(path, body)
+        if waf_blocked(db, "authfail:$ip:$acct", now_epoch) || waf_blocked(db, "authfailip:$ip", now_epoch) {
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many attempts. Please wait a few minutes and try again. / கொஞ்சம் wait பண்ணி மறுபடியும் try பண்ணுங்க.\"}" }
+        }
+        if !waf_hit(mut db, "auth:$ip", 120, 600, 300, now_epoch) {
+            waf_event(mut db, "waf_auth_flood", "high", "auth flood from $ip", now_epoch)
+            waf_ip_block(mut db, ip, "auth_flood", now_epoch + 300, now_epoch)
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many attempts. Please wait a few minutes and try again.\"}" }
+        }
+    }
+    if path == "/api/register-customer" || path == "/api/register-driver" {
+        if !waf_hit(mut db, "register:$ip", 30, 3600, 900, now_epoch) {
+            waf_event(mut db, "waf_register_flood", "medium", "register flood from $ip", now_epoch)
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many registrations from this network. Please wait and try again.\"}" }
+        }
+    }
+    if path == "/api/support-chat" || path == "/api/daily-ad" {
+        if !waf_hit(mut db, "ai:$ip", 60, 60, 120, now_epoch) {
+            waf_event(mut db, "waf_ai_flood", "medium", "AI flood from $ip", now_epoch)
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many messages. Please wait a minute.\"}" }
+        }
+    }
+    if path == "/api/place-search" || path == "/api/route" || path == "/api/estimate" {
+        if !waf_hit(mut db, "search:$ip", 240, 60, 60, now_epoch) {
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many searches. Please wait a minute.\"}" }
+        }
+    }
+    if path == "/api/book" && token.len() > 0 {
+        let th = sha256_hex(token)[0..16].clone()
+        if !waf_hit(mut db, "book:$th", 60, 600, 300, now_epoch) {
+            waf_event(mut db, "waf_book_flood", "medium", "booking flood from $ip", now_epoch)
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many booking attempts. Please wait a few minutes.\"}" }
+        }
+    }
+    if path == "/api/device-ping" || path == "/api/security-report" {
+        if !waf_hit(mut db, "ping:$ip", 180, 60, 60, now_epoch) {
+            return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"too many requests\"}" }
+        }
+    }
+    // generous global API ceiling per IP (CGNAT-safe)
+    if !waf_hit(mut db, "api:$ip", 600, 60, 60, now_epoch) {
+        waf_event(mut db, "waf_api_flood", "high", "API flood from $ip", now_epoch)
+        waf_ip_block(mut db, ip, "api_flood", now_epoch + 60, now_epoch)
+        return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"too many requests, please wait a minute\"}" }
+    }
+    WafGate { status: 0, json: "" }
+}
+
+// Called by serve layer after an auth route answers. Success clears the
+// failure counters; repeated failures start a short IP+account cooldown.
+pub fn waf_after_auth(mut db: Db, path: str, body: str, ip_raw: str, status: u64, now_epoch: u64) {
+    if !waf_is_auth(path) { return }
+    let ip = waf_ip(ip_raw)
+    let acct = waf_auth_account(path, body)
+    if status == 200 {
+        waf_clear(mut db, "authfail:$ip:$acct")
+        return
+    }
+    if status != 401 { return }
+    let limit = if path == "/api/login-admin" { 10 } else { 10 }
+    let block_s = if path == "/api/login-admin" { 900 } else { 300 }
+    let allowed = waf_hit(mut db, "authfail:$ip:$acct", limit - 1, 600, block_s, now_epoch)
+    let ip_allowed = waf_hit(mut db, "authfailip:$ip", 59, 600, 300, now_epoch)
+    if !allowed || !ip_allowed {
+        let sev = if path == "/api/login-admin" { "high" } else { "medium" }
+        waf_event(mut db, "waf_login_bruteforce", sev, "$path account $acct from $ip", now_epoch)
+        waf_ip_block(mut db, ip, "login_bruteforce", now_epoch + block_s, now_epoch)
+    }
 }
 
 pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epoch: u64) -> Resp {
@@ -430,7 +843,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     let ist_day = (now_epoch + 19800) / 86400
     let offer = offer_pct(ist_day)
     if route == "/api/health" {
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true}")
+        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true,\"dataEncryptionConfigured\":${db.data_enc_key.len() > 0},\"dataEncryptedAtRest\":${db.data_at_rest}}")
     }
     if route == "/api/public-settings" {
         let sj = settings_json(db, offer)
@@ -452,16 +865,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let wait = jnum(body, "waitingMin")
         let empty = jnum(body, "emptyKm_x10")
         let toll = jnum(body, "toll")
-        let q = if jstr(body, "tripType") == "drop" {
-            if kmu <= 500 { return err(400, "Drop Taxi only above 50 km") }
-            quote_drop(kmu, offer, if wait > 0 { wait.to_u64() } else { 0 }, if empty > 0 { empty.to_u64() } else { 0 }, if toll > 0 { toll.to_u64() } else { 0 })
-        } else {
-            quote_round(kmu, offer, if wait > 0 { wait.to_u64() } else { 0 }, if empty > 0 { empty.to_u64() } else { 0 }, if toll > 0 { toll.to_u64() } else { 0 })
-        }
+        let cat = norm_category(if jstr(body, "vehicleCategory").len() > 0 { jstr(body, "vehicleCategory") } else { jstr(body, "carType") })
+        if !category_enabled(db, cat) { return err(409, "${category_label(cat)} cab not available yet") }
+        if jstr(body, "tripType") == "drop" && kmu <= 500 { return err(400, "Drop Taxi only above 50 km") }
+        let q = quote_category(rate_card(db, cat), jstr(body, "tripType") == "drop", kmu, offer, if wait > 0 { wait.to_u64() } else { 0 }, if empty > 0 { empty.to_u64() } else { 0 }, if toll > 0 { toll.to_u64() } else { 0 })
         let gross = q.distance_fare + q.waiting_charge
         let net = q.total
         let drop_ok = kmu > 500
-        return ok_json("{\"ok\":true,\"km\":${km_str(kmu)},\"km_x10\":$kmu,\"fare\":$net,\"grossFare\":$gross,\"netFare\":$net,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyCharge\":${q.empty_charge},\"emptyRate\":10,\"emptyFreeKm\":2,\"discount\":${q.discount},\"tollParking\":${q.toll_parking},\"total\":$net,\"offerPct\":${q.offer_pct},\"dropEligible\":$drop_ok,\"message\":\"${if drop_ok { "" } else { "Drop Taxi only above 50 km" }}\"}")
+        return ok_json("{\"ok\":true,\"km\":${km_str(kmu)},\"km_x10\":$kmu,\"fare\":$net,\"grossFare\":$gross,\"netFare\":$net,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyCharge\":${q.empty_charge},\"emptyRate\":10,\"emptyFreeKm\":2,\"discount\":${q.discount},\"tollParking\":${q.toll_parking},\"total\":$net,\"offerPct\":${q.offer_pct},\"dropEligible\":$drop_ok,\"vehicleCategory\":\"$cat\",\"message\":\"${if drop_ok { "" } else { "Drop Taxi only above 50 km" }}\"}")
     }
     if route == "/api/register-customer" {
         let phone = jstr(body, "phone")
@@ -495,7 +906,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         db.next_id = id + 1
         let dextra = ""
         dextra = extra_set_str(dextra, "carModel", jstr(body, "carModel"))
-        dextra = extra_set_str(dextra, "carType", if jstr(body, "carType").len() > 0 { jstr(body, "carType") } else { "Sedan" })
+        dextra = extra_set_str(dextra, "carType", category_label(norm_category(jstr(body, "carType"))))
         if jstr(body, "photo").len() > 0 { dextra = extra_set_str(dextra, "photo", jstr(body, "photo")) }
         let docs_raw = extra_raw(body, "docs")
         if docs_raw.len() > 0 { dextra = extra_set(dextra, "docs", docs_raw) }
@@ -613,7 +1024,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let did = sess_user(db, token, "driver", now_epoch)
         let adm = sess_user(db, token, "admin", now_epoch)
         if cid != b.customer_id && did != b.driver_id && adm == 0 { return err(401, "login required") }
-        let bill = bill_json(b)
+        let bill = bill_json(db, b)
         if bill == "null" { return err(409, "bill after trip end") }
         return ok_json("{\"ok\":true,\"bookingId\":${b.id},\"bill\":$bill}")
     }
@@ -648,6 +1059,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let kmu = if km > 0 { km.to_u64() } else if km_dec > 0 { km_dec.to_u64() } else { dist_km_x10(plat, plng, dlat, dlng) }
         let is_drop = jstr(body, "tripType") == "drop"
         if is_drop && kmu <= 500 { return err(400, "Drop Taxi only above 50 km") }
+        let cat = norm_category(if jstr(body, "vehicleCategory").len() > 0 { jstr(body, "vehicleCategory") } else { jstr(body, "carType") })
+        if !category_enabled(db, cat) { return err(409, "Cab not available at this location") }
+        let card = rate_card(db, cat)
         // gate: eligible driver within 50 km (radius never shown to customer)
         let best: u64 = 0
         let best_dist: u64 = 501
@@ -662,7 +1076,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 j = j + 1
             }
             let fresh = now_epoch >= d.gps_at && now_epoch - d.gps_at <= 120
-            if d.approved && d.online && fresh && d.wallet > 0 && !on_trip {
+            if d.approved && d.online && fresh && d.wallet > 0 && !on_trip && driver_category(d) == cat {
                 let dist = dist_km_x10(plat, plng, d.lat_e6, d.lng_e6)
                 if dist <= 500 && dist < best_dist { best = d.id; best_dist = dist }
             }
@@ -670,7 +1084,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         if best == 0 { return err(409, "Cab not available at this location") }
         let empty_km = if best_dist > 20 { best_dist } else { 0 }
-        let q = if is_drop { quote_drop(kmu, offer, 0, empty_km, 0) } else { quote_round(kmu, offer, 0, empty_km, 0) }
+        let q = quote_category(card, is_drop, kmu, offer, 0, empty_km, 0)
         let id = db.next_id
         db.next_id = id + 1
         let code = 1000 + (now_epoch + id * 7919) % 9000
@@ -679,6 +1093,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if dlat != 0 { bextra = extra_set(bextra, "dropLat", e6_str(dlat)); bextra = extra_set(bextra, "dropLng", e6_str(dlng)) }
         bextra = extra_set(bextra, "emptyKm", km_str(empty_km))
         bextra = extra_set(bextra, "emptyCharge", "${q.empty_charge}")
+        bextra = extra_set_str(bextra, "vehicleCategory", cat)
+        bextra = extra_set(bextra, "catFirst5Fare", "${card.first5}")
+        bextra = extra_set(bextra, "catRateUpto30", "${card.r30}")
+        bextra = extra_set(bextra, "catRate31to50", "${card.r50}")
+        bextra = extra_set(bextra, "catRate51to130", "${card.r130}")
+        bextra = extra_set(bextra, "catRateAbove130", "${card.r_above}")
+        bextra = extra_set(bextra, "catDropRate", "${card.drop_rate}")
+        bextra = extra_set(bextra, "catWaitingPerHour", "${card.waiting}")
         db.bookings.push(Book { id: id, customer_id: cid, driver_id: best, status: "offered", pickup: jstr(body, "pickup"), drop: jstr(body, "drop"), km_x10: kmu, offer: offer, total: q.total, commission: q.commission, driver_net: q.driver_net, start_code: code, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: if is_drop { "drop" } else { "round" }, extra: bextra })
         let bj = book_json(db, db.bookings[db.bookings.len() - 1], true)
         return ok_json("{\"ok\":true,\"booking\":$bj}")
@@ -840,7 +1262,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let toll = jnum(body, "toll").to_u64()
             let parking = jnum(body, "parking").to_u64()
             let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
-            let q = if b.trip_type == "drop" { quote_drop(b.km_x10, b.offer, wait_min, empty_x10, toll + parking) } else { quote_round(b.km_x10, b.offer, wait_min, empty_x10, toll + parking) }
+            let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
             b.total = q.total
             b.commission = q.commission
             b.driver_net = q.driver_net
@@ -874,7 +1296,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if jstr(body, "phone").len() >= 10 { d.phone = jstr(body, "phone") }
         if jstr(body, "vehicleNo").len() > 0 { d.vehicle = jstr(body, "vehicleNo") }
         if jstr(body, "carModel").len() > 0 { d.extra = extra_set_str(d.extra, "carModel", jstr(body, "carModel")) }
-        if jstr(body, "carType").len() > 0 { d.extra = extra_set_str(d.extra, "carType", jstr(body, "carType")) }
+        if jstr(body, "carType").len() > 0 { d.extra = extra_set_str(d.extra, "carType", category_label(norm_category(jstr(body, "carType")))) }
         if jstr(body, "photo").len() > 0 { d.extra = extra_set_str(d.extra, "photo", jstr(body, "photo")) }
         let docs_raw = extra_raw(body, "docs")
         if docs_raw.len() > 0 { d.extra = extra_set(d.extra, "docs", docs_raw) }
@@ -1087,7 +1509,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             while i < db.bookings.len() { if db.bookings[i].status == "ended" { trips_done = trips_done + 1 }
         i = i + 1
     }
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)}}")
         }
         if route == "/api/admin/settings" {
             let w = jnum(body, "waitingPerHour")
@@ -1098,8 +1520,21 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if extra.len() > 0 { extra.push(",") }
             extra.push(add)
             db.settings_extra = extra
+            // Mini/SUV rate cards: only fields present in body are changed;
+            // 0 clears a rate (category stays disabled until complete)
+            let rate_keys: Vec<str> = ["miniFirst5Fare", "miniRateUpto30", "miniRate31to50", "miniRate51to130", "miniRateAbove130", "miniDropRate", "miniWaitingPerHour", "suvFirst5Fare", "suvRateUpto30", "suvRate31to50", "suvRate51to130", "suvRateAbove130", "suvDropRate", "suvWaitingPerHour"]
+            let ri: u64 = 0
+            while ri < rate_keys.len() {
+                let rk = rate_keys[ri]
+                if body.contains("\"$rk\"") {
+                    let rv = jnum(body, rk)
+                    if rv < 0 || rv > 100000 { return err(400, "rate out of range") }
+                    db.settings_extra = extra_set(db.settings_extra, rk, "$rv")
+                }
+                ri = ri + 1
+            }
             let sj = settings_json(db, offer)
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"waitingPerHour\":${db.waiting_rate}}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"waitingPerHour\":${db.waiting_rate},\"rateCards\":${rate_cards_admin_json(db)}}")
         }
         if route == "/api/admin/add-driver" {
             let phone = jstr(body, "phone")
@@ -1107,7 +1542,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let id = db.next_id
             db.next_id = id + 1
             let pass = jstr(body, "password")
-            db.drivers.push(Drv { id: id, name: jstr(body, "name"), phone: phone.clone(), pass: new_pass_hash(phone, if pass.len() > 0 { pass } else { "driver123" }, now_epoch + id), approved: true, online: false, wallet: 0, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: jstr(body, "vehicleNo"), doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "" })
+            db.drivers.push(Drv { id: id, name: jstr(body, "name"), phone: phone.clone(), pass: new_pass_hash(phone, if pass.len() > 0 { pass } else { "driver123" }, now_epoch + id), approved: true, online: false, wallet: 0, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: jstr(body, "vehicleNo"), doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: extra_set_str("", "carType", category_label(norm_category(jstr(body, "carType")))) })
             return ok_json("{\"ok\":true,\"id\":$id}")
         }
         if route == "/api/admin/customer-profile-update" {
@@ -1139,7 +1574,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if jstr(body, "phone").len() >= 10 { d.phone = jstr(body, "phone") }
             if jstr(body, "vehicleNo").len() > 0 { d.vehicle = jstr(body, "vehicleNo") }
             if jstr(body, "carModel").len() > 0 { d.extra = extra_set_str(d.extra, "carModel", jstr(body, "carModel")) }
-            if jstr(body, "carType").len() > 0 { d.extra = extra_set_str(d.extra, "carType", jstr(body, "carType")) }
+            if jstr(body, "carType").len() > 0 { d.extra = extra_set_str(d.extra, "carType", category_label(norm_category(jstr(body, "carType")))) }
             if jstr(body, "photo").len() > 0 { d.extra = extra_set_str(d.extra, "photo", jstr(body, "photo")) }
             let docs_raw = extra_raw(body, "docs")
             if docs_raw.len() > 0 { d.extra = extra_set(d.extra, "docs", docs_raw) }
@@ -1172,6 +1607,16 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 i = i + 1
             }
             db.sec_blocks = kept
+            let bip = jstr(body, "ip")
+            if bip.len() > 0 {
+                let kept_w: Vec<str> = []
+                let wi: u64 = 0
+                while wi < db.waf.len() {
+                    if !db.waf[wi].contains(":$bip|") && !db.waf[wi].contains(":$bip:") { kept_w.push(db.waf[wi].clone()) }
+                    wi = wi + 1
+                }
+                db.waf = kept_w
+            }
             return ok_json("{\"ok\":true}")
         }
         if route == "/api/admin/driver-status" {
@@ -1847,7 +2292,7 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
             let toll = jnum(ext, "toll").to_u64()
             let parking = jnum(ext, "parking").to_u64()
             let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
-            let q = if b.trip_type == "drop" { quote_drop(b.km_x10, b.offer, wait_min, empty_x10, toll + parking) } else { quote_round(b.km_x10, b.offer, wait_min, empty_x10, toll + parking) }
+            let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
             b.total = q.total
             b.commission = q.commission
             b.driver_net = q.driver_net
@@ -2353,4 +2798,148 @@ test "final4 turnstile disabled absent login unbroken" {
     let ps2 = handle(mut db, "GET", "/api/public-settings", "", "", now)
     assert ps2.json.contains("\"turnstileEnabled\":true")
     assert ps2.json.contains("\"turnstileSiteKey\":\"test-site-key\"")
+}
+
+test "waf no customer lockout bruteforce probe payload" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    // normal customer flow passes gate
+    assert waf_gate(mut db, "POST", "/api/register-customer", "{\"name\":\"A\",\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", "1.2.3.4", "Mozilla", now).status == 0
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"A\",\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", now)
+    assert rc.status == 200
+    // 9 wrong passwords: still allowed to try; 10th starts cooldown
+    let i: u64 = 0
+    while i < 10 {
+        let g = waf_gate(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"wrong\"}", "", "1.2.3.4", "Mozilla", now)
+        assert g.status == 0
+        let r = handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"wrong\"}", "", now)
+        assert r.status == 401
+        waf_after_auth(mut db, "/api/login-customer", "{\"phone\":\"9000000041\"}", "1.2.3.4", r.status, now)
+        i = i + 1
+    }
+    // same IP+account now cooled down even with correct password...
+    assert waf_gate(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", "1.2.3.4", "Mozilla", now).status == 429
+    // ...but NO account lockout: another IP logs in fine
+    assert waf_gate(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", "5.6.7.8", "Mozilla", now).status == 0
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", now).status == 200
+    // cooldown expires
+    assert waf_gate(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", "1.2.3.4", "Mozilla", now + 301).status == 0
+    // admin brute force -> high event + ip block for Admin panel
+    let j: u64 = 0
+    while j < 10 {
+        waf_after_auth(mut db, "/api/login-admin", "{}", "9.9.9.9", 401, now)
+        j = j + 1
+    }
+    assert waf_gate(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", "9.9.9.9", "Mozilla", now).status == 429
+    assert waf_gate(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", "8.8.8.8", "Mozilla", now).status == 0
+    let has_event = false
+    let has_block = false
+    i = 0
+    while i < db.sec_events.len() {
+        if jstr(db.sec_events[i], "type") == "waf_login_bruteforce" { has_event = true }
+        i = i + 1
+    }
+    i = 0
+    while i < db.sec_blocks.len() {
+        if jstr(db.sec_blocks[i], "kind") == "ip" { has_block = true }
+        i = i + 1
+    }
+    assert has_event && has_block
+    // probes, scanners, methods, injection, payload
+    assert waf_gate(mut db, "GET", "/.env", "", "", "1.1.1.1", "Mozilla", now).status == 403
+    assert waf_gate(mut db, "GET", "/wp-admin", "", "", "1.1.1.1", "Mozilla", now).status == 403
+    assert waf_gate(mut db, "GET", "/api/health", "", "", "1.1.1.1", "sqlmap/1.0", now).status == 403
+    assert waf_gate(mut db, "DELETE", "/api/health", "", "", "1.1.1.1", "Mozilla", now).status == 405
+    assert waf_gate(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000041\",\"password\":\"' or 1=1\"}", "", "1.1.1.1", "Mozilla", now).status == 403
+    let big = ""
+    i = 0
+    while i < 20000 { big.push("x"); i = i + 1 }
+    assert waf_gate(mut db, "POST", "/api/login-customer", big, "", "1.1.1.1", "Mozilla", now).status == 413
+    // Tamil name / normal support text not blocked
+    assert waf_gate(mut db, "POST", "/api/support-chat", "{\"message\":\"கரூர் to ஈரோடு fare?\"}", "", "2.2.2.2", "Mozilla", now).status == 0
+    // AI flood limit
+    let k: u64 = 0
+    let last: u64 = 0
+    while k < 65 {
+        last = waf_gate(mut db, "POST", "/api/support-chat", "{\"message\":\"hi\"}", "", "3.3.3.3", "Mozilla", now).status
+        k = k + 1
+    }
+    assert last == 429
+    // ip sanitiser
+    assert waf_ip("1.2.3.4, 5.6.7.8") == "1.2.3.4"
+    assert waf_ip("evil<script>") == "ec"
+    assert waf_ip("") == "unknown"
+}
+
+test "vehicle categories mini suv disabled until admin rates" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    // defaults: sedan enabled, mini/suv disabled, no invented prices
+    assert category_enabled(db, "sedan")
+    assert !category_enabled(db, "mini")
+    assert !category_enabled(db, "suv")
+    assert handle(mut db, "POST", "/api/estimate", "{\"km_x10\":1000,\"vehicleCategory\":\"mini\"}", "", now).status == 409
+    assert handle(mut db, "POST", "/api/estimate", "{\"km_x10\":1000,\"vehicleCategory\":\"suv\"}", "", now).status == 409
+    let ps = handle(mut db, "GET", "/api/public-settings", "{}", "", now)
+    assert ps.json.contains("\"categories\"")
+    assert ps.json.contains("\"id\":\"mini\",\"name\":\"Mini\",\"enabled\":false")
+    // sedan estimate unchanged: 100km, offer that day
+    let est = handle(mut db, "POST", "/api/estimate", "{\"km_x10\":1000}", "", now)
+    assert est.status == 200 && est.json.contains("\"vehicleCategory\":\"sedan\"")
+    // partial mini card still disabled
+    let la = handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now)
+    let atok = jstr(la.json, "token")
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"miniFirst5Fare\":80}", atok, now).status == 200
+    assert !category_enabled(db, "mini")
+    // complete mini + suv cards entered by Admin (test values only)
+    let save = handle(mut db, "POST", "/api/admin/settings", "{\"miniFirst5Fare\":80,\"miniRateUpto30\":25,\"miniRate31to50\":18,\"miniRate51to130\":13,\"miniRateAbove130\":11,\"miniDropRate\":12,\"miniWaitingPerHour\":80,\"suvFirst5Fare\":150,\"suvRateUpto30\":40,\"suvRate31to50\":30,\"suvRate51to130\":22,\"suvRateAbove130\":19,\"suvDropRate\":20,\"suvWaitingPerHour\":150}", atok, now)
+    assert save.status == 200 && save.json.contains("\"rateCards\"")
+    assert category_enabled(db, "mini") && category_enabled(db, "suv")
+    // mini 100km round: 1300 fare; suv 100km: 2200 fare (before offer)
+    let card_m = rate_card(db, "mini")
+    assert quote_category(card_m, false, 1000, 0, 0, 0, 0).distance_fare == 1300
+    assert quote_category(rate_card(db, "suv"), false, 1000, 0, 0, 0, 0).distance_fare == 2200
+    assert quote_category(card_m, false, 50, 5, 0, 0, 0).total == 80
+    assert quote_category(card_m, false, 50, 5, 0, 0, 0).commission == 0
+    // offer+commission per category: mini 100km offer2 -> discount26 commission39
+    let qm = quote_category(card_m, false, 1000, 2, 0, 0, 0)
+    assert qm.discount == 26 && qm.commission == 39 && qm.total == 1274
+    // drop per category
+    assert quote_category(card_m, true, 1000, 0, 0, 0, 0).distance_fare == 1200
+    // drivers: one mini, one sedan, both online near pickup
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"C\",\"phone\":\"9000000061\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd1 = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"MiniDrv\",\"phone\":\"9000000062\",\"password\":\"demo123\",\"carType\":\"Mini\"}", "", now)
+    let rd2 = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"SedanDrv\",\"phone\":\"9000000063\",\"password\":\"demo123\",\"carType\":\"Sedan\"}", "", now)
+    let di: u64 = 0
+    while di < db.drivers.len() {
+        db.drivers[di].approved = true
+        db.drivers[di].online = true
+        db.drivers[di].wallet = 500
+        db.drivers[di].lat_e6 = 10959500
+        db.drivers[di].lng_e6 = 78076000
+        db.drivers[di].gps_at = now
+        di = di + 1
+    }
+    // SUV booking: no SUV driver -> unavailable (never assign wrong category)
+    assert handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"vehicleCategory\":\"suv\",\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now).status == 409
+    // Mini booking gets Mini driver + mini fare snapshot
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"vehicleCategory\":\"mini\",\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now)
+    assert bk.status == 200
+    assert bk.json.contains("\"vehicleCategory\":\"mini\"")
+    assert db.bookings[db.bookings.len() - 1].driver_id == db.drivers[0].id
+    let booked_total = db.bookings[db.bookings.len() - 1].total
+    // Admin changes mini rates after booking: booked fare must not change
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"miniRate51to130\":99}", atok, now).status == 200
+    let b = db.bookings[db.bookings.len() - 1]
+    assert booking_quote(db, b, 0, 0, 0).total == booked_total
+    // rate card survives encode/decode (settings_extra)
+    let db2 = db_decode(db_encode(db))
+    assert category_enabled(db2, "suv")
+    assert rate_card(db2, "suv").first5 == 150
+    // clearing a rate disables category again
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"suvDropRate\":0}", atok, now).status == 200
+    assert !category_enabled(db, "suv")
 }

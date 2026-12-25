@@ -14,6 +14,7 @@ try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
 let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
+let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
 let routeLayers = [], routePts = [], routeKey = '', routeSeq = 0, routeFetch = { key: '', promise: null }; // pickup->drop road line
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
@@ -219,5 +220,4 @@ function rankPlaces(results, q, anchor) {
     else if (nn.includes(nq)) s += 34;
     else if (tokens.length) s += 30 * tokens.filter(w => nn.includes(w)).length / tokens.length;
     if (tokens.length) s += 10 * tokens.filter(w => nl.includes(w)).length / tokens.length;
-    s += PLACE_TYPE_BOOST[r.type] ?? 5;
-    const inTN = r.lat >= 7.9 && r.lat <= 13.7 &
+  

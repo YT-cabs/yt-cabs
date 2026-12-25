@@ -1,7 +1,7 @@
-// YT Cabs PWA cache (final5). Cached UI opens offline; booking, live
+// YT Cabs PWA cache (final6). Cached UI opens offline; booking, live
 // tracking and AI help still need internet. /api/ is NEVER cached.
-const CACHE = 'yt-cabs-final5';
-const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/contact.html", "/icons/icon-192.png", "/icons/icon-512.png", "/c-style-0.css?v=final5", "/c-style-1.css?v=final5", "/c-style-2.css?v=final5", "/c-style-3.css?v=final5", "/c-style-4.css?v=final5", "/c-app-0.js?v=final5", "/c-app-1.js?v=final5", "/c-app-2.js?v=final5", "/c-app-3.js?v=final5", "/c-app-4.js?v=final5", "/c-app-5.js?v=final5", "/c-app-6.js?v=final5", "/c-app-7.js?v=final5", "/c-app-8.js?v=final5", "/c-app-9.js?v=final5", "/c-app-10.js?v=final5", "/c-app-11.js?v=final5"];
+const CACHE = 'yt-cabs-final6';
+const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/contact.html", "/icons/icon-192.png", "/icons/icon-512.png", "/c-style-0.css?v=final6", "/c-style-1.css?v=final6", "/c-style-2.css?v=final6", "/c-style-3.css?v=final6", "/c-style-4.css?v=final6", "/c-app-0.js?v=final6", "/c-app-1.js?v=final6", "/c-app-2.js?v=final6", "/c-app-3.js?v=final6", "/c-app-4.js?v=final6", "/c-app-5.js?v=final6", "/c-app-6.js?v=final6", "/c-app-7.js?v=final6", "/c-app-8.js?v=final6", "/c-app-9.js?v=final6", "/c-app-10.js?v=final6", "/c-app-11.js?v=final6"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
@@ -19,7 +19,7 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match('/index.html').then(m => m || caches.match('/offline.html'))));
     return;
   }
-  // Versioned chunks (?v=final5) are immutable: cache-first.
+  // Versioned chunks (?v=final6) are immutable: cache-first.
   // Everything else same-origin static: stale-while-revalidate.
   e.respondWith(caches.match(e.request).then(hit => {
     const net = fetch(e.request).then(r => {

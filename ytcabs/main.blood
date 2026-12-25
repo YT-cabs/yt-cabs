@@ -225,12 +225,14 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
             let port = if a.len() > 1 { std.num.parse_u64(a[1])? } else { 8091 }
             let data_file = if a.len() > 2 { a[2].clone() } else { "data.json" }
             serve(port, data_file)?
+        } else if (cmd == "encrypt-file" || cmd == "decrypt-file") && a.len() > 2 {
+            file_crypt(cmd, a[1], a[2])?
         } else if cmd == "offer" && a.len() > 1 {
             let day = std.num.parse_u64(a[1])?
             let pct = offer_pct(day)
             std.sys.Stdio.write_out("offer=$pct%\n")?
         } else {
-            std.sys.Stdio.write_out("usage: ytcabs serve [port] [data.json]|health|demo|fare <km_x10> <offer%> [wait_min] [empty_km_x10] [toll]|drop <km_x10> <offer%>|offer <epoch_day>\n")?
+            std.sys.Stdio.write_out("usage: ytcabs serve [port] [data.json]|health|demo|fare <km_x10> <offer%> [wait_min] [empty_km_x10] [toll]|drop <km_x10> <offer%>|offer <epoch_day>|encrypt-file <in> <out>|decrypt-file <in> <out>\n")?
         }
     }
 }
@@ -433,8 +435,12 @@ fn query_to_json(target: str) -> str {
 }
 
 fn http_bytes(status: u64, ctype: str, payload: Vec<u8>) -> Vec<u8> {
-    let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 503 { "Service Unavailable" } else { "Bad Request" }
-    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n"
+    let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 405 { "Method Not Allowed" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 429 { "Too Many Requests" } else if status == 503 { "Service Unavailable" } else { "Bad Request" }
+    // Security headers on every response. HSTS pins browsers/apps to HTTPS
+    // for this host; no CSP yet (map tiles + inline loader would break -
+    // add only after a tested policy). API JSON is never stored by caches.
+    let cache = if ctype == "application/json" { "no-store" } else { "no-cache" }
+    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\nStrict-Transport-Security: max-age=31536000\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\n\r\n"
     let out = std.bytes.of_str(head)
     let i: u64 = 0
     while i < payload.len() { out.push(payload[i]); i = i + 1 }
@@ -450,6 +456,8 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
     let path = target.split("?")[0].clone()
     let token = ""
     let webhook_sig = ""
+    let client_ip = ""
+    let user_agent = ""
     let body = ""
     let in_body = false
     let i: u64 = 1
@@ -468,8 +476,23 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
             webhook_sig = line[22..line.len()].trim()
         } else if line.starts_with("x-razorpay-signature: ") {
             webhook_sig = line[22..line.len()].trim()
+        } else if line.starts_with("X-Forwarded-For: ") {
+            client_ip = line[17..line.len()].trim()
+        } else if line.starts_with("x-forwarded-for: ") {
+            client_ip = line[17..line.len()].trim()
+        } else if line.starts_with("User-Agent: ") {
+            user_agent = line[12..line.len()].trim()
+        } else if line.starts_with("user-agent: ") {
+            user_agent = line[12..line.len()].trim()
         }
         i = i + 1
+    }
+    // WAF probe/method check also covers static paths
+    if !path.starts_with("/api/") {
+        let sgate = waf_gate(mut db, method, path, "", "", client_ip, user_agent, now_epoch)
+        if sgate.status != 0 {
+            return http_bytes(sgate.status, "application/json", std.bytes.of_str(sgate.json))
+        }
     }
     // static frontend (GET, non-API)
     if method == "GET" && !path.starts_with("/api/") {
@@ -481,6 +504,10 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
     }
     let effective_body = if method == "GET" && body.len() == 0 { query_to_json(target) } else { body }
     let effective_token = if path == "/api/razorpay/webhook" { webhook_sig } else { token }
+    let gate = waf_gate(mut db, method, path, effective_body, effective_token, client_ip, user_agent, now_epoch)
+    if gate.status != 0 {
+        return http_bytes(gate.status, "application/json", std.bytes.of_str(gate.json))
+    }
     if !turnstile_gate(db, path, effective_body) {
         return http_bytes(403, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"verification failed, please try again\"}"))
     }
@@ -488,8 +515,10 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
     if r.ext.len() > 0 {
         let result = execute_ext(db, r.ext)
         let r2 = handle_ext_result(mut db, r.ext, result, now_epoch)
+        waf_after_auth(mut db, path, effective_body, client_ip, r2.status, now_epoch)
         return http_bytes(r2.status, "application/json", std.bytes.of_str(r2.json))
     }
+    waf_after_auth(mut db, path, effective_body, client_ip, r.status, now_epoch)
     http_bytes(r.status, "application/json", std.bytes.of_str(r.json))
 }
 
@@ -533,10 +562,181 @@ fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     fallback.clone()
 }
 
+// ---------- encrypted, atomic persistence (final6) ----------
+// Write path: encode -> encrypt (if DATA_ENCRYPTION_KEY set) -> write .tmp
+// -> read back and verify (decrypt + hash match) -> mv current to .bak ->
+// mv .tmp into place. A crash never leaves a half-written data file; the
+// previous good copy is always in <data>.bak. Plaintext mode (no key)
+// keeps final5 behaviour except writes are now atomic with .bak too.
+
+fn run_mv(from: str, to: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("mv")
+    cmd.args.push(from.clone())
+    cmd.args.push(to.clone())
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError => return false, std.sys.Nonzero => return false }
+    let _ = out
+    true
+}
+
+fn random_nonce(mut db: Db, plaintext: str) -> Vec<u8> needs { std.sys.Process } {
+    // fresh 16-byte nonce from /dev/urandom (od is in debian-slim coreutils)
+    let cmd = std.sys.command("od")
+    cmd.args.push("-An")
+    cmd.args.push("-tx1")
+    cmd.args.push("-N16")
+    cmd.args.push("/dev/urandom")
+    let raw = try { std.sys.Process.run(cmd)?.stdout.clone() } catch { std.sys.IoError => "", std.sys.Nonzero => "" }
+    let hexd = ""
+    let i: u64 = 0
+    while i < raw.len() {
+        let b = raw.byte(i)
+        if (b >= 48 && b <= 57) || (b >= 97 && b <= 102) { hexd.push(raw[i..i + 1]) }
+        i = i + 1
+    }
+    if hexd.len() == 32 { return hex_decode(hexd) }
+    // Fallback (od missing): SIV-style nonce bound to key+counter+plaintext
+    // hash, so a different plaintext still gets a different nonce.
+    db.write_counter = db.write_counter + 1
+    hex_decode(sha256_hex("${db.data_enc_key}:${db.write_counter}:${sha256_hex(plaintext)}")[0..32])
+}
+
+pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let plaintext = db_encode(db)
+    let encrypted = db.data_enc_key.len() > 0
+    let content = if encrypted {
+        data_encrypt_envelope(db.data_enc_key, db.data_mac_key, random_nonce(mut db, plaintext), plaintext)
+    } else {
+        plaintext.clone()
+    }
+    let tmp = "$data_file.tmp"
+    let wrote = try { std.sys.write_text(tmp, content)?; true } catch { std.sys.IoError => false }
+    if !wrote { return false }
+    // verify what landed on disk before replacing the good copy
+    let back = try { std.sys.Fs.read_text(tmp)? } catch { std.sys.IoError => "", _ => "" }
+    if encrypted {
+        let opened = data_decrypt_envelope(db.data_enc_key, db.data_mac_key, back)
+        if !opened.ok || sha256_hex(opened.text) != sha256_hex(plaintext) { return false }
+    } else if back != content {
+        return false
+    }
+    let exists = try { std.sys.Fs.exists(data_file)? } catch { std.sys.IoError => false }
+    if exists {
+        if !run_mv(data_file, "$data_file.bak") { return false }
+    }
+    if !run_mv(tmp, data_file) {
+        if exists { let _ = run_mv("$data_file.bak", data_file) }
+        return false
+    }
+    db.data_at_rest = encrypted
+    true
+}
+
+// Load data file text (plaintext or envelope). Returns "" with ok=false
+// only when an envelope cannot be opened; caller must then try .bak and
+// refuse to serve/overwrite rather than starting empty over real data.
+pub fn open_data_text(db: Db, text: str) -> DataOpen {
+    if text.len() <= 2 { return DataOpen { ok: true, text: "" } }
+    if is_data_envelope(text) {
+        if db.data_enc_key.len() == 0 { return DataOpen { ok: false, text: "" } }
+        return data_decrypt_envelope(db.data_enc_key, db.data_mac_key, text)
+    }
+    DataOpen { ok: true, text: text.clone() }
+}
+
+fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
+    // Manual rollback/migration tool. Key only from env, never printed.
+    let key = env_or("DATA_ENCRYPTION_KEY", "")
+    if key.len() == 0 {
+        std.sys.Stdio.write_out("DATA_ENCRYPTION_KEY not set\n")?
+        return
+    }
+    let subs = data_subkeys(key).split(":")
+    let text = try { std.sys.Fs.read_text(in_file)? } catch { std.sys.IoError => "", _ => "" }
+    if text.len() == 0 {
+        std.sys.Stdio.write_out("cannot read $in_file\n")?
+        return
+    }
+    if cmd_name == "encrypt-file" {
+        if is_data_envelope(text) {
+            std.sys.Stdio.write_out("already encrypted\n")?
+            return
+        }
+        let db = empty_db()
+        db.data_enc_key = subs[0].clone()
+        let env = data_encrypt_envelope(subs[0], subs[1], random_nonce(mut db, text), text)
+        std.sys.write_text(out_file, env)?
+        std.sys.Stdio.write_out("encrypted $in_file -> $out_file\n")?
+    } else {
+        let opened = data_decrypt_envelope(subs[0], subs[1], text)
+        if !opened.ok {
+            std.sys.Stdio.write_out("decrypt failed (wrong key or tampered file); nothing written\n")?
+            return
+        }
+        std.sys.write_text(out_file, opened.text)?
+        std.sys.Stdio.write_out("decrypted $in_file -> $out_file\n")?
+    }
+}
+
 pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let db = empty_db()
+    // Data-at-rest encryption key (Railway env only, never in code/chat/file)
+    let data_key = env_or("DATA_ENCRYPTION_KEY", "")
+    if data_key.len() > 0 {
+        let subs = data_subkeys(data_key).split(":")
+        db.data_enc_key = subs[0].clone()
+        db.data_mac_key = subs[1].clone()
+        if data_key.len() < 32 {
+            std.sys.Stdio.write_out("WARN DATA_ENCRYPTION_KEY shorter than 32 chars; use a long random key (64 hex chars)\n")?
+        }
+    }
     let existing = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "", _ => "" }
-    if existing.len() > 2 { db = db_decode(existing) }
+    let opened = open_data_text(db, existing)
+    if opened.ok && opened.text.len() > 2 {
+        let enc_k = db.data_enc_key.clone()
+        let mac_k = db.data_mac_key.clone()
+        db = db_decode(opened.text)
+        db.data_enc_key = enc_k
+        db.data_mac_key = mac_k
+        db.data_at_rest = is_data_envelope(existing)
+    } else if !opened.ok || (existing.len() > 2 && !existing.starts_with("{")) {
+        // Encrypted/corrupt main file: try .bak, else REFUSE to serve.
+        // Starting empty here would let the first POST overwrite real data.
+        let bak = try { std.sys.Fs.read_text("$data_file.bak")? } catch { std.sys.IoError => "", _ => "" }
+        let bak_opened = open_data_text(db, bak)
+        if bak_opened.ok && bak_opened.text.len() > 2 && bak_opened.text.starts_with("{") || (bak_opened.ok && is_data_envelope(bak)) {
+            let enc_k = db.data_enc_key.clone()
+            let mac_k = db.data_mac_key.clone()
+            db = db_decode(bak_opened.text)
+            db.data_enc_key = enc_k
+            db.data_mac_key = mac_k
+            db.data_at_rest = is_data_envelope(bak)
+            std.sys.Stdio.write_out("WARN main data file unreadable; recovered from $data_file.bak\n")?
+        } else {
+            std.sys.Stdio.write_out("FATAL data file is encrypted/corrupt and cannot be opened (DATA_ENCRYPTION_KEY missing or wrong?). Refusing to serve; data file untouched.\n")?
+            return
+        }
+    }
+    // One-time plaintext -> encrypted migration, with a pre-encryption
+    // backup kept once for rollback (delete it after phone verification;
+    // until then that backup copy is still plaintext).
+    if db.data_enc_key.len() > 0 && existing.len() > 2 && !is_data_envelope(existing) {
+        let pre = "$data_file.pre-encryption.bak"
+        let pre_exists = try { std.sys.Fs.exists(pre)? } catch { std.sys.IoError => false }
+        if !pre_exists {
+            let _ = try { std.sys.write_text(pre, existing)?; true } catch { std.sys.IoError => false }
+        }
+        if persist_db(mut db, data_file) {
+            // rotating .bak would otherwise hold the plaintext copy;
+            // replace it with the encrypted file so only $pre is plaintext
+            let enc_now = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "", _ => "" }
+            if enc_now.len() > 0 {
+                let _ = try { std.sys.write_text("$data_file.bak", enc_now)?; true } catch { std.sys.IoError => false }
+            }
+            std.sys.Stdio.write_out("data file migrated to encrypted-at-rest (backup: $pre)\n")?
+        } else {
+            std.sys.Stdio.write_out("WARN encryption migration failed; plaintext file kept, will retry on next write\n")?
+        }
+    }
     db.admin_pass = env_or("ADMIN_PASSWORD", db.admin_pass)
     db.session_secret = env_or("SESSION_SECRET", "")
     db.gemini_key = env_or("GEMINI_API_KEY", "")
@@ -575,7 +775,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     if Net.bind(fd, mut addr, 16) != 0 { std.sys.Stdio.write_out("BUG bind failed port=$port\n")?; return }
     if Net.listen(fd, 128) != 0 { std.sys.Stdio.write_out("BUG listen failed\n")?; return }
     let _ = Net.fcntl(fd, 4, 2048)
-    std.sys.Stdio.write_out("yt-cabs-blood serving port=$port data=$data_file public=$public_dir ai=${ai_configured(db)} groq=${db.groq_key.len() > 0} openrouter=${db.openrouter_key.len() > 0} cerebras=${db.cerebras_key.len() > 0} mistral=${db.mistral_key.len() > 0} hf=${db.hf_key.len() > 0} cloudflare=${db.cf_key.len() > 0 && db.cf_account.len() > 0} cohere=${db.cohere_key.len() > 0} together=${db.together_key.len() > 0} turnstile=${turnstile_enabled(db)} razorpay=${razorpay_enabled(db)}\n")?
+    std.sys.Stdio.write_out("yt-cabs-blood serving port=$port data=$data_file public=$public_dir ai=${ai_configured(db)} groq=${db.groq_key.len() > 0} openrouter=${db.openrouter_key.len() > 0} cerebras=${db.cerebras_key.len() > 0} mistral=${db.mistral_key.len() > 0} hf=${db.hf_key.len() > 0} cloudflare=${db.cf_key.len() > 0 && db.cf_account.len() > 0} cohere=${db.cohere_key.len() > 0} together=${db.together_key.len() > 0} turnstile=${turnstile_enabled(db)} razorpay=${razorpay_enabled(db)} dataEncryption=${db.data_enc_key.len() > 0} dataAtRest=${db.data_at_rest} waf=true\n")?
     // Concurrency: non-blocking round-robin event loop. Slow/idle clients
     // never block others; only an external AI/gateway call (curl, capped
     // timeout) pauses the loop. (poll() FFI write-back did not work in
@@ -625,6 +825,14 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                         clients[ci] = Client { fd: -1, buf: "", last: 0 }
                     } else if state == 1 {
                         let resp = http_respond(mut db, c.buf, now, public_dir)
+                        // persist BEFORE answering: an acknowledged booking/
+                        // login is already on disk (encrypted if key set)
+                        let resp_head = try { std.text.from_utf8_slice(resp[0..12])? } catch { std.Malformed => "" }
+                        if c.buf.starts_with("POST") && !resp_head.contains(" 403") && !resp_head.contains(" 429") {
+                            if !persist_db(mut db, data_file) {
+                                std.sys.Stdio.write_out("WARN persist failed data=$data_file (previous file kept)\n")?
+                            }
+                        }
                         let sent: u64 = 0
                         while sent < resp.len() {
                             let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
@@ -632,9 +840,6 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                         }
                         let _ = Net.close(c.fd)
                         clients[ci] = Client { fd: -1, buf: "", last: 0 }
-                        if c.buf.starts_with("POST") {
-                            std.sys.write_text(data_file, db_encode(db))?
-                        }
                     }
                 }
             }

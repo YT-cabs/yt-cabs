@@ -388,3 +388,136 @@ test "scrypt node compatibility vector" {
     assert !check_scrypt("wrong", stored)
 }
 
+
+// ---------- data-at-rest encryption (final6) ----------
+// Authenticated encryption of the whole data file, built ONLY from the
+// primitives already in this file (SHA-256/HMAC/scrypt, vector-tested):
+//   master  = scrypt(DATA_ENCRYPTION_KEY, "ytcabs-data-encryption-v1")
+//             (Node scrypt params N=16384 r=8 p=1 dklen=32, derived ONCE
+//             at startup, never stored in the data file)
+//   enc_key = HMAC-SHA256(master, "ytcabs/data-enc/v1")   (domain separated)
+//   mac_key = HMAC-SHA256(master, "ytcabs/data-mac/v1")
+//   cipher  = plaintext XOR HMAC-SHA256-CTR keystream:
+//             block i = HMAC-SHA256(enc_key, nonce || u64be(i))
+//   tag     = HMAC-SHA256(mac_key, "ytcabs-data-v1" || nonce || ciphertext)
+//             (encrypt-then-MAC; tag verified constant-time BEFORE decrypt)
+// Envelope is JSON so data.json stays valid JSON:
+//   {"ytcabsEncrypted":1,"alg":"HMAC-SHA256-CTR+EtM","kdf":"scrypt",
+//    "nonce":"<b64url 16 bytes>","tag":"<hex>","data":"<b64url ciphertext>"}
+// Nonce must be fresh random per write (serve layer reads /dev/urandom).
+// LIMIT: this protects the file at rest (stolen volume/backup). It is NOT
+// end-to-end encryption: the server holds the key in env and must decrypt
+// to process bookings/Admin/AI. Blood crypto is pre-alpha/unaudited.
+
+pub struct DataOpen { ok: bool, text: str }
+
+pub fn hex_decode(s: str) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i + 1 < s.len() {
+        let hi = s.byte(i)
+        let lo = s.byte(i + 1)
+        let hv = if hi >= 48 && hi <= 57 { (hi - 48).to_u64() } else if hi >= 97 && hi <= 102 { (hi - 87).to_u64() } else if hi >= 65 && hi <= 70 { (hi - 55).to_u64() } else { 0 }
+        let lv = if lo >= 48 && lo <= 57 { (lo - 48).to_u64() } else if lo >= 97 && lo <= 102 { (lo - 87).to_u64() } else if lo >= 65 && lo <= 70 { (lo - 55).to_u64() } else { 0 }
+        out.push((hv * 16 + lv).to_u8())
+        i = i + 2
+    }
+    out
+}
+
+pub fn data_subkeys(key: str) -> str {
+    // returns "encHex:macHex"; call once at startup (scrypt is costly)
+    let master = scrypt_derive(key, "ytcabs-data-encryption-v1")
+    let enc = hmac_sha256(master, std.bytes.of_str("ytcabs/data-enc/v1"))
+    let mac = hmac_sha256(master, std.bytes.of_str("ytcabs/data-mac/v1"))
+    "${hex_of(enc)}:${hex_of(mac)}"
+}
+
+fn data_xor(enc_key: Vec<u8>, nonce: Vec<u8>, input: Vec<u8>) -> Vec<u8> {
+    let out: Vec<u8> = []
+    let block: u64 = 0
+    let i: u64 = 0
+    while i < input.len() {
+        let msg = nonce.clone()
+        let s: u64 = 56
+        while true {
+            msg.push(((block >> s) % 256).to_u8())
+            if s == 0 { break }
+            s = s - 8
+        }
+        let ks = hmac_sha256(enc_key, msg)
+        let j: u64 = 0
+        while j < 32 && i < input.len() {
+            out.push(input[i] ^ ks[j])
+            i = i + 1
+            j = j + 1
+        }
+        block = block + 1
+    }
+    out
+}
+
+pub fn is_data_envelope(text: str) -> bool {
+    text.contains("\"ytcabsEncrypted\":1")
+}
+
+pub fn data_encrypt_envelope(enc_hex: str, mac_hex: str, nonce: Vec<u8>, plaintext: str) -> str {
+    let ct = data_xor(hex_decode(enc_hex), nonce, std.bytes.of_str(plaintext))
+    let tag_in = std.bytes.of_str("ytcabs-data-v1")
+    let i: u64 = 0
+    while i < nonce.len() { tag_in.push(nonce[i]); i = i + 1 }
+    i = 0
+    while i < ct.len() { tag_in.push(ct[i]); i = i + 1 }
+    let tag = hex_of(hmac_sha256(hex_decode(mac_hex), tag_in))
+    "{\"ytcabsEncrypted\":1,\"alg\":\"HMAC-SHA256-CTR+EtM\",\"kdf\":\"scrypt\",\"nonce\":\"${b64url_encode(nonce)}\",\"tag\":\"$tag\",\"data\":\"${b64url_encode(ct)}\"}"
+}
+
+pub fn data_decrypt_envelope(enc_hex: str, mac_hex: str, envelope: str) -> DataOpen {
+    if !is_data_envelope(envelope) { return DataOpen { ok: false, text: "" } }
+    let nonce = b64url_decode(jstr(envelope, "nonce"))
+    let ct = b64url_decode(jstr(envelope, "data"))
+    let tag = jstr(envelope, "tag")
+    if nonce.len() < 12 || tag.len() != 64 { return DataOpen { ok: false, text: "" } }
+    let tag_in = std.bytes.of_str("ytcabs-data-v1")
+    let i: u64 = 0
+    while i < nonce.len() { tag_in.push(nonce[i]); i = i + 1 }
+    i = 0
+    while i < ct.len() { tag_in.push(ct[i]); i = i + 1 }
+    let expect = hex_of(hmac_sha256(hex_decode(mac_hex), tag_in))
+    if !ct_eq(expect, tag) { return DataOpen { ok: false, text: "" } }
+    let pt = data_xor(hex_decode(enc_hex), nonce, ct)
+    let text = try { std.text.from_utf8(pt)? } catch { std.Malformed => return DataOpen { ok: false, text: "" } }
+    DataOpen { ok: true, text: text }
+}
+
+test "data encryption roundtrip tamper and wrong key" {
+    let subs = data_subkeys("test-data-key-0123456789abcdef0123456789abcdef")
+    let parts = subs.split(":")
+    let nonce = hex_decode("000102030405060708090a0b0c0d0e0f")
+    let plain = "{\"customers\":[{\"name\":\"Test\",\"phone\":\"9000000000\"}],\"note\":\"தமிழ்\"}"
+    let env = data_encrypt_envelope(parts[0], parts[1], nonce, plain)
+    assert is_data_envelope(env)
+    assert !env.contains("9000000000")
+    assert !env.contains("Test")
+    let opened = data_decrypt_envelope(parts[0], parts[1], env)
+    assert opened.ok && opened.text == plain
+    // wrong key must fail authentication, never return garbage
+    let wrong = data_subkeys("wrong-data-key-0123456789abcdef0123456789abcde").split(":")
+    assert !data_decrypt_envelope(wrong[0], wrong[1], env).ok
+    // tampered tag must fail
+    let bad_tag = env.replace("\"tag\":\"", "\"tag\":\"0")
+    assert !data_decrypt_envelope(parts[0], parts[1], bad_tag).ok
+    // tampered ciphertext must fail (flip first data char)
+    let dpos = try { env.find("\"data\":\"")? } catch { NotFound => 0 }
+    let flip = if env.byte(dpos + 8) == 65 { "B" } else { "A" }
+    let bad_ct = "${env[0..dpos + 8]}$flip${env[dpos + 9..env.len()]}"
+    assert !data_decrypt_envelope(parts[0], parts[1], bad_ct).ok
+    // plaintext is not an envelope; empty plaintext roundtrips
+    assert !is_data_envelope(plain)
+    let empty_env = data_encrypt_envelope(parts[0], parts[1], nonce, "")
+    let empty_open = data_decrypt_envelope(parts[0], parts[1], empty_env)
+    assert empty_open.ok && empty_open.text == ""
+    // different nonce -> different ciphertext for same plaintext
+    let env2 = data_encrypt_envelope(parts[0], parts[1], hex_decode("101112131415161718191a1b1c1d1e1f"), plain)
+    assert env2 != env
+}
