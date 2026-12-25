@@ -28,6 +28,12 @@ const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
 const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
 const RAZORPAY_API_BASE = (process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com').replace(/\/$/, '');
 const razorpayEnabled = () => !!(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
+// Customer online payment + Route split to driver: extra gate. Route needs
+// separate Razorpay activation; owner sets RAZORPAY_ROUTE_ENABLED=1 in Railway
+// only after Route is approved. Until then customer pay UI/endpoints stay off
+// and cash + wallet commission works exactly as before.
+const routeEnabled = () => razorpayEnabled() && ['1', 'true'].includes(String(process.env.RAZORPAY_ROUTE_ENABLED || '').toLowerCase());
+const customerPayEnabled = () => routeEnabled();
 
 const DEFAULT_SETTINGS = {
   first5Fare: 100, rateUpto30: 30, rate31to50: 20, rate51to130: 15, rateAbove130: 13,
@@ -37,10 +43,10 @@ const DEFAULT_SETTINGS = {
 let db;
 function load() {
   try { db = JSON.parse(fs.readFileSync(DATA_FILE, 'utf8')); }
-  catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [], recharges: [], devices: [] }; save(); }
+  catch { db = { settings: { ...DEFAULT_SETTINGS }, customers: [], drivers: [], bookings: [], sessions: [], recharges: [], devices: [], payments: [] }; save(); }
   db.settings = { ...DEFAULT_SETTINGS, ...db.settings };
   db.customers = db.customers || []; db.drivers = db.drivers || []; db.bookings = db.bookings || [];
-  db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || []; db.devices = db.devices || [];
+  db.sessions = (db.sessions || []).filter(s => s.exp > Date.now()); db.recharges = db.recharges || []; db.devices = db.devices || []; db.payments = db.payments || [];
   db.security = db.security || { events: [], blocks: [], fails: {} }; db.security.events = db.security.events || []; db.security.blocks = db.security.blocks || []; db.security.fails = db.security.fails || {};
   for (const d of db.drivers) { if (typeof d.walletBalance !== 'number') d.walletBalance = 0; d.walletHistory = d.walletHistory || []; if (typeof ensureOnlineFields === 'function') ensureOnlineFields(d); }
 }
@@ -318,15 +324,48 @@ function creditRazorpayRecharge(r, paymentId) {
   walletTxn(d, 'recharge', r.amount, 'Wallet recharge (Razorpay)', { rechargeId: r.id, txnId: r.txnId, gateway: 'razorpay', orderId: r.orderId });
   save(); return true;
 }
-async function razorpayCreateOrder(amount, receipt, notes) {
-  const r = await fetch(RAZORPAY_API_BASE + '/v1/orders', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + Buffer.from(RAZORPAY_KEY_ID + ':' + RAZORPAY_KEY_SECRET).toString('base64') },
-    body: JSON.stringify({ amount: amount * 100, currency: 'INR', receipt, notes }),
+async function razorpayApi(method, path, body, extraHeaders = {}) {
+  const r = await fetch(RAZORPAY_API_BASE + path, {
+    method,
+    headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + Buffer.from(RAZORPAY_KEY_ID + ':' + RAZORPAY_KEY_SECRET).toString('base64'), ...extraHeaders },
+    body: body == null ? undefined : JSON.stringify(body),
   });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok || !j.id) throw new Error('razorpay order failed ' + r.status);
+  if (!r.ok) throw new Error('razorpay ' + method + ' ' + path + ' failed ' + r.status + ' ' + (j.error?.description || j.error?.code || ''));
   return j;
+}
+async function razorpayCreateOrder(amount, receipt, notes, transfers) {
+  const body = { amount: Math.round(amount * 100), currency: 'INR', receipt, notes };
+  if (transfers && transfers.length) body.transfers = transfers; // Route split decided at order creation
+  const j = await razorpayApi('POST', '/v1/orders', body);
+  if (!j.id) throw new Error('razorpay order failed: no id');
+  return j;
+}
+// Driver payout (Route linked account): full bank number is sent to Razorpay
+// only and NEVER stored here — only linkedAccountId + masked last4 + IFSC.
+const payoutView = d => d?.payout ? { linked: !!d.payout.linkedAccountId, status: d.payout.status || '', bankLast4: d.payout.bankLast4 || '', ifsc: d.payout.ifsc || '', beneficiaryName: d.payout.beneficiaryName || '', updatedAt: d.payout.updatedAt || null } : { linked: false, status: '', bankLast4: '', ifsc: '', beneficiaryName: '', updatedAt: null };
+const driverCanReceiveOnline = d => !!(d?.payout?.linkedAccountId && ['created', 'activated', 'active'].includes(String(d.payout.status || 'created').toLowerCase()));
+// Idempotent settle for a customer online payment (verify OR webhook, repeats safe).
+// Split already set on the order: driverAmount -> driver linked account,
+// commission stays with owner. Commission was wallet-deducted at trip end
+// (cash default), so refund it to the wallet here — never double commission.
+function settleCustomerPayment(pay, paymentId) {
+  if (!pay || pay.gateway !== 'razorpay' || pay.status === 'paid') return false;
+  const bk = db.bookings.find(x => x.id === pay.bookingId); if (!bk) return false;
+  if (bk.onlinePayment?.status === 'paid' && bk.onlinePayment.paymentId && bk.onlinePayment.paymentId !== paymentId) {
+    pay.status = 'duplicate_paid'; pay.paymentId = paymentId || pay.paymentId || ''; pay.paidAt = Date.now(); save(); return false; // Admin attention; no second wallet refund
+  }
+  pay.status = 'paid'; pay.paymentId = paymentId || pay.paymentId || ''; pay.paidAt = Date.now();
+  bk.onlinePayment = { status: 'paid', method: 'online', amount: pay.amount, commission: pay.commission, driverAmount: pay.driverAmount, orderId: pay.orderId, paymentId: pay.paymentId, paidAt: pay.paidAt };
+  bk.paymentStatus = 'paid'; bk.paymentMethod = 'online';
+  const drv = db.drivers.find(x => x.id === bk.driverId);
+  if (drv && bk.commissionVia === 'wallet' && bk.bill?.commission > 0 &&
+      !(drv.walletHistory || []).some(h => h.type === 'commission_refund' && h.bookingId === bk.id)) {
+    walletTxn(drv, 'commission_refund', bk.bill.commission, 'Commission refund (online payment)', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill.km, fare: bk.bill.total, commission: bk.bill.commission });
+    bk.walletBalanceAfter = walletBalance(drv);
+  }
+  bk.commissionPaid = true; bk.commissionVia = 'online_split';
+  save(); return true;
 }
 function eligibleDrivers(b) {
   return db.drivers.filter(d => d.status === 'approved' && d.online && d.lat != null &&
@@ -1021,7 +1060,7 @@ async function applyDriverProfileUpdate(d, b, E) {
 
 // ---- views (never leak passwords / rate card to customers) ----
 const pubDriver = d => d && ({ id: d.id, name: d.name, phone: d.phone, photo: d.photo, vehicleNo: d.vehicleNo, carModel: d.carModel, carType: d.carType, status: d.status, online: !!d.online, lat: d.lat, lng: d.lng, locAt: d.locAt, rating: d.ratingCount ? +(d.ratingSum / d.ratingCount).toFixed(1) : null, ratingCount: d.ratingCount || 0, blocked: driverBlocked(d) });
-const adminDriver = d => ({ ...pubDriver(d), ...onlineStats(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200) }); // online duration: Admin + own driver state, not pubDriver
+const adminDriver = d => ({ ...pubDriver(d), ...onlineStats(d), docs: d.docs, aiDocs: d.aiDocs || null, profileUpdatedAt: d.profileUpdatedAt || null, walletBalance: walletBalance(d), walletHistory: walletHistoryView(d, 200), payout: payoutView(d) }); // online duration: Admin + own driver state, not pubDriver
 const rechargeView = r => ({ ...r, driverName: db.drivers.find(d => d.id === r.driverId)?.name || '', driverPhone: db.drivers.find(d => d.id === r.driverId)?.phone || '' });
 function bookingView(b, role) {
   // Trip-start PIN: generated per booking, shown ONLY to customer after accept/reached (until started).
@@ -1030,7 +1069,10 @@ function bookingView(b, role) {
   if (!(role === 'customer' && ['accepted', 'reached', 'odo_saved'].includes(b.status))) delete v.startPin;
   const drv = db.drivers.find(d => d.id === (b.driverId || b.offerDriverId));
   v.driver = drv ? pubDriver(drv) : null;
-  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; delete v.bill.commissionPct; delete v.bill.commissionBase; } delete v.commissionPaid; delete v.startOdoAi; delete v.endOdoAi; delete v.startOdoAiAttempts; delete v.endOdoAiAttempts; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter; }
+  if (role === 'customer') { delete v.offeredTo; if (v.bill) { v.bill = { ...v.bill }; delete v.bill.commission; delete v.bill.commissionPct; delete v.bill.commissionBase; } delete v.commissionPaid; delete v.startOdoAi; delete v.endOdoAi; delete v.startOdoAiAttempts; delete v.endOdoAiAttempts; delete v.proofImg; delete v.txnId; delete v.proofAi; delete v.commissionVia; delete v.walletBalanceAfter;
+    // Customer sees only paid/unpaid + whether online pay is available; never split/commission.
+    v.onlinePayment = { status: b.onlinePayment?.status || (b.status === 'completed' ? 'unpaid' : 'pending'), method: b.onlinePayment?.method || 'cash', amount: b.bill?.total ?? null, paidAt: b.onlinePayment?.paidAt || null,
+      onlinePayAvailable: !!(customerPayEnabled() && b.status === 'completed' && b.bill?.total > 0 && b.onlinePayment?.status !== 'paid' && driverCanReceiveOnline(drv)) }; }
   return v;
 }
 
@@ -1261,10 +1303,10 @@ const server = http.createServer(async (req, res) => {
     const need = role => { if (!me || (role && me.role !== role)) { send(req, res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') }); return false; } return true; };
     tick();
 
-    if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, razorpayEnabled: razorpayEnabled(), persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
+    if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, razorpayEnabled: razorpayEnabled(), customerOnlinePayEnabled: customerPayEnabled(), persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/app-version') return send(req, res, 200, APP_VERSION); // public: APK in-app update check
     if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(req, res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); if (secBlocked('device', d.key)) return send(req, res, 403, { ok: false, blocked: true }); return send(req, res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
-    if (p === '/api/public-settings') { const o = todaysOffer(); return send(req, res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date, maxBookingRadiusKm: MAX_BOOKING_RADIUS_KM }); }
+    if (p === '/api/public-settings') { const o = todaysOffer(); return send(req, res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date, maxBookingRadiusKm: MAX_BOOKING_RADIUS_KM, customerOnlinePay: customerPayEnabled() }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(req, res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
     if (p === '/api/razorpay/webhook') { // server-to-server; signature over RAW body
       if (!RAZORPAY_WEBHOOK_SECRET) return send(req, res, 503, { error: 'webhook not configured' });
@@ -1274,9 +1316,13 @@ const server = http.createServer(async (req, res) => {
       if ((ev === 'payment.captured' || ev === 'order.paid') && pay?.order_id) {
         const r = (db.recharges || []).find(x => x.gateway === 'razorpay' && x.orderId === pay.order_id);
         if (r && Math.round((pay.amount || 0) / 100) === r.amount && pay.currency === 'INR') creditRazorpayRecharge(r, pay.id);
+        const cp = (db.payments || []).find(x => x.gateway === 'razorpay' && x.orderId === pay.order_id);
+        if (cp && Math.round((pay.amount || 0) / 100) === cp.amount && pay.currency === 'INR') settleCustomerPayment(cp, pay.id);
       } else if (ev === 'payment.failed' && pay?.order_id) {
         const r = (db.recharges || []).find(x => x.gateway === 'razorpay' && x.orderId === pay.order_id);
         if (r && r.status !== 'approved') { r.status = 'failed'; r.decidedAt = Date.now(); save(); }
+        const cp = (db.payments || []).find(x => x.gateway === 'razorpay' && x.orderId === pay.order_id);
+        if (cp && cp.status === 'created') { cp.status = 'failed'; cp.decidedAt = Date.now(); save(); } // booking stays unpaid -> cash
       }
       return send(req, res, 200, { ok: true });
     }
@@ -1413,6 +1459,37 @@ const server = http.createServer(async (req, res) => {
       save(); return send(req, res, 200, { ok: true, sosPhone: db.settings.sosPhone });
     }
 
+    // customer online payment at trip end (disabled until Razorpay + Route approved)
+    if (p === '/api/customer/razorpay-order' || p === '/api/customer/razorpay-verify') {
+      if (!need('customer')) return;
+      if (!customerPayEnabled()) return send(req, res, 503, { error: E('ஆன்லைன் கட்டணம் இன்னும் இயக்கப்படவில்லை', 'Online payment not enabled yet'), customerOnlinePayEnabled: false });
+      if (p === '/api/customer/razorpay-order') {
+        const bk = db.bookings.find(x => x.id === b.bookingId && x.customerId === me.id && (!b.code || x.code === String(b.code).toUpperCase()));
+        if (!bk || bk.status !== 'completed' || !(bk.bill?.total > 0)) return send(req, res, 400, { error: E('பயணம் முடிந்த பிறகே செலுத்த முடியும்', 'Pay after the trip is completed') });
+        if (bk.onlinePayment?.status === 'paid') return send(req, res, 409, { error: E('ஏற்கனவே செலுத்தியாச்சு', 'Already paid') });
+        const drv = db.drivers.find(x => x.id === bk.driverId);
+        if (!driverCanReceiveOnline(drv)) return send(req, res, 409, { error: E('இந்தப் பயணத்திற்கு ஆன்லைன் கட்டணம் இல்லை — பணமாகச் செலுத்துங்கள்', 'Online payment unavailable for this trip — please pay cash') });
+        const amount = Math.round(bk.bill.total), commission = Math.min(amount, Math.max(0, Math.round(bk.bill.commission || 0))), driverAmount = amount - commission;
+        // Reuse a fresh unpaid order so double-tap / two checkouts cannot double-charge.
+        const fresh = (db.payments || []).find(x => x.bookingId === bk.id && x.status === 'created' && Date.now() - x.createdAt < 15 * 60e3);
+        if (fresh) return send(req, res, 200, { ok: true, keyId: RAZORPAY_KEY_ID, orderId: fresh.orderId, amount: amount * 100, currency: 'INR', name: 'YT Cabs', description: 'Trip payment', paymentId: fresh.id });
+        const pay = { id: uid(), bookingId: bk.id, customerId: me.id, driverId: drv.id, amount, commission, driverAmount, gateway: 'razorpay', status: 'created', createdAt: Date.now() };
+        try {
+          const transfers = driverAmount > 0 ? [{ account: drv.payout.linkedAccountId, amount: driverAmount * 100, currency: 'INR', notes: { bookingId: bk.id, purpose: 'YT Cabs trip payment' }, linked_account_notes: ['purpose'], on_hold: false }] : [];
+          const order = await razorpayCreateOrder(amount, 'yt_trip_' + pay.id, { bookingId: bk.id, paymentId: pay.id, purpose: 'YT Cabs trip payment' }, transfers);
+          pay.orderId = order.id; db.payments.push(pay); save();
+          return send(req, res, 200, { ok: true, keyId: RAZORPAY_KEY_ID, orderId: order.id, amount: amount * 100, currency: 'INR', name: 'YT Cabs', description: 'Trip payment', paymentId: pay.id });
+        } catch (e) { console.error('customer razorpay order', e.message); return send(req, res, 502, { error: E('கட்டணம் தொடங்க முடியவில்லை — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்', 'Could not start payment — retry or pay cash') }); }
+      }
+      const pay = (db.payments || []).find(x => x.gateway === 'razorpay' && x.orderId === String(b.razorpay_order_id || '') && x.customerId === me.id);
+      if (!pay) return send(req, res, 404, { error: E('கட்டணம் கிடைக்கவில்லை', 'Payment not found') });
+      if (!rzpSigOk(RAZORPAY_KEY_SECRET, pay.orderId + '|' + String(b.razorpay_payment_id || ''), b.razorpay_signature))
+        return send(req, res, 400, { error: E('கட்டண உறுதி தோல்வி', 'Payment verification failed') });
+      settleCustomerPayment(pay, String(b.razorpay_payment_id)); // idempotent vs webhook
+      const bk2 = db.bookings.find(x => x.id === pay.bookingId);
+      return send(req, res, 200, { ok: true, status: pay.status, booking: bk2 ? bookingView(bk2, 'customer') : null });
+    }
+
     // driver
     if (p.startsWith('/api/driver/')) {
       if (!need('driver')) return;
@@ -1453,7 +1530,7 @@ const server = http.createServer(async (req, res) => {
         const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-200).reverse();
         return send(req, res, 200, { me: { ...pubDriver(d), ...onlineStats(d), walletBalance: walletBalance(d), profileUpdatedAt: d.profileUpdatedAt || null, docs: Object.fromEntries(['licence','rc','permit','insurance','pollution'].map(k => [k, { expiry: d.docs?.[k]?.expiry || '', hasImg: !!d.docs?.[k]?.img }])), aiDocs: d.aiDocs ? { overall: d.aiDocs.overall, checkedAt: d.aiDocs.checkedAt, docs: Object.fromEntries(Object.entries(d.aiDocs.docs || {}).map(([k, v]) => [k, { verdict: v.verdict }])) } : null },
           wallet: { balance: walletBalance(d), history: walletHistoryView(d, 200),
-            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-100).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, gateway: r.gateway || 'upi', createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) }, razorpayEnabled: razorpayEnabled(),
+            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-100).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, gateway: r.gateway || 'upi', createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) }, razorpayEnabled: razorpayEnabled(), customerOnlinePayEnabled: customerPayEnabled(), payout: payoutView(d),
           offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), cancelled: cancelled.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), upiId: db.settings.upiId });
       }
       if (p === '/api/driver/profile-update') { // driver re-edits own profile; changed docs re-verified, Admin sees update
@@ -1461,6 +1538,34 @@ const server = http.createServer(async (req, res) => {
         if (r.error) return send(req, res, r.status, { error: r.error });
         save();
         return send(req, res, 200, { ok: true, reverified: r.reverified, aiOverall: d.aiDocs?.overall || null, me: { ...pubDriver(d), ...onlineStats(d) } });
+      }
+      if (p === '/api/driver/payout-account') { // bank details -> Razorpay linked account; full number never stored/logged
+        if (!customerPayEnabled()) return send(req, res, 503, { error: E('ஆன்லைன் கட்டணம் இன்னும் இயக்கப்படவில்லை', 'Online payment not enabled yet'), customerOnlinePayEnabled: false });
+        const beneficiaryName = String(b.beneficiaryName || '').trim();
+        const accountNumber = String(b.accountNumber || '').replace(/\s/g, '');
+        const ifsc = String(b.ifsc || '').trim().toUpperCase();
+        const email = String(b.email || '').trim();
+        if (beneficiaryName.length < 4) return send(req, res, 400, { error: E('வங்கிக் கணக்கில் உள்ள பெயரைச் சரியாகப் போடுங்கள்', 'Enter the exact name on the bank account') });
+        if (!/^[0-9]{5,20}$/.test(accountNumber)) return send(req, res, 400, { error: E('வங்கிக் கணக்கு எண்ணைச் சரியாகப் போடுங்கள்', 'Enter a valid bank account number') });
+        if (!/^[A-Z]{4}0[A-Z0-9]{6}$/.test(ifsc)) return send(req, res, 400, { error: E('வங்கிக் குறியீட்டைச் சரியாகப் போடுங்கள்', 'Enter a valid IFSC code') });
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return send(req, res, 400, { error: E('மின்னஞ்சலைச் சரியாகப் போடுங்கள்', 'Enter a valid email') });
+        if (b.tncAccepted !== true) return send(req, res, 400, { error: E('விதிகளை ஏற்றுக் குறியிடுங்கள்', 'Please accept the terms') });
+        try {
+          const acc = await razorpayApi('POST', '/v2/accounts', {
+            type: 'route', tnc_accepted: true, reference_id: 'yt_driver_' + d.id,
+            legal_business_name: beneficiaryName, business_type: 'individual',
+            ...(email ? { email } : {}), phone: String(d.phone || ''),
+            notes: { driverId: d.id, purpose: 'YT Cabs driver payout' },
+            settlement_accounts: [{ method: 'bank_account', bank_account: {
+              account_number: accountNumber, beneficiary_name: beneficiaryName,
+              ifsc_code: ifsc, routing_code_type: 'ifsc', routing_code: ifsc,
+              currency: 'INR', is_default: true } }],
+          }, { 'Idempotency-Key': 'yt-driver-' + d.id + '-' + accountNumber.slice(-4) + '-' + ifsc });
+          if (!acc.id) throw new Error('linked account: no id');
+          d.payout = { linkedAccountId: acc.id, status: acc.status || 'created', bankLast4: accountNumber.slice(-4), ifsc, beneficiaryName, updatedAt: Date.now() };
+          save();
+          return send(req, res, 200, { ok: true, payout: payoutView(d) });
+        } catch (e) { console.error('payout account', e.message); return send(req, res, 502, { error: E('வங்கி விவரம் சேமிக்க முடியவில்லை — எண்ணையும் குறியீட்டையும் சரிபார்த்து மீண்டும் முயலுங்கள்', 'Could not save bank details — check account number and IFSC and retry') }); }
       }
       if (p === '/api/driver/razorpay-order') {
         if (!razorpayEnabled()) return send(req, res, 503, { error: E('ஆன்லைன் கட்டணம் இன்னும் இயக்கப்படவில்லை — கீழே UPI முறையில் நிரப்புங்கள்', 'Online payment not enabled yet — use UPI below'), razorpayEnabled: false });
@@ -1548,7 +1653,7 @@ const server = http.createServer(async (req, res) => {
         bk.endOdo = +b.odo;
         bk.bill = billFor(km, b.waitingHrs, b.toll, b.parking, db.settings, bk.tripType, bk.emptyKm || 0, bk.offerPct || 0);
         bk.emptyKm = bk.bill.emptyKm; bk.emptyCharge = bk.bill.emptyCharge; bk.emptyChargeKm = bk.bill.emptyChargeKm;
-        bk.status = 'completed'; bk.completedAt = Date.now();
+        bk.status = 'completed'; bk.completedAt = Date.now(); bk.paymentStatus = 'unpaid'; bk.paymentMethod = 'cash'; bk.onlinePayment = { status: 'unpaid', method: 'cash' }; // cash default; online pay (if enabled) settles + refunds wallet commission
         // commission auto-deducted from driver wallet (may go zero/negative; then blocked till recharge)
         if (bk.bill.commission > 0) walletTxn(d, 'commission', -bk.bill.commission, 'Trip commission', { bookingId: bk.id, pickup: bk.pickup, drop: bk.drop, customerName: bk.name, km: bk.bill.km, fare: bk.bill.total, distanceFare: bk.bill.distanceFare, waitingCharge: bk.bill.waitingCharge, commissionBase: bk.bill.commissionBase, commissionPct: bk.bill.commissionPct, commission: bk.bill.commission, offerPct: bk.bill.offerPct, discount: bk.bill.discount });
         bk.commissionPaid = true; bk.commissionVia = 'wallet'; bk.walletBalanceAfter = walletBalance(d);
