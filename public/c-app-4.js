@@ -1,4 +1,27 @@
-nst m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
+'#doc_' + k)), expiry: $('#exp_' + k).value };
+      try {
+        await api('/api/register-driver', { body: { name: $('#rname').value, phone: $('#rphone').value, password: $('#rpass').value, turnstileToken: turnstileToken('ts-dreg'), photo: await fileToDataUrl($('#rphoto')), vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
+        alert(L('✅ பதிவு முடிந்தது. நிர்வாகி ஒப்புதலுக்காகக் காத்திருங்கள்.', '✅ Registered. Please wait for Admin approval.'));
+      } catch (e) { resetTurnstile('ts-dreg'); alert(e.message); }
+    };
+    return;
+  }
+  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>`;
+  initMap();
+  if (!driverState) { // instant home from last known state; fresh state
+    // replaces it in background. Offer/active trip are NEVER cached (stale
+    // trip actions would be dangerous); only identity/wallet/online status.
+    try { const c = JSON.parse(store.get('yt_driver_cache') || 'null');
+      if (c && c.me && c.me.name) { driverState = { ...c, offer: null, active: null, done: [], cancelled: [], __cached: true }; drawDriver(); } } catch {}
+  } else drawDriver();
+  refreshDriver();
+}
+let driverRefreshBusy = false;
+async function refreshDriver() {
+  if (view !== 'driver' || !token('driver') || driverRefreshBusy) return;
+  driverRefreshBusy = true;
+  try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+    try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
     if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
@@ -130,16 +153,4 @@ function drawDriver() {
       <label>${L('வங்கிக் கணக்கு எண்ணை மீண்டும் போடுங்கள்','Re-enter bank account number')}</label><input id="payAcct2" inputmode="numeric" autocomplete="off">
       <label>IFSC</label><input id="payIfsc" autocomplete="off" style="text-transform:uppercase" value="${esc(s.payout?.ifsc || '')}">
       <label>${L('மின்னஞ்சல் (வேண்டுமெனில் மட்டும்)','Email (optional)')}</label><input id="payEmail" type="email" autocomplete="email">
-      <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="payTnc" style="width:auto;margin-top:4px"><span>${L('என் வங்கி விவரத்தைக் கட்டண நிறுவனத்திடம் கொடுக்கவும் விதிகளையும் ஏற்கிறேன்.','I agree to share my bank details with the payment company and accept its terms.')}</span></label>
-      <button class="big" id="payoutSaveBtn">🏦 ${L('வங்கிக் கணக்கைச் சேமி','Save bank account')}</button>
-      <p class="muted" id="payoutMsg">${L('கணக்கு எண் இங்கே சேமிக்கப்படாது; கட்டண நிறுவனத்திற்கு மட்டும் அனுப்பப்படும். யாரிடமும் அரட்டையில் சொல்லாதீர்கள்.','Account number is not stored here; it is sent only to the payment company. Never share it in chat.')}</p>` : ''}
-      <p class="muted" id="profileMsg">${L('ஆவணம் மாறினால் மீண்டும் சரிபார்க்கப்படும்; நிர்வாகிக்கும் தெரியும்.','Changed documents are re-checked; Admin sees the update.')}</p></div>
-    </section>
-    <div class="driver-section" data-menu-panel="wallet"${driverMenuSection==='wallet'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>${walletHtml(s)}</div>
-    <section class="driver-section" data-menu-panel="trips"${driverMenuSection==='trips'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
-    <h3>🚖 ${L('பயண வரலாறு','Trip History')}</h3>
-    ${histFilterHtml(histFilterDate, 'hist-date-input')}
-    <div class="stat-grid" style="grid-template-columns:1fr 1fr 1fr">
-      <div class="stat"><b>${doneF.length}</b><span>${histFilterDate ? L('அன்றைய பயணங்கள்', "That day's trips") : L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
-      <div class="stat"><b>₹${earnedTotal}</b><span>${L('மொத்த வருவாய்', 'Total earnings')}</span></div>
-      <div class="stat"><b>₹${commissionTotal}</b><span>${L('மொத்த தரகு', 'Total commis
+      <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="payTnc" style="width:auto;margin-top:4px"><span>${L('என் வங்கி விவரத்தைக் கட்டண நிறுவனத்திடம் கொடுக்கவும் விதிகளையும் ஏற்கிறே

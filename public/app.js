@@ -756,6 +756,18 @@ function renderBook() {
     </aside></div>`;
   initMap(myPos);
   loadMyTrips();
+  { const draft = bookingDraftLoad(); // restore saved draft once, clearly NOT booked
+    if (draft && !draftRestored) { draftRestored = true;
+      if (draft.pickup) $('#pickup').value = draft.pickup;
+      if (draft.drop) $('#drop').value = draft.drop;
+      if (draft.when) $('#when').value = draft.when;
+      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dropPos || dropPos; estKm = draft.estKm || estKm;
+      if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
+        '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
+    }
+    ['pickup', 'drop', 'when'].forEach(id => { const el = document.getElementById(id);
+      if (el) el.addEventListener('input', bookingDraftSave); });
+  }
   const setCustMenu = open => { custMenuOpen = open; const d = $('#custDrawer'); if (d) d.classList.toggle('open', open); };
   $('#custBurger').onclick = () => setCustMenu(true);
   $('#custDrawerClose').onclick = () => setCustMenu(false);
@@ -776,12 +788,16 @@ function renderBook() {
     if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
     try {
       const r = await api('/api/book', { body: { pickup: $('#pickup').value, drop: $('#drop').value, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, pickupLat: pickupPos?.lat, pickupLng: pickupPos?.lng, dropLat: dropPos?.lat, dropLng: dropPos?.lng, estKm } }, 'customer');
+      store.del('yt_booking_draft'); // booked for real now — draft gone
       localStorage.setItem('yt_track', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
       $('#bookMsg').innerHTML = `✅ ${L('முன்பதிவு முடிந்தது! குறியீடு', 'Booked! Code')}: <b>${r.booking.code}</b> — ${L('மேலே உங்கள் வாகனம் நேரடியாகத் தெரியும்.', 'Your cab is shown live above.')}`;
       await showTrackedBooking($('#phone').value, r.booking.code, true);
       loadMyTrips();
     } catch (e) {
-      if (e.status === 401) { clearToken('customer'); renderBook(); }
+      if (e.status === 0) { bookingDraftSave(); // offline: keep draft, say plainly it is NOT booked
+        $('#bookMsg').innerHTML = L('📴 இணையம் இல்லை — விவரம் இந்தக் கைபேசியில் சேமிக்கப்பட்டது. இது முன்பதிவு அல்ல. இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.',
+          '📴 No internet — details saved on this phone. This is NOT a booking. Tap Book again when online.'); }
+      else if (e.status === 401) { clearToken('customer'); renderBook(); }
       else if (e.code === 'driver_not_available') {
         $('#bookMsg').innerHTML = `🚕 ${esc(e.message)}`;
         showModal(`<h3>🚕 ${L('இந்த இடத்தில் வாகனம் இல்லை', 'Cab not available at this location')}</h3>`);
@@ -848,6 +864,11 @@ async function updateFare() {
 }
 async function refreshEstimate() {
   if (!estKm) return;
+  if (!navigator.onLine) { const box = $('#fareBox');
+    if (box) box.innerHTML = (tripType === 'round' && estKm <= 5)
+      ? `${t('roundTrip')} · ${estKm.toFixed(1)} km · ₹${settings.first5Fare || 100}`
+      : L('📴 கட்டணம் தெரிய இணையம் வேணும்', '📴 Internet needed to see the fare');
+    return; }
   const est = await api('/api/estimate?km=' + estKm.toFixed(2) + '&tripType=' + tripType);
   lastEstimate = est;
   if (est.emptyRate != null) settings.emptyRate = est.emptyRate; if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
@@ -1904,6 +1925,119 @@ function drawFestivalGreeting() {
   if (close) close.onclick = () => { try { localStorage.setItem('yt_fest_dismissed', fest.key); } catch {} box.hidden = true; box.innerHTML = ''; };
 }
 
+
+// ---------- offline fallback (final5) ----------
+// Honest limits: the 9 AI providers + booking + live tracking all need
+// internet. Offline we only (1) open the cached UI, (2) answer from saved
+// help answers + fixed rules below, (3) keep a booking DRAFT on this phone.
+// A draft is NOT a booking and is never auto-sent: the customer taps Book
+// again when online (no idempotency key on /api/book, so auto-retry could
+// double-book; fare/offer/cab availability also change while offline).
+const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const PUBLIC_PHONE = '7904802980'; // already public in index.html JSON-LD + Contact
+function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commission/UPI)
+  try { store.set('yt_settings_cache', JSON.stringify({
+    first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
+    dropMinKm: settings.dropMinKm, emptyFreeKm: settings.emptyFreeKm,
+    sosPhone: settings.sosPhone, whatsappPhone: settings.whatsappPhone,
+    customerOnlinePay: settings.customerOnlinePay,
+    offerPct: settings.offerDate === istToday() ? settings.offerPct : null,
+    offerDate: settings.offerDate === istToday() ? settings.offerDate : '', savedAt: Date.now() })); } catch {}
+}
+function safeSettingsCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_settings_cache') || 'null'); if (!c) return;
+    const { savedAt, ...rest } = c;
+    if (rest.offerDate !== istToday()) { rest.offerPct = null; rest.offerDate = ''; } // stale offer never shown
+    settings = { ...settings, ...rest }; } catch {}
+}
+function dailyAdCacheSave() {
+  try { if (dailyAdData) store.set('yt_daily_ad_cache', JSON.stringify({ date: istToday(), ad: dailyAdData })); } catch {}
+}
+function dailyAdCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_daily_ad_cache') || 'null');
+    if (c && c.date === istToday() && c.ad) dailyAdData = c.ad; } catch {} // yesterday's offer/ad never reused
+}
+// Saved help answers (this phone only). Never cache questions carrying a
+// phone-like number, password or OTP — personal details stay out.
+const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200);
+function helpCacheSave(q, reply) {
+  try { if (!q || !reply || /\d{7,}/.test(q) || /password|otp|கடவுச்சொல்/i.test(q)) return;
+    const all = JSON.parse(store.get('yt_help_cache') || '[]').filter(x => x.q !== helpCacheKey(q));
+    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: Date.now() });
+    store.set('yt_help_cache', JSON.stringify(all.slice(-20))); } catch {}
+}
+function helpCacheFind(q) {
+  try { const k = helpCacheKey(q); if (!k) return '';
+    const all = JSON.parse(store.get('yt_help_cache') || '[]');
+    const hit = all.find(x => x.q === k) || all.find(x => x.q.length > 8 && (k.includes(x.q) || x.q.includes(k)));
+    return hit ? hit.a : ''; } catch { return ''; }
+}
+// OFFLINE-HELP-START (extracted by offline tests; keep self-contained)
+function offlineHelpReply(q) {
+  const ta = supportChatLang() === 'ta';
+  const m = ' ' + String(q || '').toLowerCase() + ' ';
+  const has = (...ws) => ws.some(w => m.includes(w));
+  const first5 = settings.first5Fare || 100;
+  const phone = String(settings.whatsappPhone || settings.sosPhone || PUBLIC_PHONE).replace(/\D/g, '') || PUBLIC_PHONE;
+  const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
+                  : 'No internet — AI help needs internet. Saved answer: ';
+  let a = '';
+  if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி'))
+    a = (settings.offerPct && settings.offerDate === istToday())
+      ? (ta ? `இன்றைய சலுகை ${settings.offerPct}% தள்ளுபடி (5 km-க்கு மேல் பயணங்களுக்கு).` : `Today's offer is ${settings.offerPct}% off (trips above 5 km).`)
+      : (ta ? 'இன்றைய சலுகையை இணையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
+  else if (has('fare', 'price', 'charge', 'cost', 'கட்டணம்', 'விலை', 'எவ்வளவு', 'rate'))
+    a = ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${first5} மட்டும். அதற்கு மேல் தூரத்தைப் பொறுத்து கட்டணம் — இணையம் வந்ததும் முன்பதிவு பக்கத்தில் தோராயக் கட்டணம் தெரியும். டோல், பார்க்கிங் தனி.`
+           : `City limits: first 5 km is ₹${first5} only. Above that the fare depends on distance — the approx fare shows on the booking page when online. Toll and parking are extra.`;
+  else if (has('drop', 'one way', 'ஒரு வழி'))
+    a = ta ? 'ஒரு வழிப் பயணம் (Drop Taxi) 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.' : 'Drop Taxi (one way) is only for trips over 50 km.';
+  else if (has('waiting', 'wait', 'காத்திரு'))
+    a = ta ? `காத்திருப்பு கட்டணம் மணிக்கு ₹${settings.waitingPerHour || 100}. டோல், பார்க்கிங் தனி.` : `Waiting is ₹${settings.waitingPerHour || 100} per hour. Toll and parking are extra.`;
+  else if (has('book', 'booking', 'முன்பதிவு', 'புக்'))
+    a = ta ? 'முன்பதிவுக்கு இணையம் வேணும். முதலில் உள்நுழையுங்கள், ஏறும்/இறங்கும் இடம் போட்டு முன்பதிவு அழுத்துங்கள். இணையம் இல்லாமல் நீங்கள் போட்ட விவரம் இந்தக் கைபேசியில் சேமிக்கப்படும் — ஆனால் அது முன்பதிவு ஆகாது; இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.'
+           : 'Booking needs internet. Login first, enter pickup/drop and tap Book. Details typed offline are saved on this phone as a draft only — that is not a booking; tap Book again when online.';
+  else if (has('login', 'register', 'account', 'உள்நுழை', 'பதிவு', 'கணக்கு'))
+    a = ta ? 'முன்பதிவு செய்ய முதலில் உள்நுழையணும் அல்லது புதிய கணக்கு உருவாக்கணும். அதற்கு இணையம் வேணும்.' : 'You must login or create an account before booking. That needs internet.';
+  else if (has('available', 'cab irukka', 'வாகனம் இருக்கா', 'கிடைக்குமா', 'track', 'where', 'எங்கே'))
+    a = ta ? 'வாகனம் கிடைக்குமா, வாகனம் எங்கே இருக்கு — இதை இணையம் இல்லாமல் பார்க்க முடியாதுங்க.' : 'Cab availability and live cab location cannot be checked without internet.';
+  else if (has('cancel', 'ரத்து'))
+    a = ta ? 'முன்பதிவை ரத்து செய்ய இணையம் வேணும் — என் பயணங்களில் ரத்து பொத்தான் இருக்கும்.' : 'Cancelling needs internet — use the Cancel button in My Trips.';
+  else if (has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
+    a = ta ? 'பயணம் முடிந்ததும் பணமாகச் செலுத்தலாம். ஆன்லைன் கட்டணம் திரையில் காட்டினால் அதுவும் பயன்படுத்தலாம்.' : 'Pay cash at the end of the trip. If online payment is shown on screen, you can use that too.';
+  else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
+    a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
+  else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
+    a = ta ? `YT Cabs-ஐ அழைக்க: ${phone}` : `Call YT Cabs: ${phone}`;
+  else if (has('airport', 'விமான'))
+    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
+  if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
+  if (!a) a = ta ? `இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் அழையுங்கள்: ${phone}`
+                 : `AI help will answer this when internet is back. For urgent help, call ${phone}.`;
+  return head + a;
+}
+// OFFLINE-HELP-END
+function drawOfflineBar() {
+  const bar = $('#offlineBar'); if (!bar) return;
+  const off = !navigator.onLine;
+  bar.hidden = !off;
+  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
+                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
+}
+window.addEventListener('offline', drawOfflineBar);
+window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
+// Booking draft (this phone only, never auto-sent).
+let draftRestored = false;
+function bookingDraftSave() {
+  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
+    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
+    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
+      when: $('#when')?.value || '', tripType, pickupPos, dropPos, estKm, at: Date.now() })); } catch {}
+}
+function bookingDraftLoad() {
+  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
+    if (!d || Date.now() - (d.at || 0) > 86400000) return null; return d; } catch { return null; }
+}
+
 // ---------- daily advertisement + customer support chat ----------
 // Ad card sits in normal page flow under the banner — never covers booking.
 // Support is a small floating button above the bottom tabs; panel opens on tap.
@@ -2100,8 +2234,8 @@ function drawDailyAd() {
     <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
 }
 async function loadDailyAd() {
-  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; }
-  catch { dailyAdData = null; }
+  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
+  catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
   drawDailyAd();
 }
 
@@ -2114,11 +2248,13 @@ async function sendSupport(qOverride, viaVoice) {
   supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
   const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
   let reply = '';
-  try {
+  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
+  else try {
     const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
     if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
     reply = r.reply || '';
-  } catch (e) { reply = e.message; }
+    if (reply) helpCacheSave(q, reply);
+  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : e.message; }
   supportMsgs.push({ role: 'bot', text: reply });
   supportBusy = false; drawSupport();
   const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
@@ -2233,7 +2369,7 @@ function applyLang() {
   drawFestivalGreeting(); // festival banner follows interface language
 }
 async function loadSettings() { // background only — first render never waits for this
-  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') settings = { ...settings, ...s }; } catch {}
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { settings = { ...settings, ...s }; safeSettingsCacheSave(); } } catch {}
   applyLang(); drawDailyAd(); mountTurnstile();
 }
 setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
@@ -2272,7 +2408,8 @@ async function verifyRememberedLogin() { // background, all roles in parallel;
 }
 // INSTANT first render with built-in defaults; settings/login-verify/ad all
 // load in the background and update the page when they arrive.
-applyLang(); render(); drawSupport();
+safeSettingsCacheLoad(); dailyAdCacheLoad();
+applyLang(); render(); drawSupport(); drawOfflineBar(); drawDailyAd();
 pingDevice(true);
 loadSettings();
 verifyRememberedLogin().then(() => pingDevice());

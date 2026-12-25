@@ -248,14 +248,18 @@ function renderBook() {
     </aside></div>`;
   initMap(myPos);
   loadMyTrips();
+  { const draft = bookingDraftLoad(); // restore saved draft once, clearly NOT booked
+    if (draft && !draftRestored) { draftRestored = true;
+      if (draft.pickup) $('#pickup').value = draft.pickup;
+      if (draft.drop) $('#drop').value = draft.drop;
+      if (draft.when) $('#when').value = draft.when;
+      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dropPos || dropPos; estKm = draft.estKm || estKm;
+      if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
+        '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
+    }
+    ['pickup', 'drop', 'when'].forEach(id => { const el = document.getElementById(id);
+      if (el) el.addEventListener('input', bookingDraftSave); });
+  }
   const setCustMenu = open => { custMenuOpen = open; const d = $('#custDrawer'); if (d) d.classList.toggle('open', open); };
   $('#custBurger').onclick = () => setCustMenu(true);
-  $('#custDrawerClose').onclick = () => setCustMenu(false);
-  $('#custBackdrop').onclick = () => setCustMenu(false);
-  $('#allowLoc').onclick = () => getLocation(async pos => {
-    pickupPos = pos; setMarker('pickup', pos, t('pickup')); if (dropPos) refreshMapSize(true); else if (map) map.setView([pos.lat, pos.lng], 15);
-    try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${lang}&lat=${pos.lat}&lon=${pos.lng}`); const j = await r.json(); if (j.display_name) $('#pickup').value = j.display_name.split(',').slice(0, 3).join(','); } catch {}
-    updateFare();
-  });
-  document.querySelectorAll('.tripTypeBtn').forEach(btn => btn.onclick = () => {
-    if (btn.dataset.trip === 'drop' && estKm && estKm <= (settings.dropMinKm || 50)) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L(`ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும
+  $('#custDrawerClose').onclick = () => setCustMenu(fal

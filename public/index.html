@@ -53,11 +53,11 @@
   }
 }
 </script>
-<link rel="manifest" href="manifest.json"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
+<link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="/icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
 </head><body>
 <header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs <span class="brand-city" id="brandCity">· கரூர்</span></h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
-<div id="banner"></div>
+<div id="offlineBar" hidden role="status"></div><div id="banner"></div>
 <section id="festivalGreeting" hidden></section>
 <section id="dailyAd" hidden></section>
 <nav id="tabs" aria-label="YT Cabs">
@@ -72,6 +72,12 @@
 <div id="supportRoot"></div>
 <footer id="footer"><nav class="footer-links" aria-label="Contact"><a href="/contact.html">Contact</a></nav></footer>
 <script>
+// PWA: cache the app shell so YT Cabs opens offline (booking/AI still need internet).
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  window.addEventListener('load', function(){ navigator.serviceWorker.register('/sw.js').catch(function(){}); });
+}
+</script>
+<script>
 // Boot watchdog (no dependencies): if app.js itself is slow/blocked, show a
 // VISIBLE error + Retry instead of a silent loading screen. app.js sets
 // window.__ytRendered the moment it first renders.
@@ -82,9 +88,9 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
 </script>
 <script>
 // final chunk loader: large static files truncated live, load in parts
-(function(){var S=5,A=11;
+(function(){var S=5,A=12;
 function get(u){return fetch(u).then(function(r){if(!r.ok)throw new Error(u);return r.text();});}
-function all(p,n,e){var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final4'));return Promise.all(ps).then(function(x){return x.join('');});}
+function all(p,n,e){var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final5'));return Promise.all(ps).then(function(x){return x.join('');});}
 all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);});
 all('c-app-',A,'js').then(function(js){var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);});
 })();

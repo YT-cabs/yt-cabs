@@ -46,3 +46,28 @@ On the existing Railway service yt-cabs (project noble-inspiration), same /data 
 - API subset vs Rust: no bills PDF/device stats/security guard/scheduled bookings/profile
   edit; Admin data shapes differ. Unknown data.json fields are preserved.
 - AI/Razorpay untested with real keys/photos/test payment; external AI call pauses loop 6–30 s.
+
+## final5 offline fallback (25 Dec 2026)
+- PWA: public/sw.js precaches shell + versioned chunks (?v=final5, 5 style +
+  12 app), network-first navigation with cached index/offline.html fallback,
+  cache-first versioned chunks. /api/ is NEVER cached. Manifest has
+  192/512 icons (public/icons/) so the site is installable.
+- Offline help: fixed Tamil/English rules + saved answers on the phone only
+  (questions with phone-like numbers/password/OTP are never cached). The 9 AI
+  providers still need internet — no fake offline AI claim; replies say so.
+- Cached customer-safe settings + today's daily ad only (stale offer/ad from
+  a previous IST day is dropped; no rates/commission/UPI cached).
+- Booking draft: pickup/drop/when/trip type/coords saved on the phone when
+  typed or when Book fails with no internet, restored with a clear
+  "not booked yet" note, cleared on real booking. NEVER auto-sent on
+  reconnect: /api/book has no idempotency key (auto-retry could double-book)
+  and fare/offer/cab availability change while offline. Customer taps Book
+  again when online.
+- Offline fare: only the known first-5-km ₹100 is shown; otherwise
+  "internet needed to see the fare".
+- Tests: node offline-test.js (OFFLINE TESTS PASSED), node --check app.js +
+  sw.js, chunk byte-match, local temp-data server: /, /sw.js, /offline.html,
+  /manifest.json, icons, c-app-11, health 200 with correct Content-Types;
+  register-customer 200 (Turnstile absent = disabled). Blood toolchain not
+  on this machine, so ./test.sh blood check/test/build not re-run for final5;
+  backend binary/source unchanged from final4.
