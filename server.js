@@ -851,7 +851,13 @@ async function dailyAd(lang) {
     const pcts = [...all.matchAll(/(\d+(?:\.\d+)?)\s*(?:%|percent|சதவீதம்)/gi)].map(m => Number(m[1]));
     const bad = !all.includes(offer.pct + '%') || pcts.some(v => v !== offer.pct) ||
       /coupon|free ride|இலவசப் பயணம்|\b\d{10}\b|@|http/i.test(all) ||
-      !/(5\s*km|5 கி)/i.test(all);
+      !/(5\s*km|5 கி)/i.test(all) ||
+      // Language purity: Tamil ad must not contain other Indic scripts
+      // (e.g. Hindi Devanagari word slipped in on 2026-12-25), English ad
+      // must not contain Tamil/Indic script. Fall back to built-in ad.
+      (lang === 'en'
+        ? /[\u0900-\u097F\u0B80-\u0BFF\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F]/.test(all)
+        : /[\u0900-\u097F\u0C00-\u0C7F\u0C80-\u0CFF\u0D00-\u0D7F]/.test(all) || !/[\u0B80-\u0BFF]/.test(all));
     if (title && text && !bad) ad = { emoji: String(out.emoji || '🚕').slice(0, 4), title, text, date: dateKey, offerPct: offer.pct, ai: true };
   }
   // AI ad: cache all day. Fallback: retry AI in an hour.
