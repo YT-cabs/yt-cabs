@@ -1,0 +1,60 @@
+name: Deploy final5 offline package (temporary)
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final5.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Extract final5 preserving backend, config and rollback
+        run: |
+          set -e
+          PKG=yt-cabs-live-blood-final5.tar.gz
+          test -f "$PKG"
+          mkdir -p /tmp/keep /tmp/pkg
+          for f in ROLLBACK* Dockerfile railway.json Cargo.toml; do [ -e "$f" ] && cp -a "$f" /tmp/keep/ || true; done
+          tar -tzf "$PKG" | head -n 200
+          tar -xzf "$PKG" -C /tmp/pkg
+          echo "--- package top level ---"
+          ls -la /tmp/pkg
+          ROOT=/tmp/pkg
+          if [ ! -e /tmp/pkg/public ] && [ ! -e /tmp/pkg/index.html ] && [ ! -e /tmp/pkg/server.js ] && [ ! -e /tmp/pkg/package.json ]; then
+            INNER=$(find /tmp/pkg -mindepth 1 -maxdepth 1 -type d | head -n 1)
+            if [ -n "$INNER" ]; then ROOT="$INNER"; fi
+          fi
+          echo "Using package root: $ROOT"
+          ls -la "$ROOT"
+          if [ -d "$ROOT/public" ]; then
+            mkdir -p public
+            cp -a "$ROOT/public/." public/
+            for extra in "$ROOT"/*.md "$ROOT"/*.txt; do [ -e "$extra" ] && cp -a "$extra" ./ || true; done
+          elif [ -f "$ROOT/index.html" ]; then
+            mkdir -p public
+            cp -a "$ROOT/." public/
+          else
+            cp -a "$ROOT/." ./
+          fi
+          for f in /tmp/keep/*; do [ -e "$f" ] && cp -a "$f" ./ || true; done
+          echo "--- verify offline / SW / manifest / forms / tabs / login / health ---"
+          find public -maxdepth 3 -type f \( -iname '*manifest*' -o -iname 'sw*.js' -o -iname '*service*worker*' -o -iname '*offline*' \) -print || true
+          grep -R -i -l -E 'serviceWorker|manifest|offline' public 2>/dev/null | head -n 50 || true
+          grep -R -i -l -E 'login|sign.in' public 2>/dev/null | head -n 50 || true
+          grep -R -i -c -E '<form|data-tab|role=.tab' public/index.html 2>/dev/null || true
+          grep -R -i -n -E 'health' server.js src 2>/dev/null | head -n 50 || true
+          ls -la public | head -n 100
+          test -f public/index.html
+          rm -f "$PKG" .github/workflows/deploy-final5.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo 'No changes to commit'; exit 0; fi
+          git commit -m 'Deploy live blood final5 offline package (preserve backend/config/rollback)'
+          git push origin HEAD:main
