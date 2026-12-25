@@ -21,6 +21,13 @@ const SESSION_SECRET = process.env.SESSION_SECRET || ('yt:' + ADMIN_PASSWORD);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+// Groq (free tier, no card): BACKUP text AI only — Help chat + daily ad.
+// Gemini stays primary; Groq answers only when Gemini is unset/down/empty.
+// Disabled until owner sets GROQ_API_KEY in Railway Variables himself.
+// Vision checks (documents/odometer/screenshots) stay Gemini-only.
+const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
+const GROQ_MODEL = process.env.GROQ_MODEL || 'openai/gpt-oss-120b';
+const GROQ_API_BASE = (process.env.GROQ_API_BASE || 'https://api.groq.com/openai/v1').replace(/\/$/, '');
 // Razorpay wallet recharge: DISABLED until owner sets these in Railway
 // Variables himself (after KYC approval). Never hardcode/ask for values.
 const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
@@ -446,8 +453,14 @@ async function geminiVision(prompt, images) {
   catch (e) { console.error('gemini', 'bad JSON:', e.message); return null; }
 }
 
-// Text-only Gemini call (customer support + daily ad). Key stays server-side.
-// Short replies only, so low thinking + 8s cap; caller falls back on null.
+// Text-only AI call (customer support + daily ad). Keys stay server-side.
+// Gemini first (short replies, low thinking, 8s cap); Groq backup with the
+// SAME prompt, so the same privacy/knowledge rules apply either way.
+// Caller falls back to built-in rules when both return null.
+function parseAiJson(text, label) {
+  try { return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()); }
+  catch (e) { console.error(label, 'bad JSON:', e.message); return null; }
+}
 async function geminiText(prompt, json = false) {
   if (!GEMINI_API_KEY) return null;
   const text = await geminiGenerate([{ text: prompt }],
@@ -455,12 +468,37 @@ async function geminiText(prompt, json = false) {
       ...(json ? { responseMimeType: 'application/json' } : {}) },
     8000, 'gemini-text', process.env.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite');
   if (!text) return null;
-  if (!json) return text;
-  try { return JSON.parse(text.replace(/^```(?:json)?|```$/gm, '').trim()); }
-  catch (e) { console.error('gemini-text', 'bad JSON:', e.message); return null; }
+  return json ? parseAiJson(text, 'gemini-text') : text;
+}
+async function groqText(prompt, json = false) {
+  if (!GROQ_API_KEY) return null;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch(`${GROQ_API_BASE}/chat/completions`, {
+      method: 'POST', signal: ctl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + GROQ_API_KEY },
+      body: JSON.stringify({
+        model: GROQ_MODEL,
+        messages: [{ role: 'user', content: prompt }],
+        max_completion_tokens: 384,
+        ...(json ? { response_format: { type: 'json_object' } } : {})
+      })
+    });
+    if (!r.ok) { console.error('groq-text', r.status, (await r.text()).slice(0, 200)); return null; }
+    const j = await r.json();
+    const text = String(j.choices?.[0]?.message?.content || '').trim();
+    if (!text) { console.error('groq-text', 'empty reply'); return null; }
+    return json ? parseAiJson(text, 'groq-text') : text;
+  } catch (e) { console.error('groq-text', e.name === 'AbortError' ? 'timeout 8000ms' : e.message); return null; }
+  finally { clearTimeout(timer); }
+}
+async function aiText(prompt, json = false) {
+  const out = await geminiText(prompt, json);
+  return out ?? groqText(prompt, json);
 }
 
-// ---- customer support chat (free Gemini, rule fallback, rate limited) ----
+// ---- customer support chat (Gemini, Groq backup, rule fallback, rate limited) ----
 const supportHits = new Map(); // ip -> [timestamps]
 function supportRateLimited(ip) {
   const now = Date.now(), win = 10 * 60 * 1000, max = 15;
@@ -874,7 +912,7 @@ Complete YT Cabs knowledge (answer any of these):
 If the question is outside YT Cabs, politely say you can help only with YT Cabs booking/fare/trip questions.
 ${hist ? 'Conversation so far:\n' + hist + '\n' : ''}Customer: ${msg}
 Support reply:`;
-  const out = await geminiText(prompt);
+  const out = await aiText(prompt);
   const clean = out && out.replace(/\s+/g, ' ').trim().slice(0, 900);
   // Safety: never leak a phone-like number or UPI id from the model.
   if (!clean || /\b(?!7904802980\b)\d{10}\b/.test(clean) || /\+?91[\s-]?\d{5}[\s-]?\d{5}\b/.test(clean) || /[\w.-]+@(?:oksbi|okhdfcbank|okicici|okaxis|paytm|ybl|upi)\b/i.test(clean)) return { reply: supportFallback(msg, lang), ai: false, lang };
@@ -916,8 +954,8 @@ async function dailyAd(lang) {
   const fb = dailyAdFallback(lang, dateKey);
   let ad = fb;
   const offer = todaysOffer();
-  if (GEMINI_API_KEY) {
-    const out = await geminiText(`Write ONE short advertisement for "YT Cabs", a cab service in Karur, Tamil Nadu, for ${dateKey}. Language: ${lang === 'en' ? 'simple English only' : 'Tamil only (Tamil script)'}. TODAY'S OFFER: ${offer.pct}% discount applied automatically to every trip above 5 km booked today, for all customers. Theme/angle for today: ${offer.theme}. The advertisement MUST mention exactly "${offer.pct}%" and that it applies automatically to trips above 5 km. Use ONLY these true facts: today's ${offer.pct}% offer above 5 km; first 5 km within city limits Rs ${db.settings.first5Fare} (no discount on that); live cab tracking on map; Drop Taxi for trips over 50 km; booking across Tamil Nadu; toll/parking extra. Do NOT invent any other discount, percentage, free ride, coupon, phone number, or person's name. Reply ONLY JSON: {"emoji":"one emoji","title":"max 6 words","text":"max 30 words, includes ${offer.pct}% and above 5 km, ends with a call to book"}`, true);
+  if (GEMINI_API_KEY || GROQ_API_KEY) {
+    const out = await aiText(`Write ONE short advertisement for "YT Cabs", a cab service in Karur, Tamil Nadu, for ${dateKey}. Language: ${lang === 'en' ? 'simple English only' : 'Tamil only (Tamil script)'}. TODAY'S OFFER: ${offer.pct}% discount applied automatically to every trip above 5 km booked today, for all customers. Theme/angle for today: ${offer.theme}. The advertisement MUST mention exactly "${offer.pct}%" and that it applies automatically to trips above 5 km. Use ONLY these true facts: today's ${offer.pct}% offer above 5 km; first 5 km within city limits Rs ${db.settings.first5Fare} (no discount on that); live cab tracking on map; Drop Taxi for trips over 50 km; booking across Tamil Nadu; toll/parking extra. Do NOT invent any other discount, percentage, free ride, coupon, phone number, or person's name. Reply ONLY JSON: {"emoji":"one emoji","title":"max 6 words","text":"max 30 words, includes ${offer.pct}% and above 5 km, ends with a call to book"}`, true);
     const title = String(out?.title || '').trim().slice(0, 80), text = String(out?.text || '').trim().slice(0, 260);
     const all = title + ' ' + text;
     // Reject any percentage other than today's exact offer, and other invented claims.
@@ -1303,7 +1341,7 @@ const server = http.createServer(async (req, res) => {
     const need = role => { if (!me || (role && me.role !== role)) { send(req, res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') }); return false; } return true; };
     tick();
 
-    if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, razorpayEnabled: razorpayEnabled(), customerOnlinePayEnabled: customerPayEnabled(), persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
+    if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!(GEMINI_API_KEY || GROQ_API_KEY), groqConfigured: !!GROQ_API_KEY, razorpayEnabled: razorpayEnabled(), customerOnlinePayEnabled: customerPayEnabled(), persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/app-version') return send(req, res, 200, APP_VERSION); // public: APK in-app update check
     if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(req, res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); if (secBlocked('device', d.key)) return send(req, res, 403, { ok: false, blocked: true }); return send(req, res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
     if (p === '/api/public-settings') { const o = todaysOffer(); return send(req, res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date, maxBookingRadiusKm: MAX_BOOKING_RADIUS_KM, customerOnlinePay: customerPayEnabled() }); }

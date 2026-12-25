@@ -163,3 +163,17 @@ npm test   # smoke test
    Drivers / Bookings-la theriyum.
 4. Key illana website normal-a velai seiyum — AI verdict "uncertain" nu
    varum, neenga photo paathu manual-a approve pannunga.
+
+## Groq backup AI — Help chat + daily ad (free, card illa)
+
+Gemini dhaan main AI. Gemini down/limit aana Help chat + daily
+advertisement text-ku Groq backup-a badhil sollum (adhe privacy rules).
+Document/odometer/screenshot photo check Gemini mattum dhaan.
+
+1. https://console.groq.com → login → **API Keys** → **Create API Key**
+   (free tier, card thevai illa; daily limit irukku).
+2. Railway **Variables**-la neengale add pannunga:
+   `GROQ_API_KEY` = andha key. **Key-a chat-la podadhinga.**
+   Optional: `GROQ_MODEL` (default `openai/gpt-oss-120b`).
+3. Key illana Groq off — website ippo pola dhaan velai seiyum.
+   `/api/health`-la `groqConfigured:true` vandha backup ready.
