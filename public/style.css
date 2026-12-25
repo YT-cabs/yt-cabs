@@ -972,3 +972,34 @@ footer{margin:26px 14px 0;padding:20px 18px 16px;text-align:center;color:var(--i
 .footer-links a:focus-visible,.business-contact a:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
 @media(prefers-color-scheme:dark){footer{color:#fff}.business-contact a{color:#fff}}
 @media print{footer{display:none!important}}
+
+/* ---------- Interface AI polish 3 (2026-12-25): futuristic finish,
+   safe — visual only; no fare, commission, data, privacy or flow change.
+   Single-colour yellow/black/white Liquid Glass kept throughout. */
+/* native controls (checkbox/radio/range) + text cursor in brand yellow */
+:root{accent-color:#b45309}
+input,textarea{caret-color:#b45309}
+/* browser autofill stays readable in light + dark (was pale-on-pale) */
+input:-webkit-autofill{-webkit-text-fill-color:var(--ink);
+  box-shadow:inset 0 0 0 60px #fff6d6;transition:background-color 9999s}
+@media(prefers-color-scheme:dark){
+  input:-webkit-autofill{-webkit-text-fill-color:#fff;box-shadow:inset 0 0 0 60px #2a2618}
+}
+/* placeholder text: clearly a hint, never mistaken for a filled value */
+::placeholder{color:var(--muted);opacity:.75}
+/* headings wrap evenly, body text avoids lonely last words (Tamil + English) */
+h1,h2,h3{text-wrap:balance}
+p,.muted,.sub{text-wrap:pretty}
+/* futuristic page-to-page fade where the browser supports it */
+@view-transition{navigation:auto}
+@media(prefers-reduced-motion:reduce){
+  ::view-transition-old(root),::view-transition-new(root){animation:none}
+}
+/* busy buttons (booking/accept saving) show progress, not a frozen tap */
+button[aria-busy="true"]{pointer-events:none;opacity:.75}
+button[aria-busy="true"]::after{content:"";display:inline-block;width:14px;height:14px;
+  margin-left:8px;vertical-align:-2px;border-radius:50%;
+  border:2px solid rgba(11,11,12,.3);border-top-color:currentColor;
+  animation:ifaceSpin .7s linear infinite}
+@keyframes ifaceSpin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){button[aria-busy="true"]::after{animation:none}}
