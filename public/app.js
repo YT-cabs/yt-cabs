@@ -11,7 +11,7 @@ try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
   const appMode0 = qMode || localStorage.getItem('yt_app_mode');
   if (appMode0 === 'driver') view = 'driver';
 } catch {}
-let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '' };
+let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '' };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
@@ -153,7 +153,7 @@ async function api(path, opts = {}, role) {
     const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
     err.status = 0; throw err;
   } finally { clearTimeout(timer); }
-  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; throw err; }
+  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null; throw err; }
   return j;
 }
 function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
@@ -537,6 +537,10 @@ function renderBook() {
       loadMyTrips();
     } catch (e) {
       if (e.status === 401) { clearToken('customer'); renderBook(); }
+      else if (e.code === 'driver_not_available') {
+        $('#bookMsg').innerHTML = `🚕 ${esc(e.message)}`;
+        showModal(`<h3>🚕 ${L('இந்த இடத்தில் வாகனம் இல்லை', 'Cab not available at this location')}</h3>`);
+      }
       else alert(e.message);
     }
   };
@@ -1574,28 +1578,103 @@ const SUPPORT_UI = {
 };
 const supT = k => (SUPPORT_UI[supportChatLang()] || SUPPORT_UI.en)[k] || SUPPORT_UI.en[k] || k;
 const supportSpeechLang = () => (SUPPORT_LANGS[supportChatLang()] || SUPPORT_LANGS.en).speech;
-function speakSupport(text, onDone) {
-  const done = () => { supportSpeaking = false; if (onDone) onDone(); };
+// TTS must speak the FULL reply: one long utterance gets cut after a few
+// words on Chrome/Android (15s bug) and iOS. Fix: short sentence chunks
+// queued one-by-one, utterance refs kept (GC cut), resume() keepalive,
+// delayed start after cancel(), per-chunk watchdog + one retry, and a
+// generation token so stop/new reply kills the old queue cleanly.
+let supportSpeechGen = 0, supportSpeechKeepalive = null, supportUtterances = [];
+function supportSpeechChunks(text) {
+  let t = String(text || '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
+    .replace(/[*_#`>]/g, ' ')
+    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
+    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
+    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
+    .replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
+  const chunks = [];
+  for (const sent of sentences) {
+    let rest = sent.trim();
+    while (rest.length > 90) { // split long sentence at a word boundary
+      let cut = rest.lastIndexOf(' ', 90);
+      if (cut < 30) cut = rest.indexOf(' ', 60);
+      if (cut < 0) break;
+      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.filter(Boolean);
+}
+function stopSupportSpeech() {
+  supportSpeechGen++;
+  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+  supportUtterances = []; supportSpeaking = false;
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+}
+function speakSupport(text, onDone, force) {
+  const gen = ++supportSpeechGen;
+  let finished = false;
+  const done = () => {
+    if (finished || gen !== supportSpeechGen) return;
+    finished = true; supportSpeaking = false;
+    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+    supportUtterances = [];
+    if (onDone) onDone();
+  };
   try {
-    if (!supportVoiceReply || !window.speechSynthesis || !text) { done(); return; }
-    speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(String(text).replace(/[💬🚕🎉🙏⭐🧾]/g, ''));
-    u.lang = /[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang();
-    u.rate = 0.95;
-    const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
-    if (v) u.voice = v;
-    u.onend = done; u.onerror = done;
+    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
+    const chunks = supportSpeechChunks(text);
+    if (!chunks.length) { done(); return; }
+    const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
+    if (wasSpeaking) speechSynthesis.cancel();
     supportSpeaking = true;
-    speechSynthesis.speak(u);
-    setTimeout(() => { if (supportSpeaking) done(); }, Math.min(60000, 4000 + String(text).length * 180)); // never leave mic stuck off
+    // Chrome keepalive: long speech silently pauses; resume() revives it.
+    clearInterval(supportSpeechKeepalive);
+    supportSpeechKeepalive = setInterval(() => {
+      if (gen !== supportSpeechGen) return;
+      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
+    }, 4000);
+    const langCode = /[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang();
+    const pickVoice = () => {
+      const voices = speechSynthesis.getVoices() || [];
+      return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
+        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
+    };
+    let idx = 0, retried = false;
+    const speakNext = () => {
+      if (gen !== supportSpeechGen || finished) return;
+      if (idx >= chunks.length) { done(); return; }
+      const chunk = chunks[idx];
+      const u = new SpeechSynthesisUtterance(chunk);
+      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
+      u.lang = langCode; u.rate = 0.92; u.pitch = 1;
+      const v = pickVoice(); if (v) u.voice = v;
+      let advanced = false;
+      const advance = retry => {
+        if (advanced || gen !== supportSpeechGen) return;
+        advanced = true; clearTimeout(watchdog);
+        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
+        retried = false; idx++; speakNext();
+      };
+      u.onend = () => advance(false);
+      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
+      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
+      const watchdog = setTimeout(() => advance(false), 6000 + chunk.length * 260);
+      try { speechSynthesis.speak(u); } catch { advance(true); }
+    };
+    // cancel() + immediate speak() cuts the first words on Chrome: delay.
+    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
   } catch { done(); }
 }
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
 function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false; supportSpeaking = false;
+  supportVoiceMode = false;
   clearTimeout(supportRestartTimer);
   try { if (supportRecog) supportRecog.stop(); } catch {}
   supportListening = false; supportRecog = null;
-  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+  stopSupportSpeech();
 }
 function restartSupportListening(delay = 350) {
   clearTimeout(supportRestartTimer);
@@ -1657,7 +1736,7 @@ function startSupportListening() {
     supportMsgs.push({ role: 'bot', text: supT('noVoice') });
     drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
   }
-  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+  if (!supportSpeaking) stopSupportSpeech();
   const rec = new SR();
   supportRecog = rec;
   rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
@@ -1701,8 +1780,8 @@ function drawSupport() {
     <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
   const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
   const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
-  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { try { speechSynthesis.cancel(); } catch {} supportSpeaking = false; restartSupportListening(); } drawSupport(); };
-  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => { const was = supportVoiceReply; supportVoiceReply = true; speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || ''); supportVoiceReply = was; });
+  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
+  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true));
   const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
   const input = $('#supInput');
   if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
