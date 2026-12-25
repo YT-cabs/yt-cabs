@@ -2114,7 +2114,59 @@ function syncPromoVisibility() {
   if (show) drawDailyAd();
   else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
 }
-function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
+
+// ---------- Muse-style sidebar: section list, one click = own clean screen ----------
+let sideOpen=false, sideSection='book';
+function sideItems(){
+  const cust=!!token('customer'), drv=!!token('driver'), adm=!!token('admin');
+  const items=[
+    {group:L('முக்கியம்','Main')},
+    {k:'book',ico:'🚕',label:L('முன்பதிவு','Book Cab')},
+    {k:'mytrips',ico:'🧾',label:L('என் பயணங்கள்','My Trips')},
+    {k:'driver',ico:'🧑‍✈️',label:L('ஓட்டுநர்','Driver')},
+  ];
+  if(drv) items.push({group:L('ஓட்டுநர்','Driver')},
+    {k:'drv-profile',ico:'👤',label:L('சுயவிவரம்','Profile')},
+    {k:'drv-wallet',ico:'👛',label:L('பணப்பை','Wallet'),badge:driverState?.wallet?.balance!=null?'₹'+driverState.wallet.balance:''},
+    {k:'drv-trips',ico:'🚖',label:L('பயண வரலாறு','Trip History')},
+    {k:'drv-settings',ico:'⚙️',label:L('அமைப்புகள்','Settings')});
+  items.push({group:L('கணக்கு','Account')});
+  if(cust) items.push({k:'mytrips',ico:'👤',label:L('என் கணக்கு','My Account')});
+  items.push({k:'admin',ico:'🛠',label:L('நிர்வாகி','Admin')},
+    {k:'help',ico:'💬',label:L('உதவி','Help')},
+    {k:'contact',ico:'📞',label:L('தொடர்பு','Contact')});
+  return items;
+}
+function drawSideNav(){
+  const list=$('#sideList'); if(!list) return;
+  const sub=$('#sideSub'); if(sub) sub.textContent=L('கரூர்','Karur');
+  list.innerHTML=sideItems().map(it=>it.group
+    ? `<div class="side-group">${esc(it.group)}</div>`
+    : `<button type="button" class="side-item${sideSection===it.k?' on':''}" data-side="${it.k}"><span class="side-ico">${it.ico}</span><span class="side-label">${esc(it.label)}</span>${it.badge?`<b>${esc(it.badge)}</b>`:''}<i>›</i></button>`).join('');
+  list.querySelectorAll('[data-side]').forEach(b=>b.onclick=()=>goSide(b.dataset.side));
+}
+function setSide(open){
+  sideOpen=open;
+  const nav=$('#sideNav'), bd=$('#sideBackdrop'), btn=$('#sideBtn');
+  if(nav){nav.classList.toggle('open',open);nav.setAttribute('aria-hidden',String(!open));}
+  if(bd) bd.hidden=!open;
+  if(btn) btn.setAttribute('aria-expanded',String(open));
+  if(open) drawSideNav();
+}
+function goSide(k){
+  sideSection=k; setSide(false);
+  if(k==='contact'){ location.href='/contact.html'; return; }
+  if(k==='help'){ supportOpen=true; drawSupport(); const i=$('#supInput'); if(i)i.focus(); return; }
+  if(k==='mytrips'){ view='book'; custMenuOpen=true; render(); const d=$('#custDrawer'); if(d)d.classList.add('open'); return; }
+  if(k.startsWith('drv-')){
+    view='driver'; driverMenuOpen=true; driverMenuSection=k.slice(4); render();
+    const d=$('#drvDrawer'); if(d)d.classList.add('open'); return;
+  }
+  view=k; custMenuOpen=false; driverMenuOpen=false; render();
+  window.scrollTo({top:0,behavior:'smooth'});
+}
+
+function syncTabs() { drawSideNav(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
 function render() {
   if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
   if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
@@ -2128,7 +2180,8 @@ function render() {
   }
   window.__ytRendered = true; // boot watchdog + APK overlay: real render done
 }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { sideSection=b.dataset.view; view = b.dataset.view; render(); });
+{ const sb=$('#sideBtn'); if(sb) sb.onclick=()=>setSide(!sideOpen); const sc=$('#sideClose'); if(sc) sc.onclick=()=>setSide(false); const bd=$('#sideBackdrop'); if(bd) bd.onclick=()=>setSide(false); document.addEventListener('keydown',e=>{if(e.key==='Escape')setSide(false);}); }
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
   document.documentElement.lang = lang;

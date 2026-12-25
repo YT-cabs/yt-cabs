@@ -54,9 +54,15 @@
 }
 </script>
 <link rel="manifest" href="manifest.json"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
-<link rel="stylesheet" href="style.css?v=razor1-iface3-fest1-foot5-pay1"></head><body>
-<header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs <span class="brand-city" id="brandCity">· கரூர்</span></h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
+<link rel="stylesheet" href="style.css?v=bright3"></head><body>
+<header><button id="sideBtn" class="side-btn" aria-label="Menu" aria-expanded="false">☰</button><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs <span class="brand-city" id="brandCity">· கரூர்</span></h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
+<div id="sideBackdrop" hidden></div>
+<aside id="sideNav" aria-label="YT Cabs menu" aria-hidden="true">
+  <div class="side-head"><span class="side-logo">YT🚕</span><div><b>YT Cabs</b><small id="sideSub">கரூர்</small></div>
+  <button id="sideClose" class="drawer-close" aria-label="Close">✕</button></div>
+  <nav id="sideList"></nav>
+</aside>
 <div id="banner"></div>
 <section id="festivalGreeting" hidden></section>
 <section id="dailyAd" hidden></section>
