@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
-let view = 'book';
+let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
 try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
   // already the right view (no waiting for native injectMode tab click).
   const qMode = new URLSearchParams(location.search).get('mode');
@@ -990,6 +990,10 @@ function downloadBill(b) {
 }
 
 // ---------- driver ----------
+const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.3</h3>
+  <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.3)</button></a>
+  <p class="muted">Android · 3.2 MB</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1004,7 +1008,7 @@ function renderDriver() {
     <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
     ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
     ${turnstileSlot('ts-dreg')}
-    <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>`;
+    <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>` + driverApkCard();
     mountTurnstile();
     $('#dlogin').onclick = async () => {
       try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); }
@@ -1020,7 +1024,7 @@ function renderDriver() {
     };
     return;
   }
-  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>`;
+  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>` + driverApkCard();
   initMap();
   if (!driverState) { // instant home from last known state; fresh state
     // replaces it in background. Offer/active trip are NEVER cached (stale
@@ -1601,14 +1605,21 @@ function drawAdminInner(s, box) {
       <label>${t('name')}</label><input id="acpName" value="${esc(c.name)}">
       <label>${t('phone')}</label><input id="acpPhone" inputmode="tel" value="${esc(c.phone || '')}">
       <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="acpPass" type="password" autocomplete="new-password">
+      ${c.blocked ? `<p><span class="pill off">⛔ ${L('தடுக்கப்பட்டுள்ளார்','Blocked')}</span></p>` : ''}
       <button class="big" id="acpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      <div class="row" style="gap:8px;margin-top:10px">
+      ${c.blocked
+        ? `<button class="big ghost" id="acpUnblockBtn" style="flex:1">✅ ${L('தடை நீக்கு','Unblock customer')}</button>`
+        : `<button class="big ghost" id="acpBlockBtn" style="flex:1">⛔ ${L('தடு','Block customer')}</button>`}
+      <button class="big danger" id="acpRemoveBtn" style="flex:1">🗑 ${L('நீக்கு','Remove customer')}</button></div>
+      <p class="muted">${L('தடுத்தால் இவர் login செய்ய முடியாது, பழைய login-ம் நின்றுவிடும். நீக்கினால் கணக்கு போய்விடும்; பழைய பயண வரலாறு நிர்வாகியிடம் அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் தடுக்கவும் நீக்கவும் முடியாது.','Blocked: cannot login and old sessions stop. Removed: account is deleted; past trip history stays with Admin. Neither works while a trip is active.')}</p>
       <p class="muted">${L('காலியாக விட்ட கடவுச்சொல் பழையதே இருக்கும். எண் மாறினால் புதிய எண்ணில் தான் login செய்ய முடியும்.','Blank password keeps the old one. If the number changes, login works only with the new number.')}</p></div>`;
     } else {
       box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>
       <p class="muted">${L('சுயவிவரத்தைத் திருத்த வாடிக்கையாளரைத் தட்டுங்கள்.','Tap a customer to edit their profile.')}</p>
       ${s.customers.map(c => `<div class="admin-driver-row"><button type="button" class="admin-driver-main" data-edit-customer="${c.id}">
         <span class="avatar avatar-initial">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span>
-        <span class="grow"><b>${esc(c.name)}</b><span class="muted">${esc(c.phone)}</span></span>
+        <span class="grow"><b>${esc(c.name)}</b>${c.blocked ? ` <span class="pill off">⛔ ${L('தடை','Blocked')}</span>` : ''}<span class="muted">${esc(c.phone)}</span></span>
         <span class="admin-edit-ico">✏️<i>›</i></span></button>
         <a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
     }
@@ -1640,6 +1651,8 @@ function drawAdminInner(s, box) {
       <label>👛 ${L('பணப்பை சரிசெய் (+ சேர் / − குறை, வேண்டுமெனில் மட்டும்)','Wallet adjust (+ add / − deduct, optional)')} · ${L('இருப்பு','Balance')} ₹${d.walletBalance ?? 0}</label>
       <div class="row"><input id="adpWalletAmt" type="number" placeholder="+500 / -100"><input id="adpWalletNote" placeholder="${L('குறிப்பு','note')}"></div>
       <button class="big" id="adpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      <button type="button" class="big danger" id="adpRemoveBtn">🗑 ${L('ஓட்டுநரை நீக்கு','Remove driver')}</button>
+      <p class="muted">${L('நீக்கினால் ஓட்டுநர் login செய்ய முடியாது. பழைய பயணம், வருவாய், தரகு, பணப்பை வரலாறு அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் நீக்க முடியாது.','Removing stops this driver logging in. Past trips, revenue, commission and wallet history stay. A driver on an active trip cannot be removed.')}</p>
       <p class="muted">${L('ஆவணம்/படம் மாறினால் மீண்டும் சரிபார்க்கப்படும். காலியாக விட்ட படம்/கடவுச்சொல் பழையதே இருக்கும்.','Changed documents/picture are re-checked. Blank picture/password keeps the old one.')}</p></div>`;
     } else {
       box.innerHTML = `<div class="card"><h3>🧑‍✈️ ${L('ஓட்டுநர்கள்','Drivers')} (${s.drivers.length})</h3>
@@ -1809,6 +1822,19 @@ function drawAdminInner(s, box) {
     const r = await api('/api/admin/customer-profile-update', { body: { customerId: adminEditCustomerId, name: $('#acpName').value.trim(), phone: $('#acpPhone').value.trim(), password: $('#acpPass').value } }, 'admin');
     clearAdminEditCache(); adminEditCustomerId = ''; return r;
   }, L('✅ வாடிக்கையாளர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Customer profile saved'));
+  const acpBlock = $('#acpBlockBtn'); if (acpBlock) acpBlock.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளரைத் தடுக்கவா? அவர் login செய்ய முடியாது, இப்போதைய login-ம் நின்றுவிடும்.', 'Block this customer? They cannot login and their current session stops.'))) return;
+    adminAction(acpBlock, async () => { const r = await api('/api/admin/customer-block', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('⛔ வாடிக்கையாளர் தடுக்கப்பட்டார்', '⛔ Customer blocked')); };
+  const acpUnblock = $('#acpUnblockBtn'); if (acpUnblock) acpUnblock.onclick = () => {
+    if (!confirm(L('தடையை நீக்கவா? அவர் மீண்டும் login செய்யலாம்.', 'Unblock this customer? They can login again.'))) return;
+    adminAction(acpUnblock, async () => { const r = await api('/api/admin/customer-unblock', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('✅ தடை நீக்கப்பட்டது', '✅ Customer unblocked')); };
+  const acpRemove = $('#acpRemoveBtn'); if (acpRemove) acpRemove.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளர் கணக்கை நீக்கவா? கணக்கு போய்விடும், login நின்றுவிடும். பழைய பயண வரலாறு நிர்வாகியிடம் இருக்கும்.', 'Remove this customer account? The account and its login are deleted. Past trip history stays with Admin.'))) return;
+    if (!confirm(L('உறுதியாக நீக்கவா? இதைத் திரும்பப் பெற முடியாது.', 'Really remove? This cannot be undone.'))) return;
+    adminAction(acpRemove, async () => { const r = await api('/api/admin/customer-remove', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); adminEditCustomerId = ''; return r; },
+      L('🗑 வாடிக்கையாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
   document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
   const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
@@ -1828,6 +1854,17 @@ function drawAdminInner(s, box) {
       clearAdminEditCache(); adminEditDriverId = ''; // back to list on success
       return r;
     }, L('✅ ஓட்டுநர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Driver profile saved'));
+  };
+  const adpRemove = $('#adpRemoveBtn'); if (adpRemove) adpRemove.onclick = async () => {
+    const d = (adminState?.drivers || []).find(x => String(x.id) === String(adminEditDriverId));
+    const nm = d ? d.name : '';
+    if (!confirm(L(`ஓட்டுநர் ${nm}-ஐ நீக்கவா? அவர் login செய்ய முடியாது. பணப்பை இருப்பு ₹${d?.walletBalance ?? 0}. பழைய பயண வரலாறு இருக்கும்.`, `Remove driver ${nm}? They will not be able to login. Wallet balance ₹${d?.walletBalance ?? 0}. Trip history stays.`))) return;
+    if (!confirm(L('உறுதியா? இதை மாற்ற முடியாது.', 'Are you sure? This cannot be undone.'))) return;
+    adminAction(adpRemove, async () => {
+      const r = await api('/api/admin/driver-remove', { body: { driverId: adminEditDriverId } }, 'admin');
+      clearAdminEditCache(); adminEditDriverId = '';
+      return r;
+    }, L('✅ ஓட்டுநர் நீக்கப்பட்டார்', '✅ Driver removed'));
   };
   document.querySelectorAll('.drvStatus').forEach(b => b.onclick = () => adminAction(b,
     () => api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'),

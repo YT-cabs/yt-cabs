@@ -110,3 +110,12 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{ou
 #offlineBar{margin:8px 14px 0;padding:10px 14px;border-radius:14px;background:#111;color:#f7c948;
  font-weight:700;font-size:14.5px;text-align:center;border:1.5px solid #f7c948}
 #offlineBar[hidden]{display:none}
+
+/* ---------- final7: fixed bottom nav must never cover form fields ---------- */
+html{scroll-padding-bottom:calc(150px + env(safe-area-inset-bottom))}
+body{padding-bottom:calc(150px + env(safe-area-inset-bottom))!important}
+main{padding-bottom:calc(56px + env(safe-area-inset-bottom))}
+input,select,textarea,button{scroll-margin-bottom:calc(150px + env(safe-area-inset-bottom))}
+footer{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
+#tabs{touch-action:manipulation}
+#tabs button{touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}

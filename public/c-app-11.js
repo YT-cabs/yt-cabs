@@ -1,4 +1,63 @@
-render never waits for this
+Speaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
+    </section>` : ''}
+    <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
+  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
+  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
+  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
+  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true));
+  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
+  const input = $('#supInput');
+  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
+  const mic = $('#supMic');
+  if (mic) mic.onclick = () => {
+    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
+    supportVoiceMode = true; supportVoiceReply = true;
+    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
+    startSupportListening();
+  };
+}
+
+// ---------- shell ----------
+// City-limits banner + today's-offer ad: customer booking view only.
+// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
+function syncPromoVisibility() {
+  const show = view === 'book';
+  const banner = $('#banner'); if (banner) banner.hidden = !show;
+  if (show) drawDailyAd();
+  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
+}
+
+function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
+function render() {
+  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
+  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
+  syncTabs();
+  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+  catch (e) { // visible error + retry, never a silent loading screen
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
+      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
+      <p class="muted">${esc(e && e.message || e)}</p>
+      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+  }
+  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = L('YT Cabs · கரூர்', 'YT Cabs Karur');
+  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
+  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
+  const city = $('#brandCity'); if (city) city.textContent = L('· கரூர்', '· Karur');
+  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
+  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
+  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
+  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
+  drawFestivalGreeting(); // festival banner follows interface language
+}
+async function loadSettings() { // background only — first render never waits for this
   try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { settings = { ...settings, ...s }; if (s.settings && s.settings.categories) settings.categories = s.settings.categories; if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan'; safeSettingsCacheSave(); } } catch {}
   applyLang(); drawDailyAd(); mountTurnstile();
 }

@@ -1,8 +1,10 @@
+import json
 #!/usr/bin/env python3
 """Split public/style.css + public/app.js into ~20k-char chunks and point
 index.html at a small loader. Blood/Railway truncated large static files
 live (bright4 finding); chunks keep every response small. Re-run after
-editing style.css/app.js/index.html."""
+editing style.css/app.js/index.html. final7 loader retries each chunk,
+caps parallelism, falls back to single app.js."""
 import pathlib, re, glob, os
 root = pathlib.Path(__file__).parent
 pub = root / "public"
@@ -19,20 +21,56 @@ def split(src, prefix, ext):
     return len(chunks)
 ns = split("style.css", "c-style", "css")
 na = split("app.js", "c-app", "js")
-loader = f"""<script>
-// final chunk loader: large static files truncated live, load in parts
-(function(){{var S={ns},A={na};
-function get(u){{return fetch(u).then(function(r){{if(!r.ok)throw new Error(u);return r.text();}});}}
-function all(p,n,e){{var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final4'));return Promise.all(ps).then(function(x){{return x.join('');}});}}
-all('c-style-',S,'css').then(function(css){{var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);}});
-all('c-app-',A,'js').then(function(js){{var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);}});
-}})();
-</script>"""
+loader = (root / "loader-template.js").read_text(encoding="utf-8")
+loader = loader.replace("__S__", str(ns)).replace("__A__", str(na))
 f = pub / "index.html"; s = f.read_text(encoding="utf-8")
 s = re.sub(r'<link rel="stylesheet" href="style\.css\?v=[^"]+">', '', s)
-s = re.sub(r'<script src="app\.js\?v=[^"]+"></script>', loader, s)
-s = re.sub(r'var S=\d+,A=\d+;', f'var S={ns},A={na};', s)
-s = re.sub(r'\?v=final\d*', '?v=final4', s)
+if '<script src="app.js' in s:
+    s = re.sub(r'<script src="app\.js\?v=[^"]+"></script>', lambda m: loader.strip(), s)
+else:
+    s = re.sub(r'<script>\n// final\d* chunk loader.*?</script>', lambda m: loader.strip(), s, flags=re.S)
+s = re.sub(r'\?v=final\d*', '?v=final7', s)
 assert 'sideBtn' not in s and 'id="tabs"' in s and 'c-app-' in s
 f.write_text(s, encoding="utf-8")
 print(f"style chunks={ns} app chunks={na}")
+
+# PWA service worker: precache shell + versioned chunks; API/APK never cached.
+# Install is resilient: one failed precache entry must not kill the update
+# (that left phones stuck on the old cache). skipWaiting + clients.claim,
+# index.html reloads once on controllerchange.
+shell = ["/", "/index.html", "/offline.html", "/manifest.json", "/contact.html",
+         "/icons/icon-192.png", "/icons/icon-512.png"]
+shell += [f"/c-style-{i}.css?v=final7" for i in range(ns)]
+shell += [f"/c-app-{i}.js?v=final7" for i in range(na)]
+sw = """// YT Cabs PWA cache (final7). Cached UI opens offline; booking, live
+// tracking and AI help still need internet. /api/ is NEVER cached.
+const CACHE = 'yt-cabs-final7';
+const SHELL = %s;
+self.addEventListener('install', e => {
+  e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
+});
+self.addEventListener('activate', e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
+    .then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', e => {
+  const url = new URL(e.request.url);
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.apk')) return;
+  if (e.request.mode === 'navigate') {
+    e.respondWith(fetch(e.request).then(r => {
+      const copy = r.clone(); caches.open(CACHE).then(c => c.put('/index.html', copy)); return r;
+    }).catch(() => caches.match('/index.html').then(m => m || caches.match('/offline.html'))));
+    return;
+  }
+  e.respondWith(caches.match(e.request).then(hit => {
+    const net = fetch(e.request).then(r => {
+      if (r.ok) { const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); }
+      return r;
+    }).catch(() => hit);
+    return hit || net;
+  }));
+});
+""" % json.dumps(shell)
+(pub / "sw.js").write_text(sw, encoding="utf-8")
+print("sw.js shell entries:", len(shell))

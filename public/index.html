@@ -72,9 +72,36 @@
 <div id="supportRoot"></div>
 <footer id="footer"><nav class="footer-links" aria-label="Contact"><a href="/contact.html">Contact</a></nav></footer>
 <script>
+// Instant bottom tabs (final7): tapping Driver/Admin/Book works immediately,
+// even while app.js chunks are still loading on a slow phone connection.
+// app.js reads window.__ytView for its first render, then owns the tabs.
+(function(){
+  var labels={book:'முன்பதிவு வருகிறது… / Loading booking…',driver:'ஓட்டுநர் login வருகிறது… / Loading driver login…',admin:'நிர்வாகி login வருகிறது… / Loading Admin login…'};
+  document.querySelectorAll('#tabs button').forEach(function(b){
+    b.addEventListener('click',function(){
+      window.__ytView=b.dataset.view;
+      document.querySelectorAll('#tabs button').forEach(function(x){x.classList.toggle('on',x===b);});
+      if(!window.__ytRendered){
+        var a=document.getElementById('app');
+        if(a)a.innerHTML='<div class="card sheet-static"><h3 class="card-title">🚕 YT Cabs</h3><p class="muted">'+(labels[b.dataset.view]||labels.book)+'</p></div>';
+      }
+    });
+  });
+})();
+</script>
+<script>
 // PWA: cache the app shell so YT Cabs opens offline (booking/AI still need internet).
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-  window.addEventListener('load', function(){ navigator.serviceWorker.register('/sw.js').catch(function(){}); });
+  var hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', function(){
+    // a newer version took over: reload ONCE so phone never stays on old cache
+    if (hadController && !sessionStorage.getItem('yt_sw_reloaded')) {
+      sessionStorage.setItem('yt_sw_reloaded','1'); location.reload();
+    }
+  });
+  window.addEventListener('load', function(){
+    navigator.serviceWorker.register('/sw.js').then(function(reg){ try{reg.update();}catch(e){} }).catch(function(){});
+  });
 }
 </script>
 <script>
@@ -84,14 +111,57 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('app');
   if(a) a.innerHTML='<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>'
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
-  +'<button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 9000);
+  +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
 <script>
-// final chunk loader: large static files truncated live, load in parts
-(function(){var S=5,A=12;
-function get(u){return fetch(u).then(function(r){if(!r.ok)throw new Error(u);return r.text();});}
-function all(p,n,e){var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final6'));return Promise.all(ps).then(function(x){return x.join('');});}
-all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);});
-all('c-app-',A,'js').then(function(js){var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);});
+// final7 chunk loader: retry each chunk, cap parallelism (17 parallel
+// fetches on a phone could stall/fail one chunk and the whole app never
+// opened), fall back to the single app.js, and always show a real error.
+(function(){
+var V='final7',S=5,A=12;
+function get(u,tries){
+  return new Promise(function(res,rej){
+    var attempt=0;
+    (function go(){
+      attempt++;
+      var ctl=('AbortController' in window)?new AbortController():null;
+      var to=setTimeout(function(){if(ctl)try{ctl.abort();}catch(e){}},12000);
+      fetch(u+(attempt>1?'&r='+attempt:''),ctl?{signal:ctl.signal}:undefined)
+        .then(function(r){clearTimeout(to);if(!r.ok)throw new Error(u+' '+r.status);return r.text();})
+        .then(res)
+        .catch(function(e){clearTimeout(to);if(attempt<tries)setTimeout(go,400*attempt);else rej(e);});
+    })();
+  });
+}
+function all(p,n,e){
+  var out=new Array(n),next=0,active=0;
+  return new Promise(function(res,rej){
+    function pump(){
+      while(active<4&&next<n){
+        (function(i){active++;
+          get(p+i+'.'+e+'?v='+V,3).then(function(t){out[i]=t;active--;pump();},rej);
+        })(next++);
+      }
+      if(next>=n&&active===0)res(out.join(''));
+    }
+    pump();
+  });
+}
+function fail(){
+  if(window.__ytRendered)return;
+  var a=document.getElementById('app');
+  if(a)a.innerHTML='<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>'
+    +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
+    +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>';
+}
+all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);}).catch(function(){});
+all('c-app-',A,'js').then(function(js){
+  var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);
+}).catch(function(){
+  // chunks failed (stale SW cache / network): one direct app.js attempt
+  var sc=document.createElement('script');sc.src='app.js?v='+V+'&r='+Date.now();
+  sc.onerror=fail;document.body.appendChild(sc);
+  setTimeout(fail,15000);
+});
 })();
 </script></body></html>

@@ -3,7 +3,7 @@
 const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
-let view = 'book';
+let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
 try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
   // already the right view (no waiting for native injectMode tab click).
   const qMode = new URLSearchParams(location.search).get('mode');
@@ -218,6 +218,4 @@ function rankPlaces(results, q, anchor) {
     let s = (r.importance || 0) * 22 + Math.max(0, 8 - idx); // source order/importance
     if (nn === nq) s += 90; else if (nn.startsWith(nq)) s += 40;
     else if (nn.includes(nq)) s += 34;
-    else if (tokens.length) s += 30 * tokens.filter(w => nn.includes(w)).length / tokens.length;
-    if (tokens.length) s += 10 * tokens.filter(w => nl.includes(w)).length / tokens.length;
-  
+    else if (tokens.length) s += 30 * tokens.filter(w => nn.incl
