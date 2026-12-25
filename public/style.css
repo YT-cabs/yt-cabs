@@ -956,21 +956,26 @@ footer{color:var(--muted);font-weight:750}
   .hero-chips{display:none}
 }
 
-/* Public business contact footer (PhonePe verification): visible without login,
-   single-colour Liquid Glass, solid/readable. */
-footer{margin:26px 14px 0;padding:20px 18px 16px;text-align:center;color:var(--ink);
-  background:var(--glass);border:1px solid var(--glass-line);border-radius:28px;
+/* Public business contact footer (gateway verification): visible without
+   login, compact footer — address/phone/email stay clearly readable,
+   policy links small plain text (12.5px, 32px tap height, underlined,
+   focus-visible) instead of big pills. Single-colour Liquid Glass. */
+footer{margin:18px 14px 0;padding:12px 14px 10px;text-align:center;color:var(--ink);
+  background:var(--glass);border:1px solid var(--glass-line);border-radius:20px;
   backdrop-filter:blur(20px) saturate(1.25);-webkit-backdrop-filter:blur(20px) saturate(1.25);
-  box-shadow:var(--glow),var(--glass-edge);font-size:14px;line-height:1.55}
-.footer-business{font-size:16px}.footer-business strong{letter-spacing:.02em}
+  box-shadow:var(--glow),var(--glass-edge);font-size:13px;line-height:1.45}
+.footer-business{font-size:14px}.footer-business strong{letter-spacing:.02em}
 .footer-note{color:var(--muted);font-weight:650}
-.business-contact{font-style:normal;display:flex;flex-direction:column;gap:5px;margin-top:9px;font-weight:700;overflow-wrap:anywhere}
-.business-contact a{color:var(--ink);text-decoration-color:var(--yellow);text-decoration-thickness:3px;text-underline-offset:3px}
-.footer-links{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:14px}
-.footer-links a{display:inline-flex;align-items:center;min-height:44px;padding:8px 13px;border-radius:999px;
-  background:linear-gradient(150deg,#2b2b2e,#0b0b0c);color:var(--yellow);font-weight:800;text-decoration:none}
-.footer-links a:focus-visible,.business-contact a:focus-visible{outline:3px solid var(--yellow);outline-offset:3px}
-@media(prefers-color-scheme:dark){footer{color:#fff}.business-contact a{color:#fff}}
+.business-contact{font-style:normal;display:flex;flex-direction:column;gap:2px;margin-top:5px;font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.business-contact a{color:var(--ink);text-decoration-color:var(--yellow);text-decoration-thickness:2px;text-underline-offset:3px}
+.footer-links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 2px;margin-top:6px}
+.footer-links a{display:inline-flex;align-items:center;min-height:32px;padding:5px 8px;border-radius:8px;
+  color:var(--muted);font-size:12.5px;font-weight:700;
+  text-decoration:underline;text-decoration-color:var(--yellow);text-decoration-thickness:2px;text-underline-offset:3px}
+.footer-links a:hover{color:var(--ink)}
+.footer-links a:focus-visible,.business-contact a:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+@media(prefers-color-scheme:dark){footer{color:#fff}.business-contact a{color:#fff}
+  .footer-links a{color:#c9c9c2}.footer-links a:hover{color:#fff}}
 @media print{footer{display:none!important}}
 
 /* ---------- Interface AI polish 3 (2026-12-25): futuristic finish,
