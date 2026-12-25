@@ -684,6 +684,11 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
       ['/contact.html','/privacy.html','/terms.html','/refund.html'].every(x => home.includes(`href="${x}"`)) &&
       home.includes('"telephone": "+91 7904802980"') && home.includes('"postalCode": "639117"') &&
       appJs.includes('business-contact') && appJs.includes(bizAddr) && styleCss.includes('.business-contact') && home.includes('razor1'));
+    ok('frontend: compact footer policy links small plain text but readable/accessible (12.5px, 32px tap, underline, focus-visible), address/phone/email still visible',
+      styleCss.includes('compact footer') && styleCss.includes('.footer-links a{display:inline-flex;align-items:center;min-height:32px') &&
+      styleCss.includes('font-size:12.5px') && styleCss.includes('.footer-links a:focus-visible') &&
+      home.includes('foot1') && home.includes(bizAddr) && home.includes('>7904802980</a>') &&
+      home.includes('>Yathvika.toursandtravels@gmail.com</a>'));
     const policyPages = {};
     for (const name of ['contact','privacy','terms','refund']) {
       const r = await fetch(B + '/' + name); policyPages[name] = await r.text();
