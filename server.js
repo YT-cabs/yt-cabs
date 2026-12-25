@@ -21,6 +21,13 @@ const SESSION_SECRET = process.env.SESSION_SECRET || ('yt:' + ADMIN_PASSWORD);
 const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const GEMINI_MODEL = process.env.GEMINI_MODEL || 'gemini-3.8-flash';
 const GEMINI_API_BASE = (process.env.GEMINI_API_BASE || 'https://generativelanguage.googleapis.com').replace(/\/$/, '');
+// Razorpay wallet recharge: DISABLED until owner sets these in Railway
+// Variables himself (after KYC approval). Never hardcode/ask for values.
+const RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || '';
+const RAZORPAY_KEY_SECRET = process.env.RAZORPAY_KEY_SECRET || '';
+const RAZORPAY_WEBHOOK_SECRET = process.env.RAZORPAY_WEBHOOK_SECRET || '';
+const RAZORPAY_API_BASE = (process.env.RAZORPAY_API_BASE || 'https://api.razorpay.com').replace(/\/$/, '');
+const razorpayEnabled = () => !!(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET);
 
 const DEFAULT_SETTINGS = {
   first5Fare: 100, rateUpto30: 30, rate31to50: 20, rate51to130: 15, rateAbove130: 13,
@@ -293,6 +300,33 @@ function txnAlreadyUsed(txnId, exceptRechargeId) {
   if (!txnId) return false;
   return db.bookings.some(x => x.txnId === txnId || x.proofAi?.extracted?.txnId === txnId) ||
     (db.recharges || []).some(x => x.id !== exceptRechargeId && (x.txnId === txnId || x.ai?.extracted?.txnId === txnId));
+}
+// ---- Razorpay (driver wallet recharge only; old UPI screenshot flow stays) ----
+function rzpHmac(secret, data) { return crypto.createHmac('sha256', secret).update(data).digest('hex'); }
+function rzpSigOk(secret, data, sig) {
+  if (!secret || !sig) return false;
+  const exp = Buffer.from(rzpHmac(secret, data)), got = Buffer.from(String(sig));
+  return exp.length === got.length && crypto.timingSafeEqual(exp, got);
+}
+// Idempotent: credits a Razorpay recharge exactly once, whichever of
+// checkout-verify / webhook arrives first (or both, or repeats).
+function creditRazorpayRecharge(r, paymentId) {
+  if (!r || r.gateway !== 'razorpay' || r.status === 'approved') return false;
+  if (paymentId && (db.recharges || []).some(x => x.id !== r.id && x.txnId === paymentId && x.status === 'approved')) return false;
+  const d = db.drivers.find(x => x.id === r.driverId); if (!d) return false;
+  r.status = 'approved'; r.decidedAt = Date.now(); r.txnId = paymentId || r.txnId || '';
+  walletTxn(d, 'recharge', r.amount, 'Wallet recharge (Razorpay)', { rechargeId: r.id, txnId: r.txnId, gateway: 'razorpay', orderId: r.orderId });
+  save(); return true;
+}
+async function razorpayCreateOrder(amount, receipt, notes) {
+  const r = await fetch(RAZORPAY_API_BASE + '/v1/orders', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Basic ' + Buffer.from(RAZORPAY_KEY_ID + ':' + RAZORPAY_KEY_SECRET).toString('base64') },
+    body: JSON.stringify({ amount: amount * 100, currency: 'INR', receipt, notes }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.id) throw new Error('razorpay order failed ' + r.status);
+  return j;
 }
 function eligibleDrivers(b) {
   return db.drivers.filter(d => d.status === 'approved' && d.online && d.lat != null &&
@@ -1019,7 +1053,7 @@ function body(req) {
   return new Promise((resolve, reject) => {
     let n = 0; const chunks = [];
     req.on('data', c => { n += c.length; if (n > 15e6) { reject(new Error('too large')); req.destroy(); } chunks.push(c); });
-    req.on('end', () => { try { resolve(chunks.length ? JSON.parse(Buffer.concat(chunks)) : {}); } catch { resolve({}); } });
+    req.on('end', () => { const raw = Buffer.concat(chunks); req.rawBody = raw; try { resolve(raw.length ? JSON.parse(raw) : {}); } catch { resolve({}); } });
     req.on('error', reject);
   });
 }
@@ -1227,11 +1261,25 @@ const server = http.createServer(async (req, res) => {
     const need = role => { if (!me || (role && me.role !== role)) { send(req, res, 401, { error: E('முதலில் உள்நுழையுங்கள்', 'Login required') }); return false; } return true; };
     tick();
 
-    if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
+    if (p === '/api/health') return send(req, res, 200, { ok: true, aiConfigured: !!GEMINI_API_KEY, razorpayEnabled: razorpayEnabled(), persistentData: !!(process.env.DATA_FILE || process.env.RAILWAY_VOLUME_MOUNT_PATH) });
     if (p === '/api/app-version') return send(req, res, 200, APP_VERSION); // public: APK in-app update check
     if (p === '/api/device-ping') { const d = recordDevicePing(b); if (!d) return send(req, res, 400, { error: E('சரியான சாதன விவரம் வேண்டும்', 'Valid device ping required') }); if (secBlocked('device', d.key)) return send(req, res, 403, { ok: false, blocked: true }); return send(req, res, 200, { ok: true }); } // public: anonymous install ping + optional logged-in identity link
     if (p === '/api/public-settings') { const o = todaysOffer(); return send(req, res, 200, { first5Fare: db.settings.first5Fare, waitingPerHour: db.settings.waitingPerHour, dropMinKm: DROP_MIN_KM, emptyRate: db.settings.emptyRate, emptyFreeKm: db.settings.emptyFreeKm, sosPhone: db.settings.sosPhone, whatsappPhone: db.settings.whatsappPhone || '', offerPct: o.pct, offerDate: o.date, maxBookingRadiusKm: MAX_BOOKING_RADIUS_KM }); }
     if (p === '/api/daily-ad') { const ad = await dailyAd(lang); return send(req, res, 200, { ...ad, whatsappPhone: db.settings.whatsappPhone || '' }); }
+    if (p === '/api/razorpay/webhook') { // server-to-server; signature over RAW body
+      if (!RAZORPAY_WEBHOOK_SECRET) return send(req, res, 503, { error: 'webhook not configured' });
+      if (!rzpSigOk(RAZORPAY_WEBHOOK_SECRET, req.rawBody || Buffer.from(''), req.headers['x-razorpay-signature']))
+        return send(req, res, 400, { error: 'bad signature' });
+      const ev = b.event, pay = b.payload?.payment?.entity;
+      if ((ev === 'payment.captured' || ev === 'order.paid') && pay?.order_id) {
+        const r = (db.recharges || []).find(x => x.gateway === 'razorpay' && x.orderId === pay.order_id);
+        if (r && Math.round((pay.amount || 0) / 100) === r.amount && pay.currency === 'INR') creditRazorpayRecharge(r, pay.id);
+      } else if (ev === 'payment.failed' && pay?.order_id) {
+        const r = (db.recharges || []).find(x => x.gateway === 'razorpay' && x.orderId === pay.order_id);
+        if (r && r.status !== 'approved') { r.status = 'failed'; r.decidedAt = Date.now(); save(); }
+      }
+      return send(req, res, 200, { ok: true });
+    }
     if (p === '/api/support-chat') {
       const msg = String(b.message || '').trim().slice(0, 500);
       if (!msg) return send(req, res, 400, { error: E('கேள்வியை எழுதுங்கள்', 'Type your question') });
@@ -1405,7 +1453,7 @@ const server = http.createServer(async (req, res) => {
         const cancelled = db.bookings.filter(x => x.status === 'cancelled' && (x.driverId === d.id || x.cancelledDriverId === d.id)).slice(-200).reverse();
         return send(req, res, 200, { me: { ...pubDriver(d), ...onlineStats(d), walletBalance: walletBalance(d), profileUpdatedAt: d.profileUpdatedAt || null, docs: Object.fromEntries(['licence','rc','permit','insurance','pollution'].map(k => [k, { expiry: d.docs?.[k]?.expiry || '', hasImg: !!d.docs?.[k]?.img }])), aiDocs: d.aiDocs ? { overall: d.aiDocs.overall, checkedAt: d.aiDocs.checkedAt, docs: Object.fromEntries(Object.entries(d.aiDocs.docs || {}).map(([k, v]) => [k, { verdict: v.verdict }])) } : null },
           wallet: { balance: walletBalance(d), history: walletHistoryView(d, 200),
-            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-100).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) },
+            recharges: (db.recharges || []).filter(r => r.driverId === d.id).slice(-100).reverse().map(r => ({ id: r.id, amount: r.amount, txnId: r.txnId, status: r.status, gateway: r.gateway || 'upi', createdAt: r.createdAt, decidedAt: r.decidedAt || null, aiVerdict: r.ai?.verdict || null })) }, razorpayEnabled: razorpayEnabled(),
           offer: offer ? bookingView(offer, 'driver') : null, active: active ? bookingView(active, 'driver') : null, done: done.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), cancelled: cancelled.map(x => { const v = bookingView(x, 'driver'); delete v.startPhoto; delete v.endPhoto; delete v.proofImg; return v; }), upiId: db.settings.upiId });
       }
       if (p === '/api/driver/profile-update') { // driver re-edits own profile; changed docs re-verified, Admin sees update
@@ -1413,6 +1461,26 @@ const server = http.createServer(async (req, res) => {
         if (r.error) return send(req, res, r.status, { error: r.error });
         save();
         return send(req, res, 200, { ok: true, reverified: r.reverified, aiOverall: d.aiDocs?.overall || null, me: { ...pubDriver(d), ...onlineStats(d) } });
+      }
+      if (p === '/api/driver/razorpay-order') {
+        if (!razorpayEnabled()) return send(req, res, 503, { error: E('ஆன்லைன் கட்டணம் இன்னும் இயக்கப்படவில்லை — கீழே UPI முறையில் நிரப்புங்கள்', 'Online payment not enabled yet — use UPI below'), razorpayEnabled: false });
+        const amount = Math.round(Number(b.amount) || 0);
+        if (!(amount >= 1 && amount <= 100000)) return send(req, res, 400, { error: E('நிரப்பும் தொகை வேண்டும் (எவ்வளவு வேண்டுமானாலும்)', 'Recharge amount required (any amount)') });
+        const r = { id: uid(), driverId: d.id, amount, gateway: 'razorpay', status: 'created', txnId: '', createdAt: Date.now() };
+        try {
+          const order = await razorpayCreateOrder(amount, 'yt_' + r.id, { rechargeId: r.id, driverId: d.id, purpose: 'YT Cabs wallet recharge' });
+          r.orderId = order.id; db.recharges.push(r); save();
+          return send(req, res, 200, { ok: true, keyId: RAZORPAY_KEY_ID, orderId: order.id, amount: amount * 100, currency: 'INR', name: 'YT Cabs', description: 'Wallet recharge', rechargeId: r.id });
+        } catch (e) { console.error('razorpay order', e.message); return send(req, res, 502, { error: E('கட்டணம் தொடங்க முடியவில்லை — மீண்டும் முயலுங்கள் அல்லது UPI முறையைப் பயன்படுத்துங்கள்', 'Could not start payment — retry or use UPI below') }); }
+      }
+      if (p === '/api/driver/razorpay-verify') {
+        if (!razorpayEnabled()) return send(req, res, 503, { error: E('ஆன்லைன் கட்டணம் இன்னும் இயக்கப்படவில்லை', 'Online payment not enabled yet') });
+        const r = (db.recharges || []).find(x => x.gateway === 'razorpay' && x.orderId === String(b.razorpay_order_id || '') && x.driverId === d.id);
+        if (!r) return send(req, res, 404, { error: E('கட்டணம் கிடைக்கவில்லை', 'Payment not found') });
+        if (!rzpSigOk(RAZORPAY_KEY_SECRET, r.orderId + '|' + String(b.razorpay_payment_id || ''), b.razorpay_signature))
+          return send(req, res, 400, { error: E('கட்டண உறுதி தோல்வி', 'Payment verification failed') });
+        creditRazorpayRecharge(r, String(b.razorpay_payment_id)); // idempotent vs webhook
+        return send(req, res, 200, { ok: true, status: r.status, balance: walletBalance(d) });
       }
       if (p === '/api/driver/wallet-recharge') {
         const amount = Math.round(Number(b.amount) || 0);
