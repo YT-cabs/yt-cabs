@@ -678,17 +678,13 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
       appJs.includes('nthSunday(y, 6, 3)') && appJs.includes('தந்தையர் தின வாழ்த்துகள்') &&
       styleCss.includes('.festival-greeting') && styleCss.includes('#festivalGreeting[hidden]'));
     const bizAddr = '54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117';
-    ok('PhonePe verification: public footer without login has business name/address/phone/email + policy links, applyLang preserves it, JSON-LD matches',
-      home.includes('id="footer"') && home.includes(bizAddr) && home.includes('href="tel:+917904802980"') && home.includes('>7904802980</a>') &&
-      home.includes('href="mailto:Yathvika.toursandtravels@gmail.com"') && home.includes('>Yathvika.toursandtravels@gmail.com</a>') &&
-      ['/contact.html','/privacy.html','/terms.html','/refund.html'].every(x => home.includes(`href="${x}"`)) &&
-      home.includes('"telephone": "+91 7904802980"') && home.includes('"postalCode": "639117"') &&
-      appJs.includes('business-contact') && appJs.includes(bizAddr) && styleCss.includes('.business-contact') && home.includes('razor1'));
-    ok('frontend: compact footer policy links small plain text but readable/accessible (12.5px, 32px tap, underline, focus-visible), address/phone/email still visible',
+    ok('footer: only small Contact link in Booking/Driver/Admin; no address/phone/email/Privacy/Terms/Refund visible; contact page has details, JSON-LD kept',
+      home.includes('<footer id="footer"><nav class="footer-links"') && home.includes('href="/contact.html">Contact</a>') && !home.includes('business-contact') && !appJs.includes('business-contact') && !appJs.includes(bizAddr) && appJs.includes('foot.hidden = false') && appJs.includes("'தொடர்பு','Contact'") && !appJs.includes('/privacy.html') && !appJs.includes('/terms.html') && !appJs.includes('/refund.html') &&
+      home.includes('"telephone": "+91 7904802980"') && home.includes('"postalCode": "639117"') && home.includes('foot5'));
+    ok('frontend: compact footer policy links small plain text but readable/accessible (12.5px, 32px tap, underline, focus-visible), no visible contact details',
       styleCss.includes('compact footer') && styleCss.includes('.footer-links a{display:inline-flex;align-items:center;min-height:32px') &&
       styleCss.includes('font-size:12.5px') && styleCss.includes('.footer-links a:focus-visible') &&
-      home.includes('foot2') && styleCss.includes('footer overlap fix foot2') && styleCss.includes('.footer-links,.driver-menu{position:static') && styleCss.includes('#tabs{position:fixed') && home.includes(bizAddr) && home.includes('>7904802980</a>') &&
-      home.includes('>Yathvika.toursandtravels@gmail.com</a>'));
+      home.includes('foot5') && styleCss.includes('footer overlap fix foot2') && styleCss.includes('.footer-links,.driver-menu{position:static') && styleCss.includes('#tabs{position:fixed'));
     const policyPages = {};
     for (const name of ['contact','privacy','terms','refund']) {
       const r = await fetch(B + '/' + name); policyPages[name] = await r.text();
