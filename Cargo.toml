@@ -2,7 +2,6 @@
 name = "yt-cabs-rust"
 version = "1.0.0"
 edition = "2021"
-rust-version = "1.90.0"
 
 [dependencies]
 serde_json = "1"

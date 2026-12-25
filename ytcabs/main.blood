@@ -1,0 +1,638 @@
+namespace ytcabs
+
+// YT Cabs — EXPERIMENTAL Blood prototype. Separate from live site.
+// Live remains Node/Railway; Rust+Svelte remain main rebuild.
+// Distances are tenths of a km (km_x10) so money maths is exact integer rupees.
+
+pub fn offer_pct(epoch_day: u64) -> u64 {
+    let cycle: [u64; 5] = [3, 5, 2, 4, 1]
+    cycle[epoch_day % 5]
+}
+
+pub struct Quote {
+    distance_fare: u64,
+    waiting_charge: u64,
+    empty_charge: u64,
+    discount: u64,
+    toll_parking: u64,
+    total: u64,
+    commission: u64,
+    driver_net: u64,
+    offer_pct: u64,
+}
+
+pub fn rate_per_km(km_x10: u64) -> u64 {
+    if km_x10 <= 300 { 30 } else if km_x10 <= 500 { 20 } else if km_x10 <= 1300 { 15 } else { 13 }
+}
+
+pub fn round_distance_fare(km_x10: u64) -> u64 {
+    if km_x10 <= 50 { 100 } else { (km_x10 * rate_per_km(km_x10) + 5) / 10 }
+}
+
+pub fn drop_distance_fare(km_x10: u64) -> u64 {
+    if km_x10 <= 500 { 0 } else { (km_x10 * 14 + 5) / 10 }
+}
+
+pub fn waiting_charge(waiting_min: u64, km_x10: u64, free_first_hour: bool) -> u64 {
+    let billable = if free_first_hour && km_x10 > 500 && waiting_min > 60 {
+        waiting_min - 60
+    } else if free_first_hour && km_x10 > 500 {
+        0
+    } else {
+        waiting_min
+    }
+    if billable == 0 { 0 } else { ((billable + 59) / 60) * 100 }
+}
+
+pub fn empty_charge(empty_km_x10: u64) -> u64 {
+    if empty_km_x10 <= 20 { 0 } else { empty_km_x10 - 20 }
+}
+
+fn pct_of(amount: u64, pct: u64) -> u64 {
+    (amount * pct + 50) / 100
+}
+
+pub fn quote_round(km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64, toll: u64) -> Quote {
+    let dist = round_distance_fare(km_x10)
+    let wait = waiting_charge(waiting_min, km_x10, true)
+    let empty = empty_charge(empty_km_x10)
+    let first5 = km_x10 <= 50
+    let applied_offer = if first5 { 0 } else { offer }
+    let base = dist + wait
+    let discount = pct_of(base, applied_offer)
+    let eff_comm_pct = if first5 { 0 } else if applied_offer >= 5 { 0 } else { 5 - applied_offer }
+    let commission = pct_of(base, eff_comm_pct)
+    let total = base - discount + empty + toll
+    Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: applied_offer }
+}
+
+pub fn quote_drop(km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64, toll: u64) -> Quote {
+    let dist = drop_distance_fare(km_x10)
+    let wait = waiting_charge(waiting_min, km_x10, false)
+    let empty = empty_charge(empty_km_x10)
+    let base = dist + wait
+    let discount = pct_of(base, offer)
+    let eff_comm_pct = if offer >= 5 { 0 } else { 5 - offer }
+    let commission = pct_of(base, eff_comm_pct)
+    let total = base - discount + empty + toll
+    Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: offer }
+}
+
+@derive(Copy)
+pub struct Driver {
+    approved: bool,
+    online: bool,
+    gps_fresh: bool,
+    wallet: i64,
+    on_trip: bool,
+    km_from_pickup_x10: u64,
+}
+
+pub fn driver_eligible(d: Driver) -> bool {
+    d.approved && d.online && d.gps_fresh && d.wallet > 0 && !d.on_trip && d.km_from_pickup_x10 <= 500
+}
+
+pub fn booking_allowed(drivers: [Driver]) -> bool {
+    for d in drivers {
+        if driver_eligible(d) { return true }
+    }
+    false
+}
+
+pub fn customer_unavailable_message() -> str {
+    "Cab not available at this location"
+}
+
+pub fn dispatch_radius_x10(step: u64) -> u64 {
+    if step == 0 { 20 } else if step == 1 { 50 } else if step == 2 { 100 } else { 500 }
+}
+
+@derive(Copy, Eq)
+pub enum TripState { Booked, Accepted, Reached, Started, Ended, Cancelled }
+
+@derive(Copy)
+pub struct Trip {
+    state: TripState,
+    start_code: u64,
+    code_attempts: u64,
+    rating: u64,
+    sos: bool,
+}
+
+pub fn trip_accept(t: Trip) -> Trip {
+    if t.state == TripState.Booked { Trip { state: TripState.Accepted, ..t } } else { t }
+}
+
+pub fn trip_reached(t: Trip) -> Trip {
+    if t.state == TripState.Accepted { Trip { state: TripState.Reached, ..t } } else { t }
+}
+
+pub fn trip_start(t: Trip, code: u64) -> Trip {
+    if t.state != TripState.Reached {
+        t
+    } else if code == t.start_code && code >= 1000 && code <= 9999 {
+        Trip { state: TripState.Started, ..t }
+    } else {
+        Trip { code_attempts: t.code_attempts + 1, ..t }
+    }
+}
+
+pub fn trip_end(t: Trip) -> Trip {
+    if t.state == TripState.Started { Trip { state: TripState.Ended, ..t } } else { t }
+}
+
+pub fn trip_cancel(t: Trip) -> Trip {
+    if t.state == TripState.Booked || t.state == TripState.Accepted { Trip { state: TripState.Cancelled, ..t } } else { t }
+}
+
+pub fn trip_rate(t: Trip, stars: u64) -> Trip {
+    if t.state == TripState.Ended && stars >= 1 && stars <= 5 { Trip { rating: stars, ..t } } else { t }
+}
+
+pub fn trip_sos(t: Trip) -> Trip {
+    Trip { sos: true, ..t }
+}
+
+pub fn wallet_recharge(balance: i64, amount: u64) -> i64 {
+    balance + amount.to_i64()
+}
+
+pub fn wallet_deduct_commission(balance: i64, commission: u64) -> i64 {
+    balance - commission.to_i64()
+}
+
+pub fn wallet_can_take_booking(balance: i64) -> bool {
+    balance > 0
+}
+
+pub fn wallet_refund(balance: i64, commission: u64, already_refunded: bool) -> i64 {
+    if already_refunded { balance } else { balance + commission.to_i64() }
+}
+
+pub fn health_json() -> str {
+    "{\"ok\":true,\"service\":\"yt-cabs-blood-prototype\",\"blood\":\"0.0.23\",\"live\":false}\n"
+}
+
+fn quote_line(q: Quote) -> str {
+    "fare=${q.distance_fare} waiting=${q.waiting_charge} empty=${q.empty_charge} discount=${q.discount} toll=${q.toll_parking} total=${q.total} commission=${q.commission} driver_net=${q.driver_net} offer=${q.offer_pct}%\n"
+}
+
+pub fn demo_text() -> str {
+    let drivers: [Driver; 2] = [
+        Driver { approved: true, online: true, gps_fresh: true, wallet: 500, on_trip: false, km_from_pickup_x10: 30 },
+        Driver { approved: true, online: false, gps_fresh: true, wallet: 500, on_trip: false, km_from_pickup_x10: 10 },
+    ]
+    let allowed = booking_allowed(drivers)
+    let t0 = Trip { state: TripState.Booked, start_code: 4321, code_attempts: 0, rating: 0, sos: false }
+    let t2 = trip_reached(trip_accept(t0))
+    let t_wrong = trip_start(t2, 1111)
+    let t5 = trip_rate(trip_end(trip_start(t_wrong, 4321)), 5)
+    let q = quote_round(1000, offer_pct(20812), 0, 0, 0)
+    let wallet_start = wallet_recharge(0, 500)
+    let wallet_after = wallet_deduct_commission(wallet_start, q.commission)
+    let wallet_refunded = wallet_refund(wallet_after, q.commission, false)
+    let can_book = wallet_can_take_booking(wallet_after)
+    let radius = dispatch_radius_x10(3)
+    let unavailable = customer_unavailable_message()
+    let head = "YT Cabs Blood prototype demo\nbooking_allowed=$allowed\nwrong_code_attempts=${t_wrong.code_attempts}\nrating=${t5.rating}\n"
+    let out = head.clone()
+    out.push(quote_line(q))
+    out.push("wallet_after=$wallet_after refunded=$wallet_refunded can_book=$can_book dispatch_max_x10=$radius\n")
+    out.push("unavailable_msg=$unavailable\n")
+    out
+}
+
+pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    provide { std.sys.Host, Net } {
+        let a = std.os.args()
+        let cmd = if a.len() > 0 { a[0] } else { "health" }
+        if cmd == "health" {
+            std.sys.Stdio.write_out(health_json())?
+        } else if cmd == "demo" {
+            std.sys.Stdio.write_out(demo_text())?
+        } else if cmd == "fare" && a.len() > 2 {
+            let km = std.num.parse_u64(a[1])?
+            let offer = std.num.parse_u64(a[2])?
+            let wait = if a.len() > 3 { std.num.parse_u64(a[3])? } else { 0 }
+            let empty = if a.len() > 4 { std.num.parse_u64(a[4])? } else { 0 }
+            let toll = if a.len() > 5 { std.num.parse_u64(a[5])? } else { 0 }
+            std.sys.Stdio.write_out(quote_line(quote_round(km, offer, wait, empty, toll)))?
+        } else if cmd == "drop" && a.len() > 2 {
+            let km = std.num.parse_u64(a[1])?
+            let offer = std.num.parse_u64(a[2])?
+            std.sys.Stdio.write_out(quote_line(quote_drop(km, offer, 0, 0, 0)))?
+        } else if cmd == "serve" {
+            let port = if a.len() > 1 { std.num.parse_u64(a[1])? } else { 8091 }
+            let data_file = if a.len() > 2 { a[2].clone() } else { "data.json" }
+            serve(port, data_file)?
+        } else if cmd == "offer" && a.len() > 1 {
+            let day = std.num.parse_u64(a[1])?
+            let pct = offer_pct(day)
+            std.sys.Stdio.write_out("offer=$pct%\n")?
+        } else {
+            std.sys.Stdio.write_out("usage: ytcabs serve [port] [data.json]|health|demo|fare <km_x10> <offer%> [wait_min] [empty_km_x10] [toll]|drop <km_x10> <offer%>|offer <epoch_day>\n")?
+        }
+    }
+}
+
+test "first 5 km fixed 100 no offer no commission" {
+    let q = quote_round(50, 5, 0, 0, 0)
+    assert q.total == 100
+    assert q.discount == 0
+    assert q.commission == 0
+    assert q.driver_net == 100
+}
+
+test "100 km at 2 percent offer" {
+    let q = quote_round(1000, 2, 0, 0, 0)
+    assert q.distance_fare == 1500
+    assert q.discount == 30
+    assert q.total == 1470
+    assert q.commission == 45
+    assert q.driver_net == 1425
+}
+
+test "slab rate applies to all km" {
+    assert round_distance_fare(300) == 900
+    assert round_distance_fare(310) == 620
+    assert round_distance_fare(500) == 1000
+    assert round_distance_fare(510) == 765
+    assert round_distance_fare(1300) == 1950
+    assert round_distance_fare(1310) == 1703
+}
+
+test "drop only over 50 km, offer applies" {
+    assert drop_distance_fare(500) == 0
+    let q = quote_drop(650, 2, 0, 0, 0)
+    assert q.distance_fare == 910
+    assert q.total == 892
+}
+
+test "waiting first hour free only over 50 km round" {
+    assert waiting_charge(60, 600, true) == 0
+    assert waiting_charge(61, 600, true) == 100
+    assert waiting_charge(60, 400, true) == 100
+    assert waiting_charge(30, 600, false) == 100
+}
+
+test "empty travel first 2 km free then 10 per km" {
+    assert empty_charge(20) == 0
+    assert empty_charge(50) == 30
+}
+
+test "daily offer cycle matches live 25-29 Dec 2026" {
+    assert offer_pct(20812) == 2
+    assert offer_pct(20813) == 4
+    assert offer_pct(20814) == 1
+    assert offer_pct(20815) == 3
+    assert offer_pct(20816) == 5
+}
+
+test "booking gate needs eligible driver within 50 km" {
+    let near = Driver { approved: true, online: true, gps_fresh: true, wallet: 100, on_trip: false, km_from_pickup_x10: 500 }
+    let far = Driver { approved: true, online: true, gps_fresh: true, wallet: 100, on_trip: false, km_from_pickup_x10: 501 }
+    let broke = Driver { approved: true, online: true, gps_fresh: true, wallet: 0, on_trip: false, km_from_pickup_x10: 10 }
+    assert booking_allowed([near])
+    assert !booking_allowed([far])
+    assert !booking_allowed([broke])
+    assert customer_unavailable_message() == "Cab not available at this location"
+}
+
+test "dispatch radii 2 5 10 50" {
+    assert dispatch_radius_x10(0) == 20
+    assert dispatch_radius_x10(1) == 50
+    assert dispatch_radius_x10(2) == 100
+    assert dispatch_radius_x10(3) == 500
+}
+
+test "trip flow needs reached plus correct code" {
+    let t0 = Trip { state: TripState.Booked, start_code: 4321, code_attempts: 0, rating: 0, sos: false }
+    let early = trip_start(t0, 4321)
+    assert early.state == TripState.Booked
+    let t2 = trip_reached(trip_accept(t0))
+    let wrong = trip_start(t2, 9999)
+    assert wrong.state == TripState.Reached
+    assert wrong.code_attempts == 1
+    let done = trip_rate(trip_end(trip_start(wrong, 4321)), 5)
+    assert done.state == TripState.Ended
+    assert done.rating == 5
+}
+
+test "wallet recharge deduct minus block refund once" {
+    assert wallet_recharge(0, 500) == 500
+    assert wallet_deduct_commission(10, 45) == -35
+    assert !wallet_can_take_booking(0)
+    assert wallet_can_take_booking(1)
+    assert wallet_refund(455, 45, false) == 500
+    assert wallet_refund(500, 45, true) == 500
+}
+
+test "health json" {
+    assert health_json().contains("\"ok\":true")
+}
+
+@repr(C)
+pub struct SockAddr {
+    family: u16,
+    port: u16,
+    addr: u32,
+    zero: [u8; 8],
+}
+
+extern service Net {
+    fn socket(domain: i32, ty: i32, proto: i32) -> i32 = "socket"
+    fn setsockopt(fd: i32, level: i32, name: i32, mut val: [u8], len: u32) -> i32 = "setsockopt"
+    fn bind(fd: i32, mut addr: SockAddr, len: u32) -> i32 = "bind"
+    fn listen(fd: i32, backlog: i32) -> i32 = "listen"
+    fn accept(fd: i32, mut addr: SockAddr, mut len: [u8]) -> i32 = "accept"
+    fn read(fd: i32, mut buf: [u8], n: u64) -> i64 = "read"
+    fn write(fd: i32, buf: [u8], n: u64) -> i64 = "write"
+    fn close(fd: i32) -> i32 = "close"
+    fn time_now(mut p: [u8]) -> i64 = "time"
+    fn usleep(usec: u32) -> i32 = "usleep"
+    fn fcntl(fd: i32, cmd: i32, arg: i32) -> i32 = "fcntl"
+}
+
+fn be16(v: u64) -> u16 {
+    (((v % 256) * 256) + (v / 256)).to_u16()
+}
+
+pub fn content_type(path: str) -> str {
+    if path.ends_with(".html") { "text/html; charset=utf-8" }
+    else if path.ends_with(".js") { "text/javascript; charset=utf-8" }
+    else if path.ends_with(".css") { "text/css; charset=utf-8" }
+    else if path.ends_with(".json") { "application/json" }
+    else if path.ends_with(".png") { "image/png" }
+    else if path.ends_with(".jpg") || path.ends_with(".jpeg") { "image/jpeg" }
+    else if path.ends_with(".svg") { "image/svg+xml" }
+    else if path.ends_with(".xml") { "application/xml" }
+    else if path.ends_with(".txt") { "text/plain; charset=utf-8" }
+    else if path.ends_with(".ico") { "image/x-icon" }
+    else { "application/octet-stream" }
+}
+
+pub fn safe_static_path(path: str) -> str {
+    // returns relative file path or "" if unsafe
+    if path.contains("..") || path.contains("\\") { return "" }
+    if path == "/" || path.len() == 0 { return "index.html" }
+    let rel = if path.starts_with("/") { path[1..path.len()].clone() } else { path.clone() }
+    if rel.len() == 0 { return "index.html" }
+    rel
+}
+
+fn query_to_json(target: str) -> str {
+    let qpos = try { target.find("?")? } catch { NotFound => return "{}" }
+    let query = target[qpos + 1..target.len()].clone()
+    let out = "{"
+    let first = true
+    for pair in query.split("&") {
+        let eq = try { pair.find("=")? } catch { NotFound => pair.len() }
+        if eq >= pair.len() { continue }
+        let key = pair[0..eq].clone()
+        let val = pair[eq + 1..pair.len()].clone().replace("+", " ")
+        // percent-decode minimal (%XX)
+        let dec = ""
+        let i: u64 = 0
+        while i < val.len() {
+            if val.byte(i) == 37 && i + 2 < val.len() {
+                let hi = val.byte(i + 1)
+                let lo = val.byte(i + 2)
+                let hv = if hi >= 48 && hi <= 57 { (hi - 48).to_u64() } else if hi >= 65 && hi <= 70 { (hi - 55).to_u64() } else if hi >= 97 && hi <= 102 { (hi - 87).to_u64() } else { 0 }
+                let lv = if lo >= 48 && lo <= 57 { (lo - 48).to_u64() } else if lo >= 65 && lo <= 70 { (lo - 55).to_u64() } else if lo >= 97 && lo <= 102 { (lo - 87).to_u64() } else { 0 }
+                let byte_val = hv * 16 + lv
+                if byte_val >= 32 && byte_val < 127 {
+                    let one: Vec<u8> = [byte_val.to_u8()]
+                    dec.push(try { std.text.from_utf8(one)? } catch { std.Malformed => " " })
+                } else {
+                    dec.push(" ")
+                }
+                i = i + 3
+            } else {
+                dec.push(val[i..i + 1])
+                i = i + 1
+            }
+        }
+        if !first { out.push(",") }
+        first = false
+        // numeric values unquoted so jnum works, others quoted
+        let is_num = dec.len() > 0
+        let j: u64 = 0
+        while j < dec.len() {
+            let b = dec.byte(j)
+            if !((b >= 48 && b <= 57) || b == 45) { is_num = false }
+            j = j + 1
+        }
+        if is_num {
+            out.push("\"${esc(key)}\":$dec")
+        } else {
+            out.push("\"${esc(key)}\":\"${esc(dec)}\"")
+        }
+    }
+    out.push("}")
+    out
+}
+
+fn http_bytes(status: u64, ctype: str, payload: Vec<u8>) -> Vec<u8> {
+    let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 503 { "Service Unavailable" } else { "Bad Request" }
+    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: no-cache\r\n\r\n"
+    let out = std.bytes.of_str(head)
+    let i: u64 = 0
+    while i < payload.len() { out.push(payload[i]); i = i + 1 }
+    out
+}
+
+pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+    let lines = raw.lines()
+    if lines.len() == 0 { return http_bytes(400, "application/json", std.bytes.of_str("{}")) }
+    let parts = lines[0].split(" ")
+    let method = if parts.len() > 0 { parts[0].clone() } else { "GET" }
+    let target = if parts.len() > 1 { parts[1].clone() } else { "/" }
+    let path = target.split("?")[0].clone()
+    let token = ""
+    let webhook_sig = ""
+    let body = ""
+    let in_body = false
+    let i: u64 = 1
+    while i < lines.len() {
+        let line = lines[i].clone()
+        if in_body {
+            if body.len() > 0 { body.push("\n") }
+            body.push(line)
+        } else if line.len() == 0 {
+            in_body = true
+        } else if line.starts_with("Authorization: Bearer ") {
+            token = line[22..line.len()].trim()
+        } else if line.starts_with("authorization: Bearer ") {
+            token = line[22..line.len()].trim()
+        } else if line.starts_with("X-Razorpay-Signature: ") {
+            webhook_sig = line[22..line.len()].trim()
+        } else if line.starts_with("x-razorpay-signature: ") {
+            webhook_sig = line[22..line.len()].trim()
+        }
+        i = i + 1
+    }
+    // static frontend (GET, non-API)
+    if method == "GET" && !path.starts_with("/api/") {
+        let rel = safe_static_path(path)
+        if rel.len() == 0 { return http_bytes(404, "text/plain", std.bytes.of_str("not found")) }
+        let full = "$public_dir/$rel"
+        let data = try { std.sys.Fs.read(full)? } catch { std.sys.IoError => return http_bytes(404, "text/plain", std.bytes.of_str("not found")) }
+        return http_bytes(200, content_type(rel), data)
+    }
+    let effective_body = if method == "GET" && body.len() == 0 { query_to_json(target) } else { body }
+    let effective_token = if path == "/api/razorpay/webhook" { webhook_sig } else { token }
+    let r = handle(mut db, method, path, effective_body, effective_token, now_epoch)
+    if r.ext.len() > 0 {
+        let result = execute_ext(db, r.ext)
+        let r2 = handle_ext_result(mut db, r.ext, result, now_epoch)
+        return http_bytes(r2.status, "application/json", std.bytes.of_str(r2.json))
+    }
+    http_bytes(r.status, "application/json", std.bytes.of_str(r.json))
+}
+
+test "static path safety and content types" {
+    assert safe_static_path("/") == "index.html"
+    assert safe_static_path("/svelte.html") == "svelte.html"
+    assert safe_static_path("/../data.json") == ""
+    assert safe_static_path("/assets/app.js") == "assets/app.js"
+    assert content_type("index.html").contains("text/html")
+    assert content_type("app.js").contains("javascript")
+    assert query_to_json("/api/place-search?q=Karur%20Town&latE6=10960100").contains("\"q\":\"Karur Town\"")
+    assert query_to_json("/api/place-search?q=Karur&latE6=10960100").contains("\"latE6\":10960100")
+}
+
+pub struct Client {
+    fd: i32,
+    buf: str,
+    last: u64,
+}
+
+fn request_complete(raw: str) -> u64 {
+    // 0 = incomplete, 1 = complete, 2 = too large
+    if raw.len() > 2097152 { return 2 }
+    let head_end = try { raw.find("\r\n\r\n")? } catch { NotFound => return 0 }
+    let head = raw[0..head_end]
+    let clen: u64 = 0
+    for line in head.lines() {
+        if line.starts_with("Content-Length: ") || line.starts_with("content-length: ") {
+            clen = try { std.num.parse_u64(line[16..line.len()].trim())? } catch { std.Malformed => 0, std.Overflow => 0 }
+        }
+    }
+    if raw.len() >= head_end + 4 + clen { 1 } else { 0 }
+}
+
+fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    let v = std.sys.Env.var(name)
+    if v.is_some() {
+        let s = v.unwrap_or("")
+        if s.len() > 0 { return s }
+    }
+    fallback.clone()
+}
+
+pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let db = empty_db()
+    let existing = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "", _ => "" }
+    if existing.len() > 2 { db = db_decode(existing) }
+    db.admin_pass = env_or("ADMIN_PASSWORD", db.admin_pass)
+    db.session_secret = env_or("SESSION_SECRET", "")
+    db.gemini_key = env_or("GEMINI_API_KEY", "")
+    db.groq_key = env_or("GROQ_API_KEY", "")
+    db.gemini_model = env_or("GEMINI_MODEL", db.gemini_model)
+    db.gemini_text_model = env_or("GEMINI_TEXT_MODEL", db.gemini_text_model)
+    db.groq_model = env_or("GROQ_MODEL", db.groq_model)
+    db.rzp_key_id = env_or("RAZORPAY_KEY_ID", "")
+    db.rzp_key_secret = env_or("RAZORPAY_KEY_SECRET", "")
+    db.rzp_webhook_secret = env_or("RAZORPAY_WEBHOOK_SECRET", "")
+    let route_flag = env_or("RAZORPAY_ROUTE_ENABLED", "")
+    db.route_enabled = route_flag == "1" || route_flag == "true"
+    let public_dir = env_or("PUBLIC_DIR", "public")
+    let fd = Net.socket(2, 1, 0)
+    if fd < 0 { std.sys.Stdio.write_out("BUG socket failed\n")?; return }
+    let one: [u8; 4] = [1, 0, 0, 0]
+    let _ = Net.setsockopt(fd, 1, 2, mut one, 4)
+    let addr = SockAddr { family: 2, port: be16(port), addr: 0, zero: [0, 0, 0, 0, 0, 0, 0, 0] }
+    if Net.bind(fd, mut addr, 16) != 0 { std.sys.Stdio.write_out("BUG bind failed port=$port\n")?; return }
+    if Net.listen(fd, 128) != 0 { std.sys.Stdio.write_out("BUG listen failed\n")?; return }
+    let _ = Net.fcntl(fd, 4, 2048)
+    std.sys.Stdio.write_out("yt-cabs-blood serving port=$port data=$data_file public=$public_dir ai=${db.gemini_key.len() > 0} groq=${db.groq_key.len() > 0} razorpay=${razorpay_enabled(db)}\n")?
+    // Concurrency: non-blocking round-robin event loop. Slow/idle clients
+    // never block others; only an external AI/gateway call (curl, capped
+    // timeout) pauses the loop. (poll() FFI write-back did not work in
+    // Blood 0.0.23, verified by smoke test; this needs no write-back.)
+    let clients: Vec<Client> = []
+    while true {
+        let dummy: [u8; 8] = [0; 8]
+        let now_i = Net.time_now(mut dummy)
+        let now = if now_i > 0 { now_i.to_u64() } else { 0 }
+        // accept all pending connections
+        let accepting = true
+        while accepting && clients.len() < 128 {
+            let caddr = SockAddr { family: 0, port: 0, addr: 0, zero: [0, 0, 0, 0, 0, 0, 0, 0] }
+            let clen: [u8; 4] = [16, 0, 0, 0]
+            let cfd = Net.accept(fd, mut caddr, mut clen)
+            if cfd < 0 {
+                accepting = false
+            } else {
+                let _ = Net.fcntl(cfd, 4, 2048)
+                clients.push(Client { fd: cfd, buf: "", last: now })
+            }
+        }
+        // service each client once per round
+        let ci: u64 = 0
+        while ci < clients.len() {
+            if clients[ci].fd >= 0 {
+                let chunk: [u8; 16384] = [0; 16384]
+                let n = Net.read(clients[ci].fd, mut chunk, 16384)
+                if n == 0 {
+                    let _ = Net.close(clients[ci].fd)
+                    clients[ci] = Client { fd: -1, buf: "", last: 0 }
+                } else if n > 0 {
+                    let piece = try { std.text.from_utf8_slice(chunk[0..n.to_u64()])? } catch { std.Malformed => "" }
+                    let c = clients[ci].clone()
+                    c.buf.push(piece)
+                    c.last = now
+                    clients[ci] = c.clone()
+                    let state = request_complete(c.buf)
+                    if state == 2 {
+                        let resp = http_bytes(413, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too large\"}"))
+                        let sent: u64 = 0
+                        while sent < resp.len() {
+                            let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
+                            if w < 0 { let _ = Net.usleep(1000) } else if w == 0 { break } else { sent = sent + w.to_u64() }
+                        }
+                        let _ = Net.close(c.fd)
+                        clients[ci] = Client { fd: -1, buf: "", last: 0 }
+                    } else if state == 1 {
+                        let resp = http_respond(mut db, c.buf, now, public_dir)
+                        let sent: u64 = 0
+                        while sent < resp.len() {
+                            let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
+                            if w < 0 { let _ = Net.usleep(1000) } else if w == 0 { break } else { sent = sent + w.to_u64() }
+                        }
+                        let _ = Net.close(c.fd)
+                        clients[ci] = Client { fd: -1, buf: "", last: 0 }
+                        if c.buf.starts_with("POST") {
+                            std.sys.write_text(data_file, db_encode(db))?
+                        }
+                    }
+                }
+            }
+            ci = ci + 1
+        }
+        let _ = Net.usleep(5000)
+        // drop closed + idle (>30s) clients
+        let kept: Vec<Client> = []
+        ci = 0
+        while ci < clients.len() {
+            let c = clients[ci]
+            if c.fd >= 0 && now >= c.last && now - c.last <= 30 {
+                kept.push(c.clone())
+            } else if c.fd >= 0 {
+                let _ = Net.close(c.fd)
+            }
+            ci = ci + 1
+        }
+        clients = kept
+    }
+}
