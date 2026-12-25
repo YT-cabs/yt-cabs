@@ -1,0 +1,107 @@
+name: Deploy YT Cabs live blood final10
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'yt-cabs-live-blood-final10.tar.gz'
+      - '.github/workflows/deploy-final10.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-final10
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate and unpack final10 package
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f yt-cabs-live-blood-final10.tar.gz
+          rm -rf /tmp/final10 && mkdir -p /tmp/final10
+          tar -tzf yt-cabs-live-blood-final10.tar.gz > /tmp/final10-files.txt
+          wc -l /tmp/final10-files.txt
+          if grep -Eq '(^/|(^|/)\.\.(/|$))' /tmp/final10-files.txt; then
+            echo 'Unsafe path in package'
+            grep -E '(^/|(^|/)\.\.(/|$))' /tmp/final10-files.txt || true
+            exit 1
+          fi
+          if grep -Eq '(^|/)\.env($|\.)' /tmp/final10-files.txt | grep -v '\.env\.example$'; then
+            echo 'Package contains a real .env file'
+            exit 1
+          fi
+          tar -xzf yt-cabs-live-blood-final10.tar.gz -C /tmp/final10
+          SRC=/tmp/final10
+          if [ ! -f "$SRC/server.js" ]; then
+            CANDIDATE=$(find /tmp/final10 -mindepth 2 -maxdepth 3 -name server.js -printf '%h\n' | head -n 1)
+            test -n "$CANDIDATE"
+            SRC="$CANDIDATE"
+          fi
+          echo "Package root: $SRC"
+          test -f "$SRC/server.js"
+          test -f "$SRC/package.json"
+          test -f "$SRC/public/index.html"
+          ls -la "$SRC" | head -n 100
+          ls "$SRC"/*FINAL10* "$SRC"/*final10* 2>/dev/null || true
+          node --check "$SRC/server.js"
+          find "$SRC/public" -type f -name '*.js' -print0 | while IFS= read -r -d '' f; do node --check "$f"; done
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+
+      - name: Sync final10 into repository preserving data
+        shell: bash
+        run: |
+          set -euo pipefail
+          rsync -a \
+            --include='.env.example' \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='node_modules/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='data/' \
+            --exclude='uploads/' \
+            --exclude='*.db' \
+            --exclude='*.db-*' \
+            --exclude='*.sqlite' \
+            --exclude='*.sqlite-*' \
+            --exclude='*.sqlite3' \
+            --exclude='*.tar.gz' \
+            "$SRC/" ./
+          rm -f yt-cabs-live-blood-final10.tar.gz .github/workflows/deploy-final10.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          node --check server.js
+          test -f public/index.html
+          grep -RIl -i 'satellite' public server.js 2>/dev/null | head -n 50 || true
+          git status --short
+
+      - name: Commit and push final10 deployment
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --name-only | grep -Eq '(^|/)(\.env($|\.(?!example$))|data/|uploads/)|\.(db|sqlite|sqlite3)($|-)'; then
+            echo 'Refusing to commit excluded paths:'
+            git diff --cached --name-only | grep -E '(^|/)(data/|uploads/)|\.env|\.(db|sqlite)' || true
+            exit 1
+          fi
+          git diff --cached --stat
+          if git diff --cached --quiet; then
+            echo 'No changes to deploy'
+            exit 0
+          fi
+          git commit -m 'Deploy YT Cabs live blood final10 preserving data'
+          git push origin HEAD:main
