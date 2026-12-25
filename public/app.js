@@ -610,7 +610,7 @@ async function refreshEstimate() {
     return refreshEstimate();
   }
   const box = $('#fareBox');
-  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${estKm.toFixed(1)} km · ${est.discount > 0 ? `<s>₹${est.grossFare}</s> <b>₹${est.netFare}</b> <span class="offer-line">🎉 ${est.offerPct}% −₹${est.discount}</span>` : `₹${est.fare}`} <button class="info" id="fareInfo">i</button>`;
+  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${estKm.toFixed(1)} km · ${est.discount > 0 ? `<s>₹${est.grossFare}</s> <b>₹${est.netFare}</b> <span class="offer-line">🎉 ${est.offerPct}% −₹${est.discount}</span>` : `₹${est.fare}`} <button type="button" class="info" id="fareInfo" aria-label="${L('கட்டண விவரம்', 'Fare details')}">i</button>`;
   const fi = $('#fareInfo'); if (fi) fi.onclick = fareInfo;
 }
 
@@ -1504,6 +1504,26 @@ function drawAdminInner(s, box) {
 // Ad card sits in normal page flow under the banner — never covers booking.
 // Support is a small floating button above the bottom tabs; panel opens on tap.
 let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
+let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
+const supportSpeechLang = () => lang === 'ta' ? 'ta-IN' : 'en-IN';
+function speakSupport(text) {
+  try {
+    if (!supportVoiceReply || !window.speechSynthesis || !text) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(String(text).replace(/[💬🚕🎉🙏⭐🧾]/g, ''));
+    u.lang = /[\u0B80-\u0BFF]/.test(text) ? 'ta-IN' : supportSpeechLang();
+    u.rate = 0.95;
+    const v = speechSynthesis.getVoices().find(x => x.lang && x.lang.toLowerCase().startsWith(u.lang.slice(0, 2)));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch {}
+}
+function stopSupportVoice() {
+  try { if (supportRecog) supportRecog.stop(); } catch {}
+  supportListening = false;
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+}
 function waShareLink() {
   const ad = dailyAdData || {};
   const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
@@ -1529,35 +1549,80 @@ async function loadDailyAd() {
 }
 function drawSupport() {
   const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map(m => `<div class="sup-msg ${m.role}">${esc(m.text)}</div>`).join('');
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${L('குரலில் கேளுங்கள்', 'Listen')}">🔊</button>` : ''}</div>`).join('');
   root.innerHTML = `
     ${supportOpen ? `<section class="support-panel" aria-label="Support">
       <div class="support-head"><b>💬 ${L('YT Cabs உதவி', 'YT Cabs Support')}</b>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${L('வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள்.', 'Hello! Ask about fare or booking.')}</div>`}</div>
-      <div class="support-row"><input id="supInput" maxlength="500" placeholder="${L('உங்கள் கேள்வி…', 'Your question…')}">
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${L('குரல் பதில்', 'Voice reply')}" title="${L('குரல் பதில்', 'Voice reply')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${L('வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 அழுத்திப் பேசியும் கேட்கலாம்.', 'Hello! Ask about fare or booking. Tap 🎤 and speak too.')}</div>`}</div>
+      ${supportListening ? `<div class="sup-status">🎤 ${L('கேட்கிறேன்… பேசுங்கள்', 'Listening… speak now')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportListening ? ' listening' : ''}" id="supMic" aria-label="${L('குரலில் கேளுங்கள்', 'Ask by voice')}">🎤</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${L('உங்கள் கேள்வி…', 'Your question…')}">
       <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : L('அனுப்பு', 'Send')}</button></div>
     </section>` : ''}
     <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
-  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
-  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; drawSupport(); };
-  const send = async () => {
-    const input = $('#supInput'); const q = (input?.value || '').trim();
+  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
+  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
+  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { try { speechSynthesis.cancel(); } catch {} } drawSupport(); };
+  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => { const was = supportVoiceReply; supportVoiceReply = true; speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || ''); supportVoiceReply = was; });
+  const send = async (qOverride, viaVoice) => {
+    const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
     if (!q || supportBusy) return;
+    supportDraft = '';
     supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
     const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
+    let reply = '';
     try {
       const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1) } });
-      supportMsgs.push({ role: 'bot', text: r.reply || '' });
+      reply = r.reply || '';
+      supportMsgs.push({ role: 'bot', text: reply });
     } catch (e) {
-      supportMsgs.push({ role: 'bot', text: e.message });
+      reply = e.message;
+      supportMsgs.push({ role: 'bot', text: reply });
     }
     supportBusy = false; drawSupport();
+    if (viaVoice) speakSupport(reply);
     const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
     const i2 = $('#supInput'); if (i2) i2.focus();
   };
-  const btn = $('#supSend'); if (btn) btn.onclick = send;
-  const input = $('#supInput'); if (input) input.onkeydown = e => { if (e.key === 'Enter') send(); };
+  const btn = $('#supSend'); if (btn) btn.onclick = () => send();
+  const input = $('#supInput');
+  if (input) { input.onkeydown = e => { if (e.key === 'Enter') send(); }; input.oninput = () => { supportDraft = input.value; }; }
+  const mic = $('#supMic');
+  if (mic) mic.onclick = () => {
+    if (supportListening) { stopSupportVoice(); drawSupport(); return; }
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) { // fallback: text only (e.g. some WebViews / iOS)
+      supportMsgs.push({ role: 'bot', text: L('இந்தக் கைபேசியில் குரல் வசதி இல்லைங்க. கேள்வியை எழுதி அனுப்புங்கள், நான் பதில் சொல்றேன்.', 'Voice input is not available on this phone. Please type your question and I will reply.') });
+      drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+    }
+    try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+    const rec = new SR();
+    supportRecog = rec;
+    rec.lang = supportSpeechLang(); rec.interimResults = true; rec.maxAlternatives = 1;
+    let finalText = '';
+    rec.onresult = e => {
+      let interim = '';
+      for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
+      supportDraft = (finalText || interim).trim();
+      const i = $('#supInput'); if (i) i.value = supportDraft;
+    };
+    rec.onerror = e => {
+      supportListening = false;
+      if (e.error !== 'aborted') supportMsgs.push({ role: 'bot', text: e.error === 'not-allowed'
+        ? L('மைக் அனுமதி கொடுங்க, அப்புறம் 🎤 அழுத்திப் பேசுங்கள். இல்லைன்னா எழுதியும் கேட்கலாம்.', 'Please allow microphone permission, then tap 🎤 and speak. Or type your question.')
+        : L('சரியா கேட்கலைங்க. மறுபடியும் 🎤 அழுத்திப் பேசுங்கள், இல்லைன்னா எழுதுங்கள்.', 'I could not hear that clearly. Tap 🎤 and speak again, or type it.') });
+      drawSupport();
+    };
+    rec.onend = () => {
+      const wasListening = supportListening;
+      supportListening = false; supportRecog = null;
+      const q = finalText.trim();
+      if (wasListening && q) send(q, true); else if (supportOpen) drawSupport();
+    };
+    try { rec.start(); supportListening = true; drawSupport(); }
+    catch { supportListening = false; drawSupport(); }
+  };
 }
 
 // ---------- shell ----------
@@ -1569,7 +1634,7 @@ function syncPromoVisibility() {
   if (show) drawDailyAd();
   else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
 }
-function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === view)); syncPromoVisibility(); }
+function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
 function render() {
   if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
   if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }

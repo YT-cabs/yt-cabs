@@ -349,6 +349,13 @@ footer{text-align:center;color:var(--muted);padding:22px 16px 8px;font-size:13px
 .support-row input{flex:1;min-width:0;border:1px solid var(--line);background:var(--field);border-radius:999px;padding:12px 15px;font-size:15px}
 .support-row button{flex:none;background:var(--yellow);color:#111;border:0;border-radius:999px;padding:12px 18px;font-weight:900;cursor:pointer}
 .support-row button:disabled{opacity:.55}
+.support-head-btns{display:flex;align-items:center;gap:4px}
+.sup-voice-toggle{background:transparent;border:0;font-size:17px;cursor:pointer;padding:4px}
+.support-row .sup-mic{flex:none;width:46px;height:46px;padding:0;font-size:19px;background:var(--ink);color:#fff}
+.support-row .sup-mic.listening{background:#d92d20;animation:supPulse 1s ease-in-out infinite}
+@keyframes supPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.12)}}
+.sup-status{padding:8px 14px 0;font-size:13px;font-weight:800;color:#d92d20}
+.sup-speak{background:transparent;border:0;cursor:pointer;font-size:13px;padding:2px;vertical-align:middle}
 @media(min-width:720px){.support-fab{bottom:96px}.support-panel{bottom:156px}}
 
 .offer-line{color:#0a7a2f;font-weight:800}
@@ -616,3 +623,51 @@ img.doc.admin-doc-thumb{max-width:180px;height:auto;margin:4px 0}
 .thanks-fireworks .thanks-center{background:radial-gradient(circle at 32% 28%,#fbcfe8,#db2777 72%);box-shadow:0 0 42px rgba(219,39,119,.85)}
 @media (prefers-reduced-motion:reduce){.thanks-ring,.thanks-center,.thanks-float{animation:none}
   .thanks-ray{animation:none;transform:rotate(calc(var(--i) * 30deg)) scale(1)}}
+
+/* ---------- Interface AI polish (2026-12-25): futuristic, accessible,
+   safe — visual/tap/focus only; no fare, commission, data or flow change.
+   Customer booking, driver and Admin all benefit from the same rules. */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;scroll-padding-top:84px}
+body{overflow-wrap:break-word}
+button,a,input,select,textarea,summary,label{touch-action:manipulation}
+img,iframe{max-width:100%}
+.card,.sheet,section{scroll-margin-top:84px}
+/* clear keyboard / switch-control focus everywhere (was invisible) */
+:focus-visible{outline:3px solid var(--yellow);outline-offset:2px;
+  box-shadow:0 0 0 5px rgba(11,11,12,.85)!important}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline-offset:0}
+/* comfortable tap targets (fare info was 27px, stars/close were small) */
+.info{width:40px;height:40px;min-height:40px;font-size:16px}
+.drawer-close{min-width:44px;min-height:44px}
+.driver-drawer .drawer-close{min-width:40px;min-height:40px;width:40px;height:40px}
+.stars button{min-width:44px;min-height:44px}
+.lang-btn{min-height:42px}
+.profile-chip button{min-height:38px}
+.place-item{min-height:52px}
+.driver-menu-item{min-height:46px}
+.admin-driver-row,.admin-map-row{min-height:56px}
+/* 16px inputs stop iPhone auto-zoom on focus; padding stays compact */
+.driver-section input,.driver-section select,.admin-edit-card input,
+.admin-edit-card select,.support-row input{font-size:16px}
+/* active bottom tab: soft glow dot so the current view is unmistakable */
+nav button{position:relative}
+nav button.on::after{content:"";position:absolute;left:50%;bottom:3px;width:18px;height:3px;
+  border-radius:99px;background:var(--yellow);transform:translateX(-50%)}
+/* gentle lift only where a real pointer exists (no sticky hover on touch) */
+@media(hover:hover) and (pointer:fine){
+  .card{transition:transform .18s ease,box-shadow .18s ease}
+  .card:hover{transform:translateY(-1px);box-shadow:var(--shadow)}
+  nav button:hover{color:var(--ink)} nav button.on:hover{color:#fff}
+}
+/* boot shell shimmer instead of a plain loading card */
+#bootShell{position:relative;overflow:hidden}
+#bootShell::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(100deg,transparent 30%,rgba(245,197,24,.18) 50%,transparent 70%);
+  animation:bootShimmer 1.4s ease-in-out infinite}
+@keyframes bootShimmer{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+/* Windows forced-colours / high-contrast: keep controls visible */
+@media(forced-colors:active){
+  button,nav button.on,.pill,.info{forced-color-adjust:none}
+  :focus-visible{outline:3px solid Highlight;box-shadow:none!important}
+}
+@media(prefers-reduced-motion:reduce){#bootShell::after{animation:none}}
