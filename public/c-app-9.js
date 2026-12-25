@@ -1,4 +1,8 @@
-));
+dataset.id, 'adjNote:' + b.dataset.id]);
+  });
+  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
+  document.querySelectorAll('.billBtn').forEach(b => b.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))));
   document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
     const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
     const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
@@ -209,11 +213,4 @@ function bookingDraftLoad() {
 let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
 let supportDraft = '', supportListening = false, supportRecog = null;
 let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null; // continuous call-like conversation until user taps stop/close
-let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
-
-// Help-chat language is SEPARATE from the website interface language:
-// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
-// switches ONLY this chat (text + mic + voice reply), never the full site.
-const SUPPORT_LANGS = {
-  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
-  en:{name:'English',speech:'en-IN'
+let supportVoiceReply = (() => { try { retur

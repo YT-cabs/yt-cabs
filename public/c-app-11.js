@@ -1,4 +1,9 @@
-ose" id="supClose" aria-label="Close">✕</button></span></div>
+a-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b>💬 ${supT('title')}</b>
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
       <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
       ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
       <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">

@@ -1,4 +1,11 @@
-,names:['english','ஆங்கிலம்']},
+n localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
+
+// Help-chat language is SEPARATE from the website interface language:
+// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
+// switches ONLY this chat (text + mic + voice reply), never the full site.
+const SUPPORT_LANGS = {
+  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
+  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
   te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
   ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
   kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
@@ -249,9 +256,4 @@ function startSupportListening() {
 }
 function drawSupport() {
   const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
-  root.innerHTML = `
-    ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b>💬 ${supT('title')}</b>
-      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-cl
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" ari

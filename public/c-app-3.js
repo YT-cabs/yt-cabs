@@ -1,4 +1,10 @@
-);
+ <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
+      <div class="menu-label">${L('என் பயணங்கள் / பழைய ரசீதுகள்', 'My trips / old bills')}</div>
+      <div id="myTrips"><p class="muted">…</p></div>
+      <div class="menu-label">${L('கணக்கு', 'Account')}</div>
+      <div class="menu-actions"><button class="ghost" id="logout">🚪 ${t('logout')}</button></div>
+    </aside></div>`;
+  initMap(myPos);
   loadMyTrips();
   { const draft = bookingDraftLoad(); // restore saved draft once, clearly NOT booked
     if (draft && !draftRestored) { draftRestored = true;
@@ -232,7 +238,4 @@ function downloadBill(b) {
 
 // ---------- driver ----------
 const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.3</h3>
-  <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.3)</button></a>
-  <p class="muted">Android · 3.2 MB</p></div>`;
-function renderDriver() {
+  <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யு

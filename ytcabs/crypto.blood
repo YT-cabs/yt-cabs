@@ -425,12 +425,73 @@ pub fn hex_decode(s: str) -> Vec<u8> {
     out
 }
 
+// final11: DATA_ENCRYPTION_KEY may be EITHER a 64-hex key (original
+// final6 derivation, byte-for-byte unchanged so existing encrypted data
+// still opens) OR a user-chosen passphrase of at least 20 characters
+// (separate scrypt salt + HMAC labels = domain separation, so a
+// passphrase can never collide with a hex key). Anything shorter is
+// rejected: data_subkeys returns "" and callers must refuse without
+// touching the data file. Outer whitespace is trimmed (paste safety);
+// inner spaces in a passphrase are kept. The value is never logged.
+pub fn data_key_trim(key: str) -> str {
+    let a: u64 = 0
+    while a < key.len() && (key.byte(a) == 32 || key.byte(a) == 9 || key.byte(a) == 10 || key.byte(a) == 13) { a = a + 1 }
+    let b = key.len()
+    while b > a && (key.byte(b - 1) == 32 || key.byte(b - 1) == 9 || key.byte(b - 1) == 10 || key.byte(b - 1) == 13) { b = b - 1 }
+    key[a..b]
+}
+
+pub fn data_key_is_hex64(key: str) -> bool {
+    let t = data_key_trim(key)
+    if t.len() != 64 { return false }
+    let i: u64 = 0
+    while i < 64 {
+        let c = t.byte(i)
+        if !((c >= 48 && c <= 57) || (c >= 97 && c <= 102) || (c >= 65 && c <= 70)) { return false }
+        i = i + 1
+    }
+    true
+}
+
+pub fn data_key_char_count(key: str) -> u64 {
+    // Unicode codepoints, not bytes: a short Tamil passphrase must not
+    // pass the 20-character rule just because UTF-8 bytes are longer.
+    let t = data_key_trim(key)
+    let n: u64 = 0
+    let i: u64 = 0
+    while i < t.len() {
+        if !(t.byte(i) >= 128 && t.byte(i) < 192) { n = n + 1 }
+        i = i + 1
+    }
+    n
+}
+
+pub fn data_key_mode(key: str) -> str {
+    let t = data_key_trim(key)
+    if t.len() == 0 { return "none" }
+    if data_key_is_hex64(t) { return "hex" }
+    if data_key_char_count(t) >= 20 { return "passphrase" }
+    "short"
+}
+
 pub fn data_subkeys(key: str) -> str {
-    // returns "encHex:macHex"; call once at startup (scrypt is costly)
-    let master = scrypt_derive(key, "ytcabs-data-encryption-v1")
-    let enc = hmac_sha256(master, std.bytes.of_str("ytcabs/data-enc/v1"))
-    let mac = hmac_sha256(master, std.bytes.of_str("ytcabs/data-mac/v1"))
-    "${hex_of(enc)}:${hex_of(mac)}"
+    // returns "encHex:macHex", or "" for a rejected short value.
+    // Call once at startup (scrypt is costly).
+    let t = data_key_trim(key)
+    let mode = data_key_mode(t)
+    if mode == "hex" {
+        let master = scrypt_derive(t, "ytcabs-data-encryption-v1")
+        let enc = hmac_sha256(master, std.bytes.of_str("ytcabs/data-enc/v1"))
+        let mac = hmac_sha256(master, std.bytes.of_str("ytcabs/data-mac/v1"))
+        return "${hex_of(enc)}:${hex_of(mac)}"
+    }
+    if mode == "passphrase" {
+        let master = scrypt_derive(t, "ytcabs-data-encryption-passphrase-v1")
+        let enc = hmac_sha256(master, std.bytes.of_str("ytcabs/data-enc/passphrase/v1"))
+        let mac = hmac_sha256(master, std.bytes.of_str("ytcabs/data-mac/passphrase/v1"))
+        return "${hex_of(enc)}:${hex_of(mac)}"
+    }
+    ""
 }
 
 fn data_xor(enc_key: Vec<u8>, nonce: Vec<u8>, input: Vec<u8>) -> Vec<u8> {
@@ -520,4 +581,39 @@ test "data encryption roundtrip tamper and wrong key" {
     // different nonce -> different ciphertext for same plaintext
     let env2 = data_encrypt_envelope(parts[0], parts[1], hex_decode("101112131415161718191a1b1c1d1e1f"), plain)
     assert env2 != env
+}
+
+test "data key modes hex passphrase short" {
+    assert data_key_mode("") == "none"
+    assert data_key_mode("   ") == "none"
+    assert data_key_mode("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef") == "hex"
+    assert data_key_mode("  0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF  ") == "hex"
+    assert data_key_mode("correct horse battery staple 2026") == "passphrase"
+    assert data_key_mode("12345678901234567890") == "passphrase"
+    assert data_key_mode("1234567890123456789") == "short"
+    assert data_key_mode("short") == "short"
+    // Tamil codepoints, not UTF-8 bytes: 10 codepoints is short
+    assert data_key_mode("தமிழ்தமிழ்") == "short"
+    assert data_subkeys("short") == ""
+    assert data_subkeys("") == ""
+}
+
+test "data hex key derivation unchanged from final6" {
+    // Vector computed independently (Python hashlib.scrypt + HMAC) with
+    // the original final6 salt/labels; hex path must never change.
+    let subs = data_subkeys("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+    assert subs == "22b7dcf39e0429328d2c11d1adf310c42fd6f8fe8a1afb1fe43fcbb03fd7f513:d876ffd8a27ea387b1ddeccba8b8975b1dc157020210f5c459f1335a8384bc34"
+}
+
+test "data passphrase derivation and roundtrip wrong passphrase" {
+    let subs = data_subkeys("correct horse battery staple 2026")
+    assert subs == "bc0b84f52b07c2cee99f463873e6d9da4017cdfd8c8ffb5e7147414d911ca546:ddae715b2fce98ce9218e696f514d86137175d0e86c11375bc278a615e0beb1a"
+    let parts = subs.split(":")
+    let nonce = hex_decode("000102030405060708090a0b0c0d0e0f")
+    let plain = "{\"customers\":[{\"name\":\"Test\"}]}"
+    let env = data_encrypt_envelope(parts[0], parts[1], nonce, plain)
+    let opened = data_decrypt_envelope(parts[0], parts[1], env)
+    assert opened.ok && opened.text == plain
+    let wrong = data_subkeys("wrong horse battery staple 2026!!").split(":")
+    assert !data_decrypt_envelope(wrong[0], wrong[1], env).ok
 }

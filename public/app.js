@@ -474,17 +474,20 @@ function initMap(center) {
     // Full satellite view (Esri World Imagery) + place/road labels overlay.
     // Route polyline (black casing + yellow core) and markers draw above.
     const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
-    const labels = Leaf().tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', maxZoom: 19, pane: 'shadowPane' });
+    // Labels: Esri reference layers (keyless). CARTO keyless basemap
+    // tiles now return an "API KEY REQUIRED" watermark image (final11).
+    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' }),
+      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' })];
     let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
-    tiles.on('tileerror', () => { // satellite blocked -> CARTO road map -> Google embed
-      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); map.removeLayer(labels); } catch {}
-        const ct = Leaf().tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO', maxZoom: 19 });
+    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
+      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); labels.forEach(l => map.removeLayer(l)); } catch {}
+        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
         let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
         ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
         ct.addTo(map); refreshMapSize(true); }
     });
     setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
-    tiles.addTo(map); labels.addTo(map);
+    tiles.addTo(map); labels.forEach(l => l.addTo(map));
     // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
     Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv'))) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load

@@ -650,8 +650,12 @@ pub fn open_data_text(db: Db, text: str) -> DataOpen {
 fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
     // Manual rollback/migration tool. Key only from env, never printed.
     let key = env_or("DATA_ENCRYPTION_KEY", "")
-    if key.len() == 0 {
+    if data_key_mode(key) == "none" {
         std.sys.Stdio.write_out("DATA_ENCRYPTION_KEY not set\n")?
+        return
+    }
+    if data_key_mode(key) == "short" {
+        std.sys.Stdio.write_out("DATA_ENCRYPTION_KEY rejected: use a passphrase of at least 20 characters or a 64-hex key; nothing written\n")?
         return
     }
     let subs = data_subkeys(key).split(":")
@@ -685,13 +689,18 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     let db = empty_db()
     // Data-at-rest encryption key (Railway env only, never in code/chat/file)
     let data_key = env_or("DATA_ENCRYPTION_KEY", "")
-    if data_key.len() > 0 {
+    if data_key_mode(data_key) == "short" {
+        // Reject safely BEFORE reading/writing any data: a too-short
+        // passphrase must never encrypt (weak) nor overwrite real data.
+        // Fix the Railway variable (20+ character passphrase or 64-hex
+        // key) and restart; the data file is untouched.
+        std.sys.Stdio.write_out("FATAL DATA_ENCRYPTION_KEY is too short: use a passphrase of at least 20 characters or a 64-hex key. Refusing to serve; data file untouched.\n")?
+        return
+    }
+    if data_key_mode(data_key) != "none" {
         let subs = data_subkeys(data_key).split(":")
         db.data_enc_key = subs[0].clone()
         db.data_mac_key = subs[1].clone()
-        if data_key.len() < 32 {
-            std.sys.Stdio.write_out("WARN DATA_ENCRYPTION_KEY shorter than 32 chars; use a long random key (64 hex chars)\n")?
-        }
     }
     let existing = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "", _ => "" }
     let opened = open_data_text(db, existing)

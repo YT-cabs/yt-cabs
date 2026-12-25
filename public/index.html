@@ -114,11 +114,11 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
 <script>
-// final10 chunk loader: retry each chunk, cap parallelism (17 parallel
+// final11 chunk loader: retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final10',S=5,A=12;
+var V='final11',S=5,A=12;
 function get(u,tries){
   return new Promise(function(res,rej){
     var attempt=0;

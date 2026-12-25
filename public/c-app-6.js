@@ -1,4 +1,11 @@
-ommission').reduce((a, h) => a + Math.abs(h.amount || 0), 0) - histF.filter(h => h.type === 'commission_refund').reduce((a, h) => a + Math.abs(h.amount || 0), 0));
+L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
+  }).join('');
+}
+function walletHtml(s, only) {
+  const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
+  const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
+  const rechF = (w.recharges || []).filter(r => onHistDay(histFilterDate, r.createdAt));
+  const commDay = Math.max(0, histF.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(h.amount || 0), 0) - histF.filter(h => h.type === 'commission_refund').reduce((a, h) => a + Math.abs(h.amount || 0), 0));
   const credDay = histF.filter(h => h.amount > 0).reduce((a, h) => a + h.amount, 0);
   const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
   return sec('wallet', `<h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><p class="wallet-balance">₹${w.balance}</p>
@@ -241,6 +248,4 @@ function drawAdminInner(s, box) {
     <div class="stat-grid">
       <div class="stat"><b>${dayStats.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
       <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
-      <div class="stat"><b>₹${dayStats.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
-    <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
-    ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target=
+      <div class="sta
