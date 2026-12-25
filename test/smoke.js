@@ -46,7 +46,15 @@ const mockGemini = http.createServer((req, res) => {
   });
 });
 mockGemini.listen(3457);
-const env = { ...process.env, PORT: 3456, DATA_FILE: dataFile, ADMIN_PASSWORD: 'test-admin', GEMINI_API_KEY: 'test-key', GEMINI_API_BASE: 'http://localhost:3457', NODE_ENV: 'test', OFFER_PCT_OVERRIDE: '3' }; // pin daily offer 3% for exact bill math
+// Mock Razorpay orders API (no real keys/money in tests).
+const rzpOrders = [];
+const mockRzp = http.createServer((req, res) => { let body=''; req.on('data',c=>body+=c); req.on('end',()=>{
+  const j = JSON.parse(body||'{}'); rzpOrders.push({ url:req.url, auth:req.headers.authorization, j });
+  res.writeHead(200, {'Content-Type':'application/json'});
+  res.end(JSON.stringify({ id:'order_test'+rzpOrders.length, amount:j.amount, currency:j.currency, status:'created' }));
+});});
+mockRzp.listen(3460);
+const env = { ...process.env, PORT: 3456, DATA_FILE: dataFile, ADMIN_PASSWORD: 'test-admin', GEMINI_API_KEY: 'test-key', GEMINI_API_BASE: 'http://localhost:3457', NODE_ENV: 'test', OFFER_PCT_OVERRIDE: '3', RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'rzp_test_secret', RAZORPAY_WEBHOOK_SECRET: 'rzp_wh_secret', RAZORPAY_API_BASE: 'http://localhost:3460' }; // pin daily offer 3% for exact bill math
 const srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env });
 const B = 'http://localhost:3456';
 const odoPhoto = n => 'data:image/png;base64,' + Buffer.from('ODO:' + n).toString('base64');
@@ -71,12 +79,12 @@ async function call(p, body, token) {
     const styleCss = await (await fetch(B + '/style.css')).text();
     ok('geolocation code path present (watchPosition + getCurrentPosition)', appJs.includes('watchPosition') && appJs.includes('getCurrentPosition'));
     ok('bottom tabs are Book/Driver/Admin only (no Track tab)', ['book', 'driver', 'admin'].every(v => home.includes(`data-view="${v}"`)) && !home.includes('data-view="track"'));
-    ok('place search Google-style free: Nominatim+Photon merge, nearby-first anchor, relevance+TN-bias ranking, dedupe, distance, recent places, cache', appJs.includes("wirePlaceAutocomplete('pickup')") && appJs.includes("wirePlaceAutocomplete('drop')") && appJs.includes('nominatim.openstreetmap.org/search') && appJs.includes('photon.komoot.io/api') && appJs.includes('rankPlaces') && appJs.includes('anchorFor') && appJs.includes('distKm') && appJs.includes('yt_recent_places') && appJs.includes('placeCache') && appJs.includes("viewbox") && appJs.includes('76.2,13.7,80.5,7.9') && appJs.includes('}, 350)') && appJs.includes('pickupSuggest') && appJs.includes('dropSuggest') && appJs.includes('dropPos = { lat: r.lat, lng: r.lng }') && home.includes('contact1'));
-    ok('map route line pickup->drop visible: OSRM road geometry (overview=full geojson) drawn as black/yellow polyline, straight line instantly + on OSRM fail, fitBounds includes route+markers with sheet padding, redrawn on re-render/late Leaflet, cleared when place edited, not on Admin', appJs.includes('ensurePickupDropRoute') && appJs.includes('drawRouteLine') && appJs.includes('overview=full&geometries=geojson') && appJs.includes("Leaf().polyline(pts") && appJs.includes("color: '#111111'") && appJs.includes("color: '#f5c518'") && appJs.includes('paddingBottomRight: [38, 72]') && appJs.includes('pts = pts.concat(routePts)') && appJs.includes('removeMarker(kind)') && appJs.includes("view === 'admin'") && home.includes('contact1'));
+    ok('place search Google-style free: Nominatim+Photon merge, nearby-first anchor, relevance+TN-bias ranking, dedupe, distance, recent places, cache', appJs.includes("wirePlaceAutocomplete('pickup')") && appJs.includes("wirePlaceAutocomplete('drop')") && appJs.includes('nominatim.openstreetmap.org/search') && appJs.includes('photon.komoot.io/api') && appJs.includes('rankPlaces') && appJs.includes('anchorFor') && appJs.includes('distKm') && appJs.includes('yt_recent_places') && appJs.includes('placeCache') && appJs.includes("viewbox") && appJs.includes('76.2,13.7,80.5,7.9') && appJs.includes('}, 350)') && appJs.includes('pickupSuggest') && appJs.includes('dropSuggest') && appJs.includes('dropPos = { lat: r.lat, lng: r.lng }') && home.includes('razor1'));
+    ok('map route line pickup->drop visible: OSRM road geometry (overview=full geojson) drawn as black/yellow polyline, straight line instantly + on OSRM fail, fitBounds includes route+markers with sheet padding, redrawn on re-render/late Leaflet, cleared when place edited, not on Admin', appJs.includes('ensurePickupDropRoute') && appJs.includes('drawRouteLine') && appJs.includes('overview=full&geometries=geojson') && appJs.includes("Leaf().polyline(pts") && appJs.includes("color: '#111111'") && appJs.includes("color: '#f5c518'") && appJs.includes('paddingBottomRight: [38, 72]') && appJs.includes('pts = pts.concat(routePts)') && appJs.includes('removeMarker(kind)') && appJs.includes("view === 'admin'") && home.includes('razor1'));
     ok('live cab tracking is on Book page (active panel + My trips opens same)', appJs.includes('id="activeBooking"') && appJs.includes('showTrackedBooking(btn.dataset.phone') && !appJs.includes('renderTrack'));
     ok('Leaflet L shadowing fixed + google embed fallback', appJs.includes('const Leaf = () => window.L') && appJs.includes('Leaf().map') && !appJs.includes('typeof L') && appJs.includes('maps.google.com/maps?q=') && appJs.includes('divIcon'));
-        ok('instant render: no Leaflet in index render path, boot watchdog+shell, app.js renders before settings/login-verify', !home.includes('leaflet@1.9.4/dist/leaflet.js"></script>') && home.includes('__ytRendered') && home.includes('bootShell') && home.includes('app.js?v=contact1') && appJs.includes('applyLang(); render(); drawSupport();') && appJs.includes('Promise.all') && !appJs.includes('verifyRememberedLogin().finally') && appJs.includes('unpkg.com/leaflet') && appJs.includes('cdnjs.cloudflare.com/ajax/libs/leaflet'));
-    const gz = await fetch(B + '/app.js?v=contact1', { headers: { 'Accept-Encoding': 'gzip' } });
+        ok('instant render: no Leaflet in index render path, boot watchdog+shell, app.js renders before settings/login-verify', !home.includes('leaflet@1.9.4/dist/leaflet.js"></script>') && home.includes('__ytRendered') && home.includes('bootShell') && home.includes('app.js?v=razor1') && appJs.includes('applyLang(); render(); drawSupport();') && appJs.includes('Promise.all') && !appJs.includes('verifyRememberedLogin().finally') && appJs.includes('unpkg.com/leaflet') && appJs.includes('cdnjs.cloudflare.com/ajax/libs/leaflet'));
+    const gz = await fetch(B + '/app.js?v=razor1', { headers: { 'Accept-Encoding': 'gzip' } });
     ok('static gzip + immutable versioned cache', gz.headers.get('content-encoding') === 'gzip' && (gz.headers.get('cache-control') || '').includes('immutable'));
 ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fitBounds', appJs.includes('invalidateSize') && appJs.includes('ResizeObserver') && appJs.includes('cdn.jsdelivr.net/npm/leaflet') && appJs.includes('basemaps.cartocdn.com') && appJs.includes('markerPos') && appJs.includes('fitBounds'));
     ok('customer live cab marker + fit on refresh', appJs.includes("setMarker('cab'") && appJs.includes('cabLiveNote') && appJs.includes('refreshMapSize(true)'));
@@ -177,7 +185,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     const admNoDoc = await call('/api/admin/driver-profile-update', { driverId: drv.id, carModel: 'Swift Dzire' }, admin);
     ok('admin edit without doc change skips re-verify', admNoDoc.j.ok === true && admNoDoc.j.reverified === false);
     ok('admin driver edit UI present (click list, separate edit, photo/docs/wallet, back)', appJs.includes('data-edit-driver') && appJs.includes('adminEditDriverId') && appJs.includes('adpSaveBtn') && appJs.includes('/api/admin/driver-profile-update') && appJs.includes("photoField('adpPhoto')") && appJs.includes("photoField('adDoc_' + k)") && appJs.includes('adpWalletAmt') && appJs.includes('adpBack') && styleCss.includes('.admin-driver-row'));
-    ok('admin map click online driver centres map (locate separate from edit, focus kept, show all)', appJs.includes('data-locate-driver') && appJs.includes('focusAdminDriver') && appJs.includes('adminFocusDriverId') && appJs.includes('adminShowAll') && appJs.includes('adminDriverPopup') && appJs.includes('openPopup') && styleCss.includes('.admin-locate') && styleCss.includes('.admin-map-row') && home.includes('contact1'));
+    ok('admin map click online driver centres map (locate separate from edit, focus kept, show all)', appJs.includes('data-locate-driver') && appJs.includes('focusAdminDriver') && appJs.includes('adminFocusDriverId') && appJs.includes('adminShowAll') && appJs.includes('adminDriverPopup') && appJs.includes('openPopup') && styleCss.includes('.admin-locate') && styleCss.includes('.admin-map-row') && home.includes('razor1'));
     ok('driver profile picture add/change visible (current pic + photo field)', appJs.includes("photoField('pphoto')") && appJs.includes('Change picture') && appJs.includes('Add picture') && appJs.includes('s.me.photo ?'));
     // driver goes online near Karur (10.9601,78.0766)
     await call('/api/driver/location', { lat: 10.961, lng: 78.077 }, dTok);
@@ -195,7 +203,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     await call('/api/driver/location', { lat: 10.961, lng: 78.077 }, dTok); // back online for dispatch below
     admD = (await call('/api/admin/state', null, admin)).j.drivers.find(x => x.id === drv.id);
     ok('second online session counted today+total', admD.online === true && admD.sessionsToday === 2 && admD.sessionsTotal === 2);
-    ok('frontend: online duration Admin Map/Drivers/profile + driver home pill timer/today + own profile, live tick', appJs.includes('onlineDurLine') && appJs.includes('onlineDurFull') && appJs.includes('driverOnlinePill(s.me)') && appJs.includes('onlineDurFull(s.me)') && appJs.includes('data-online-since') && appJs.includes('data-online-today') && appJs.includes('fmtClock') && appJs.includes('Today total') && appJs.includes('Online now') && appJs.includes('Last online') && styleCss.includes('.online-dur') && styleCss.includes('.online-pill') && home.includes('contact1'));
+    ok('frontend: online duration Admin Map/Drivers/profile + driver home pill timer/today + own profile, live tick', appJs.includes('onlineDurLine') && appJs.includes('onlineDurFull') && appJs.includes('driverOnlinePill(s.me)') && appJs.includes('onlineDurFull(s.me)') && appJs.includes('data-online-since') && appJs.includes('data-online-today') && appJs.includes('fmtClock') && appJs.includes('Today total') && appJs.includes('Online now') && appJs.includes('Last online') && styleCss.includes('.online-dur') && styleCss.includes('.online-pill') && home.includes('razor1'));
     // Midnight IST split (pure functions): 23:00 IST -> 01:00 IST next day = 1h + 1h
     const { execFileSync: exec2 } = require('child_process');
     const durJson = exec2('node', ['-e',
@@ -453,6 +461,28 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
       && (await call('/api/driver/state', null, dTok)).j.wallet.balance === balBeforeDel + 30
       && (await call('/api/driver/state', null, dTok)).j.wallet.history.filter(h => h.type === 'commission_refund' && h.bookingId === bkE.id).length === 1);
     ok('refund shown in wallet UI', appJs.includes('commission_refund') && appJs.includes('refunded to wallet'));
+    // ---- Razorpay wallet recharge: order -> verify -> webhook, idempotent ----
+    const crypto2 = require('crypto');
+    const balR0 = (await call('/api/driver/state', null, dTok)).j.wallet.balance;
+    ok('health razorpayEnabled true with env keys, no secret leaked', (await call('/api/health')).j.razorpayEnabled === true && !JSON.stringify((await call('/api/health')).j).includes('rzp_test_secret'));
+    ok('razorpay order needs driver login', (await call('/api/driver/razorpay-order', { amount: 300 })).status === 401);
+    const rzOrd = await call('/api/driver/razorpay-order', { amount: 300 }, dTok);
+    ok('razorpay order created paise+YT Cabs name, mock API basic-auth+notes', rzOrd.j.orderId === 'order_test1' && rzOrd.j.amount === 30000 && rzOrd.j.name === 'YT Cabs' && rzpOrders[0].j.amount === 30000 && rzpOrders[0].auth === 'Basic ' + Buffer.from('rzp_test_key:rzp_test_secret').toString('base64'));
+    const rzSig = crypto2.createHmac('sha256','rzp_test_secret').update(rzOrd.j.orderId+'|pay_test1').digest('hex');
+    ok('razorpay bad signature rejected, no credit', (await call('/api/driver/razorpay-verify', { razorpay_order_id: rzOrd.j.orderId, razorpay_payment_id:'pay_test1', razorpay_signature:'bad' }, dTok)).status === 400 && (await call('/api/driver/state', null, dTok)).j.wallet.balance === balR0);
+    const rzVer = await call('/api/driver/razorpay-verify', { razorpay_order_id: rzOrd.j.orderId, razorpay_payment_id:'pay_test1', razorpay_signature: rzSig }, dTok);
+    ok('razorpay verify credits wallet +300 automatically', rzVer.j.status === 'approved' && rzVer.j.balance === balR0 + 300);
+    const whBody = JSON.stringify({ event:'payment.captured', payload:{ payment:{ entity:{ id:'pay_test1', order_id: rzOrd.j.orderId, amount:30000, currency:'INR' } } } });
+    const whSig = crypto2.createHmac('sha256','rzp_wh_secret').update(whBody).digest('hex');
+    const wh = sig => fetch(B + '/api/razorpay/webhook', { method:'POST', headers:{'Content-Type':'application/json','x-razorpay-signature':sig}, body: whBody });
+    ok('razorpay webhook bad signature 400', (await wh('bad')).status === 400);
+    ok('razorpay webhook after verify idempotent (no double credit)', (await wh(whSig)).status === 200 && (await wh(whSig)).status === 200 && (await call('/api/driver/state', null, dTok)).j.wallet.balance === balR0 + 300);
+    // webhook-first path: second order credited by webhook alone
+    const rzOrd2 = await call('/api/driver/razorpay-order', { amount: 200 }, dTok);
+    const wh2Body = JSON.stringify({ event:'order.paid', payload:{ payment:{ entity:{ id:'pay_test2', order_id: rzOrd2.j.orderId, amount:20000, currency:'INR' } } } });
+    await fetch(B + '/api/razorpay/webhook', { method:'POST', headers:{'Content-Type':'application/json','x-razorpay-signature':crypto2.createHmac('sha256','rzp_wh_secret').update(wh2Body).digest('hex')}, body: wh2Body });
+    ok('razorpay webhook-only credits +200, history gateway tagged', (await call('/api/driver/state', null, dTok)).j.wallet.balance === balR0 + 500 && (await call('/api/driver/state', null, dTok)).j.wallet.history.some(h => h.gateway === 'razorpay' && h.amount === 200));
+    ok('frontend razorpay checkout.js lazy-load + YT Cabs name + verify, old UPI kept', appJs.includes('checkout.razorpay.com/v1/checkout.js') && appJs.includes("name: 'YT Cabs'") && appJs.includes('/api/driver/razorpay-verify') && appJs.includes('id="rechBtn"') && home.includes('razor1'));
     // ---- Strict language separation: Tamil mode Tamil only, English only English ----
     ok('banner single language (no bilingual join)', appJs.includes("$('#banner').textContent = T[lang].banner(settings.first5Fare);") && !appJs.includes("T[lang === 'ta' ? 'en' : 'ta'].banner"));
     ok('no mixed Tamil+English UI literals (km/brand excepted)', !appJs.split('\n').some(l => { const m = l.match(/'([^']*[\u0B80-\u0BFF][^']*)'/g) || []; return m.some(x => /[A-Za-z]{3,}/.test(x.replace(/km/g, '').replace(/YT Cabs/g, ''))); }));
@@ -547,7 +577,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     if (bkNear30) await call('/api/cancel-booking', { bookingId: bkNear30.id, code: bkNear30.code }, cTok);
     const bkNoLoc = await call('/api/book', { pickup: 'Karur', drop: 'Erode', estKm: 60 }, cTok);
     ok('booking without pickup location rejected (select place/allow location)', bkNoLoc.status === 400 && bkNoLoc.j.code === 'pickup_location_required');
-    ok('frontend: cab-not-available modal only, no 50km hint', !appJs.includes('50 km-க்குள் ஓட்டுநர்') && appJs.includes('driver_not_available') && appJs.includes('Cab not available at this location') && appJs.includes('இந்த இடத்தில் வாகனம் இல்லை') && home.includes('contact1'));
+    ok('frontend: cab-not-available modal only, no 50km hint', !appJs.includes('50 km-க்குள் ஓட்டுநர்') && appJs.includes('driver_not_available') && appJs.includes('Cab not available at this location') && appJs.includes('இந்த இடத்தில் வாகனம் இல்லை') && home.includes('razor1'));
     let lastSup = null;
     for (let i = 0; i < 16; i++) lastSup = await call('/api/support-chat', { message: 'fare?' });
     ok('support chat rate limited with fallback reply', lastSup.status === 429 && !!lastSup.j.reply);
@@ -563,7 +593,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     ok('frontend: offer in fare bar/info, bills, admin settings, ad tag',
       appJs.includes('est.grossFare') && appJs.includes('est.discount') && appJs.includes('discountLine') &&
       appJs.includes('b.bill.discount') && appJs.includes('s.todayOffer') && appJs.includes('ad.offerPct') &&
-      appJs.includes('Daily offer') && home.includes('contact1') && appJs.includes('document.body.appendChild(drvDrawerEl)') && appJs.includes('drv-back') && appJs.includes('drvMenuList') && !appJs.includes('btn.after(panel)'));
+      appJs.includes('Daily offer') && home.includes('razor1') && appJs.includes('document.body.appendChild(drvDrawerEl)') && appJs.includes('drv-back') && appJs.includes('drvMenuList') && !appJs.includes('btn.after(panel)'));
     // dailyOffer pure function: pct always 1..5, varies day to day (child proc, no override)
     const { execFileSync } = require('child_process');
     const offerJson = execFileSync('node', ['-e',
@@ -576,24 +606,24 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     ok('frontend: banner + daily offer only on Book view, hidden Driver/Admin',
       appJs.includes('function syncPromoVisibility()') && appJs.includes("const show = view === 'book'") &&
       appJs.includes('banner.hidden = !show') && appJs.includes("if (!dailyAdData || view !== 'book')") &&
-      appJs.includes('syncPromoVisibility(); }') && home.includes('contact1'));
+      appJs.includes('syncPromoVisibility(); }') && home.includes('razor1'));
     ok('frontend: driver menu Profile/Wallet/Trip History/Settings, Wallet+Trip History combined inside',
       appJs.includes("['profile'") && appJs.includes("['wallet'") && appJs.includes("['trips'") && appJs.includes("['settings'") &&
       !appJs.includes("['recharge'") && !appJs.includes("['history'") && !appJs.includes("['earnings'") &&
       appJs.includes('data-menu-panel="wallet"') && appJs.includes('${walletHtml(s)}') &&
       appJs.includes("L('பணப்பை','Wallet')") && appJs.includes("L('பயண வரலாறு','Trip History')") &&
       appJs.includes('data-menu-panel="trips"') && appJs.includes('earnedTotal') &&
-      appJs.includes('id="rechAmt"') && appJs.includes('id="rechBtn"') && appJs.includes('walletHistoryHtml(histF)') && home.includes('contact1'));
+      appJs.includes('id="rechAmt"') && appJs.includes('id="rechBtn"') && appJs.includes('walletHistoryHtml(histF)') && home.includes('razor1'));
     ok('frontend: wallet + trip history clear IST date+time on every entry',
       appJs.includes("timeZone: 'Asia/Kolkata'") && appJs.includes('histDate') &&
       appJs.includes("histDate('தேதி', 'Date', h.at)") &&
       appJs.includes('b.completedAt || b.startedAt || b.createdAt') &&
-      appJs.includes('b.cancelledAt || b.createdAt') && home.includes('contact1'));
+      appJs.includes('b.cancelledAt || b.createdAt') && home.includes('razor1'));
     ok('frontend: date search wallet+trip+admin bookings/commission/today with totals',
       appJs.includes('histFilterHtml') && appJs.includes('onHistDay') && appJs.includes("istDay(Date.now()") &&
       appJs.includes('commissionTotal') && appJs.includes('adminHistDate') && appJs.includes('bkDone') &&
       appJs.includes("histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.cancelledAt || b.createdAt)") &&
-      home.includes('contact1'));
+      home.includes('razor1'));
     ok('frontend: system dark mode auto (prefers-color-scheme), yellow brand kept', styleCss.includes('@media(prefers-color-scheme:dark)') && styleCss.includes('color-scheme:light dark') && styleCss.includes('--yellow:#f5c518') && home.includes('prefers-color-scheme: dark'));
 
     // ---- AI Security Guard ----
@@ -624,22 +654,22 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     const drvBlock = sec.blocks.find(b => b.kind === 'driver');
     await call('/api/admin/security-unblock', { blockId: drvBlock.id }, admin);
     ok('security: driver back online after Admin unblock', (await call('/api/driver/location', { lat: 10.961, lng: 78.077 }, dTok)).j.online === true);
-    ok('frontend: Admin AI Security tab + events/blocks/unblock', appJs.includes('AI Security Guard') && appJs.includes("adminTab === 'security'") && appJs.includes('secUnblock') && home.includes('contact1'));
-    ok('frontend: trip-end thank-you popup customer side once per trip (text, fare breakup, bill, rating; no WhatsApp thank button)', appJs.includes('maybeShowTripThanks') && appJs.includes('Thank you for choosing YT Cabs!') && appJs.includes('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்') && appJs.includes('yt_thanks_seen') && appJs.includes('thanksStars') && appJs.includes('thanksBill') && appJs.includes('maybeShowTripThanks(trackBooking, true)') && !appJs.includes('thankYouWaBtn') && styleCss.includes('.thanks-popup') && home.includes('contact1'));
-    ok('frontend: thank-you popup premium 13 rotating designs flower/heart/star/sun/moon/lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks, never same consecutively', appJs.includes('thanksDesigns') && appJs.includes("name: 'flower'") && appJs.includes("name: 'heart'") && appJs.includes("name: 'star'") && appJs.includes("name: 'sun'") && ['moon','lotus','butterfly','diya','balloon','crown','diamond','rainbow','fireworks'].every(n=>appJs.includes("name: '"+n+"'")&&styleCss.includes('.thanks-'+n+' .thanks-ray')&&styleCss.includes('.thanks-card-'+n)) && appJs.includes('yt_thanks_design') && appJs.includes('(lastDesign + 1) % thanksDesigns.length') && appJs.includes('thanks-hero') && appJs.includes('thanks-ring') && styleCss.includes('@keyframes thanksOpen') && styleCss.includes('.thanks-flower .thanks-ray') && styleCss.includes('.thanks-heart .thanks-ray') && styleCss.includes('.thanks-star .thanks-ray') && styleCss.includes('.thanks-sun .thanks-ray') && styleCss.includes('.thanks-card') && home.includes('contact1'));
+    ok('frontend: Admin AI Security tab + events/blocks/unblock', appJs.includes('AI Security Guard') && appJs.includes("adminTab === 'security'") && appJs.includes('secUnblock') && home.includes('razor1'));
+    ok('frontend: trip-end thank-you popup customer side once per trip (text, fare breakup, bill, rating; no WhatsApp thank button)', appJs.includes('maybeShowTripThanks') && appJs.includes('Thank you for choosing YT Cabs!') && appJs.includes('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்') && appJs.includes('yt_thanks_seen') && appJs.includes('thanksStars') && appJs.includes('thanksBill') && appJs.includes('maybeShowTripThanks(trackBooking, true)') && !appJs.includes('thankYouWaBtn') && styleCss.includes('.thanks-popup') && home.includes('razor1'));
+    ok('frontend: thank-you popup premium 13 rotating designs flower/heart/star/sun/moon/lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks, never same consecutively', appJs.includes('thanksDesigns') && appJs.includes("name: 'flower'") && appJs.includes("name: 'heart'") && appJs.includes("name: 'star'") && appJs.includes("name: 'sun'") && ['moon','lotus','butterfly','diya','balloon','crown','diamond','rainbow','fireworks'].every(n=>appJs.includes("name: '"+n+"'")&&styleCss.includes('.thanks-'+n+' .thanks-ray')&&styleCss.includes('.thanks-card-'+n)) && appJs.includes('yt_thanks_design') && appJs.includes('(lastDesign + 1) % thanksDesigns.length') && appJs.includes('thanks-hero') && appJs.includes('thanks-ring') && styleCss.includes('@keyframes thanksOpen') && styleCss.includes('.thanks-flower .thanks-ray') && styleCss.includes('.thanks-heart .thanks-ray') && styleCss.includes('.thanks-star .thanks-ray') && styleCss.includes('.thanks-sun .thanks-ray') && styleCss.includes('.thanks-card') && home.includes('razor1'));
     ok('frontend: thank-you popup auto-closes in 5s, rating/bill tap keeps it open', appJs.includes('thanksPopupTimer = setTimeout') && appJs.includes('}, 5000)') && appJs.includes('keepThanksPopupOpen') && appJs.includes("modal.addEventListener('pointerdown', keepThanksPopupOpen)") && appJs.includes('thanksAutoClose'));
-    ok('frontend: support CONTINUOUS voice conversation (mic auto-restarts after reply/silence, tap stop) + ta-IN/en-IN + TTS toggle', appJs.includes('supportVoiceMode') && appJs.includes('restartSupportListening') && appJs.includes('startSupportListening') && appJs.includes('sendSupport(q, true)') && appJs.includes('⏹') && appJs.includes('supMic') && appJs.includes('SpeechRecognition') && appJs.includes("'ta-IN'") && appJs.includes("'en-IN'") && appJs.includes('speakSupport') && appJs.includes('speechSynthesis') && appJs.includes('yt_support_voice') && appJs.includes('supVoiceToggle') && appJs.includes('data-sup-speak') && appJs.includes('குரல் வசதி இல்லை') && styleCss.includes('.sup-mic') && styleCss.includes('@keyframes supPulse') && /(contact1|chatlang1|voice2|voice1)/.test(home));
-    ok('frontend: support chat-only ALL-INDIA language switch (Tamil/Telugu/Malayalam/Kannada/Hindi+22 langs, mic/TTS/panel follow chat, interface yt_lang untouched)', appJs.includes('SUPPORT_LANGS') && appJs.includes('detectSupportLangSwitch') && appJs.includes('yt_support_lang') && appJs.includes('chatLang: supportChatLang()') && appJs.includes('supportChatLang') && appJs.includes('supT(') && ['te-IN','ml-IN','kn-IN','hi-IN','bn-IN','mr-IN','gu-IN','pa-IN','or-IN','ur-IN','as-IN','ne-IN','kok-IN','mai-IN','doi-IN','brx-IN','sat-IN','sd-IN','ks-IN','mni-IN','sa-IN'].every(c=>appJs.includes(c)) && appJs.includes('Hindi bolo') && home.includes('contact1'));
+    ok('frontend: support CONTINUOUS voice conversation (mic auto-restarts after reply/silence, tap stop) + ta-IN/en-IN + TTS toggle', appJs.includes('supportVoiceMode') && appJs.includes('restartSupportListening') && appJs.includes('startSupportListening') && appJs.includes('sendSupport(q, true)') && appJs.includes('⏹') && appJs.includes('supMic') && appJs.includes('SpeechRecognition') && appJs.includes("'ta-IN'") && appJs.includes("'en-IN'") && appJs.includes('speakSupport') && appJs.includes('speechSynthesis') && appJs.includes('yt_support_voice') && appJs.includes('supVoiceToggle') && appJs.includes('data-sup-speak') && appJs.includes('குரல் வசதி இல்லை') && styleCss.includes('.sup-mic') && styleCss.includes('@keyframes supPulse') && /(razor1|chatlang1|voice2|voice1)/.test(home));
+    ok('frontend: support chat-only ALL-INDIA language switch (Tamil/Telugu/Malayalam/Kannada/Hindi+22 langs, mic/TTS/panel follow chat, interface yt_lang untouched)', appJs.includes('SUPPORT_LANGS') && appJs.includes('detectSupportLangSwitch') && appJs.includes('yt_support_lang') && appJs.includes('chatLang: supportChatLang()') && appJs.includes('supportChatLang') && appJs.includes('supT(') && ['te-IN','ml-IN','kn-IN','hi-IN','bn-IN','mr-IN','gu-IN','pa-IN','or-IN','ur-IN','as-IN','ne-IN','kok-IN','mai-IN','doi-IN','brx-IN','sat-IN','sd-IN','ks-IN','mni-IN','sa-IN'].every(c=>appJs.includes(c)) && appJs.includes('Hindi bolo') && home.includes('razor1'));
     ok('frontend: TTS full-reply chunking (sentence chunks <=90, keepalive resume, generation token, delayed after cancel, force speak button)', appJs.includes('supportSpeechChunks') && appJs.includes('supportSpeechKeepalive') && appJs.includes('speechSynthesis.resume()') && appJs.includes('supportSpeechGen') && appJs.includes('supportUtterances.push(u)') && appJs.includes('wasSpeaking ? 180 : 30') && appJs.includes("speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true)") && appJs.includes('ரூபாய்'));
-    ok('frontend: Interface AI polish — focus-visible, 40px fare-info tap, aria-current tabs, 16px compact inputs (no iOS zoom), boot shimmer', styleCss.includes(':focus-visible') && styleCss.includes('.info{width:40px;height:40px') && styleCss.includes('touch-action:manipulation') && styleCss.includes('@keyframes bootShimmer') && appJs.includes("setAttribute('aria-current', 'page')") && appJs.includes('aria-label="${L(') && home.includes('aria-current="page"') && home.includes('contact1') && styleCss.includes('prefers-contrast:more') && styleCss.includes('@media print') && styleCss.includes('orientation:landscape'));
-    ok('frontend: Liquid Glass single-colour yellow/black/white redesign booking/driver/admin (solid frosted glass not too transparent, floating black glass header/nav, yellow active, online panel, admin glass KPI, hero chips; NO rainbow/violet/cyan/pink; driver menu layout unchanged)', styleCss.includes('Liquid Glass redesign') && styleCss.includes('single colour') && styleCss.includes('backdrop-filter:blur(20px)') && styleCss.includes('rgba(255,255,255,.96)') && styleCss.includes('.online-hero{margin-top:14px') && styleCss.includes('.stat:nth-child(3)') && styleCss.includes('.hero-chips') && appJs.includes('hero-chips') && appJs.includes('Live cab location') && appJs.includes('drvMenuList') && appJs.includes('drv-back') && home.includes('contact1') && !/violet|cyan|pink|aurora|#6d28d9|#db2777|#0891b2/i.test(styleCss.split('Liquid Glass redesign')[1]));
+    ok('frontend: Interface AI polish — focus-visible, 40px fare-info tap, aria-current tabs, 16px compact inputs (no iOS zoom), boot shimmer', styleCss.includes(':focus-visible') && styleCss.includes('.info{width:40px;height:40px') && styleCss.includes('touch-action:manipulation') && styleCss.includes('@keyframes bootShimmer') && appJs.includes("setAttribute('aria-current', 'page')") && appJs.includes('aria-label="${L(') && home.includes('aria-current="page"') && home.includes('razor1') && styleCss.includes('prefers-contrast:more') && styleCss.includes('@media print') && styleCss.includes('orientation:landscape'));
+    ok('frontend: Liquid Glass single-colour yellow/black/white redesign booking/driver/admin (solid frosted glass not too transparent, floating black glass header/nav, yellow active, online panel, admin glass KPI, hero chips; NO rainbow/violet/cyan/pink; driver menu layout unchanged)', styleCss.includes('Liquid Glass redesign') && styleCss.includes('single colour') && styleCss.includes('backdrop-filter:blur(20px)') && styleCss.includes('rgba(255,255,255,.96)') && styleCss.includes('.online-hero{margin-top:14px') && styleCss.includes('.stat:nth-child(3)') && styleCss.includes('.hero-chips') && appJs.includes('hero-chips') && appJs.includes('Live cab location') && appJs.includes('drvMenuList') && appJs.includes('drv-back') && home.includes('razor1') && !/violet|cyan|pink|aurora|#6d28d9|#db2777|#0891b2/i.test(styleCss.split('Liquid Glass redesign')[1]));
     const bizAddr = '54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117';
     ok('PhonePe verification: public footer without login has business name/address/phone/email + policy links, applyLang preserves it, JSON-LD matches',
       home.includes('id="footer"') && home.includes(bizAddr) && home.includes('href="tel:+917904802980"') && home.includes('>7904802980</a>') &&
       home.includes('href="mailto:Yathvika.toursandtravels@gmail.com"') && home.includes('>Yathvika.toursandtravels@gmail.com</a>') &&
       ['/contact.html','/privacy.html','/terms.html','/refund.html'].every(x => home.includes(`href="${x}"`)) &&
       home.includes('"telephone": "+91 7904802980"') && home.includes('"postalCode": "639117"') &&
-      appJs.includes('business-contact') && appJs.includes(bizAddr) && styleCss.includes('.business-contact') && home.includes('contact1'));
+      appJs.includes('business-contact') && appJs.includes(bizAddr) && styleCss.includes('.business-contact') && home.includes('razor1'));
     const policyPages = {};
     for (const name of ['contact','privacy','terms','refund']) {
       const r = await fetch(B + '/' + name); policyPages[name] = await r.text();
@@ -665,7 +695,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
       visionReqs.length >= 1 && visionReqs.every(r => r.cfg.thinkingConfig?.thinkingLevel === 'low' && !('temperature' in r.cfg) && r.cfg.responseMimeType === 'application/json'));
     ok('gemini text uses flash-lite, vision uses 3.8-flash', textReqs.every(r => r.url.includes('/models/gemini-3.5-flash-lite:generateContent')) && visionReqs.every(r => r.url.includes('/models/gemini-3.8-flash:generateContent')));
   } catch (e) { console.error(e); fails++; }
-  srv.kill(); mockGemini.close(); try { fs.unlinkSync(dataFile); } catch {}
+  srv.kill(); mockGemini.close(); mockRzp.close(); try { fs.unlinkSync(dataFile); } catch {}
   console.log(fails ? `\n${fails} FAILURES` : '\nALL PASS');
   process.exit(fails ? 1 : 0);
 })();
