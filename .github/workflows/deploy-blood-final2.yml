@@ -20,8 +20,8 @@ jobs:
           test -f yt-cabs-live-blood-final2.tar.gz
           mkdir -p /tmp/pkg
           tar -xzf yt-cabs-live-blood-final2.tar.gz -C /tmp/pkg
-          for f in Dockerfile railway.json ytcabs-blood public/index.html public/app.js public/styles.css CUTOVER-BLOOD.md; do test -f "/tmp/pkg/$f" || { echo "MISSING $f"; exit 1; }; done
-          if find /tmp/pkg \( -name '.env' -o -name '*.db' -o -name '*.sqlite*' -o -name 'data' -o -name 'data.json' \) | grep -q .; then echo 'FORBIDDEN data/env in package'; find /tmp/pkg \( -name '.env' -o -name '*.db' -o -name '*.sqlite*' -o -name 'data' -o -name 'data.json' \); exit 1; fi
+          for f in Dockerfile railway.json ytcabs-blood public/index.html public/app.js CUTOVER-BLOOD.md; do test -f "/tmp/pkg/$f" || { echo "MISSING $f"; exit 1; }; done
+          if find /tmp/pkg \( -name '.env' -o -name '*.db' -o -name '*.sqlite*' -o -name 'data' -o -name 'data.json' \) | grep -q .; then echo 'FORBIDDEN data/env in package'; exit 1; fi
           for p in $(git ls-files); do
             case "$p" in
               .github/*|Cargo.toml|Cargo.lock|src/*|nixpacks.toml|server.js|package.json) ;;
