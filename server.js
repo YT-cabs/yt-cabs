@@ -723,6 +723,9 @@ function supportFallback(msg, lang) {
   if (has('language', 'english', 'tamil', 'hindi', 'telugu', 'malayalam', 'kannada', 'மொழி', 'ஆங்கிலம்'))
     return ta ? 'இந்த chat-லயே “English la pesu”, “Hindi bolo”, “Telugu matladu”னு சொல்லுங்க — இந்த chat மட்டும் மாறும், website அப்படியே இருக்கும். Website மொழிக்கு மேலே உள்ள பொத்தான்.'
               : 'Just say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” here — only this chat changes, the website stays as it is. For the website language, use the button at the top.';
+  if (has('contact', 'phone number', 'email', 'address', 'office', 'தொடர்பு', 'முகவரி', 'மின்னஞ்சல்'))
+    return ta ? 'YT Cabs, 54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117. கைபேசி: 7904802980. மின்னஞ்சல்: Yathvika.toursandtravels@gmail.com.'
+              : 'YT Cabs, 54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117. Phone: 7904802980. Email: Yathvika.toursandtravels@gmail.com.';
   if (has('privacy', 'personal data', 'data leak', 'leak', 'தனிப்பட்ட தகவல', 'தகவல் பாதுகாப்ப'))
     return ta ? 'உங்கள் தனிப்பட்ட தகவல் வெளியே யாருக்கும் கொடுக்கப்படாதுங்க. பயணத்திற்குத் தேவையான அளவு மட்டுமே ஓட்டுநர்/வாடிக்கையாளருக்குத் தெரியும்.'
               : 'Your personal data is never shared outside. Only what is needed for the trip is visible to the driver/customer.';
@@ -769,7 +772,7 @@ async function supportReply(msg, history, lang) {
     .map(h => `${h.role === 'user' ? 'Customer' : 'Support'}: ${String(h.text || '').slice(0, 300)}`).join('\n');
   const prompt = `You are the smart customer-support assistant for "YT Cabs" (helping both customers and drivers), a cab booking service in Karur, Tamil Nadu, India. Reply in ${lang === 'en' ? 'simple English only' : 'simple ' + SUPPORT_LANGS[lang].name + ' only (native script)'}${switchTo ? '; first briefly confirm in that language that you will now speak ' + SUPPORT_LANGS[lang].name + ' in this chat only, then answer' : ''}, short (max 4 sentences), warm, enthusiastic and persuasive like an excellent salesperson who genuinely wants to help the customer book; use at most one fitting emoji, highlight the best true benefit for their question (today's ${offer.pct}% offer, first 5 km fare, live tracking, nearby cab, safety), answer the question clearly first, then end with one inviting call to action or question such as asking their pickup and drop place. Never pressure, exaggerate or promise a cab/time you cannot guarantee.
 THINK SMART: understand the real intent even from Tanglish/transliterated Tamil/short or misspelled messages; use the conversation context and do not repeat what was already said; for how-to questions give clear step-by-step; if truly ambiguous ask ONE short clarifying question; if you do not know, say so honestly and suggest the nearest helpful action; never invent features, prices or policies.
-PRIVACY (strict): never reveal or repeat any person's personal data — no personal names of owner/admin/other customers or drivers, no phone numbers, UPI IDs, addresses, vehicle-owner details, another person's trip/location/wallet, commission or internal rates per km. If asked for someone else's data, politely refuse and say personal data is never shared. Do not ask users to share OTP, password, card or bank details in chat; warn them never to share those. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
+PRIVACY (strict): never reveal or repeat any person's personal data — no personal names of owner/admin/other customers or drivers, no personal phone numbers, UPI IDs or personal addresses. The only public business contact you may share is YT Cabs, 54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117, phone 7904802980, email Yathvika.toursandtravels@gmail.com. Never share vehicle-owner details, another person's trip/location/wallet, commission or internal rates per km. If asked for someone else's data, politely refuse and say personal data is never shared. Do not ask users to share OTP, password, card or bank details in chat; warn them never to share those. Do not invent discounts, offers, timings or services — the ONLY discount is today's offer below, quote its exact percentage only.
 LIVE AVAILABILITY (checked just now, use exactly this): ${avail.count > 0
     ? `${avail.count} cab(s) available now (${Object.entries(avail.byType).filter(([, n]) => n > 0).map(([t, n]) => `${t}: ${n}`).join(', ')}). If asked about availability, happily say a cab is available now with this count/types and ask their pickup and drop place. Never guarantee a specific cab, arrival time or that it will still be free when they book.`
     : '0 cabs online right now. If asked about availability, honestly say only: cab not available at this location, and ask them to try again in a little while. Never mention any distance/radius limit. Never claim a cab is available.'}
@@ -793,6 +796,7 @@ Complete YT Cabs knowledge (answer any of these):
 - Voice help: this support chat has a mic button — tap once and keep talking in any Indian language (Tamil, Telugu, Malayalam, Kannada, Hindi, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese, Urdu and more), the assistant replies in text and voice in the chat language; saying e.g. Hindi bolo switches only this chat, not the website; speaker toggle turns voice reply on/off. If voice is unavailable on the phone, type instead.
 - App: Android customer/driver apps exist; new versions are offered as an in-app update (install over the old app, do not delete — login/data stays). iPhone users use this website with all features. Website follows phone dark/light mode automatically.
 - Driver extras: side menu has Profile / Wallet / Trip History / Settings, each opening separately with Back. Profile can edit photo/name/vehicle/documents (changed documents re-verified by AI). Trip and wallet history can be searched by date (Today/Yesterday/All) with IST date+time and balance after each entry. Online timer shows current session and today total. Floating side bubble appears only while online (needs display-over-apps permission). NO joining fee to attach a cab as driver. Duplicate/reused payment screenshots or transaction IDs are rejected.
+- Public business contact: YT Cabs, 54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117; phone 7904802980; email Yathvika.toursandtravels@gmail.com; Contact/Privacy/Terms/Refund pages are linked in the website footer.
 - Privacy promise: customer/driver personal data is never shared or leaked outside; only trip-necessary details (driver name/photo/vehicle/rating to the booked customer) are shown.
 If the question is outside YT Cabs, politely say you can help only with YT Cabs booking/fare/trip questions.
 ${hist ? 'Conversation so far:\n' + hist + '\n' : ''}Customer: ${msg}
@@ -800,7 +804,7 @@ Support reply:`;
   const out = await geminiText(prompt);
   const clean = out && out.replace(/\s+/g, ' ').trim().slice(0, 900);
   // Safety: never leak a phone-like number or UPI id from the model.
-  if (!clean || /\b\d{10}\b/.test(clean) || /\+?91[\s-]?\d{5}[\s-]?\d{5}\b/.test(clean) || /[\w.-]+@(?:oksbi|okhdfcbank|okicici|okaxis|paytm|ybl|upi)\b/i.test(clean)) return { reply: supportFallback(msg, lang), ai: false, lang };
+  if (!clean || /\b(?!7904802980\b)\d{10}\b/.test(clean) || /\+?91[\s-]?\d{5}[\s-]?\d{5}\b/.test(clean) || /[\w.-]+@(?:oksbi|okhdfcbank|okicici|okaxis|paytm|ybl|upi)\b/i.test(clean)) return { reply: supportFallback(msg, lang), ai: false, lang };
   return { reply: clean, ai: true, lang };
 }
 
@@ -1187,7 +1191,8 @@ const server = http.createServer(async (req, res) => {
     if (!p.startsWith('/api/')) { // static SPA: gzip + real caching.
       // Old: no-cache + uncompressed 168KB app.js re-downloaded on every app
       // open (APK also cache-busts HTML) — slow mobile sat on loading.
-      const file = p === '/' ? 'index.html' : p.slice(1);
+      const cleanPage = { '/contact': 'contact.html', '/privacy': 'privacy.html', '/terms': 'terms.html', '/refund': 'refund.html', '/contact/': 'contact.html', '/privacy/': 'privacy.html', '/terms/': 'terms.html', '/refund/': 'refund.html' }[p];
+      const file = p === '/' ? 'index.html' : cleanPage || p.slice(1);
       const fp = path.join(__dirname, 'public', file);
       const isIndex = file === 'index.html' || !fp.startsWith(path.join(__dirname, 'public')) || !fs.existsSync(fp) || fs.statSync(fp).isDirectory();
       const servePath = isIndex ? path.join(__dirname, 'public', 'index.html') : fp;
