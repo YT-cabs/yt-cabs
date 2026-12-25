@@ -1,0 +1,6 @@
+Package {
+    name: "ytcabs"
+    version: "0.3.0"
+    entry: "ytcabs.main"
+    ffi: Ffi { symbols: ["socket", "setsockopt", "bind", "listen", "accept", "read", "write", "close", "time", "usleep", "fcntl"] }
+}

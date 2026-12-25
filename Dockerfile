@@ -1,14 +1,8 @@
-FROM rust:1-slim AS build
-WORKDIR /src
-COPY Cargo.toml Cargo.lock ./
-COPY src ./src
-RUN cargo build --release && strip target/release/yt-cabs-rust
 FROM debian:bookworm-slim
-RUN useradd -r -u 10001 ytcabs && mkdir -p /app/public /data && chown -R ytcabs /app /data
+RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY --from=build /src/target/release/yt-cabs-rust /app/yt-cabs-rust
-COPY public ./public
-USER ytcabs
-ENV PORT=8080 PUBLIC_DIR=/app/public DATA_FILE=/data/data.json
+COPY ytcabs-blood /app/ytcabs-blood
+COPY public /app/public
+ENV PUBLIC_DIR=/app/public
 EXPOSE 8080
-CMD ["/app/yt-cabs-rust"]
+CMD ["/bin/sh","-c","exec /app/ytcabs-blood serve ${PORT:-8080} ${DATA_FILE:-/data/data.json}"]
