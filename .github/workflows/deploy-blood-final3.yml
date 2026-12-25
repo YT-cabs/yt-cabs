@@ -1,0 +1,43 @@
+name: Deploy Blood final3 (temp)
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-blood-final3.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract archive preserving backend and config
+        run: |
+          set -e
+          mkdir -p /tmp/site
+          tar -xzf yt-cabs-live-blood-final3.tar.gz -C /tmp/site --strip-components=1
+          echo "Archive contents:"
+          find /tmp/site -maxdepth 2 -type f | sort | head -n 100
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='Cargo.toml' \
+            --exclude='Cargo.lock' \
+            --exclude='src/' \
+            --exclude='nixpacks.toml' \
+            --exclude='server.js' \
+            --exclude='package.json' \
+            --exclude='yt-cabs-live-blood-final3.tar.gz' \
+            /tmp/site/ ./
+          rm -f yt-cabs-live-blood-final3.tar.gz
+          rm -f .github/workflows/deploy-blood-final3.yml
+          test -f Cargo.toml
+          test -f server.js
+          test -f package.json
+          test ! -e yt-cabs-live-blood-final3.tar.gz
+          test ! -e .github/workflows/deploy-blood-final3.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy Blood final3 live site (preserve backend/config)" || echo "No changes to commit"
+          git push
