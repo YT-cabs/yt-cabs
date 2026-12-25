@@ -1,0 +1,58 @@
+name: Deploy final7 package
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final7.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final7
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate and extract final7 preserving data
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG="yt-cabs-live-blood-final7.tar.gz"
+          test -f "$PKG"
+          rm -rf /tmp/final7 && mkdir -p /tmp/final7
+          tar -tzf "$PKG" > /tmp/final7-list.txt
+          echo "Package contents:"
+          cat /tmp/final7-list.txt
+          if grep -Eq '(^/|(^|/)\.\.(/|$)|(^|/)\.git(/|$)|(^|/)\.github(/|$)|(^|/)data(/|$)|(^|/)uploads(/|$)|(^|/)\.env($|\.)|\.(db|sqlite|sqlite3)$)' /tmp/final7-list.txt; then
+            echo "Package contains a protected path; refusing to deploy." >&2
+            exit 1
+          fi
+          if tar -tvzf "$PKG" | grep -q '^l'; then
+            echo "Package contains symlinks; refusing to deploy." >&2
+            exit 1
+          fi
+          tar -xzf "$PKG" -C /tmp/final7
+          ROOT=/tmp/final7
+          if [ ! -f "$ROOT/server.js" ]; then
+            CANDIDATE="$(find /tmp/final7 -mindepth 2 -maxdepth 3 -name server.js -print -quit)"
+            test -n "$CANDIDATE"
+            ROOT="$(dirname "$CANDIDATE")"
+          fi
+          echo "Package root: $ROOT"
+          test -f "$ROOT/server.js"
+          test -f "$ROOT/package.json"
+          test -f "$ROOT/public/index.html"
+          python3 -m json.tool "$ROOT/package.json" > /dev/null
+          node --check "$ROOT/server.js"
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='.env' --exclude='.env.*' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude="$PKG" "$ROOT"/ ./
+          node --check server.js
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f --ignore-unmatch "$PKG" .github/workflows/deploy-final7.yml
+          git add -A
+          git status --short
+          git commit -m "Deploy live blood final7 (rollback: backup-before-blood-final7-20261226)"
+          git push origin HEAD:main
