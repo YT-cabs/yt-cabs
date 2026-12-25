@@ -55,7 +55,22 @@ const mockRzp = http.createServer((req, res) => { let body=''; req.on('data',c=>
   res.end(JSON.stringify({ id:'order_test'+rzpOrders.length, amount:j.amount, currency:j.currency, status:'created' }));
 });});
 mockRzp.listen(3460);
-const env = { ...process.env, PORT: 3456, DATA_FILE: dataFile, ADMIN_PASSWORD: 'test-admin', GEMINI_API_KEY: 'test-key', GEMINI_API_BASE: 'http://localhost:3457', NODE_ENV: 'test', OFFER_PCT_OVERRIDE: '3', RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'rzp_test_secret', RAZORPAY_WEBHOOK_SECRET: 'rzp_wh_secret', RAZORPAY_API_BASE: 'http://localhost:3460', RAZORPAY_ROUTE_ENABLED: '1' }; // pin daily offer 3% for exact bill math
+// Mock Groq (OpenAI-compatible) so backup text AI is tested without a real key.
+const groqReqs = [];
+const mockGroq = http.createServer((req, res) => { let body=''; req.on('data',c=>body+=c); req.on('end',()=>{
+  const j = JSON.parse(body||'{}'); const prompt = j.messages?.[0]?.content || '';
+  groqReqs.push({ url:req.url, auth:req.headers.authorization, model:j.model, json:!!j.response_format, prompt });
+  const content = prompt.includes('GROQLEAK') ? 'Call 9876543210 now'
+    : prompt.includes('short advertisement')
+    ? JSON.stringify(prompt.includes('Tamil only')
+      ? { emoji:'🚕', title:'Groq சிறப்பு', text:`இன்று 5 km-க்கு மேல் பயணங்களுக்கு ${(prompt.match(/TODAY'S OFFER: (\d+)%/)||[])[1]||'?'}% தள்ளுபடி தானாகக் கிடைக்கும். இப்போதே புக் செய்யுங்கள்!` }
+      : { emoji:'🚕', title:'Groq Daily Ad', text:`Today ${(prompt.match(/TODAY'S OFFER: (\d+)%/)||[])[1]||'?'}% OFF automatically on trips above 5 km. Book now!` })
+    : 'Groq mock support reply: first 5 km Rs 100.';
+  res.writeHead(200, {'Content-Type':'application/json'});
+  res.end(JSON.stringify({ choices:[{ message:{ content } }] }));
+});});
+mockGroq.listen(3462);
+const env = { ...process.env, PORT: 3456, DATA_FILE: dataFile, ADMIN_PASSWORD: 'test-admin', GEMINI_API_KEY: 'test-key', GEMINI_API_BASE: 'http://localhost:3457', GROQ_API_KEY: '', GROQ_API_BASE: 'http://localhost:3462', NODE_ENV: 'test', OFFER_PCT_OVERRIDE: '3', RAZORPAY_KEY_ID: 'rzp_test_key', RAZORPAY_KEY_SECRET: 'rzp_test_secret', RAZORPAY_WEBHOOK_SECRET: 'rzp_wh_secret', RAZORPAY_API_BASE: 'http://localhost:3460', RAZORPAY_ROUTE_ENABLED: '1' }; // pin daily offer 3% for exact bill math
 const srv = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'), env });
 const B = 'http://localhost:3456';
 const odoPhoto = n => 'data:image/png;base64,' + Buffer.from('ODO:' + n).toString('base64');
@@ -740,6 +755,34 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     const supContact = await call('/api/support-chat', { message: 'FORCEFAIL contact phone email address?' });
     ok('support fallback gives only public YT Cabs business contact', supContact.j.reply.includes(bizAddr) && supContact.j.reply.includes('7904802980') && supContact.j.reply.includes('Yathvika.toursandtravels@gmail.com'));
     ok('health reports aiConfigured without leaking key', (await call('/api/health')).j.aiConfigured === true);
+    ok('groq disabled without key (health groqConfigured false, no groq calls)', (await call('/api/health')).j.groqConfigured === false && groqReqs.length === 0 && !appJs.includes('GROQ_API_KEY'));
+    // Groq backup: Gemini key absent -> Help chat + daily ad via Groq mock,
+    // same privacy filter (leaked phone number -> rule fallback).
+    const groqFile = dataFile + '.groq'; try { fs.unlinkSync(groqFile); } catch {}
+    const srvGroq = spawn('node', ['server.js'], { cwd: path.join(__dirname, '..'),
+      env: { ...env, PORT: 3461, DATA_FILE: groqFile, GEMINI_API_KEY: '', GROQ_API_KEY: 'groq-test-key' } });
+    try {
+      await new Promise(r => setTimeout(r, 800));
+      const callG = async (p, body) => { const r = await fetch('http://localhost:3461' + p,
+        { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+        return { status: r.status, j: await r.json().catch(() => ({})) }; };
+      const gHealth = (await callG('/api/health')).j;
+      const gSup = await callG('/api/support-chat', { message: 'fare evlo?', history: [] });
+      const gAd = (await callG('/api/daily-ad')).j;
+      const gLeak = await callG('/api/support-chat', { message: 'GROQLEAK phone number?', history: [] });
+      ok('groq backup: health groqConfigured + aiConfigured, no key leaked',
+        gHealth.groqConfigured === true && gHealth.aiConfigured === true && !JSON.stringify(gHealth).includes('groq-test-key'));
+      ok('groq backup: support chat answers when Gemini absent (same prompt/privacy rules)',
+        gSup.status === 200 && gSup.j.ai === true && gSup.j.reply.includes('Groq mock support reply')
+        && groqReqs.some(r => r.prompt.includes('customer-support assistant') && r.prompt.includes('PRIVACY (strict)')));
+      ok('groq backup: daily ad via Groq JSON mode, exact 3% offer above 5km',
+        gAd.ai === true && gAd.title.includes('Groq') && gAd.text.includes('3%') && gAd.text.includes('5 km') && gAd.offerPct === 3
+        && groqReqs.some(r => r.prompt.includes('short advertisement') && r.json === true));
+      ok('groq backup: leaked phone number blocked -> rule fallback, no leak',
+        gLeak.j.ai === false && !gLeak.j.reply.includes('9876543210'));
+      ok('groq calls: OpenAI-compatible endpoint, bearer key server-side, default model',
+        groqReqs.length >= 3 && groqReqs.every(r => r.url === '/chat/completions' && r.auth === 'Bearer groq-test-key' && r.model === 'openai/gpt-oss-120b'));
+    } finally { srvGroq.kill(); try { fs.unlinkSync(groqFile); } catch {} }
     // Gemini 3.8 Flash: temperature deprecated/ignored, minimal thinking
     // unsupported (400), default medium is slow -> low + capped tokens.
     const textReqs = geminiReqs.filter(r => r.prompt.includes('customer-support assistant') || r.prompt.includes('short advertisement'));
@@ -750,7 +793,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
       visionReqs.length >= 1 && visionReqs.every(r => r.cfg.thinkingConfig?.thinkingLevel === 'low' && !('temperature' in r.cfg) && r.cfg.responseMimeType === 'application/json'));
     ok('gemini text uses flash-lite, vision uses 3.8-flash', textReqs.every(r => r.url.includes('/models/gemini-3.5-flash-lite:generateContent')) && visionReqs.every(r => r.url.includes('/models/gemini-3.8-flash:generateContent')));
   } catch (e) { console.error(e); fails++; }
-  srv.kill(); mockGemini.close(); mockRzp.close(); try { fs.unlinkSync(dataFile); } catch {}
+  srv.kill(); mockGemini.close(); mockRzp.close(); mockGroq.close(); try { fs.unlinkSync(dataFile); } catch {}
   console.log(fails ? `\n${fails} FAILURES` : '\nALL PASS');
   process.exit(fails ? 1 : 0);
 })();
