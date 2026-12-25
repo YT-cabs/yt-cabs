@@ -1,4 +1,15 @@
- 'OFF')}</b></button>
+sion')}</span></div></div>
+  ${cancF.map(b => `<div class="card"><p><span class="pill off">❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}</span> <span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)}</p>${histDate('ரத்து செய்த தேதி', 'Cancelled date', b.cancelledAt || b.createdAt) ? `<p class="muted">${histDate('ரத்து செய்த தேதி', 'Cancelled date', b.cancelledAt || b.createdAt)}</p>` : ''}</div>`).join('')}
+  ${doneF.map(b => `<div class="card"><p><span class="pill">${tripLabel(b)}</span> ${esc(b.pickup)} → ${esc(b.drop)} · ₹${b.bill.total} ${b.rating ? '⭐' + b.rating : ''}</p>
+    <p class="muted">${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.startedAt || b.createdAt)}</p>
+    <p class="muted">${b.bill.km} km · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}<br>${emptyLine(b)}</p>
+    <p class="muted">${b.onlinePayment?.status === "paid" ? L(`✅ ஆன்லைனில் செலுத்தப்பட்டது · உங்கள் வங்கிக்கு ₹${b.onlinePayment.driverAmount || 0}`, `✅ Paid online · ₹${b.onlinePayment.driverAmount || 0} to your bank`) : b.bill.commission > 0 ? L(`தரகு ₹${b.bill.commission} பணப்பையிலிருந்து குறைக்கப்பட்டது${b.walletBalanceAfter != null ? ` · இருப்பு ₹${b.walletBalanceAfter}` : ``}`, `Commission ₹${b.bill.commission} deducted from wallet${b.walletBalanceAfter != null ? ` · balance ₹${b.walletBalanceAfter}` : ``}`) : b.bill.discount > 0 ? L(`சலுகை தள்ளுபடி ₹${b.bill.discount} — தரகு ₹0`, `Offer discount ₹${b.bill.discount} — commission ₹0`) : L('தரகு இல்லை (5 km-க்குள்)', 'No commission (within 5 km)')}</p>
+    <div class="row"><button class="ghost billBtn" data-id="${b.id}">${t('bill')}</button></div></div>`).join('')}
+    ${!doneF.length && !cancF.length ? `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பயணம் இல்லை.', 'No trips on that date.') : L('இன்னும் பயண வரலாறு இல்லை.', 'No trip history yet.')}</p>` : ''}
+    </section>
+    <section class="driver-section" data-menu-panel="settings"${driverMenuSection==='settings'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
+    <div class="menu-actions">
+      <button class="ghost" id="soundBtn">${alertSoundOn ? '🔔' : '🔕'} ${L('பயண ஒலி', 'Trip alert sound')}: <b>${alertSoundOn ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
       <button class="ghost" id="wakeBtn">☀️ ${L('திரையை இயக்கி வை', 'Keep screen on')}: <b>${wakeLock ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
       <button class="ghost" id="dlogout">🚪 ${t('logout')}</button>
     </div>
@@ -179,40 +190,4 @@ function wireWallet(s) {
   updQr();
   document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; updQr(); });
   if ($('#rechAmt')) $('#rechAmt').oninput = updQr;
-  document.querySelectorAll('.payBtn').forEach(btn => btn.onclick = () => {
-    if (!(amt() > 0)) return alert(L('முதலில் தொகையைப் போடுங்கள்', 'Enter amount first'));
-    location.href = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=YT%20Cabs&am=${amt()}&cu=INR`;
-  });
-  if ($('#rzpBtn')) $('#rzpBtn').onclick = async () => {
-    if (!(amt() > 0)) return alert(L('முதலில் தொகையைப் போடுங்கள்', 'Enter amount first'));
-    try {
-      const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
-      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
-      const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
-        handler: async resp => {
-          try {
-            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
-            alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
-          } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
-          refreshDriver();
-        },
-        modal: { ondismiss: () => refreshDriver() },
-      });
-      rz.on('payment.failed', () => alert(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது கீழே உள்ள முறையைப் பயன்படுத்துங்கள்.', 'Payment failed — retry or use the UPI method below.')));
-      rz.open();
-    } catch (e) { alert(e.message); }
-  };
-  if ($('#rechBtn')) $('#rechBtn').onclick = async () => {
-    try {
-      const r = await api('/api/driver/wallet-recharge', { body: { amount: amt(), proofImg: await fileToDataUrl($('#rechProof')), txnId: $('#rechTxn').value.trim() } }, 'driver');
-      alert(r.recharge.status === 'approved'
-        ? L('✅ சரிபார்க்கப்பட்டது — பணப்பையில் ₹' + r.recharge.amount + ' சேர்ந்தது!', '✅ AI verified — ₹' + r.recharge.amount + ' credited to wallet!')
-        : L('✅ நிரப்பல் அனுப்பப்பட்டது. உறுதி செய்ய முடியவில்லை — நிர்வாகி ஒப்புதல் கொடுத்ததும் இருப்பு ஏறும்.', '✅ Recharge submitted. AI could not confirm — balance updates after Admin approval.'));
-      $('#rechAmt').value = ''; $('#rechTxn').value = ''; $('#rechProof').value = ''; const rc = $('#rechProofCam'); if (rc) rc.value = '';
-      refreshDriver();
-    } catch (e) { alert(e.message); }
-  };
-}
-function startWatch
+  document.querySelectorAll('.pay

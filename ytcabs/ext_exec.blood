@@ -1,6 +1,6 @@
 namespace ytcabs
 
-// Serve-layer external calls (Gemini/Groq/maps/Razorpay) over HTTPS via the
+// Serve-layer external calls (Gemini/Groq/OpenRouter/Cerebras/Mistral/HuggingFace/Cloudflare/Cohere/Together/Turnstile/maps/Razorpay) over HTTPS via the
 // system curl binary: Blood has no audited TLS yet, curl provides it.
 // Keys arrive from env into Db config; they are passed to curl as headers
 // (visible in process list briefly — noted in README as a cutover risk).
@@ -102,6 +102,87 @@ fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Proces
     jstr(resp, "content").trim()
 }
 
+fn openai_text(url: str, key: str, model: str, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    if key.len() == 0 { return "" }
+    let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
+    let body = "{\"model\":\"${esc(model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(prompt)}\"}],\"max_tokens\":384$fmt}"
+    let resp = curl_call("POST", url, ["Authorization: Bearer $key"], body, 8)
+    if resp.len() == 0 { return "" }
+    jstr(resp, "content").trim()
+}
+
+fn openrouter_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Default model openrouter/free routes only to free models; env can override.
+    openai_text("https://openrouter.ai/api/v1/chat/completions", db.openrouter_key, db.openrouter_model, prompt, json_mode)
+}
+
+fn cerebras_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    openai_text("https://api.cerebras.ai/v1/chat/completions", db.cerebras_key, db.cerebras_model, prompt, json_mode)
+}
+
+fn mistral_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Key absent = disabled (openai_text returns ""). Note: Mistral free mode
+    // may not include API usage; a 402/empty reply just falls through.
+    openai_text("https://api.mistral.ai/v1/chat/completions", db.mistral_key, db.mistral_model, prompt, json_mode)
+}
+
+fn hf_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Hugging Face Inference Providers router (OpenAI-compatible). Key absent
+    // = disabled. Free accounts may have no inference credits; an error/empty
+    // reply just falls through to the rule-based fallback. JSON mode is not
+    // sent: some routed providers reject response_format; the prompt itself
+    // asks for JSON and strip_fences/downstream parsing handles it.
+    let _ = json_mode
+    openai_text("https://router.huggingface.co/v1/chat/completions", db.hf_key, db.hf_model, prompt, false)
+}
+
+fn cloudflare_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Cloudflare Workers AI OpenAI-compatible endpoint. Needs BOTH account id
+    // and API token; either absent = disabled, no call made. Free allocation
+    // is 10,000 Neurons/day (checked 25 Dec 2026); over cap on Workers Free
+    // the request fails and simply falls through. JSON mode not sent (model
+    // support varies); prompt asks for JSON, strip_fences handles the rest.
+    if db.cf_key.len() == 0 || db.cf_account.len() == 0 { return "" }
+    let _ = json_mode
+    let url = "https://api.cloudflare.com/client/v4/accounts/${url_encode(db.cf_account)}/ai/v1/chat/completions"
+    openai_text(url, db.cf_key, db.cf_model, prompt, false)
+}
+
+fn cohere_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Cohere OpenAI-compatibility endpoint. Key absent = disabled, no call.
+    // WARNING: Cohere trial keys are evaluation/non-commercial only and
+    // capped (1,000 calls/month, checked 25 Dec 2026) — a trial key must NOT
+    // be used for live YT Cabs customer traffic; production use needs a
+    // Cohere production key/plan approved by Ponnuvel. JSON mode not sent.
+    let _ = json_mode
+    openai_text("https://api.cohere.ai/compatibility/v1/chat/completions", db.cohere_key, db.cohere_model, prompt, false)
+}
+
+fn together_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Together AI OpenAI-compatible endpoint. Key absent = disabled, no call.
+    // Default is the "-Free" Llama endpoint so no paid credits are spent if it
+    // still exists; sources conflicted on 25 Dec 2026 (free endpoint/trial
+    // credit vs no trial, prepaid from $15) — verify in the account first and
+    // never add credits without Ponnuvel's approval. Empty reply falls through.
+    openai_text("https://api.together.xyz/v1/chat/completions", db.together_key, db.together_model, prompt, json_mode)
+}
+
+// Turnstile gate for auth routes, run by the serve layer BEFORE handle().
+// Disabled (either env absent) or non-auth route = always pass, login is
+// never broken by missing config. Enabled + missing/invalid token or
+// siteverify unreachable = fail closed (403 from serve layer).
+pub fn turnstile_gate(db: Db, path: str, body: str) -> bool needs { std.sys.Process } {
+    if !turnstile_enabled(db) { return true }
+    let auth = path == "/api/login-customer" || path == "/api/register-customer" || path == "/api/login-driver" || path == "/api/register-driver" || path == "/api/login-admin"
+    if !auth { return true }
+    let token = jstr(body, "turnstileToken")
+    if token.len() == 0 { token = jstr(body, "cf-turnstile-response") }
+    if token.len() == 0 { return false }
+    let payload = "{\"secret\":\"${esc(db.turnstile_secret)}\",\"response\":\"${esc(token)}\"}"
+    let resp = curl_call("POST", "https://challenges.cloudflare.com/turnstile/v0/siteverify", [], payload, 8)
+    resp.contains("\"success\":true") || resp.contains("\"success\": true")
+}
+
 fn strip_fences(s: str) -> str {
     let t = s.trim()
     t = t.replace("```json", "").replace("```", "")
@@ -115,7 +196,21 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
         let prompt = jstr(ext, "prompt")
         let text = gemini_text(db, prompt, [], db.gemini_text_model, json_mode)
         if text.len() > 0 { return strip_fences(text) }
-        return strip_fences(groq_text(db, prompt, json_mode))
+        let groq = groq_text(db, prompt, json_mode)
+        if groq.len() > 0 { return strip_fences(groq) }
+        let openrouter = openrouter_text(db, prompt, json_mode)
+        if openrouter.len() > 0 { return strip_fences(openrouter) }
+        let cerebras = cerebras_text(db, prompt, json_mode)
+        if cerebras.len() > 0 { return strip_fences(cerebras) }
+        let mistral = mistral_text(db, prompt, json_mode)
+        if mistral.len() > 0 { return strip_fences(mistral) }
+        let hf = hf_text(db, prompt, json_mode)
+        if hf.len() > 0 { return strip_fences(hf) }
+        let cloudflare = cloudflare_text(db, prompt, json_mode)
+        if cloudflare.len() > 0 { return strip_fences(cloudflare) }
+        let cohere = cohere_text(db, prompt, json_mode)
+        if cohere.len() > 0 { return strip_fences(cohere) }
+        return strip_fences(together_text(db, prompt, json_mode))
     }
     if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" || kind == "odo_start" || kind == "odo_end" || kind == "vision_wallet" {
         let images = extract_data_urls(ext)
@@ -164,3 +259,4 @@ test "url encode and e6 format" {
     assert parse_decimal_e6("10.9601") == 10960100
     assert parse_decimal_e6("-78.07") == -78070000
 }
+

@@ -1,4 +1,46 @@
-    <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
+e: 'bot', text: supT('noVoice') });
+    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+  }
+  if (!supportSpeaking) stopSupportSpeech();
+  const rec = new SR();
+  supportRecog = rec;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  let finalText = '', fatal = false;
+  rec.onresult = e => {
+    let interim = '';
+    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
+    supportDraft = (finalText || interim).trim();
+    const i = $('#supInput'); if (i) i.value = supportDraft;
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      fatal = true; supportVoiceMode = false;
+      supportMsgs.push({ role: 'bot', text: supT('noMic') });
+    }
+    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
+  };
+  rec.onend = () => {
+    supportListening = false; if (supportRecog === rec) supportRecog = null;
+    const q = finalText.trim();
+    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+    if (q) sendSupport(q, true);
+    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
+  };
+  try { rec.start(); supportListening = true; drawSupport(); }
+  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
+}
+function drawSupport() {
+  const root = $('#supportRoot'); if (!root) return;
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b>💬 ${supT('title')}</b>
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
+      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
     </section>` : ''}
     <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
   const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
@@ -57,7 +99,7 @@ function applyLang() {
 }
 async function loadSettings() { // background only — first render never waits for this
   try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') settings = { ...settings, ...s }; } catch {}
-  applyLang(); drawDailyAd();
+  applyLang(); drawDailyAd(); mountTurnstile();
 }
 setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
   document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });

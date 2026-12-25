@@ -1,4 +1,30 @@
-.carType))})${d.locAt ? ' · 📍 ' + fmtTime(d.locAt) : ' · ' + L('இருப்பிடம் வரவில்லை','no location yet')}</span>${onlineDurLine(d)}</span>
+>
+      `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k] ?? ''}">`).join('')}
+      <label>${L('கட்டண முகவரி', 'UPI ID')}</label><input id="set_upiId" value="${esc(st.upiId)}">
+      <label>${L('அவசர உரிமையாளர் கைபேசி', 'SOS owner phone')}</label><input id="set_sosPhone" value="${esc(st.sosPhone)}">
+      <label>${L('விளம்பர வாட்ஸ்அப் எண்', 'Advertisement WhatsApp number')}</label><input id="set_whatsappPhone" inputmode="tel" placeholder="98XXXXXXXX" value="${esc(st.whatsappPhone || '')}">
+      <p class="muted">${L('தினசரி விளம்பரத்தில் உள்ள வாட்ஸ்அப் பொத்தான் இந்த எண்ணுக்குச் செய்தி அனுப்பத் திறக்கும். தானாகச் செய்தி போகாது — அழுத்துபவர் அனுப்ப வேண்டும்.', 'The WhatsApp button on the daily ad opens a message to this number. Nothing is sent automatically — the person tapping it sends/forwards it.')}</p>
+      <button class="big" id="saveSettings">${L('சேமி', 'Save')}</button></div>`;
+    $('#saveSettings').onclick = e => {
+      const keys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
+      const body = {};
+      for (const k of keys) {
+        const v = $('#set_' + k).value.trim();
+        if (v === '' || !Number.isFinite(+v) || +v < 0) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரியான எண்ணைக் கொடுங்கள் (0 அல்லது அதற்கு மேல்).', 'Enter a valid number (0 or more).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.', 'The form is kept as-is — fix it and save again.')}</p>`); return; }
+        body[k] = +v;
+      }
+      body.upiId = $('#set_upiId').value.trim(); body.sosPhone = $('#set_sosPhone').value.trim(); body.whatsappPhone = $('#set_whatsappPhone').value.trim();
+      adminAction(e.currentTarget, async () => {
+        await api('/api/admin/settings', { body }, 'admin'); loadSettings();
+        keys.concat(['upiId', 'sosPhone', 'whatsappPhone']).forEach(k => adminDirty.delete('#set_' + k)); // saved: values stay shown, refresh can resume
+      }, L('✅ அமைப்புகள் சேமிக்கப்பட்டன', '✅ Settings saved'));
+    };
+  }
+  if (adminTab === 'map') {
+    const online = s.drivers.filter(d => d.online), offline = s.drivers.filter(d => !d.online);
+    const mapRow = d => `<button type="button" class="admin-map-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}" data-locate-driver="${d.id}">
+      ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})${d.locAt ? ' · 📍 ' + fmtTime(d.locAt) : ' · ' + L('இருப்பிடம் வரவில்லை','no location yet')}</span>${onlineDurLine(d)}</span>
       <span class="pill on">${L('இயங்குகிறது', 'ONLINE')}</span><span class="admin-locate-ico">📍</span></button>`;
     box.innerHTML = `<div class="card"><h3>🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')} (${online.length})</h3>
     <p class="muted">${L('ஓட்டுநரைத் தட்டினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போய்க் காட்டும்.','Tap a driver and the map goes straight to where they are.')}</p>
@@ -135,43 +161,4 @@ function festivalFor(istKey) { // 'YYYY-MM-DD' in Asia/Kolkata -> greeting or nu
   if (m === 5 && d === nthSunday(y, 5, 2)) // Mother's Day: 2nd Sunday of May
     return { key: istKey + 'mothers', emoji: '💐', ta: 'அன்னையர் தின வாழ்த்துகள்!', en: "Happy Mother's Day!", taText: 'அனைத்து அம்மாக்களுக்கும் இனிய அன்னையர் தின வாழ்த்துகள் — YT Cabs கரூர்', enText: "Happy Mother's Day to all mothers — YT Cabs Karur" };
   if (m === 6 && d === nthSunday(y, 6, 3)) // Father's Day: 3rd Sunday of June
-    return { key: istKey + 'fathers', emoji: '👨', ta: 'தந்தையர் தின வாழ்த்துகள்!', en: "Happy Father's Day!", taText: 'அனைத்து அப்பாக்களுக்கும் இனிய தந்தையர் தின வாழ்த்துகள் — YT Cabs கரூர்', enText: "Happy Father's Day to all fathers — YT Cabs Karur" };
-  const fx = FESTIVAL_FIXED.find(f => f[0] === m && d >= f[1] && d <= f[2]);
-  if (fx) return { key: y + '-' + fx[0] + '-' + fx[1] + fx[5], emoji: fx[3], ta: fx[4], en: fx[5], taText: fx[6], enText: fx[7] };
-  return null;
-}
-const istTodayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-function drawFestivalGreeting() {
-  const box = $('#festivalGreeting'); if (!box) return;
-  const fest = festivalFor(istTodayKey());
-  let dismissed = '';
-  try { dismissed = localStorage.getItem('yt_fest_dismissed') || ''; } catch {}
-  if (!fest || dismissed === fest.key) { box.hidden = true; box.innerHTML = ''; return; }
-  box.hidden = false;
-  box.innerHTML = `<div class="festival-greeting" role="status"><div class="festival-ico" aria-hidden="true">${fest.emoji}</div>
-    <div class="grow"><b>${esc(L(fest.ta, fest.en))}</b><p>${esc(L(fest.taText, fest.enText))}</p></div>
-    <button type="button" class="festival-close" id="festivalClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>`;
-  const close = $('#festivalClose');
-  if (close) close.onclick = () => { try { localStorage.setItem('yt_fest_dismissed', fest.key); } catch {} box.hidden = true; box.innerHTML = ''; };
-}
-
-// ---------- daily advertisement + customer support chat ----------
-// Ad card sits in normal page flow under the banner — never covers booking.
-// Support is a small floating button above the bottom tabs; panel opens on tap.
-let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
-let supportDraft = '', supportListening = false, supportRecog = null;
-let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null; // continuous call-like conversation until user taps stop/close
-let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
-
-// Help-chat language is SEPARATE from the website interface language:
-// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
-// switches ONLY this chat (text + mic + voice reply), never the full site.
-const SUPPORT_LANGS = {
-  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
-  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
-  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
-  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
-  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
-  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
-  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
-  mr:{name:'Marath
+    return { key: istKey + 'fathers', emoji: '👨', ta: 'தந்தையர் தின வாழ்த்துகள்!', en: "Happy Father's Day!", taText: 'அனைத்து அப்பாக்களுக்கும் இனிய தந்தையர் தின வாழ்த்துக

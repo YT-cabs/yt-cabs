@@ -11,7 +11,7 @@ try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
   const appMode0 = qMode || localStorage.getItem('yt_app_mode');
   if (appMode0 === 'driver') view = 'driver';
 } catch {}
-let settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false };
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
@@ -646,6 +646,57 @@ function maybeShowTripThanks(b, force = false) {
   return true;
 }
 
+// ---------- Cloudflare Turnstile (optional bot check) ----------
+// Only active when the server sends a site key via /api/public-settings
+// (both TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY set). No key = no widget,
+// no script loaded, login/register behave exactly as before.
+let turnstileScriptLoading = false;
+function turnstileSlot(id) { return `<div class="cf-turnstile-slot" id="${id}" style="margin:8px 0"></div>`; }
+function mountTurnstile() {
+  const key = settings.turnstileSiteKey;
+  if (!key) return;
+  const slots = [...document.querySelectorAll('.cf-turnstile-slot')].filter(el => !el.dataset.rendered);
+  if (!slots.length) return;
+  const renderAll = () => {
+    if (!window.turnstile) return;
+    slots.forEach(el => {
+      if (el.dataset.rendered || !document.body.contains(el)) return;
+      el.dataset.rendered = '1';
+      try {
+        el.dataset.widgetId = window.turnstile.render(el, {
+          sitekey: key, theme: 'auto', size: 'flexible',
+          callback: tok => { el.dataset.token = tok; },
+          'expired-callback': () => { el.dataset.token = ''; },
+          'error-callback': () => { el.dataset.token = ''; },
+        });
+      } catch { el.dataset.rendered = ''; }
+    });
+  };
+  if (window.turnstile) { renderAll(); return; }
+  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
+  turnstileScriptLoading = true;
+  const sc = document.createElement('script');
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  sc.async = true; sc.defer = true;
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (el.dataset.token) return el.dataset.token;
+  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
+  return hidden ? hidden.value : '';
+}
+function resetTurnstile(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.dataset.token = '';
+  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+}
+
 // ---------- customer booking ----------
 function custAuthForm() {
   return `<div class="card sheet"><div class="grab"></div>
@@ -655,6 +706,7 @@ function custAuthForm() {
     <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
     <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
     <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
+    ${turnstileSlot('ts-cust')}
     <button class="big" id="clogin">${t('login')} →</button>
     <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
     <p class="muted msg" id="authMsg"></p></div>`;
@@ -662,11 +714,12 @@ function custAuthForm() {
 function wireCustAuth() {
   const custAuth = async path => {
     try {
-      const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value } });
+      const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
       saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
       view = 'book'; syncTabs(); renderBook();
-    } catch (e) { $('#authMsg').textContent = e.message; }
+    } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
   };
+  mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
 }
 function renderBook() {
@@ -912,6 +965,7 @@ function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
     <label>${t('phone')}</label><input id="dphone"><label>${t('password')}</label><input id="dpass" type="password">
+    ${turnstileSlot('ts-dlogin')}
     <button class="big" id="dlogin">${t('login')}</button></div>
     <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
     <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
@@ -920,18 +974,20 @@ function renderDriver() {
     <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
     <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
     ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
+    ${turnstileSlot('ts-dreg')}
     <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>`;
+    mountTurnstile();
     $('#dlogin').onclick = async () => {
-      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value } }); saveToken('driver', r.token); renderDriver(); }
-      catch (e) { alert(e.message); }
+      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); }
+      catch (e) { resetTurnstile('ts-dlogin'); alert(e.message); }
     };
     $('#dreg').onclick = async () => {
       const docs = {};
       for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value };
       try {
-        await api('/api/register-driver', { body: { name: $('#rname').value, phone: $('#rphone').value, password: $('#rpass').value, photo: await fileToDataUrl($('#rphoto')), vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
+        await api('/api/register-driver', { body: { name: $('#rname').value, phone: $('#rphone').value, password: $('#rpass').value, turnstileToken: turnstileToken('ts-dreg'), photo: await fileToDataUrl($('#rphoto')), vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
         alert(L('✅ பதிவு முடிந்தது. நிர்வாகி ஒப்புதலுக்காகக் காத்திருங்கள்.', '✅ Registered. Please wait for Admin approval.'));
-      } catch (e) { alert(e.message); }
+      } catch (e) { resetTurnstile('ts-dreg'); alert(e.message); }
     };
     return;
   }
@@ -1426,10 +1482,12 @@ function renderAdmin() {
   if (!token('admin')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 ${L('நிர்வாகி', 'Admin')} ${t('login')}</h3>
     ${adminMsg ? `<p><b>${esc(adminMsg)}</b></p>` : ''}<label>${t('password')}</label><input id="apass" type="password">
+    ${turnstileSlot('ts-admin')}
     <button class="big" id="alogin">${t('login')}</button></div>`;
+    mountTurnstile();
     $('#alogin').onclick = async () => {
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
-      catch (e) { showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(e.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
+      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value, turnstileToken: turnstileToken('ts-admin') } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
+      catch (e) { resetTurnstile('ts-admin'); showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(e.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
     };
     return;
   }
@@ -2176,7 +2234,7 @@ function applyLang() {
 }
 async function loadSettings() { // background only — first render never waits for this
   try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') settings = { ...settings, ...s }; } catch {}
-  applyLang(); drawDailyAd();
+  applyLang(); drawDailyAd(); mountTurnstile();
 }
 setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
   document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });

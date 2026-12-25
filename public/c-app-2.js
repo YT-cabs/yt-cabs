@@ -1,4 +1,4 @@
-', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
+த் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.')}</p>`);
 }
 const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
@@ -138,6 +138,57 @@ function maybeShowTripThanks(b, force = false) {
   return true;
 }
 
+// ---------- Cloudflare Turnstile (optional bot check) ----------
+// Only active when the server sends a site key via /api/public-settings
+// (both TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY set). No key = no widget,
+// no script loaded, login/register behave exactly as before.
+let turnstileScriptLoading = false;
+function turnstileSlot(id) { return `<div class="cf-turnstile-slot" id="${id}" style="margin:8px 0"></div>`; }
+function mountTurnstile() {
+  const key = settings.turnstileSiteKey;
+  if (!key) return;
+  const slots = [...document.querySelectorAll('.cf-turnstile-slot')].filter(el => !el.dataset.rendered);
+  if (!slots.length) return;
+  const renderAll = () => {
+    if (!window.turnstile) return;
+    slots.forEach(el => {
+      if (el.dataset.rendered || !document.body.contains(el)) return;
+      el.dataset.rendered = '1';
+      try {
+        el.dataset.widgetId = window.turnstile.render(el, {
+          sitekey: key, theme: 'auto', size: 'flexible',
+          callback: tok => { el.dataset.token = tok; },
+          'expired-callback': () => { el.dataset.token = ''; },
+          'error-callback': () => { el.dataset.token = ''; },
+        });
+      } catch { el.dataset.rendered = ''; }
+    });
+  };
+  if (window.turnstile) { renderAll(); return; }
+  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
+  turnstileScriptLoading = true;
+  const sc = document.createElement('script');
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  sc.async = true; sc.defer = true;
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (el.dataset.token) return el.dataset.token;
+  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
+  return hidden ? hidden.value : '';
+}
+function resetTurnstile(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.dataset.token = '';
+  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+}
+
 // ---------- customer booking ----------
 function custAuthForm() {
   return `<div class="card sheet"><div class="grab"></div>
@@ -147,6 +198,7 @@ function custAuthForm() {
     <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
     <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
     <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
+    ${turnstileSlot('ts-cust')}
     <button class="big" id="clogin">${t('login')} →</button>
     <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
     <p class="muted msg" id="authMsg"></p></div>`;
@@ -154,11 +206,12 @@ function custAuthForm() {
 function wireCustAuth() {
   const custAuth = async path => {
     try {
-      const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value } });
+      const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
       saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
       view = 'book'; syncTabs(); renderBook();
-    } catch (e) { $('#authMsg').textContent = e.message; }
+    } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
   };
+  mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
 }
 function renderBook() {
@@ -205,32 +258,4 @@ function renderBook() {
     updateFare();
   });
   document.querySelectorAll('.tripTypeBtn').forEach(btn => btn.onclick = () => {
-    if (btn.dataset.trip === 'drop' && estKm && estKm <= (settings.dropMinKm || 50)) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L(`ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். இந்தப் பயணம் ${estKm.toFixed(1)} km — சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.`, `Drop Taxi is only for trips over 50 km. This trip is ${estKm.toFixed(1)} km — choose Round Trip.`)}</p>`); return; }
-    tripType = btn.dataset.trip; document.querySelectorAll('.tripTypeBtn').forEach(x => x.classList.toggle('ghost', x.dataset.trip !== tripType)); refreshEstimate(); });
-  wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
-  const upd = () => updateFare();
-  $('#pickup').onchange = upd; $('#drop').onchange = upd;
-  $('#bookBtn').onclick = async () => {
-    await updateFare(); // ensure typed pickup/drop coords + distance are fresh
-    if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
-    try {
-      const r = await api('/api/book', { body: { pickup: $('#pickup').value, drop: $('#drop').value, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, pickupLat: pickupPos?.lat, pickupLng: pickupPos?.lng, dropLat: dropPos?.lat, dropLng: dropPos?.lng, estKm } }, 'customer');
-      localStorage.setItem('yt_track', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
-      $('#bookMsg').innerHTML = `✅ ${L('முன்பதிவு முடிந்தது! குறியீடு', 'Booked! Code')}: <b>${r.booking.code}</b> — ${L('மேலே உங்கள் வாகனம் நேரடியாகத் தெரியும்.', 'Your cab is shown live above.')}`;
-      await showTrackedBooking($('#phone').value, r.booking.code, true);
-      loadMyTrips();
-    } catch (e) {
-      if (e.status === 401) { clearToken('customer'); renderBook(); }
-      else if (e.code === 'driver_not_available') {
-        $('#bookMsg').innerHTML = `🚕 ${esc(e.message)}`;
-        showModal(`<h3>🚕 ${L('இந்த இடத்தில் வாகனம் இல்லை', 'Cab not available at this location')}</h3>`);
-      }
-      else alert(e.message);
-    }
-  };
-  $('#logout').onclick = () => { clearToken('customer'); api('/api/logout', { body: { role: 'customer' } }).catch(() => {}); store.del('yt_track'); trackBooking = null; renderBook(); };
-}
-
-const cancellable = b => b && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(b.status);
-async function cancelBooking(b) {
-  if 
+    if (btn.dataset.trip === 'drop' && estKm && estKm <= (settings.dropMinKm || 50)) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L(`ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும

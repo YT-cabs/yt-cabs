@@ -1,11 +1,11 @@
 # YT Cabs — Blood live cutover (Ponnuvel approved 25 Dec 2026: "data copy பண்ணி வச்சு உள்ள live பண்ணிரு")
 
 Package: Blood binary (`ytcabs-blood`, ~735 KB) + `public/` frontend (same as live,
-incl. svelte.html/contact) + Dockerfile (curl for Gemini/Groq/maps/Razorpay HTTPS) +
+incl. svelte.html/contact) + Dockerfile (curl for Gemini/Groq/OpenRouter/Cerebras/Mistral/HuggingFace/Cloudflare/Cohere/Together/Turnstile/maps/Razorpay HTTPS) +
 railway.json (Docker builder, healthcheck `/api/health`).
 Server: `ytcabs-blood serve ${PORT:-8080} ${DATA_FILE:-/data/data.json}`, PUBLIC_DIR=/app/public.
 Env used (already on Railway service, do NOT print values): ADMIN_PASSWORD, SESSION_SECRET,
-DATA_FILE=/data/data.json, GEMINI_API_KEY, GROQ_API_KEY. Razorpay vars absent = disabled (503),
+DATA_FILE=/data/data.json, GEMINI_API_KEY, GROQ_API_KEY. Optional text backups: OPENROUTER_API_KEY (default openrouter/free, override OPENROUTER_MODEL), CEREBRAS_API_KEY (default gpt-oss-120b, override CEREBRAS_MODEL), MISTRAL_API_KEY (final4; default mistral-small-latest, override MISTRAL_MODEL) and HF_TOKEN or HUGGINGFACE_API_KEY (final4; Hugging Face Inference Providers router, default openai/gpt-oss-120b:cheapest, override HF_MODEL/HUGGINGFACE_MODEL); absent keys = those providers disabled (no call made), CLOUDFLARE_API_TOKEN (or CF_API_TOKEN) + CLOUDFLARE_ACCOUNT_ID (or CF_ACCOUNT_ID), both required or Cloudflare stays disabled (final4; Workers AI OpenAI-compatible endpoint, default model @cf/meta/llama-3.3-70b-instruct-fp8-fast, override CLOUDFLARE_MODEL/CF_MODEL; free allocation 10,000 Neurons/day checked 25 Dec 2026, over cap on Workers Free requests fail and fall through); COHERE_API_KEY (final4; OpenAI-compatibility endpoint, default model command-a-03-2025, override COHERE_MODEL; WARNING Cohere trial keys are evaluation/non-commercial only, 1,000 calls/month checked 25 Dec 2026 — do NOT put a trial key on live YT Cabs, production needs a Cohere production key/plan with Ponnuvel's approval); TOGETHER_API_KEY (final4; default model meta-llama/Llama-3.3-70B-Instruct-Turbo-Free, override TOGETHER_MODEL; sources conflicted 25 Dec 2026 on free endpoint/trial credit vs prepaid-only — verify in account, never add credits without Ponnuvel's approval); fallback order Gemini -> Groq -> OpenRouter -> Cerebras -> Mistral -> HuggingFace -> Cloudflare -> Cohere -> Together for Help/daily-ad text only (vision stays Gemini). WARNING checked 25 Dec 2026: Mistral free mode may include no API usage and Hugging Face free accounts may have no inference credits, so a key alone may return 402/empty and simply fall through — do not add payment/credits without Ponnuvel's explicit approval. Razorpay vars absent = disabled (503),
 health `razorpayEnabled:false, customerOnlinePayEnabled:false` — correct until approval/keys.
 
 ## BEFORE deploy — backup 2 copies + counts (mandatory)
@@ -26,7 +26,7 @@ On the existing Railway service yt-cabs (project noble-inspiration), same /data 
 - Deploy same Railway service + same /data volume. No new volume, no data wipe.
 
 ## Verify (all must pass, else rollback)
-- `https://yt-cabs.islive.here/api/health` → `{"ok":true,"engine":"blood",...}` ai/groq true.
+- `https://yt-cabs.islive.here/api/health` → `{"ok":true,"engine":"blood",...}` ai true; groq/openRouter/cerebras/mistral/huggingFace/cloudflare/cohere/together/turnstile flags. Turnstile (final4, optional bot check on customer/driver/Admin login+register): set BOTH TURNSTILE_SITE_KEY and TURNSTILE_SECRET_KEY (CF_ prefixed aliases also read) in Railway to enable; either absent = fully disabled and login works exactly as before, no widget shown. Site key is public (served via /api/public-settings only when enabled); secret stays server-side, verified via Cloudflare siteverify before the auth handler runs, fail-closed when enabled. Domain must be allowed in the Cloudflare Turnstile widget settings or verification will fail match which optional keys are set.
 - `/`, `/svelte.html`, `/contact.html` → 200.
 - Counts AFTER == counts BEFORE (customers/drivers/bookings/recharges).
 - Customer + driver + Admin login works (scrypt + session v2 compatible).

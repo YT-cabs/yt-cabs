@@ -15,14 +15,20 @@ pub struct Book { id: u64, customer_id: u64, driver_id: u64, status: str, pickup
 pub struct Sess { token: str, role: str, user_id: u64 }
 pub struct Rech { id: u64, driver_id: u64, amount: u64, txn: str, status: str, gateway: str, order_id: str, extra: str }
 pub struct Pay { id: str, booking_id: u64, driver_id: u64, amount: u64, commission: u64, status: str, order_id: str, txn: str, gateway: str, extra: str }
-pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, gemini_model: str, gemini_text_model: str, groq_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str> }
+pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, openrouter_key: str, cerebras_key: str, mistral_key: str, hf_key: str, cf_key: str, cf_account: str, cohere_key: str, together_key: str, turnstile_site: str, turnstile_secret: str, gemini_model: str, gemini_text_model: str, groq_model: str, openrouter_model: str, cerebras_model: str, mistral_model: str, hf_model: str, cf_model: str, cohere_model: str, together_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str> }
 // ext: external action JSON the serve layer must run (AI/maps/Razorpay via
 // curl) then pass to handle_ext_result. Empty = answer is final.
 pub struct Resp { status: u64, json: str, ext: str }
 
 pub fn empty_db() -> Db {
-    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", gemini_model: "gemini-3.8-flash", gemini_text_model: "gemini-3.5-flash-lite", groq_model: "openai/gpt-oss-120b", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [] }
+    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-3.8-flash", gemini_text_model: "gemini-3.5-flash-lite", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [] }
 }
+
+pub fn ai_configured(db: Db) -> bool { db.gemini_key.len() > 0 || db.groq_key.len() > 0 || db.openrouter_key.len() > 0 || db.cerebras_key.len() > 0 || db.mistral_key.len() > 0 || db.hf_key.len() > 0 || (db.cf_key.len() > 0 && db.cf_account.len() > 0) || db.cohere_key.len() > 0 || db.together_key.len() > 0 }
+
+// Turnstile bot check: only when BOTH site key and secret are set via env.
+// Either absent = fully disabled, login/register work exactly as before.
+pub fn turnstile_enabled(db: Db) -> bool { db.turnstile_site.len() > 0 && db.turnstile_secret.len() > 0 }
 
 pub fn esc(s: str) -> str {
     let out = ""
@@ -424,14 +430,15 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     let ist_day = (now_epoch + 19800) / 86400
     let offer = offer_pct(ist_day)
     if route == "/api/health" {
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${db.gemini_key.len() > 0 || db.groq_key.len() > 0},\"aiConfigured\":${db.gemini_key.len() > 0 || db.groq_key.len() > 0},\"groqConfigured\":${db.groq_key.len() > 0},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true}")
+        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true}")
     }
     if route == "/api/public-settings" {
         let sj = settings_json(db, offer)
-        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\",\"dropTaxi\":true,\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)}}")
+        let ts_key = if turnstile_enabled(db) { esc(db.turnstile_site) } else { "" }
+        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\",\"dropTaxi\":true,\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"turnstileEnabled\":${turnstile_enabled(db)},\"turnstileSiteKey\":\"$ts_key\"}")
     }
     if route == "/api/daily-ad" {
-        if db.gemini_key.len() > 0 || db.groq_key.len() > 0 {
+        if ai_configured(db) {
             let prompt = "Write one short daily advertisement for YT Cabs Karur. Must say first 5 km Rs.100 and today $offer% offer above 5 km only. No other discount, no phone, no URL, no commission. Reply ONLY JSON {\"text\":\"...\"}"
             return ext_resp("{\"kind\":\"ai_daily\",\"offer\":$offer,\"prompt\":\"${esc(prompt)}\"}")
         }
@@ -620,7 +627,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if low.contains("wallet") || low.contains("recharge") {
             reply = "Driver wallet: recharge any amount in Wallet section with UPI screenshot and transaction ID. Duplicate transaction IDs are rejected."
         }
-        if db.gemini_key.len() > 0 || db.groq_key.len() > 0 {
+        if ai_configured(db) {
             let prompt = support_prompt(db, msg, offer, now_epoch)
             return ext_resp("{\"kind\":\"ai_support\",\"offer\":$offer,\"prompt\":\"${esc(prompt)}\",\"fallback\":\"${esc(reply)}\"}")
         }
@@ -2230,4 +2237,120 @@ test "final2 admin customer edit undefined login frontend shapes" {
     let wr = handle(mut db, "POST", "/api/driver/wallet-recharge", "{\"amount\":200,\"txnId\":\"TXN-F2\"}", dtok, now)
     assert wr.json.contains("\"recharge\":{\"id\":")
     assert wr.json.contains("\"amount\":200")
+}
+
+test "final3 openrouter cerebras disabled absent configured gates" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    assert !ai_configured(db)
+    let h0 = handle(mut db, "GET", "/api/health", "", "", now)
+    assert h0.json.contains("\"aiConfigured\":false")
+    assert h0.json.contains("\"openRouterConfigured\":false")
+    assert h0.json.contains("\"cerebrasConfigured\":false")
+    let chat0 = handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now)
+    assert chat0.ext.len() == 0
+    db.openrouter_key = "test-openrouter"
+    assert ai_configured(db)
+    let h1 = handle(mut db, "GET", "/api/health", "", "", now)
+    assert h1.json.contains("\"openRouterConfigured\":true")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.contains("ai_support")
+    db.openrouter_key = ""
+    db.cerebras_key = "test-cerebras"
+    let h2 = handle(mut db, "GET", "/api/health", "", "", now)
+    assert h2.json.contains("\"cerebrasConfigured\":true")
+    assert handle(mut db, "GET", "/api/daily-ad", "", "", now).ext.contains("ai_daily")
+    assert db.openrouter_model == "openrouter/free"
+    assert db.cerebras_model == "gpt-oss-120b"
+}
+
+test "final4 mistral huggingface disabled absent configured gates" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    assert !ai_configured(db)
+    let h0 = handle(mut db, "GET", "/api/health", "", "", now)
+    assert h0.json.contains("\"mistralConfigured\":false")
+    assert h0.json.contains("\"huggingFaceConfigured\":false")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.len() == 0
+    db.mistral_key = "test-mistral"
+    assert ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"mistralConfigured\":true")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.contains("ai_support")
+    db.mistral_key = ""
+    db.hf_key = "test-hf"
+    assert ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"huggingFaceConfigured\":true")
+    assert handle(mut db, "GET", "/api/daily-ad", "", "", now).ext.contains("ai_daily")
+    assert db.mistral_model == "mistral-small-latest"
+    assert db.hf_model == "openai/gpt-oss-120b:cheapest"
+}
+
+test "final4 cloudflare workers ai disabled absent configured gates" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    assert !ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"cloudflareConfigured\":false")
+    db.cf_key = "test-cf-token"
+    assert !ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"cloudflareConfigured\":false")
+    db.cf_key = ""
+    db.cf_account = "test-account"
+    assert !ai_configured(db)
+    db.cf_key = "test-cf-token"
+    assert ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"cloudflareConfigured\":true")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.contains("ai_support")
+    assert handle(mut db, "GET", "/api/daily-ad", "", "", now).ext.contains("ai_daily")
+    assert db.cf_model == "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
+}
+
+test "final4 cohere disabled absent configured gates" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    assert !ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"cohereConfigured\":false")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.len() == 0
+    db.cohere_key = "test-cohere"
+    assert ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"cohereConfigured\":true")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.contains("ai_support")
+    assert handle(mut db, "GET", "/api/daily-ad", "", "", now).ext.contains("ai_daily")
+    assert db.cohere_model == "command-a-03-2025"
+}
+
+test "final4 together disabled absent configured gates" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    assert !ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"togetherConfigured\":false")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.len() == 0
+    db.together_key = "test-together"
+    assert ai_configured(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"togetherConfigured\":true")
+    assert handle(mut db, "POST", "/api/support-chat", "{\"message\":\"fare?\"}", "", now).ext.contains("ai_support")
+    assert handle(mut db, "GET", "/api/daily-ad", "", "", now).ext.contains("ai_daily")
+    assert db.together_model == "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free"
+}
+
+test "final4 turnstile disabled absent login unbroken" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    db.admin_pass = "admin123"
+    assert !turnstile_enabled(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"turnstileConfigured\":false")
+    let ps = handle(mut db, "GET", "/api/public-settings", "", "", now)
+    assert ps.json.contains("\"turnstileEnabled\":false")
+    assert ps.json.contains("\"turnstileSiteKey\":\"\"")
+    // no env: register + all logins work with no Turnstile token at all
+    assert handle(mut db, "POST", "/api/register-customer", "{\"name\":\"T\",\"phone\":\"9000000031\",\"password\":\"demo123\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000031\",\"password\":\"demo123\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).status == 200
+    db.turnstile_site = "test-site-key"
+    assert !turnstile_enabled(db)
+    assert handle(mut db, "GET", "/api/public-settings", "", "", now).json.contains("\"turnstileSiteKey\":\"\"")
+    db.turnstile_secret = "test-secret"
+    assert turnstile_enabled(db)
+    assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"turnstileConfigured\":true")
+    let ps2 = handle(mut db, "GET", "/api/public-settings", "", "", now)
+    assert ps2.json.contains("\"turnstileEnabled\":true")
+    assert ps2.json.contains("\"turnstileSiteKey\":\"test-site-key\"")
 }
