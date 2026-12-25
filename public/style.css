@@ -1034,3 +1034,17 @@ button[aria-busy="true"]::after{content:"";display:inline-block;width:14px;heigh
   .festival-greeting{background:linear-gradient(140deg,rgba(255,246,214,.97),rgba(255,233,138,.95) 55%,rgba(245,197,24,.94));color:#141000}
 }
 @media print{#festivalGreeting{display:none!important}}
+
+/* ---------- footer overlap fix foot2 (2026-12-25) ----------
+   Root cause: the generic `nav{position:fixed;bottom:0}` bottom-tab rule
+   also matched <nav class="footer-links"> (and driver menu nav), so
+   Contact/Privacy/Terms/Refund floated over Admin/content at the bottom.
+   Only #tabs is the fixed bottom bar; footer + its links stay in flow. */
+#tabs{position:fixed;left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));z-index:900}
+@media(min-width:720px){#tabs{left:50%;right:auto;transform:translateX(-50%);bottom:16px;width:min(540px,calc(100% - 32px))}}
+footer{position:static;clear:both;margin:18px 14px 0}
+.footer-links,.driver-menu{position:static;inset:auto;transform:none;width:auto;
+  background:transparent;box-shadow:none;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+.footer-links{padding:0}
+main{padding-bottom:24px}
+body{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
