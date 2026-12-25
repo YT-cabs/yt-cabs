@@ -1,6 +1,6 @@
 namespace ytcabs
 
-// Serve-layer external calls (Gemini/Groq/maps/Razorpay) over HTTPS via the
+// Serve-layer external calls (Gemini/Groq/OpenRouter/Cerebras/maps/Razorpay) over HTTPS via the
 // system curl binary: Blood has no audited TLS yet, curl provides it.
 // Keys arrive from env into Db config; they are passed to curl as headers
 // (visible in process list briefly — noted in README as a cutover risk).
@@ -102,6 +102,24 @@ fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Proces
     jstr(resp, "content").trim()
 }
 
+fn openai_text(url: str, key: str, model: str, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    if key.len() == 0 { return "" }
+    let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
+    let body = "{\"model\":\"${esc(model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(prompt)}\"}],\"max_tokens\":384$fmt}"
+    let resp = curl_call("POST", url, ["Authorization: Bearer $key"], body, 8)
+    if resp.len() == 0 { return "" }
+    jstr(resp, "content").trim()
+}
+
+fn openrouter_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    // Default model openrouter/free routes only to free models; env can override.
+    openai_text("https://openrouter.ai/api/v1/chat/completions", db.openrouter_key, db.openrouter_model, prompt, json_mode)
+}
+
+fn cerebras_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    openai_text("https://api.cerebras.ai/v1/chat/completions", db.cerebras_key, db.cerebras_model, prompt, json_mode)
+}
+
 fn strip_fences(s: str) -> str {
     let t = s.trim()
     t = t.replace("```json", "").replace("```", "")
@@ -115,7 +133,11 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
         let prompt = jstr(ext, "prompt")
         let text = gemini_text(db, prompt, [], db.gemini_text_model, json_mode)
         if text.len() > 0 { return strip_fences(text) }
-        return strip_fences(groq_text(db, prompt, json_mode))
+        let groq = groq_text(db, prompt, json_mode)
+        if groq.len() > 0 { return strip_fences(groq) }
+        let openrouter = openrouter_text(db, prompt, json_mode)
+        if openrouter.len() > 0 { return strip_fences(openrouter) }
+        return strip_fences(cerebras_text(db, prompt, json_mode))
     }
     if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" || kind == "odo_start" || kind == "odo_end" || kind == "vision_wallet" {
         let images = extract_data_urls(ext)
@@ -164,3 +186,4 @@ test "url encode and e6 format" {
     assert parse_decimal_e6("10.9601") == 10960100
     assert parse_decimal_e6("-78.07") == -78070000
 }
+

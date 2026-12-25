@@ -538,9 +538,13 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     db.session_secret = env_or("SESSION_SECRET", "")
     db.gemini_key = env_or("GEMINI_API_KEY", "")
     db.groq_key = env_or("GROQ_API_KEY", "")
+    db.openrouter_key = env_or("OPENROUTER_API_KEY", "")
+    db.cerebras_key = env_or("CEREBRAS_API_KEY", "")
     db.gemini_model = env_or("GEMINI_MODEL", db.gemini_model)
     db.gemini_text_model = env_or("GEMINI_TEXT_MODEL", db.gemini_text_model)
     db.groq_model = env_or("GROQ_MODEL", db.groq_model)
+    db.openrouter_model = env_or("OPENROUTER_MODEL", db.openrouter_model)
+    db.cerebras_model = env_or("CEREBRAS_MODEL", db.cerebras_model)
     db.rzp_key_id = env_or("RAZORPAY_KEY_ID", "")
     db.rzp_key_secret = env_or("RAZORPAY_KEY_SECRET", "")
     db.rzp_webhook_secret = env_or("RAZORPAY_WEBHOOK_SECRET", "")
@@ -555,7 +559,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     if Net.bind(fd, mut addr, 16) != 0 { std.sys.Stdio.write_out("BUG bind failed port=$port\n")?; return }
     if Net.listen(fd, 128) != 0 { std.sys.Stdio.write_out("BUG listen failed\n")?; return }
     let _ = Net.fcntl(fd, 4, 2048)
-    std.sys.Stdio.write_out("yt-cabs-blood serving port=$port data=$data_file public=$public_dir ai=${db.gemini_key.len() > 0} groq=${db.groq_key.len() > 0} razorpay=${razorpay_enabled(db)}\n")?
+    std.sys.Stdio.write_out("yt-cabs-blood serving port=$port data=$data_file public=$public_dir ai=${ai_configured(db)} groq=${db.groq_key.len() > 0} openrouter=${db.openrouter_key.len() > 0} cerebras=${db.cerebras_key.len() > 0} razorpay=${razorpay_enabled(db)}\n")?
     // Concurrency: non-blocking round-robin event loop. Slow/idle clients
     // never block others; only an external AI/gateway call (curl, capped
     // timeout) pauses the loop. (poll() FFI write-back did not work in

@@ -84,7 +84,7 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
 // final chunk loader: large static files truncated live, load in parts
 (function(){var S=5,A=11;
 function get(u){return fetch(u).then(function(r){if(!r.ok)throw new Error(u);return r.text();});}
-function all(p,n,e){var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final2'));return Promise.all(ps).then(function(x){return x.join('');});}
+function all(p,n,e){var ps=[];for(var i=0;i<n;i++)ps.push(get(p+i+'.'+e+'?v=final3'));return Promise.all(ps).then(function(x){return x.join('');});}
 all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);});
 all('c-app-',A,'js').then(function(js){var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);});
 })();
