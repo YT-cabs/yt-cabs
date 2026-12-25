@@ -687,7 +687,7 @@ ok('map fix: invalidateSize+ResizeObserver+fallback CDN/tiles+marker restore+fit
     ok('frontend: compact footer policy links small plain text but readable/accessible (12.5px, 32px tap, underline, focus-visible), address/phone/email still visible',
       styleCss.includes('compact footer') && styleCss.includes('.footer-links a{display:inline-flex;align-items:center;min-height:32px') &&
       styleCss.includes('font-size:12.5px') && styleCss.includes('.footer-links a:focus-visible') &&
-      home.includes('foot1') && home.includes(bizAddr) && home.includes('>7904802980</a>') &&
+      home.includes('foot2') && styleCss.includes('footer overlap fix foot2') && styleCss.includes('.footer-links,.driver-menu{position:static') && styleCss.includes('#tabs{position:fixed') && home.includes(bizAddr) && home.includes('>7904802980</a>') &&
       home.includes('>Yathvika.toursandtravels@gmail.com</a>'));
     const policyPages = {};
     for (const name of ['contact','privacy','terms','refund']) {
