@@ -2084,9 +2084,7 @@ function applyLang() {
   $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
   const city = $('#brandCity'); if (city) city.textContent = L('· கரூர்', '· Karur');
   const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
-  const foot = $('#footer'); if (foot) foot.innerHTML = `<div class="footer-business"><strong>YT Cabs</strong><span class="footer-note"> · ${L('கரூர் — சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல்', 'Karur — Toll/Parking Extra')}</span></div>
-  <address class="business-contact"><span>📍 54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117</span><span>📞 <a href="tel:+917904802980">7904802980</a></span><span>✉️ <a href="mailto:Yathvika.toursandtravels@gmail.com">Yathvika.toursandtravels@gmail.com</a></span></address>
-  <nav class="footer-links" aria-label="YT Cabs information"><a href="/contact.html">${L('தொடர்பு','Contact')}</a><a href="/privacy.html">${L('தனியுரிமைக் கொள்கை','Privacy Policy')}</a><a href="/terms.html">${L('விதிமுறைகள்','Terms')}</a><a href="/refund.html">${L('பணம் திரும்பும் கொள்கை','Refund Policy')}</a></nav>`;
+  const foot = $('#footer'); if (foot) { foot.hidden = true; foot.innerHTML = ''; }
   const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
   document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
   drawFestivalGreeting(); // festival banner follows interface language
