@@ -1,0 +1,41 @@
+name: Deploy final11
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-final11.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and unpack final11 package
+        run: |
+          set -euo pipefail
+          test "$(stat -c%s yt-cabs-live-blood-final11.tar.gz)" = "3792981"
+          echo "d73f5a2f04a83ebea2d932a89a0cee0d45ad98c308573a41811d0a26adf5b660  yt-cabs-live-blood-final11.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/pkg
+          tar -xzf yt-cabs-live-blood-final11.tar.gz -C /tmp/pkg
+          echo "Package top level:"
+          ls -la /tmp/pkg
+          if [ -d /tmp/pkg/public ]; then SRC=/tmp/pkg; else inner=$(find /tmp/pkg -maxdepth 2 -type d -name public | head -1); if [ -n "$inner" ]; then SRC=$(dirname "$inner"); else SRC=/tmp/pkg; fi; fi
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          rsync -a --exclude='.git/' --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' --exclude='node_modules/' --exclude='yt-cabs-live-blood-final11.tar.gz' --exclude='.github/workflows/deploy-final11.yml' "$SRC"/ ./
+          rm -f yt-cabs-live-blood-final11.tar.gz .github/workflows/deploy-final11.yml
+          rmdir .github/workflows 2>/dev/null || true
+          rmdir .github 2>/dev/null || true
+          git status --short | head -100
+      - name: Commit deploy
+        run: |
+          set -euo pipefail
+          git config user.name "YT-cabs"
+          git config user.email "YT-cabs@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then echo "No changes"; exit 0; fi
+          git commit -m "Deploy YT Cabs live blood final11 preserving data"
+          git push origin HEAD:main
