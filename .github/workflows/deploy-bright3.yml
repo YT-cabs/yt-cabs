@@ -1,0 +1,47 @@
+name: Deploy bright3 package
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-bright3.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract bright3 package to repo root
+        run: |
+          set -euxo pipefail
+          PKG=yt-cabs-live-blood-bright3.tar.gz
+          test -f "$PKG"
+          tar -tzf "$PKG" | tee /tmp/list.txt
+          if grep -Eq '(^/|(^|/)\.\.(/|$))' /tmp/list.txt; then echo 'Unsafe path in package'; exit 1; fi
+          mkdir -p /tmp/pkg
+          tar -xzf "$PKG" -C /tmp/pkg
+          ROOT=/tmp/pkg
+          COUNT=$(find /tmp/pkg -mindepth 1 -maxdepth 1 | wc -l)
+          if [ "$COUNT" = "1" ]; then
+            ONLY=$(find /tmp/pkg -mindepth 1 -maxdepth 1)
+            if [ -d "$ONLY" ] && [ ! -f /tmp/pkg/Dockerfile ] && [ ! -d /tmp/pkg/public ]; then ROOT="$ONLY"; fi
+          fi
+          echo "Package root: $ROOT"
+          ls -la "$ROOT"
+          grep -RIl 'bright3' "$ROOT" | tee /tmp/bright3.txt
+          test -s /tmp/bright3.txt
+          ls -la server.js src ytcabs
+          rsync -a --exclude '.git/' --exclude '.env' --exclude 'data.json' --exclude 'data/' --exclude "$PKG" "$ROOT"/ ./
+          test -f server.js
+          test -d src
+          test -d ytcabs
+          ls ytcabs src
+          grep -RIl 'bright3' public Dockerfile ytcabs 2>/dev/null | tee /tmp/bright3-after.txt || true
+          cat Dockerfile
+          if [ -f railway.json ]; then cat railway.json; fi
+          rm -f "$PKG" .github/workflows/deploy-bright3.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git commit -m 'Deploy YT Cabs bright3 UI Blood package to root (keep rollback sources)'
+          git push
