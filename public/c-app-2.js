@@ -206,7 +206,7 @@ function custAuthForm() {
 function wireCustAuth() {
   const custAuth = async path => {
     try {
-      const r = await api(path, { body: { name: $('#cname').value, phone: $('#cphone').value, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
+      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value.trim(), turnstileToken: turnstileToken('ts-cust') } });
       saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
       view = 'book'; syncTabs(); renderBook();
     } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
@@ -256,4 +256,4 @@ function renderBook() {
       if (draft.drop) $('#drop').value = draft.drop;
       if (draft.when) $('#when').value = draft.when;
       if (draft.vehicleCategory) vehicleCategory = draft.vehicleCategory;
-      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dropPos || dropPos; estK
+      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dro

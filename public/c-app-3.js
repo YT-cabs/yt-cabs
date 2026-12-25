@@ -1,4 +1,4 @@
-m = draft.estKm || estKm;
+pPos || dropPos; estKm = draft.estKm || estKm;
       if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
         '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
     }
@@ -211,7 +211,7 @@ function drawTrack() {
 function downloadBill(b) {
   const c = document.createElement('canvas'); c.width = 700; c.height = 1080;
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 700, 1080); x.fillStyle = '#000';
-  x.font = 'bold 40px sans-serif'; x.fillText(L('YT Cabs · கரூர்', 'YT Cabs · Karur'), 40, 70); x.font = '26px sans-serif';
+  x.font = 'bold 40px sans-serif'; x.fillText(L('YT Cabs', 'YT Cabs'), 40, 70); x.font = '26px sans-serif';
   const lines = [fmtDate(b.completedAt || Date.now()), tripLabel(b).replace(/^[🔁➡️ ]+/, ''), `${b.name} · ${b.phone}`, `${b.pickup} → ${b.drop}`,
     `${L('தூரம்', 'Distance')}: ${b.bill.km} km`, `${L('கட்டணம்', 'Fare')}: ₹${b.bill.distanceFare}`, `${L('காத்திருப்பு', 'Waiting')}: ₹${b.bill.waitingCharge}`,
     `${L('ஏறும் இடத்திற்கு வந்த தூரம்', 'Pickup empty')}: ${(b.bill.emptyKm || 0).toFixed ? (b.bill.emptyKm || 0).toFixed(1) : b.bill.emptyKm} km (${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம்', 'free')})`, `${L('கூடுதல் தூரக் கட்டணம்', 'Empty charge')}: ₹${b.bill.emptyCharge || 0}`,
@@ -230,7 +230,7 @@ const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-titl
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
-    <label>${t('phone')}</label><input id="dphone"><label>${t('password')}</label><input id="dpass" type="password">
+    <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
     ${turnstileSlot('ts-dlogin')}
     <button class="big" id="dlogin">${t('login')}</button></div>
-    <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('reg
+    <div

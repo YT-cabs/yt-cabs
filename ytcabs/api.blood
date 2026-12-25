@@ -214,8 +214,28 @@ pub fn hash_pass(phone: str, pass: str) -> str {
 }
 
 pub fn check_pass_any(phone: str, pass: str, stored: str) -> bool {
-    if stored.starts_with("blood1-") { return ct_eq(hash_pass(phone, pass), stored) }
-    check_scrypt(pass, stored)
+    check_pass_stored(phone, phone, pass, stored)
+}
+pub fn check_pass_stored(entered_phone: str, stored_phone: str, pass: str, stored: str) -> bool {
+    if stored.len() == 0 { return false }
+    let trimmed = pass.trim().clone()
+    if stored.starts_with("blood1-") {
+        // blood1 hash mixed the phone exactly as typed at register time;
+        // accept +91 / spaces / stored-phone variants of the same number.
+        if ct_eq(hash_pass(entered_phone, pass), stored) { return true }
+        if ct_eq(hash_pass(phone10(entered_phone), pass), stored) { return true }
+        if ct_eq(hash_pass(stored_phone, pass), stored) { return true }
+        if ct_eq(hash_pass(phone10(stored_phone), pass), stored) { return true }
+        if trimmed != pass && ct_eq(hash_pass(phone10(stored_phone), trimmed), stored) { return true }
+        return false
+    }
+    if stored.contains(":") {
+        if check_scrypt(pass, stored) { return true }
+        return trimmed != pass && check_scrypt(trimmed, stored)
+    }
+    // Legacy plain stored password (never produced by current code): accept
+    // exact/trimmed so the owner is not locked out; next password set hashes.
+    ct_eq(pass, stored) || ct_eq(trimmed, stored)
 }
 
 pub fn new_pass_hash(phone: str, pass: str, seed: u64) -> str {
@@ -917,7 +937,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     }
     if route == "/api/daily-ad" {
         if ai_configured(db) {
-            let prompt = "Write one short daily advertisement for YT Cabs Karur. Must say first 5 km Rs.100 and today $offer% offer above 5 km only. No other discount, no phone, no URL, no commission. Reply ONLY JSON {\"text\":\"...\"}"
+            let prompt = "Write one short daily advertisement for YT Cabs. Must say first 5 km Rs.100 and today $offer% offer above 5 km only. No other discount, no phone, no URL, no commission. Reply ONLY JSON {\"text\":\"...\"}"
             return ext_resp("{\"kind\":\"ai_daily\",\"offer\":$offer,\"prompt\":\"${esc(prompt)}\"}")
         }
         let fb = esc(daily_ad_fallback(offer))
@@ -944,18 +964,32 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let pass = jstr(body, "password")
         if phone.len() < 10 || pass.len() < 4 { return err(400, "phone and password required") }
         if jstr(body, "name").len() == 0 { return err(400, "name required") }
-        if cust_idx(db, phone) > 0 { return err(409, "already registered") }
+        let existing = cust_idx(db, phone)
+        if existing > 0 && db.customers[existing - 1].pass.len() > 0 { return err(409, "already registered") }
+        let cname = jstr(body, "name")
+        if existing > 0 {
+            // Restored shell (data wipe / token restore) has no password:
+            // owner sets one by registering again, keeping id/history.
+            let c = db.customers[existing - 1].clone()
+            c.name = cname.clone()
+            c.pass = new_pass_hash(phone, pass.trim(), now_epoch + c.id)
+            c.extra = extra_of("{${c.extra}}", "restored")
+            db.customers[existing - 1] = c.clone()
+            let t = make_token(mut db, "customer", c.id, cname, c.phone.clone(), now_epoch)
+            return ok_json("{\"ok\":true,\"token\":\"$t\",\"id\":${c.id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(c.phone)}\"}")
+        }
         let id = db.next_id
         db.next_id = id + 1
-        let cname = jstr(body, "name")
-        db.customers.push(Cust { id: id, name: cname.clone(), phone: phone.clone(), pass: new_pass_hash(phone, pass, now_epoch + id), extra: "" })
+        db.customers.push(Cust { id: id, name: cname.clone(), phone: phone.clone(), pass: new_pass_hash(phone, pass.trim(), now_epoch + id), extra: "" })
         let t = make_token(mut db, "customer", id, cname, phone, now_epoch)
         return ok_json("{\"ok\":true,\"token\":\"$t\",\"id\":$id,\"name\":\"${esc(cname)}\",\"phone\":\"${esc(phone)}\"}")
     }
     if route == "/api/login-customer" {
         let phone = jstr(body, "phone")
         let i = cust_idx(db, phone)
-        if i == 0 || !check_pass_any(phone, jstr(body, "password"), db.customers[i - 1].pass) { return err(401, "invalid login") }
+        if i == 0 { return err(401, "invalid login: this phone is not registered yet - tap Create new account / இந்த எண் பதிவாகவில்லை, புதிய கணக்கு உருவாக்குங்கள்") }
+        if db.customers[i - 1].pass.len() == 0 { return err(401, "invalid login: tap Create new account with same phone to set password / அதே எண்ணில் புதிய கணக்கு தொட்டு password வையுங்கள்") }
+        if !check_pass_stored(phone, db.customers[i - 1].phone, jstr(body, "password"), db.customers[i - 1].pass) { return err(401, "invalid login: wrong password / password தவறு") }
         if cust_blocked(db.customers[i - 1]) { return err(403, "account blocked by Admin / நிர்வாகி தடுத்துள்ளார்") }
         let id = db.customers[i - 1].id
         let cname = db.customers[i - 1].name.clone()
@@ -967,7 +1001,22 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let phone = jstr(body, "phone")
         let pass = jstr(body, "password")
         if phone.len() < 10 || pass.len() < 4 { return err(400, "phone and password required") }
-        if drv_idx(db, phone) > 0 { return err(409, "already registered") }
+        let existing_drv = drv_idx(db, phone)
+        if existing_drv > 0 && db.drivers[existing_drv - 1].pass.len() > 0 { return err(409, "already registered") }
+        if existing_drv > 0 {
+            // Restored driver shell: set password, keep id/wallet, back to
+            // pending approval (never auto-approved).
+            let d = db.drivers[existing_drv - 1].clone()
+            d.name = jstr(body, "name")
+            d.pass = new_pass_hash(phone, pass.trim(), now_epoch + d.id)
+            d.approved = false
+            d.online = false
+            let veh0 = if jstr(body, "vehicleNo").len() > 0 { jstr(body, "vehicleNo") } else { jstr(body, "vehicle") }
+            if veh0.len() > 0 { d.vehicle = veh0 }
+            d.extra = extra_set_str(extra_of("{${d.extra}}", "restored"), "status", "pending")
+            db.drivers[existing_drv - 1] = d.clone()
+            return ok_json("{\"ok\":true,\"id\":${d.id},\"approved\":false,\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\"}")
+        }
         let id = db.next_id
         db.next_id = id + 1
         let dextra = ""
@@ -977,7 +1026,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let docs_raw = extra_raw(body, "docs")
         if docs_raw.len() > 0 { dextra = extra_set(dextra, "docs", docs_raw) }
         let veh = if jstr(body, "vehicleNo").len() > 0 { jstr(body, "vehicleNo") } else { jstr(body, "vehicle") }
-        db.drivers.push(Drv { id: id, name: jstr(body, "name"), phone: phone.clone(), pass: new_pass_hash(phone, pass, now_epoch + id), approved: false, online: false, wallet: 0, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: veh, doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: dextra })
+        db.drivers.push(Drv { id: id, name: jstr(body, "name"), phone: phone.clone(), pass: new_pass_hash(phone, pass.trim(), now_epoch + id), approved: false, online: false, wallet: 0, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: veh, doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: dextra })
         let t = make_token(mut db, "driver", id, jstr(body, "name"), phone, now_epoch)
         if extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
             let prompt = "You verify driver documents for a cab service in Tamil Nadu, India. Attached images are driver documents (profile/licence/RC/permit/insurance/pollution) in order. For each decide correct (clearly that document, not expired), wrong (different/mismatched/expired), uncertain (blurry). Reply ONLY JSON {\"docs\":{\"<key>\":{\"verdict\":\"correct|wrong|uncertain\",\"reason\":\"short\"}}}"
@@ -988,7 +1037,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     if route == "/api/login-driver" {
         let phone = jstr(body, "phone")
         let i = drv_idx(db, phone)
-        if i == 0 || !check_pass_any(phone, jstr(body, "password"), db.drivers[i - 1].pass) { return err(401, "invalid login") }
+        if i == 0 { return err(401, "invalid login: this phone is not registered as driver yet / இந்த எண் driver ஆக பதிவாகவில்லை") }
+        if db.drivers[i - 1].pass.len() == 0 { return err(401, "invalid login: register again with same phone to set password / அதே எண்ணில் மறுபடி பதிவு செய்து password வையுங்கள்") }
+        if !check_pass_stored(phone, db.drivers[i - 1].phone, jstr(body, "password"), db.drivers[i - 1].pass) { return err(401, "invalid login: wrong password / password தவறு") }
         let id = db.drivers[i - 1].id
         let dname = db.drivers[i - 1].name.clone()
         let dphone = db.drivers[i - 1].phone.clone()
@@ -997,7 +1048,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     }
     if route == "/api/login-admin" {
         if db.admin_pass.len() == 0 { return err(503, "admin not configured") }
-        if jstr(body, "password") != db.admin_pass { return err(401, "invalid login") }
+        if jstr(body, "password").trim() != db.admin_pass.trim() { return err(401, "invalid login: wrong Admin password / Admin password தவறு") }
         let t = make_token(mut db, "admin", 1, "Admin", "", now_epoch)
         return ok_json("{\"ok\":true,\"token\":\"$t\"}")
     }
@@ -1097,7 +1148,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     if route == "/api/support-chat" {
         let msg = jstr(body, "message")
         let low = msg.clone()
-        let reply = "YT Cabs Karur: first 5 km Rs.100. Today $offer% offer above 5 km. Login and book in the app; toll/parking extra. Final fare by odometer."
+        let reply = "YT Cabs: first 5 km Rs.100. Today $offer% offer above 5 km. Login and book in the app; toll/parking extra. Final fare by odometer."
         if low.contains("driver") || low.contains("join") {
             reply = "Driver joining: register in Driver section with licence, RC, permit, insurance, pollution documents. No joining fees. Admin approves after document check."
         }
@@ -1989,7 +2040,7 @@ pub fn db_encode(db: Db) -> str {
     while i < db.customers.len() {
         if i > 0 { out.push(",") }
         let c = db.customers[i]
-        out.push(with_extra("{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\",\"passHash\":\"${esc(c.pass)}\"}", c.extra))
+        out.push(with_extra("{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\",\"passHash\":\"${esc(c.pass)}\",\"status\":\"${if cust_blocked(c) { "blocked" } else { "active" }}\"}", extra_of("{${c.extra}}", "status")))
         i = i + 1
     }
     out.push("],\"drivers\":[")
@@ -1997,7 +2048,7 @@ pub fn db_encode(db: Db) -> str {
     while i < db.drivers.len() {
         if i > 0 { out.push(",") }
         let d = db.drivers[i]
-        out.push(with_extra("{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"passHash\":\"${esc(d.pass)}\",\"approved\":${d.approved},\"online\":${d.online},\"walletBalance\":${d.wallet},\"latE6\":${d.lat_e6},\"lngE6\":${d.lng_e6},\"gpsAt\":${d.gps_at},\"vehicle\":\"${esc(d.vehicle)}\",\"docVerdict\":\"${esc(d.doc_verdict)}\",\"razorpayAccountId\":\"${esc(d.rzp_account)}\",\"bankLast4\":\"${esc(d.bank_last4)}\",\"bankIfsc\":\"${esc(d.bank_ifsc)}\"}", d.extra))
+        out.push(with_extra("{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"passHash\":\"${esc(d.pass)}\",\"approved\":${d.approved},\"status\":\"${if extra_str(d.extra, "status") == "blocked" { "blocked" } else if d.approved { "approved" } else { "pending" }}\",\"online\":${d.online},\"walletBalance\":${d.wallet},\"latE6\":${d.lat_e6},\"lngE6\":${d.lng_e6},\"gpsAt\":${d.gps_at},\"vehicle\":\"${esc(d.vehicle)}\",\"vehicleNo\":\"${esc(d.vehicle)}\",\"docVerdict\":\"${esc(d.doc_verdict)}\",\"razorpayAccountId\":\"${esc(d.rzp_account)}\",\"bankLast4\":\"${esc(d.bank_last4)}\",\"bankIfsc\":\"${esc(d.bank_ifsc)}\"}", extra_of("{${d.extra}}", "status,vehicleNo")))
         i = i + 1
     }
     out.push("],\"bookings\":[")
@@ -2090,6 +2141,42 @@ fn pass_of(o: str) -> str {
     if h.len() > 0 { h } else { jstr(o, "pass") }
 }
 
+@overflow(wrap)
+fn hash_id(seed: str) -> u64 {
+    // Stable non-zero id (< 2^53, JSON-number safe) for legacy hex-string ids.
+    let h: u64 = 1469598103934665603
+    let i: u64 = 0
+    while i < seed.len() { h = (h ^ seed.byte(i).to_u64()) * 1099511628211; i = i + 1 }
+    let v = h % 9007199254740991
+    if v == 0 { 1 } else { v }
+}
+fn id_of(o: str, key: str, fallback: str) -> u64 {
+    // Node/Rust ids are hex STRINGS ("a1b2..."); jnum turned them into 0 or a
+    // truncated prefix, so login token id 0 then /api/me said login required.
+    // Numeric ids keep their value; string ids map deterministically, the
+    // same mapping for customerId/driverId/bookingId so links stay joined.
+    let raw = extra_raw(o, key).trim().clone()
+    if raw.len() == 0 { return hash_id(fallback) }
+    let inner = if raw.starts_with("\"") && raw.len() >= 2 { raw[1..raw.len() - 1].clone() } else { raw.clone() }
+    if inner.len() == 0 { return hash_id(fallback) }
+    let digits = true
+    let i: u64 = 0
+    while i < inner.len() { let b = inner.byte(i); if b < 48 || b > 57 { digits = false }; i = i + 1 }
+    if digits {
+        let v = jnum(o, key)
+        if v > 0 { return v.to_u64() }
+        return hash_id(fallback)
+    }
+    hash_id(inner)
+}
+fn orig_id_extra(o: str, extra: str) -> str {
+    let raw_id = jstr(o, "id")
+    if raw_id.len() > 0 && extra_str(extra, "origId").len() == 0 {
+        return extra_set_str(extra, "origId", raw_id)
+    }
+    extra.clone()
+}
+
 pub fn db_decode(text: str) -> Db {
     let db = empty_db()
     // preserve every unknown top-level field verbatim (devices, future keys)
@@ -2108,28 +2195,59 @@ pub fn db_decode(text: str) -> Db {
     let nid = jnum(text, "nextId")
     if nid > 0 { db.next_id = nid.to_u64() }
     for o in objects_after(text, "customers") {
-        db.customers.push(Cust { id: jnum(o, "id").to_u64(), name: jstr(o, "name"), phone: jstr(o, "phone"), pass: pass_of(o), extra: extra_of(o, "id,name,phone,pass,passHash") })
+        let cextra = orig_id_extra(o, extra_of(o, "id,name,phone,pass,passHash,status"))
+        let cstatus = jstr(o, "status")
+        let cextra2 = if cstatus.len() > 0 { extra_set_str(cextra, "status", cstatus) } else { cextra }
+        db.customers.push(Cust { id: id_of(o, "id", "customer:${jstr(o, "phone")}"), name: jstr(o, "name"), phone: jstr(o, "phone"), pass: pass_of(o), extra: cextra2 })
     }
     for o in objects_after(text, "drivers") {
         let wallet = if o.contains("\"walletBalance\"") { jnum(o, "walletBalance") } else { jnum(o, "wallet") }
-        db.drivers.push(Drv { id: jnum(o, "id").to_u64(), name: jstr(o, "name"), phone: jstr(o, "phone"), pass: pass_of(o), approved: jbool(o, "approved"), online: jbool(o, "online"), wallet: wallet, lat_e6: jnum(o, "latE6"), lng_e6: jnum(o, "lngE6"), gps_at: jnum(o, "gpsAt").to_u64(), vehicle: jstr(o, "vehicle"), doc_verdict: jstr(o, "docVerdict"), rzp_account: jstr(o, "razorpayAccountId"), bank_last4: jstr(o, "bankLast4"), bank_ifsc: jstr(o, "bankIfsc"), extra: extra_of(o, "id,name,phone,pass,passHash,approved,online,wallet,walletBalance,latE6,lngE6,gpsAt,vehicle,docVerdict,razorpayAccountId,bankLast4,bankIfsc") })
+        // Node/Rust shape: status approved/pending/blocked + vehicleNo +
+        // lat/lng floats + locAt ms. Blood shape: approved + vehicle + latE6.
+        let dstatus = jstr(o, "status")
+        let dapproved = jbool(o, "approved") || dstatus == "approved"
+        let dvehicle = if jstr(o, "vehicle").len() > 0 { jstr(o, "vehicle") } else { jstr(o, "vehicleNo") }
+        let dlat = if jnum(o, "latE6") != 0 { jnum(o, "latE6") } else { jdec(o, "lat", 6) }
+        let dlng = if jnum(o, "lngE6") != 0 { jnum(o, "lngE6") } else { jdec(o, "lng", 6) }
+        let dgps = if jnum(o, "gpsAt") > 0 { jnum(o, "gpsAt").to_u64() } else if jnum(o, "locAt") > 0 { (jnum(o, "locAt") / 1000).to_u64() } else { 0 }
+        let dextra = orig_id_extra(o, extra_of(o, "id,name,phone,pass,passHash,approved,online,wallet,walletBalance,latE6,lngE6,gpsAt,vehicle,vehicleNo,status,lat,lng,locAt,docVerdict,razorpayAccountId,bankLast4,bankIfsc"))
+        let dextra2 = extra_set_str(dextra, "status", if dstatus.len() > 0 { dstatus } else if dapproved { "approved" } else { "pending" })
+        db.drivers.push(Drv { id: id_of(o, "id", "driver:${jstr(o, "phone")}"), name: jstr(o, "name"), phone: jstr(o, "phone"), pass: pass_of(o), approved: dapproved, online: jbool(o, "online"), wallet: wallet, lat_e6: dlat, lng_e6: dlng, gps_at: dgps, vehicle: dvehicle, doc_verdict: jstr(o, "docVerdict"), rzp_account: jstr(o, "razorpayAccountId"), bank_last4: jstr(o, "bankLast4"), bank_ifsc: jstr(o, "bankIfsc"), extra: dextra2 })
     }
     for o in objects_after(text, "bookings") {
         let tt = jstr(o, "tripType")
-        db.bookings.push(Book { id: jnum(o, "id").to_u64(), customer_id: jnum(o, "customerId").to_u64(), driver_id: jnum(o, "driverId").to_u64(), status: jstr(o, "status"), pickup: jstr(o, "pickup"), drop: jstr(o, "drop"), km_x10: jnum(o, "km_x10").to_u64(), offer: jnum(o, "offerPct").to_u64(), total: jnum(o, "total").to_u64(), commission: jnum(o, "commission").to_u64(), driver_net: jnum(o, "driverNet").to_u64(), start_code: jnum(o, "startCode").to_u64(), code_attempts: jnum(o, "codeAttempts").to_u64(), rating: jnum(o, "rating").to_u64(), sos: jbool(o, "sos"), refunded: jbool(o, "refunded"), wallet_refunded: jbool(o, "walletRefunded"), trip_type: if tt.len() > 0 { tt } else { "round" }, extra: extra_of(o, "id,customerId,driverId,status,pickup,drop,km_x10,offerPct,total,commission,driverNet,startCode,codeAttempts,rating,sos,refunded,walletRefunded,tripType") })
+        db.bookings.push(Book { id: id_of(o, "id", "booking:${jstr(o, "pickup")}"), customer_id: id_of(o, "customerId", "customer:unknown"), driver_id: id_of(o, "driverId", "driver:unknown"), status: jstr(o, "status"), pickup: jstr(o, "pickup"), drop: jstr(o, "drop"), km_x10: jnum(o, "km_x10").to_u64(), offer: jnum(o, "offerPct").to_u64(), total: jnum(o, "total").to_u64(), commission: jnum(o, "commission").to_u64(), driver_net: jnum(o, "driverNet").to_u64(), start_code: jnum(o, "startCode").to_u64(), code_attempts: jnum(o, "codeAttempts").to_u64(), rating: jnum(o, "rating").to_u64(), sos: jbool(o, "sos"), refunded: jbool(o, "refunded"), wallet_refunded: jbool(o, "walletRefunded"), trip_type: if tt.len() > 0 { tt } else { "round" }, extra: extra_of(o, "id,customerId,driverId,status,pickup,drop,km_x10,offerPct,total,commission,driverNet,startCode,codeAttempts,rating,sos,refunded,walletRefunded,tripType") })
     }
     for o in objects_after(text, "sessions") {
-        db.sessions.push(Sess { token: jstr(o, "token"), role: jstr(o, "role"), user_id: jnum(o, "userId").to_u64() })
+        db.sessions.push(Sess { token: jstr(o, "token"), role: jstr(o, "role"), user_id: id_of(o, "userId", "session:${jstr(o, "token")}") })
     }
     for o in objects_after(text, "recharges") {
         let gw = jstr(o, "gateway")
-        db.recharges.push(Rech { id: jnum(o, "id").to_u64(), driver_id: jnum(o, "driverId").to_u64(), amount: jnum(o, "amount").to_u64(), txn: jstr(o, "txnId"), status: jstr(o, "status"), gateway: if gw.len() > 0 { gw } else { "upi" }, order_id: jstr(o, "orderId"), extra: extra_of(o, "id,driverId,amount,txnId,status,gateway,orderId") })
+        db.recharges.push(Rech { id: id_of(o, "id", "recharge:${jstr(o, "txnId")}"), driver_id: id_of(o, "driverId", "driver:unknown"), amount: jnum(o, "amount").to_u64(), txn: jstr(o, "txnId"), status: jstr(o, "status"), gateway: if gw.len() > 0 { gw } else { "upi" }, order_id: jstr(o, "orderId"), extra: extra_of(o, "id,driverId,amount,txnId,status,gateway,orderId") })
     }
     for o in objects_after(text, "devices") { db.devices.push(o.clone()) }
     for o in objects_after(text, "securityEvents") { db.sec_events.push(o.clone()) }
     for o in objects_after(text, "securityBlocks") { db.sec_blocks.push(o.clone()) }
+    // Repair ids already destroyed by older Blood encode (many id:0):
+    // derive a stable unique id from phone so each account logs in as itself.
+    let ci: u64 = 0
+    while ci < db.customers.len() {
+        let dup = db.customers[ci].id == 0
+        let cj: u64 = 0
+        while cj < ci { if db.customers[cj].id == db.customers[ci].id { dup = true }; cj = cj + 1 }
+        if dup { db.customers[ci].id = hash_id("customer:${db.customers[ci].phone}:$ci") }
+        ci = ci + 1
+    }
+    let di: u64 = 0
+    while di < db.drivers.len() {
+        let dup = db.drivers[di].id == 0
+        let dj: u64 = 0
+        while dj < di { if db.drivers[dj].id == db.drivers[di].id { dup = true }; dj = dj + 1 }
+        if dup { db.drivers[di].id = hash_id("driver:${db.drivers[di].phone}:$di") }
+        di = di + 1
+    }
     for o in objects_after(text, "payments") {
-        db.payments.push(Pay { id: jstr(o, "id"), booking_id: jnum(o, "bookingId").to_u64(), driver_id: jnum(o, "driverId").to_u64(), amount: jnum(o, "amount").to_u64(), commission: jnum(o, "commission").to_u64(), status: jstr(o, "status"), order_id: jstr(o, "orderId"), txn: jstr(o, "txnId"), gateway: jstr(o, "gateway"), extra: extra_of(o, "id,bookingId,driverId,amount,commission,status,orderId,txnId,gateway") })
+        db.payments.push(Pay { id: jstr(o, "id"), booking_id: id_of(o, "bookingId", "booking:unknown"), driver_id: id_of(o, "driverId", "driver:unknown"), amount: jnum(o, "amount").to_u64(), commission: jnum(o, "commission").to_u64(), status: jstr(o, "status"), order_id: jstr(o, "orderId"), txn: jstr(o, "txnId"), gateway: jstr(o, "gateway"), extra: extra_of(o, "id,bookingId,driverId,amount,commission,status,orderId,txnId,gateway") })
     }
     db
 }
@@ -2232,11 +2350,11 @@ fn support_prompt(db: Db, msg: str, offer: u64, now_epoch: u64) -> str {
         if d.approved && d.online && d.wallet > 0 && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 120 { online = online + 1 }
         i = i + 1
     }
-    "You are YT Cabs Karur Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; today $offer% offer above 5 km only; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by odometer; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, start odometer photo AI check, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. Public contact page has business contact details. User: $msg"
+    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; today $offer% offer above 5 km only; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by odometer; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, start odometer photo AI check, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. Public contact page has business contact details. User: $msg"
 }
 
 fn daily_ad_fallback(offer: u64) -> str {
-    "YT Cabs Karur - first 5 km Rs.100, today $offer% offer above 5 km. Book. Ride. Relax."
+    "YT Cabs - first 5 km Rs.100, today $offer% offer above 5 km. Book. Ride. Relax."
 }
 
 pub fn odometer_verdict_json(result: str, typed_x10: i64) -> str {
@@ -3232,4 +3350,32 @@ test "final7 admin driver remove sessions history wallet tamil esc" {
     assert handle(mut db, "POST", "/api/login-driver", "{\"phone\":\"9000000031\",\"password\":\"demo123\"}", "", now).status == 401
     // phone can register fresh
     assert handle(mut db, "POST", "/api/register-driver", "{\"name\":\"New\",\"phone\":\"9000000031\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1111\"}", "", now).status == 200
+}
+
+test "final9 legacy hex id + restored reclaim + driver status" {
+    let now: u64 = 1798224000
+    let text = "{\"settings\":{\"nextId\":50},\"customers\":[{\"id\":\"a1b2c3d4\",\"name\":\"T\",\"phone\":\"9000000015\",\"passHash\":\"0123456789abcdef0123456789abcdef:eaa2e52a78d9081b3d4ff0dcddc7073cf4429a33fb058f8f909408e93b0565e7\"},{\"id\":0,\"name\":\"R\",\"phone\":\"9000000016\",\"passHash\":\"\",\"restored\":true},{\"id\":0,\"name\":\"R2\",\"phone\":\"9000000018\",\"passHash\":\"\",\"restored\":true}],\"drivers\":[{\"id\":\"1234abcd\",\"name\":\"D\",\"phone\":\"9000000017\",\"passHash\":\"0123456789abcdef0123456789abcdef:eaa2e52a78d9081b3d4ff0dcddc7073cf4429a33fb058f8f909408e93b0565e7\",\"status\":\"approved\",\"vehicleNo\":\"TN47CW4388\",\"walletBalance\":500}],\"bookings\":[{\"id\":\"beef01\",\"customerId\":\"a1b2c3d4\",\"driverId\":\"1234abcd\",\"status\":\"done\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100}],\"sessions\":[],\"recharges\":[]}"
+    let db = db_decode(text)
+    db.admin_pass = "admin123"
+    db.session_secret = "testsecret"
+    assert db.customers[0].id > 0
+    assert db.customers[1].id > 0 && db.customers[2].id > 0 && db.customers[1].id != db.customers[2].id
+    assert db.drivers[0].approved && db.drivers[0].vehicle == "TN47CW4388" && db.drivers[0].wallet == 500
+    assert db.bookings[0].customer_id == db.customers[0].id && db.bookings[0].driver_id == db.drivers[0].id
+    let login = handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"+91 90000 00015\",\"password\":\"test1234\"}", "", now)
+    assert login.status == 200
+    let tok = jstr(login.json, "token")
+    assert handle(mut db, "GET", "/api/me", "", tok, now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000015\",\"password\":\"wrong\"}", "", now).status == 401
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000999\",\"password\":\"x1234\"}", "", now).json.contains("not registered")
+    // restored shell: login tells owner to re-register, register reclaims
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000016\",\"password\":\"anything1\"}", "", now).json.contains("Create new account")
+    assert handle(mut db, "POST", "/api/register-customer", "{\"name\":\"R\",\"phone\":\"9000000016\",\"password\":\"newpass1\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000016\",\"password\":\"newpass1\"}", "", now).status == 200
+    let dlogin = handle(mut db, "POST", "/api/login-driver", "{\"phone\":\"9000000017\",\"password\":\"test1234\"}", "", now)
+    assert dlogin.status == 200 && dlogin.json.contains("\"approved\":true")
+    assert handle(mut db, "POST", "/api/login-admin", "{\"password\":\" admin123 \"}", "", now).status == 200
+    // encode/decode roundtrip keeps ids + approval + vehicle
+    let db2 = db_decode(db_encode(db))
+    assert db2.customers[0].id == db.customers[0].id && db2.drivers[0].approved && db2.drivers[0].vehicle == "TN47CW4388"
 }
