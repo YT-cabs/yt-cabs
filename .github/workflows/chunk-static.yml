@@ -19,8 +19,8 @@ jobs:
           ls -lh public/
       - name: Restore HTML and chunk CSS JS with loader
         run: |
-          git show 15a3b47:public/index.html > public/index.html
-          git show 15a3b47:public/svelte.html > public/svelte.html || true
+          git show 32b66d7:public/index.html > public/index.html
+          git show 32b66d7:public/svelte.html > public/svelte.html || tru
           python3 - <<'PY'
           import pathlib, re, json
           def chunks(src, prefix, ext, size=24000):
