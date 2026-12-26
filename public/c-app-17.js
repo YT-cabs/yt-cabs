@@ -1,14 +1,4 @@
-('hear')}">🔊</button>` : ''}</div>`).join('');
-  root.innerHTML = `
-    ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
-      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
-      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
-      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
-      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
-      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
+')}</button></div>
     </section>` : ''}
     <button class="support-fab" id="supFab" aria-label="${L('AI உதவி', 'AI Help')}">${robotSvg('robot-fab')}<span>${L('உதவி', 'Help')}</span></button>`;
   const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };

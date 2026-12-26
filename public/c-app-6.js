@@ -1,4 +1,4 @@
-const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bill.km} km)`, bill.distanceFare]];
+bill.distanceFare]];
   if (bill.waitingCharge || bill.waitingMin) rows.push([L('காத்திருப்புக் கட்டணம்', 'Waiting charge') + (bill.waitingMin ? ` (${bill.waitingMin} ${L('நிமிடம்', 'min')})` : ''), bill.waitingCharge]);
   if (bill.emptyCharge) rows.push([L('ஏறும் இடத்திற்கு வந்த தூரம்', 'Pickup empty travel') + ` (${Number(bill.emptyKm || 0).toFixed(1)} km)`, bill.emptyCharge]);
   if (bill.toll) rows.push([L('சுங்கம்', 'Toll'), bill.toll]);
@@ -113,7 +113,7 @@ const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bi
   };
   if (b.startedAt) timeRow('#1da851', L('பயணம் தொடங்கிய நேரம்', 'Trip Start'), b.startedAt);
   if (b.completedAt) timeRow('#e03131', L('பயணம் முடிந்த நேரம்', 'Trip End'), b.completedAt);
-  const times = [durTxt ? L('மொத்த நேரம்', 'Total duration') + ': ' + durTxt : '', L('தூரம்', 'Distance') + ': ' + bill.km + ' km', bill.fareKmSource === 'odometer' ? L('கார் தூரமானி', 'Car odometer') + ': ' + Number(bill.odoKm || bill.km).toFixed(1) + ' km' : bill.gpsKm ? L('GPS தூரமானி', 'GPS odometer') + ': ' + Number(bill.gpsKm).toFixed(1) + ' km' : '', bill.waitingMin ? L('காத்திருப்பு', 'Waiting') + ': ' + bill.waitingMin + ' ' + L('நிமிடம்', 'min') : ''].filter(Boolean).join('   ·   ');
+  const times = [durTxt ? L('மொத்த நேரம்', 'Total duration') + ': ' + durTxt : '', L('தூரம்', 'Distance') + ': ' + bill.km + ' km', (b.startOdo != null && b.endOdo != null) ? L('கார் தூரமானி', 'Car odometer') + ' ' + Number(b.startOdo).toFixed(1) + ' → ' + Number(b.endOdo).toFixed(1) + ' = ' + Number(bill.odoKm || (b.endOdo - b.startOdo)).toFixed(1) + ' km' : bill.fareKmSource === 'odometer' ? L('கார் தூரமானி', 'Car odometer') + ': ' + Number(bill.odoKm || bill.km).toFixed(1) + ' km' : bill.gpsKm ? L('GPS தூரமானி', 'GPS odometer') + ': ' + Number(bill.gpsKm).toFixed(1) + ' km' : '', bill.waitingMin ? L('காத்திருப்பு', 'Waiting') + ': ' + bill.waitingMin + ' ' + L('நிமிடம்', 'min') : ''].filter(Boolean).join('   ·   ');
   y = wrapped(times, M, y + 6, CW, { s: 27, c: GRY }) + 30;
   // Fare table
   rr(M, y, CW, 64, 12, BLK);
@@ -154,13 +154,13 @@ const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bi
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v4.0</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v4.0)</button></a>
-  <p class="muted">Android · v4.0 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v4.0</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v4.1</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v4.1)</button></a>
+  <p class="muted">Android · v4.1 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v4.1</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v4.0)</button></a>
-  <p class="muted">Android · v4.0</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v4.1)</button></a>
+  <p class="muted">Android · v4.1</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -218,5 +218,4 @@ async function refreshDriver(force) {
     else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
     if (driverNotifs && driverState.notifUnread != null) driverNotifs.unread = driverState.notifUnread;
     if (driverState.offer) { startAlert(driverState.offer.id); nativeOfferAlert(driverState.offer.id); renderOfferOverlay(driverState.offer); } // final38: Accept overlay even if form busy / other view / nav
-    else { if (offerOverlayId) showToast(L('பயணம் முடிந்தது / ரத்தானது', 'Trip closed / cancelled')); stopAllAlert(); renderOfferOverlay(null); } // final37/38
-    const activeKey = driverState.active ? driverState.active.id + ':' + drive
+    else { if (offerOverlayId) showToast(L('பயணம் முடிந்தது / ரத்தானது', 'Tri

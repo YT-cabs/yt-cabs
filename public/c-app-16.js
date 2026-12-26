@@ -1,38 +1,4 @@
-(/\bSOS\b/g, lc==='ta' ? 'எஸ் ஓ எஸ்' : 'S O S')
-    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
-    .replace(/[*_#`>]/g, ' ')
-    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
-    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
-    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
-    .replace(/\s+/g, ' ').trim();
-  if (!t) return [];
-  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
-  const chunks = [];
-  for (const sent of sentences) {
-    let rest = sent.trim();
-    const MAXC = 55; // short chunks = clear, slow speech in every Indian language
-    while (rest.length > MAXC) {
-      let cut = rest.lastIndexOf(' ', MAXC);
-      if (cut < 20) cut = rest.indexOf(' ', 35);
-      if (cut < 0) break;
-      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
-    }
-    if (rest) chunks.push(rest);
-  }
-  return chunks.filter(Boolean);
-}
-function stopSupportSpeech() {
-  supportSpeechGen++;
-  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-  supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
-  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
-  try { const n = ytNative(); if (n && n.stopSpeak) n.stopSpeak(); } catch {}
-}
-function speakSupport(text, onDone, force, langOverride, slow) {
-  const gen = ++supportSpeechGen;
-  let finished = false;
-  const done = () => {
-    if (finished || gen !== supportSpeechGen) return;
+gen !== supportSpeechGen) return;
     finished = true; supportSpeaking = false; syncRobotSpeaking();
     clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
     supportUtterances = [];
@@ -332,4 +298,14 @@ function robotHelpGreet() {
 
 function drawSupport() {
   const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
+      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
+      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send

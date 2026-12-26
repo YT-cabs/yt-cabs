@@ -2274,17 +2274,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did || db.bookings[i - 1].status == "deleted" { return err(404, "booking not found") }
         let b = db.bookings[i - 1].clone()
-        if odometer_enabled(db) && (route == "/api/driver/start" || route == "/api/driver/end") && extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
-            let typed = if jnum(body, "odoKm_x10") > 0 { jnum(body, "odoKm_x10") } else { jdec(body, "odo", 1) }
-            let prompt = "This photo should show a car dashboard odometer (total km). Read ONLY main total odometer, not trip/clock/fuel/speed. Last digit may be decimal tenth. Reply ONLY JSON {\"isOdometer\":true/false,\"clear\":true/false,\"reading\":12345.6,\"reason\":\"short\"} clear only if every digit readable; never guess."
-            let kind = if route == "/api/driver/start" { "odo_start" } else { "odo_end" }
-            let code = if jnum(body, "code") > 0 { jnum(body, "code") } else { jnum(body, "pin") }
-            let km = jnum(body, "km_x10")
-            let wait_min = jdec(body, "waitingHrs", 2) * 60 / 100
-            let toll = jnum(body, "toll")
-            let parking = jnum(body, "parking")
-            return ext_resp("{\"kind\":\"$kind\",\"bookingId\":${b.id},\"code\":$code,\"km_x10\":$km,\"typedKm_x10\":$typed,\"waitingMin\":$wait_min,\"toll\":$toll,\"parking\":$parking,\"prompt\":\"${esc(prompt)}\",\"images\":${images_json(body)}}")
-        }
+        // final41: odometer photo/AI NEVER blocks start/end.
         if route == "/api/driver/accept" {
             if b.status != "offered" { return err(409, "not offered") }
             b.status = "accepted"
@@ -2331,12 +2321,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let start_odo = jdec("{${b.extra}}", "startOdo", 1)
             let odo_km_x10 = if end_odo > start_odo && start_odo > 0 { (end_odo - start_odo).to_u64() } else { 0 }
             if odo_km_x10 > 0 { b = gps_set(b, "odoKmX10", odo_km_x10) }
-            if odometer_enabled(db) && jnum(body, "km_x10") > 0 { b.km_x10 = jnum(body, "km_x10").to_u64() }
-            else if odometer_enabled(db) && odo_km_x10 > 0 { b.km_x10 = odo_km_x10 }
-            let keep_km = b.km_x10
             b = gps_finalize(b)
-            if odometer_enabled(db) { b.km_x10 = keep_km }
-            else if extra_str(b.extra, "fareKmSource") != "gps" && odo_km_x10 > 0 {
+            if extra_str(b.extra, "fareKmSource") != "gps" && odo_km_x10 > 0 {
                 let map_x10 = if gps_u(b, "mapKmX10") > 0 { gps_u(b, "mapKmX10") } else { b.km_x10 }
                 let sane = map_x10 == 0 || (odo_km_x10 * 10 >= map_x10 * 4 && odo_km_x10 * 10 <= map_x10 * 16 + 500)
                 if sane {
@@ -2441,21 +2427,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
         if db.bookings[i - 1].status != "reached" && db.bookings[i - 1].status != "accepted" && db.bookings[i - 1].status != "odo_saved" { return err(409, "tap Reached first") }
-        if !odometer_enabled(db) {
-            // final36: optional manual start-odometer backup save
-            // (no photo, status unchanged, never blocks start).
-            let bb = db.bookings[i - 1].clone()
-            let so2 = if jdec(body, "odoStart", 1) > 0 { jdec(body, "odoStart", 1) } else { jdec(body, "odo", 1) }
-            if so2 > 0 { bb.extra = extra_set(bb.extra, "startOdo", km_str(so2.to_u64())); db.bookings[i - 1] = bb.clone() }
-            let bj0 = book_json_v(db, now_epoch, bb, false, "driver")
-            return ok_json("{\"ok\":true,\"status\":\"${bb.status}\",\"odometerEnabled\":false,\"booking\":$bj0}")
-        }
-        let b = db.bookings[i - 1].clone()
-        if jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
-        b.status = "odo_saved"
-        db.bookings[i - 1] = b.clone()
-        let bj = book_json_v(db, now_epoch, b, false, "driver")
-        return ok_json("{\"ok\":true,\"status\":\"odo_saved\",\"booking\":$bj}")
+        // final41: save start reading smoothly, no photo, status
+        // unchanged, never blocks Start Trip.
+        let bb = db.bookings[i - 1].clone()
+        let so2 = if jdec(body, "odoStart", 1) > 0 { jdec(body, "odoStart", 1) } else { jdec(body, "odo", 1) }
+        if so2 > 0 { bb.extra = extra_set(bb.extra, "startOdo", km_str(so2.to_u64())); db.bookings[i - 1] = bb.clone() }
+        let bj0 = book_json_v(db, now_epoch, bb, false, "driver")
+        return ok_json("{\"ok\":true,\"status\":\"${bb.status}\",\"booking\":$bj0}")
     }
     if route == "/api/driver/wallet-recharge" {
         let did = sess_user(db, token, "driver", now_epoch)
@@ -3188,11 +3166,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v4.0/code44, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v4.1/code45, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "4.0" }
-pub fn app_version_code() -> u64 { 44 }
+pub fn app_version_name() -> str { "4.1" }
+pub fn app_version_code() -> u64 { 45 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -4601,7 +4579,7 @@ test "final12 odometer off default trip without odo and on restores" {
     assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid2}", dtok, now).status == 200
     assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid2}", dtok, now).status == 200
     let so = handle(mut db, "POST", "/api/driver/start-odo", "{\"bookingId\":$bid2,\"odo\":\"10000.0\"}", dtok, now)
-    assert so.status == 200 && so.json.contains("odo_saved")
+    assert so.status == 200 && so.json.contains("\"startOdo\":10000.0") && so.json.contains("\"status\":\"reached\"")
     assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid2,\"odo\":\"10000.0\",\"pin\":\"$pin2\"}", dtok, now).status == 200
     assert handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid2,\"odo\":\"10065.1\",\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now).status == 200
     // Admin can turn back OFF
@@ -5100,9 +5078,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"4.0\",\"versionCode\":44")
-    assert r.json.contains("\"driver\":{\"versionName\":\"4.0\",\"versionCode\":44")
-    assert r.json.contains("\"admin\":{\"versionName\":\"4.0\",\"versionCode\":44")
+    assert r.json.contains("\"customer\":{\"versionName\":\"4.1\",\"versionCode\":45")
+    assert r.json.contains("\"driver\":{\"versionName\":\"4.1\",\"versionCode\":45")
+    assert r.json.contains("\"admin\":{\"versionName\":\"4.1\",\"versionCode\":45")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5110,7 +5088,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "4.0" && app_version_code() == 44
+    assert app_version_name() == "4.1" && app_version_code() == 45
 }
 
 test "final23 offline driver off every map instantly" {
@@ -5469,4 +5447,57 @@ test "final37 cancel while ringing poll ring false" {
     let poll2 = handle(mut db, "GET", "/api/driver/poll", "", dtok, now)
     assert poll2.json.contains("\"ring\":false") && poll2.json.contains("\"offer\":null")
     assert poll2.json.contains("cancelled")
+}
+
+test "final41 odometer start end smooth never stuck skip invalid fallback" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000141\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000142\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    // even with old odometerEnabled ON, nothing blocks
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"odometerEnabled\":true}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, now).status == 200
+    // trip1: save start, start, end valid -> bill start/end/odo km, GPS lost fallback
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.14,\"dropLng\":78.076,\"estKm\":20,\"tripType\":\"round\"}", ctok, now)
+    let bid = jnum(bk.json, "id")
+    let pin = jnum(bk.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok, now).status == 200
+    let so = handle(mut db, "POST", "/api/driver/start-odo", "{\"bookingId\":$bid,\"odoStart\":45230}", dtok, now)
+    assert so.status == 200 && so.json.contains("\"startOdo\":45230.0") && so.json.contains("\"status\":\"reached\"")
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\",\"odoStart\":45230}", dtok, now).status == 200
+    let dst = handle(mut db, "GET", "/api/driver/state", "", dtok, now + 1)
+    assert dst.json.contains("\"startOdo\":45230.0")
+    let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"odoStart\":45230,\"odoEnd\":45249,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now + 900)
+    assert end.status == 200 && end.json.contains("\"startOdo\":45230.0") && end.json.contains("\"endOdo\":45249.0")
+    assert end.json.contains("\"odoKm\":19.0") && end.json.contains("\"fareKmSource\":\"odometer\"")
+    // trip2: skip / empty odometer ends on GPS/map km alone
+    let t2 = now + 2000
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, t2).status == 200
+    let bk2 = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.14,\"dropLng\":78.076,\"estKm\":20,\"tripType\":\"round\"}", ctok, t2)
+    let bid2 = jnum(bk2.json, "id")
+    let pin2 = jnum(bk2.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid2}", dtok, t2).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid2}", dtok, t2).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid2,\"pin\":\"$pin2\"}", dtok, t2).status == 200
+    let end2 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid2,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, t2 + 900)
+    assert end2.status == 200 && end2.json.contains("\"status\":\"completed\"")
+    // trip3: invalid odometer values sent anyway never trap end
+    let t3 = now + 4000
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, t3).status == 200
+    let bk3 = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.14,\"dropLng\":78.076,\"estKm\":20,\"tripType\":\"round\"}", ctok, t3)
+    let bid3 = jnum(bk3.json, "id")
+    let pin3 = jnum(bk3.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid3}", dtok, t3).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid3}", dtok, t3).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid3,\"pin\":\"$pin3\",\"odoStart\":45249}", dtok, t3).status == 200
+    let end3 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid3,\"odoStart\":45249,\"odoEnd\":45240,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, t3 + 900)
+    assert end3.status == 200 && end3.json.contains("\"status\":\"completed\"") && !end3.json.contains("\"fareKmSource\":\"odometer\"")
 }
