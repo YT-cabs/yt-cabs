@@ -1,4 +1,43 @@
-வம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேருங்கள்.', 'The form is kept as-is — fix it and add again.')}</p>`); return; }
+தப்பட்டார்', '✅ Driver assigned'));
+  });
+  document.querySelectorAll('.rechDecide').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/wallet-recharge-decide', { body: { rechargeId: b.dataset.id, decision: b.dataset.dec } }, 'admin'),
+    b.dataset.dec === 'approved' ? L('✅ நிரப்பல் ஒப்புதல் பெற்று பணப்பையில் சேர்ந்தது', '✅ Recharge approved and credited to wallet') : L('✅ நிரப்பல் நிராகரிக்கப்பட்டது', '✅ Recharge rejected')));
+  document.querySelectorAll('.adjBtn').forEach(b => b.onclick = () => {
+    const amtEl = document.querySelector('.adjAmt[data-id="' + b.dataset.id + '"]');
+    const noteEl = document.querySelector('.adjNote[data-id="' + b.dataset.id + '"]');
+    if (!amtEl.value.trim() || !Number(amtEl.value)) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரிசெய்யும் தொகையைக் கொடுங்கள் (+500 / -100 போல).', 'Enter the adjust amount (like +500 / -100).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது.', 'The form is kept as-is.')}</p>`); return; }
+    adminAction(b, () => api('/api/admin/wallet-adjust', { body: { driverId: b.dataset.id, amount: amtEl.value, note: noteEl.value } }, 'admin'),
+      L('✅ பணப்பை சரிசெய்யப்பட்டது', '✅ Wallet adjusted'), ['adjAmt:' + b.dataset.id, 'adjNote:' + b.dataset.id]);
+  });
+  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
+  document.querySelectorAll('.billBtn').forEach(b => b.onclick = e => { e.stopPropagation(); downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))); });
+  document.querySelectorAll('.bookingOpenBtn').forEach(b => b.onclick = e => { e.stopPropagation(); adminBookingDetailId = b.dataset.id; drawAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-booking-open]').forEach(card => card.onclick = e => { if (e.target.closest('button,select,input,a')) return; adminBookingDetailId = card.dataset.bookingOpen; drawAdmin(); window.scrollTo(0, 0); });
+  const bkBack = $('#bkBack'); if (bkBack) bkBack.onclick = () => { adminBookingDetailId = ''; drawAdmin(); };
+  const bkBill = $('#bkBill'); if (bkBill) bkBill.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(adminBookingDetailId)));
+  const bkSave = $('#bkSave'); if (bkSave) bkSave.onclick = () => {
+    const body = { bookingId: adminBookingDetailId, pickup: $('#bkPickup').value.trim(), drop: $('#bkDrop').value.trim(), km: $('#bkKm').value };
+    if ($('#bkWait')) { body.waitingHrs = $('#bkWait').value; body.toll = $('#bkToll').value; body.parking = $('#bkPark').value; }
+    adminAction(bkSave, () => api('/api/admin/booking-update', { body }, 'admin'), L('✅ முன்பதிவு திருத்தப்பட்டது', '✅ Booking updated'));
+  };
+  const bkDelete = $('#bkDelete'); if (bkDelete) bkDelete.onclick = () => {
+    if (!confirm(L('இந்த முன்பதிவை நீக்கவா? தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும். நீக்கினால் திரும்ப வராது.', 'Delete this booking? Any deducted commission will be refunded to the driver wallet. This cannot be undone.'))) return;
+    adminAction(bkDelete, async () => { const delId = adminBookingDetailId; await api('/api/admin/delete-booking', { body: { bookingId: delId } }, 'admin'); purgeDeletedBooking(delId); drawAdmin(); }, L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+  };
+  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
+    const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
+    const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
+      `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
+    if (!confirm(msg)) return;
+    adminAction(b, async () => { await api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'); purgeDeletedBooking(b.dataset.id); drawAdmin(); },
+      L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+  });
+  const add = $('#adAdd'); if (add) add.onclick = () => {
+    const body = { name: $('#adName').value.trim(), phone: $('#adPhone').value.trim(), password: $('#adPass').value, vehicleNo: $('#adVeh').value.trim() };
+    const bad = !body.name ? L('ஓட்டுநர் பெயரைக் கொடுங்கள்.', 'Enter the driver name.') : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).') : body.password.length < 4 ? L('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 4 characters.') : '';
+    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேருங்கள்.', 'The form is kept as-is — fix it and add again.')}</p>`); return; }
     adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
       L('✅ ஓட்டுநர் சேர்க்கப்பட்டார் — கைபேசி எண் + கடவுச்சொல்லால் உள்நுழையலாம்', '✅ Driver added — they can login with phone + password'), ['#adName', '#adPhone', '#adPass', '#adVeh']);
   };
@@ -155,74 +194,4 @@ function offlineHelpReply(q) {
     a = ta ? 'வாகனம் கிடைக்குமா, வாகனம் எங்கே இருக்கு — இதை இணையம் இல்லாமல் பார்க்க முடியாதுங்க.' : 'Cab availability and live cab location cannot be checked without internet.';
   else if (has('cancel', 'ரத்து'))
     a = ta ? 'முன்பதிவை ரத்து செய்ய இணையம் வேணும் — என் பயணங்களில் ரத்து பொத்தான் இருக்கும்.' : 'Cancelling needs internet — use the Cancel button in My Trips.';
-  else if (has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
-    a = ta ? 'பயணம் முடிந்ததும் பணமாகச் செலுத்தலாம். ஆன்லைன் கட்டணம் திரையில் காட்டினால் அதுவும் பயன்படுத்தலாம்.' : 'Pay cash at the end of the trip. If online payment is shown on screen, you can use that too.';
-  else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
-    a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
-  else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
-    a = ta ? `YT Cabs-ஐ அழைக்க: ${phone}` : `Call YT Cabs: ${phone}`;
-  else if (has('airport', 'விமான'))
-    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
-  if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
-  if (!a) a = ta ? `இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் அழையுங்கள்: ${phone}`
-                 : `AI help will answer this when internet is back. For urgent help, call ${phone}.`;
-  return head + a;
-}
-// OFFLINE-HELP-END
-function drawOfflineBar() {
-  const bar = $('#offlineBar'); if (!bar) return;
-  const off = !navigator.onLine;
-  bar.hidden = !off;
-  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
-                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
-}
-window.addEventListener('offline', drawOfflineBar);
-window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
-// Booking draft (this phone only, never auto-sent).
-let draftRestored = false;
-function bookingDraftSave() {
-  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
-    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
-    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
-      when: $('#when')?.value || '', tripType, vehicleCategory, pickupPos, dropPos, estKm, at: Date.now() })); } catch {}
-}
-function bookingDraftLoad() {
-  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
-    if (!d || Date.now() - (d.at || 0) > 86400000) return null; return d; } catch { return null; }
-}
-
-// ---------- daily advertisement + customer support chat ----------
-// Ad card sits in normal page flow under the banner — never covers booking.
-// Support is a small floating button above the bottom tabs; panel opens on tap.
-let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
-let supportDraft = '', supportListening = false, supportRecog = null;
-let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null; // continuous call-like conversation until user taps stop/close
-let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
-
-// Help-chat language is SEPARATE from the website interface language:
-// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
-// switches ONLY this chat (text + mic + voice reply), never the full site.
-const SUPPORT_LANGS = {
-  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
-  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
-  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
-  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
-  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
-  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
-  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
-  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
-  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
-  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
-  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
-  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
-  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
-  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
-  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
-  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
-  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
-  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
-  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
-  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
-  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
-  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
-  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤ
+  else if (

@@ -1,4 +1,75 @@
-ꯄꯨꯔꯤ']},
+has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
+    a = ta ? 'பயணம் முடிந்ததும் பணமாகச் செலுத்தலாம். ஆன்லைன் கட்டணம் திரையில் காட்டினால் அதுவும் பயன்படுத்தலாம்.' : 'Pay cash at the end of the trip. If online payment is shown on screen, you can use that too.';
+  else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
+    a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
+  else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
+    a = ta ? `YT Cabs-ஐ அழைக்க: ${phone}` : `Call YT Cabs: ${phone}`;
+  else if (has('airport', 'விமான'))
+    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
+  if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
+  if (!a) a = ta ? `இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் அழையுங்கள்: ${phone}`
+                 : `AI help will answer this when internet is back. For urgent help, call ${phone}.`;
+  return head + a;
+}
+// OFFLINE-HELP-END
+function drawOfflineBar() {
+  const bar = $('#offlineBar'); if (!bar) return;
+  const off = !navigator.onLine;
+  bar.hidden = !off;
+  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
+                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
+}
+window.addEventListener('offline', drawOfflineBar);
+window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
+// Booking draft (this phone only, never auto-sent).
+let draftRestored = false;
+function bookingDraftSave() {
+  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
+    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
+    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
+      when: $('#when')?.value || '', tripType, vehicleCategory, pickupPos, dropPos, estKm, at: Date.now() })); } catch {}
+}
+function bookingDraftLoad() {
+  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
+    if (!d || Date.now() - (d.at || 0) > 86400000) return null; return d; } catch { return null; }
+}
+
+// ---------- daily advertisement + customer support chat ----------
+// Ad card sits in normal page flow under the banner — never covers booking.
+// Support is a small floating button above the bottom tabs; panel opens on tap.
+let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
+let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
+let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
+let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
+
+// Help-chat language is SEPARATE from the website interface language:
+// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
+// switches ONLY this chat (text + mic + voice reply), never the full site.
+const SUPPORT_LANGS = {
+  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
+  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
+  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
+  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
+  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
+  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
+  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
+  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
+  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
+  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
+  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
+  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
+  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
+  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
+  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
+  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
+  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
+  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
+  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
+  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
+  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
+  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
+  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
 };
 const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollunga','bolo','boliye','matladu','matladandi','samsarikku','samsaarikk','matanadi','matanadri','katha','பேசு','பேசுங்க','பேசணும்','சொல்லு','சொல்லுங்க','बोलो','बोलिए','మాట్లాడు','మాట్లాడండి','സംസാരിക്കൂ','ಮಾತನಾಡಿ','বলুন','बोला','બોલો','ਬੋਲੋ','କୁହନ୍ତୁ','কওক','بولیں','switch','change'];
 function detectSupportLangSwitch(q) {
@@ -44,8 +115,13 @@ const supportSpeechLang = () => (SUPPORT_LANGS[supportChatLang()] || SUPPORT_LAN
 // delayed start after cancel(), per-chunk watchdog + one retry, and a
 // generation token so stop/new reply kills the old queue cleanly.
 let supportSpeechGen = 0, supportSpeechKeepalive = null, supportUtterances = [];
-function supportSpeechChunks(text) {
+const SUPPORT_BRAND_SAY = {ta:'ஒய் டி கேப்ஸ்',hi:'वाई टी कैब्स',te:'వై టీ క్యాబ్స్',ml:'വൈ ടി ക്യാബ്സ്',kn:'ವೈ ಟಿ ಕ್ಯಾಬ್ಸ್',bn:'ওয়াই টি ক্যাবস',mr:'वाय टी कॅब्स',gu:'વાય ટી કેબ્સ',pa:'ਵਾਈ ਟੀ ਕੈਬਸ',or:'ୱାଇ ଟି କ୍ୟାବ୍ସ',ur:'وائی ٹی کیبز'};
+function supportSpeechChunks(text, langCode) {
+  const lc = String(langCode || supportChatLang()).slice(0,2);
   let t = String(text || '')
+    .replace(/YT\s*Cabs/gi, SUPPORT_BRAND_SAY[lc] || 'Y T Cabs')
+    .replace(/\bOnline\b/gi, lc==='ta' ? 'ஆன்லைன்' : 'online')
+    .replace(/\bSOS\b/g, lc==='ta' ? 'எஸ் ஓ எஸ்' : 'S O S')
     .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
     .replace(/[*_#`>]/g, ' ')
     .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
@@ -57,9 +133,10 @@ function supportSpeechChunks(text) {
   const chunks = [];
   for (const sent of sentences) {
     let rest = sent.trim();
-    while (rest.length > 90) { // split long sentence at a word boundary
-      let cut = rest.lastIndexOf(' ', 90);
-      if (cut < 30) cut = rest.indexOf(' ', 60);
+    const MAXC = 55; // short chunks = clear, slow speech in every Indian language
+    while (rest.length > MAXC) {
+      let cut = rest.lastIndexOf(' ', MAXC);
+      if (cut < 20) cut = rest.indexOf(' ', 35);
       if (cut < 0) break;
       chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
     }
@@ -73,7 +150,7 @@ function stopSupportSpeech() {
   supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
   try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
 }
-function speakSupport(text, onDone, force, langOverride) {
+function speakSupport(text, onDone, force, langOverride, slow) {
   const gen = ++supportSpeechGen;
   let finished = false;
   const done = () => {
@@ -85,7 +162,8 @@ function speakSupport(text, onDone, force, langOverride) {
   };
   try {
     if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
-    const chunks = supportSpeechChunks(text);
+    const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
+    const chunks = supportSpeechChunks(text, langCode0);
     if (!chunks.length) { done(); return; }
     const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
     if (wasSpeaking) speechSynthesis.cancel();
@@ -96,11 +174,17 @@ function speakSupport(text, onDone, force, langOverride) {
       if (gen !== supportSpeechGen) return;
       try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
     }, 4000);
-    const langCode = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang());
-    const pickVoice = () => {
+    const langCode = (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' && !langOverride) ? 'ta-IN' : langCode0;
+    const pickVoice = () => { // best clear voice for this language
       const voices = speechSynthesis.getVoices() || [];
-      return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
-        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
+      const score = v => { if (!v.lang) return -1; const l = v.lang.toLowerCase().replace('_','-');
+        let n = l === langCode.toLowerCase() ? 100 : l.startsWith(langCode.slice(0,2).toLowerCase()) ? 60 : -1;
+        if (n < 0) return -1;
+        if (v.localService) n += 10;
+        if (/google|microsoft|natural|neural|premium|enhanced/i.test(v.name||'')) n += 15;
+        if (/compact|eloquence|espeak/i.test(v.name||'')) n -= 30;
+        return n; };
+      return voices.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1] || null;
     };
     let idx = 0, retried = false;
     const speakNext = () => {
@@ -109,19 +193,19 @@ function speakSupport(text, onDone, force, langOverride) {
       const chunk = chunks[idx];
       const u = new SpeechSynthesisUtterance(chunk);
       supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
-      u.lang = langCode; u.rate = 0.92; u.pitch = 1;
+      u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
       const v = pickVoice(); if (v) u.voice = v;
       let advanced = false;
       const advance = retry => {
         if (advanced || gen !== supportSpeechGen) return;
         advanced = true; clearTimeout(watchdog);
         if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; speakNext();
+        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
       };
       u.onend = () => advance(false);
       u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
       // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 6000 + chunk.length * 260);
+      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
       try { speechSynthesis.speak(u); } catch { advance(true); }
     };
     // cancel() + immediate speak() cuts the first words on Chrome: delay.
@@ -130,7 +214,7 @@ function speakSupport(text, onDone, force, langOverride) {
 }
 if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
 function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false;
+  supportVoiceMode = false; supportPendingVoice = null;
   clearTimeout(supportRestartTimer);
   try { if (supportRecog) supportRecog.stop(); } catch {}
   supportListening = false; supportRecog = null;
@@ -150,110 +234,4 @@ function waShareLink() {
 }
 function drawDailyAd() {
   const box = $('#dailyAd'); if (!box) return;
-  // Today's offer is for customers only — never on Driver/Admin views.
-  if (!dailyAdData || view !== 'book') { box.hidden = true; return; }
-  const ad = dailyAdData;
-  box.hidden = false;
-  box.innerHTML = `<div class="daily-ad"><div class="daily-ad-ico">${esc(ad.emoji || '🚕')}</div>
-    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய சலுகை', 'Today\u2019s offer')}${ad.offerPct ? ' · ' + ad.offerPct + '% ' + L('தள்ளுபடி', 'OFF') : ''}</div>
-    <b>${esc(ad.title)}</b><p>${esc(ad.text)}</p></div>
-    <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
-}
-async function loadDailyAd() {
-  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
-  catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
-  drawDailyAd();
-}
-
-async function sendSupport(qOverride, viaVoice) {
-  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
-  if (!q || supportBusy) { restartSupportListening(); return; }
-  supportDraft = '';
-  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
-  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
-  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
-  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
-  let reply = '';
-  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
-  else try {
-    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
-    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
-    reply = r.reply || '';
-    if (reply) helpCacheSave(q, reply);
-  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : e.message; }
-  supportMsgs.push({ role: 'bot', text: reply });
-  supportBusy = false; drawSupport();
-  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
-  if (viaVoice || supportVoiceMode) {
-    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
-    speakSupport(reply, () => restartSupportListening());
-    if (supportOpen) drawSupport();
-  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
-}
-function startSupportListening() {
-  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    supportVoiceMode = false;
-    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
-    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
-  }
-  if (!supportSpeaking) stopSupportSpeech();
-  const rec = new SR();
-  supportRecog = rec;
-  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  let finalText = '', fatal = false;
-  rec.onresult = e => {
-    let interim = '';
-    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
-    supportDraft = (finalText || interim).trim();
-    const i = $('#supInput'); if (i) i.value = supportDraft;
-  };
-  rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      fatal = true; supportVoiceMode = false;
-      supportMsgs.push({ role: 'bot', text: supT('noMic') });
-    }
-    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
-  };
-  rec.onend = () => {
-    supportListening = false; if (supportRecog === rec) supportRecog = null;
-    const q = finalText.trim();
-    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-    if (q) sendSupport(q, true);
-    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
-  };
-  try { rec.start(); supportListening = true; drawSupport(); }
-  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
-}
-
-// ---------- final30: animated AI robot (Help FAB + login welcome) ----------
-function robotSvg(cls) {
-  return `<svg class="yt-robot ${cls || ''}${supportSpeaking ? ' speaking' : ''}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-    <line x1="32" y1="6" x2="32" y2="14" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-    <circle class="robot-antenna" cx="32" cy="5" r="4" fill="#f5c518" stroke="#111" stroke-width="2"/>
-    <rect x="4" y="26" width="7" height="14" rx="3.5" fill="#111"/>
-    <rect x="53" y="26" width="7" height="14" rx="3.5" fill="#111"/>
-    <rect x="10" y="13" width="44" height="40" rx="13" fill="#f5c518" stroke="#111" stroke-width="3"/>
-    <rect x="16" y="20" width="32" height="24" rx="9" fill="#111"/>
-    <circle class="robot-eye" cx="25" cy="30" r="3.4" fill="#fff"/>
-    <circle class="robot-eye" cx="39" cy="30" r="3.4" fill="#fff"/>
-    <rect class="robot-mouth" x="26" y="38" width="12" height="3" rx="1.5" fill="#f5c518"/>
-    <circle cx="20" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
-    <circle cx="44" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
-  </svg>`;
-}
-function syncRobotSpeaking() {
-  document.querySelectorAll('.yt-robot').forEach(el => el.classList.toggle('speaking', !!supportSpeaking));
-}
-const speakName = n => String(n || '').replace(/[^\p{L}\p{M}\s.'-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ').slice(0, 40);
-let welcomeTimer = null;
-function robotWelcome(role, name) {
-  const nm = speakName(name);
-  const ta = lang === 'ta';
-  const text = role === 'driver'
-    ? (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். நல்ல பயணங்கள் கிடைக்கட்டும். Online போக தயாரா?`
-          : `Hello ${nm}! Welcome to YT Cabs. Wishing you good trips. Ready to go online?`)
-    : (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். எங்கே போக வேண்டும்?`
-          : `Hello ${nm}! Welcome to YT Cabs. Where would you like to go?`);
-  document.querySelec
+  // T

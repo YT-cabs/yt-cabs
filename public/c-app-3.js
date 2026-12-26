@@ -1,4 +1,35 @@
-Auto-close after 5s only if untouched. Any interaction — rating stars,
+ring: '✺', float: '✦' },
+  ];
+  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
+  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
+    ? (lastDesign + 1) % thanksDesigns.length
+    : Math.floor(Math.random() * thanksDesigns.length);
+  store.set('yt_thanks_design', String(designIdx));
+  const design = thanksDesigns[designIdx];
+  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${i}">${design.ring}</span>`).join('');
+  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${i}">${design.float}</span>`).join('');
+  const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
+    <div class="thanks-bg" aria-hidden="true">${floats}</div>
+    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
+    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
+    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
+    <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
+    <p class="bill-total">₹${bill.total}</p>
+    <div class="kv"><span>${bill.km} km · ${L('கட்டணம்', 'Fare')}</span><b>₹${bill.distanceFare}</b></div>
+    ${bill.waitingCharge ? `<div class="kv"><span>${L('காத்திருப்பு', 'Waiting')}</span><b>₹${bill.waitingCharge}</b></div>` : ''}
+    ${bill.emptyCharge ? `<div class="kv"><span>${L('கூடுதல் தூரம்', 'Empty')}</span><b>₹${bill.emptyCharge}</b></div>` : ''}
+    ${bill.toll ? `<div class="kv"><span>${L('சுங்கம்', 'Toll')}</span><b>₹${bill.toll}</b></div>` : ''}
+    ${bill.parking ? `<div class="kv"><span>${L('நிறுத்தம்', 'Parking')}</span><b>₹${bill.parking}</b></div>` : ''}
+    ${bill.discount > 0 ? `<div class="kv"><span>🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${bill.offerPct}%</span><b>−₹${bill.discount}</b></div>` : ''}
+    ${onlinePayHtml(b)}
+    <button class="ghost thanks-bill" id="thanksBill">🧾 ${t('bill')}</button>
+    <p class="thanks-rate">${L('ஓட்டுநருக்கு மதிப்பீடு கொடுங்கள்', 'Rate your driver')}</p>
+    <div class="stars" id="thanksStars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>
+    <p class="muted" id="thanksMsg">${b.rating ? L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!') : ''}</p>
+    <p class="muted" id="thanksAutoClose">${L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds')}</p>
+  </div>`);
+  const thanksCard = modal.querySelector('.card'); if (thanksCard) thanksCard.classList.add('thanks-card', 'thanks-card-' + design.name);
+  // Auto-close after 5s only if untouched. Any interaction — rating stars,
   // bill button, or a tap anywhere on the popup — cancels the timer and
   // keeps it open until the customer taps OK.
   const keepThanksPopupOpen = () => {
@@ -99,14 +130,23 @@ function wireCustAuth() {
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
 }
+
+// final32: Customer APK download card — WEBSITE Book page only, clearly
+// visible top AND bottom. Inside any APK (ytAppMode) it never shows;
+// in-app update banner handles updates there instead.
+const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.3</h3>
+  <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.3)</button></a>
+  <p class="muted">Android · v3.3 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
-    app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm();
+    app.innerHTML = `<div id="map" class="hero-map"></div>` + customerApkCard() + custAuthForm() + customerApkCard();
     initMap(myPos); wireCustAuth(); return;
   }
   const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
-  app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div>
+  app.innerHTML = `<div id="map" class="hero-map"></div>` + customerApkCard() + `<div class="card sheet"><div class="grab"></div>
     <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
     <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
     <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
@@ -122,7 +162,7 @@ function renderBook() {
     <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
     <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
     <button class="big yellow" id="bookBtn">🚕 ${t('book')}</button>
-    <p class="muted msg" id="bookMsg"></p></div>
+    <p class="muted msg" id="bookMsg"></p></div>` + customerApkCard() + `
     <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
     <aside class="drawer" aria-label="Menu">
       <div class="drawer-head">${custProfile?.photo ? `<img class="avatar" src="${custProfile.photo}">` : `<span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>`}
@@ -205,50 +245,4 @@ function renderBook() {
       else alert(e.message);
     }
   };
-  $('#logout').onclick = () => { clearToken('customer'); api('/api/logout', { body: { role: 'customer' } }).catch(() => {}); store.del('yt_track'); trackBooking = null; renderBook(); };
-}
-
-const cancellable = b => b && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(b.status);
-async function cancelBooking(b) {
-  if (!cancellable(b)) return;
-  const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.drop}\nரத்து செய்தால் வாகனம் வராது.`,
-    `Cancel this booking?\n${b.pickup} → ${b.drop}\nThe cab will not come.`);
-  if (!confirm(msg)) return;
-  try {
-    const r = await api('/api/cancel-booking', { body: { bookingId: b.id, code: b.code } }, 'customer');
-    alert(L('❌ முன்பதிவு ரத்து செய்யப்பட்டது.', '❌ Booking cancelled.'));
-    hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips();
-  } catch (e) { alert(e.message); loadMyTrips(); }
-}
-function custTripDetail(b) { // completed/cancelled: bill/detail only, NO View Cab, NO call, NO driver phone
-  const m = showModal(`<h3>🚖 ${L('பயண விவரம்', 'Trip detail')}</h3>
-    <p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span>${b.rating ? ' ⭐' + b.rating : ''}</p>
-    <p>🟢 <b>${L('ஏறும் இடம் (Pickup)', 'Pickup point')}:</b> ${esc(b.pickup)}<br>🔴 <b>${L('இறங்கும் இடம் (Drop)', 'Drop / end point')}:</b> ${esc(b.drop)}</p>
-    <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.driver?.name ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}</p>
-    ${b.bill ? `<p>${b.bill.km} km${b.bill.gpsKm ? ' · 🛰 GPS ' + Number(b.bill.gpsKm).toFixed(1) + ' km' : ''} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}<br><b>${L('மொத்தம்', 'Total')} ₹${b.bill.total}</b></p>` : ''}
-    <div class="row">${b.bill ? `<button class="ghost" id="ctdBill">⬇️ ${t('bill')}</button>` : ''}
-    <button class="ghost" id="ctdRebook">🔁 ${L('மீண்டும் முன்பதிவு', 'Rebook')}</button>
-    <button class="ghost" id="ctdClose">${L('மூடு', 'Close')}</button></div>`);
-  const bb = m.querySelector('#ctdBill'); if (bb) bb.onclick = () => downloadBill(b);
-  m.querySelector('#ctdClose').onclick = () => m.remove();
-  m.querySelector('#ctdRebook').onclick = () => { m.remove(); custMenuOpen = false; custMenuSection = '';
-    const d = $('#custDrawer'); if (d) d.classList.remove('open');
-    const pk = $('#pickup'), dr = $('#drop'); if (pk) pk.value = b.pickup; if (dr) dr.value = b.drop;
-    pickupPos = b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null;
-    dropPos = b.dropLat != null ? { lat: b.dropLat, lng: b.dropLng } : null;
-    window.scrollTo(0, 0); updateFare(); };
-}
-async function loadCustProfile() {
-  const box = $('#custProfileBox'); if (!box) return;
-  try {
-    const me = await api('/api/me', {}, 'customer');
-    custProfile = me.profile || me;
-    const places = Array.isArray(custProfile.savedPlaces) ? custProfile.savedPlaces : [];
-    const home = places.find(x => x.label === 'Home')?.address || '';
-    const work = places.find(x => x.label === 'Work')?.address || '';
-    box.innerHTML = `
-      <div class="driver-row">${custProfile.photo ? `<img class="avatar" src="${custProfile.photo}">` : `<span class="avatar avatar-initial">${esc((custProfile.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(custProfile.name || '')}</b><br><span class="muted">${esc(custProfile.phone || '')}</span></div></div>
-      <label>${L('புகைப்படம்', 'Photo')}</label>${photoField('custPhoto')}
-      <label>${t('name')}</label><input id="custName" autocomplete="name" value="${esc(custProfile.name || '')}">
-      <label>${L('மின்னஞ்சல் 
+  $('#logout').onclick = () => { clearT

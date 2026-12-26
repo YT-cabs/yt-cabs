@@ -1,4 +1,48 @@
-px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+ <div class="stat"><b>${dayStats.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
+      <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
+      <div class="stat"><b>₹${dayStats.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
+    <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
+    ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
+    <button class="ghost" id="alogout">${t('logout')}</button></div>`; }
+  if (adminTab === 'customers') {
+    const editC = adminEditCustomerId ? s.customers.find(c => String(c.id) === String(adminEditCustomerId)) : null;
+    if (adminEditCustomerId && !editC) adminEditCustomerId = '';
+    if (editC) { const c = editC;
+      box.innerHTML = `<button type="button" class="ghost" id="acpBack">← ${L('பின்','Back')}</button>
+      <div class="card admin-edit-card"><h3>👤 ${L('வாடிக்கையாளர் சுயவிவரம்','Customer profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="row" style="align-items:center"><span class="avatar avatar-initial" style="width:56px;height:56px">${esc((c.name||'C').trim().charAt(0).toUpperCase())}</span>
+      <div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div>
+      <a href="tel:${esc(c.phone)}"><button class="ghost">📞 ${esc(c.phone)}</button></a></div>
+      <label>${t('name')}</label><input id="acpName" value="${esc(c.name)}">
+      <label>${t('phone')}</label><input id="acpPhone" inputmode="tel" value="${esc(c.phone || '')}">
+      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="acpPass" type="password" autocomplete="new-password">
+      ${c.blocked ? `<p><span class="pill off">⛔ ${L('தடுக்கப்பட்டுள்ளார்','Blocked')}</span></p>` : ''}
+      <button class="big" id="acpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      <div class="row" style="gap:8px;margin-top:10px">
+      ${c.blocked
+        ? `<button class="big ghost" id="acpUnblockBtn" style="flex:1">✅ ${L('தடை நீக்கு','Unblock customer')}</button>`
+        : `<button class="big ghost" id="acpBlockBtn" style="flex:1">⛔ ${L('தடு','Block customer')}</button>`}
+      <button class="big danger" id="acpRemoveBtn" style="flex:1">🗑 ${L('நீக்கு','Remove customer')}</button></div>
+      <p class="muted">${L('தடுத்தால் இவர் login செய்ய முடியாது, பழைய login-ம் நின்றுவிடும். நீக்கினால் கணக்கு போய்விடும்; பழைய பயண வரலாறு நிர்வாகியிடம் அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் தடுக்கவும் நீக்கவும் முடியாது.','Blocked: cannot login and old sessions stop. Removed: account is deleted; past trip history stays with Admin. Neither works while a trip is active.')}</p>
+      <p class="muted">${L('காலியாக விட்ட கடவுச்சொல் பழையதே இருக்கும். எண் மாறினால் புதிய எண்ணில் தான் login செய்ய முடியும்.','Blank password keeps the old one. If the number changes, login works only with the new number.')}</p></div>`;
+    } else {
+      box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>
+      <p class="muted">${L('சுயவிவரத்தைத் திருத்த வாடிக்கையாளரைத் தட்டுங்கள்.','Tap a customer to edit their profile.')}</p>
+      ${s.customers.map(c => `<div class="admin-driver-row"><button type="button" class="admin-driver-main" data-edit-customer="${c.id}">
+        <span class="avatar avatar-initial">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span>
+        <span class="grow"><b>${esc(c.name)}</b>${c.blocked ? ` <span class="pill off">⛔ ${L('தடை','Blocked')}</span>` : ''}<span class="muted">${esc(c.phone)}</span></span>
+        <span class="admin-edit-ico">✏️<i>›</i></span></button>
+        <a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
+    }
+  }
+  if (adminTab === 'drivers') {
+    const editD = adminEditDriverId ? s.drivers.find(d => String(d.id) === String(adminEditDriverId)) : null;
+    const mapEl = $('#map'); if (mapEl) mapEl.style.display = editD ? 'none' : 'block'; // edit view separate: no map above the form
+    if (adminEditDriverId && !editD) adminEditDriverId = ''; // driver gone: back to list
+    if (editD) { const d = editD;
+      box.innerHTML = `<button type="button" class="ghost" id="adpBack">← ${L('பின்','Back')}</button>
+      <div class="card admin-edit-card"><h3>👤 ${L('ஓட்டுநர் சுயவிவரம்','Driver profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="row" style="align-items:center">${d.photo ? `<img class="avatar" style="width:56px;height:56px" src="${d.photo}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
       <div class="grow"><b>${esc(d.name)}</b><br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.profileUpdatedAt ? `<br><span class="muted">${L('கடைசியாகத் திருத்தியது','Last edited')}: ${fmtDate(d.profileUpdatedAt)}</span>` : ''}</div></div>
       ${onlineDurFull(d)}
       <label>🖼 ${docLabel('profile')} — ${d.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${photoField('adpPhoto')}
@@ -96,39 +140,4 @@ px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
       return adminCommPeriod === 'all' ? true : adminCommPeriod === 'today' ? d === today : adminCommPeriod === 'yesterday' ? d === yday : (d >= weekAgo && d <= today); };
     const allHistF = allHist.filter(h => inPeriod(h) && onHistDay(adminHistDate, h.at)
       && (adminCommType === 'all' || h.type === adminCommType)
-      && (!adminCommSearch || (h.driverName || '').toLowerCase().includes(adminCommSearch.toLowerCase())
-          || (h.code || '').toLowerCase().includes(adminCommSearch.toLowerCase())
-          || (h.pickup || '').toLowerCase().includes(adminCommSearch.toLowerCase())
-          || (h.drop || '').toLowerCase().includes(adminCommSearch.toLowerCase())));
-    const commNet = list => list.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(h.amount || 0), 0) - list.filter(h => h.type === 'commission_refund').reduce((a, h) => a + Math.abs(h.amount || 0), 0);
-    const rechTot = list => list.filter(h => (h.type === 'recharge' || h.type === 'adjust') && h.amount > 0).reduce((a, h) => a + h.amount, 0);
-    const todayH = allHist.filter(h => onHistDay(istDay(Date.now()), h.at));
-    const ydayH = allHist.filter(h => onHistDay(istDay(Date.now() - 86400000), h.at));
-    const weekH = allHist.filter(h => { const d = istDay(h.at); return d >= istDay(Date.now() - 6 * 86400000) && d <= istDay(Date.now()); });
-    const curPct = s.settings.commissionPct ?? 5;
-    const periodBtns = [['today', L('இன்று', 'Today')], ['yesterday', L('நேற்று', 'Yesterday')], ['week', L('இந்த வாரம்', 'This week')], ['all', L('எல்லாம்', 'All')]];
-    const typeBtns = [['all', L('எல்லாம்', 'All')], ['commission', L('தரகு', 'Commission')], ['commission_refund', L('திரும்ப வந்தது', 'Refund')], ['recharge', L('நிரப்பல்', 'Recharge')], ['adjust', L('சரிசெய்தது', 'Adjustment')]];
-    const driverCards = s.drivers.map(d => { const dh = allHist.filter(h => String(h.driverId) === String(d.id) && inPeriod(h));
-      return { d, comm: commNet(dh), rech: rechTot(dh), trips: dh.filter(h => h.type === 'commission').length }; })
-      .sort((a, b) => b.comm - a.comm);
-    const commEntryHtml = h => {
-      const title = { commission: '💸 ' + L('தரகு குறைக்கப்பட்டது', 'Commission deducted'), commission_refund: '↩️ ' + L('தரகு திரும்ப வந்தது', 'Commission refunded'), recharge: '👛 ' + L('பணப்பை நிரப்பல்', 'Wallet recharge'), adjust: '🛠 ' + L('நிர்வாகி சரிசெய்தது', 'Admin adjustment') }[h.type] || h.type;
-      return `<div class="comm-entry"><p><b>${title}</b> · <b class="${h.amount < 0 ? 'comm-minus' : 'comm-plus'}">${h.amount < 0 ? '−' : '+'}₹${Math.abs(h.amount || 0)}</b>${h.edited ? ` <span class="pill">${L('திருத்தப்பட்டது', 'Edited')} · ${L('முதலில்', 'originally')} ₹${h.originalAmount}</span>` : ''}<br>
-      ${esc(h.driverName || '')}${h.code ? ' · ' + esc(h.code) : ''}${h.pickup ? `<br>🟢 ${esc(h.pickup)}<br>🔴 ${esc(h.drop || '')}` : ''}${h.fare != null ? `<br>${L('கட்டணம்', 'Fare')} ₹${h.fare} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}%` : ''}${h.txnId ? `<br>${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)} · ${esc(stateLabel(h.status || ''))}` : ''}
-      <br>${histDate('தேதி', 'Date', h.at)} · ${L('பணப்பை இருப்பு பிறகு', 'wallet balance after')} <b>₹${h.balanceAfter ?? '—'}</b></p>
-      ${h.type === 'commission' && h.status === 'ended' ? `<button type="button" class="ghost commEditBtn" data-id="${h.bookingId}" data-amt="${h.commission}">✏️ ${L('தரகைத் திருத்து', 'Edit commission')}</button>` : ''}</div>`;
-    };
-    box.innerHTML =
-    `<div class="card comm-hero"><h3>💸 ${L('தரகு அமைப்பு', 'Commission setting')}</h3>
-      <p class="muted">${L('இந்த பெட்டியில் நீங்கள் வைக்கும் % தான் ஒவ்வொரு பயணம் முடிந்ததும் ஓட்டுநர் பணப்பையிலிருந்து முழுமையாகக் குறையும். சலுகை வாடிக்கையாளருக்கு மட்டும் — தரகைக் குறைக்காது. முதல் 5 km தரகு இல்லை. கட்டணம் + காத்திருப்புக்கு மட்டும் தரகு; சுங்கம் / நிறுத்தம் / கூடுதல் தூரத்திற்கு இல்லை.',
-        'The % you set in this box is deducted in full from the driver wallet at trip end. Offer is for the customer only — it never reduces commission. No commission on the first 5 km. Commission is on fare + waiting only, not toll / parking / empty travel.')}</p>
-      <div class="comm-pct-row"><label>${L('தரகு %', 'Commission %')}</label>
-      <input id="commPctInput" type="number" step="0.1" min="0" max="50" inputmode="decimal" value="${curPct}">
-      <button class="big" id="commPctSave">${L('சேமி', 'Save')}</button></div>
-      <p class="comm-example">${L('உதாரணம்', 'Example')}: ${L('கட்டணம்', 'fare')} ₹570 × <b id="commPctExPct">${curPct}%</b> = <b id="commPctExAmt">₹${Math.round(570 * curPct / 100)}</b> ${L('பணப்பையிலிருந்து குறையும்', 'deducted from wallet')}</p>
-      <p class="muted">${L('இப்போதைய தரகு', 'Current commission')}: <b>${curPct}%</b> · ${L('மாற்றினால் அடுத்த பயணங்களுக்கு மட்டும் பொருந்தும்; முடிந்த பயணம் மாறாது.', 'A change applies to new trips only; completed trips do not change.')}</p></div>` +
-    `<div class="card"><h3>👛 ${L('தரகு மொத்தம்', 'Commission totals')}</h3>
-    <div class="stat-grid comm-stats">
-      <div class="stat"><b>₹${commNet(todayH)}</b><span>${L('இன்று', 'Today')}</span></div>
-      <div class="stat"><b>₹${commNet(ydayH)}</b><span>${L('நேற்று', 'Yesterday')}</span></div>
-      <div class="stat"><b>₹${commNet(weekH)}</b><span>${L('இந்த வாரம்', 'This week')}</span></div
+      && (!adminCommSearch || (h.driverName || '').toLowerCase().include

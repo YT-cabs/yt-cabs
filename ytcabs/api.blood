@@ -580,13 +580,19 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     let live_wait_min = gps_wait_min(b)
     let live_still_sec = gps_u(b, "gpsStillSec")
     let created = extra_num(b.extra, "createdAt")
+    let sos_at = extra_num(b.extra, "sosAt")
+    let sos_by = esc(extra_str(b.extra, "sosBy"))
+    let sos_lat_e6 = extra_num(b.extra, "sosLatE6")
+    let sos_lng_e6 = extra_num(b.extra, "sosLngE6")
+    let sos_lat = if viewer == "admin" && sos_lat_e6 != 0 { e6_str(sos_lat_e6) } else { "null" }
+    let sos_lng = if viewer == "admin" && sos_lng_e6 != 0 { e6_str(sos_lng_e6) } else { "null" }
     let completed = extra_num(b.extra, "completedAt")
     let cancelled = extra_num(b.extra, "cancelledAt")
     let start_odo = extra_raw(b.extra, "startOdo")
     let empty_km = extra_raw(b.extra, "emptyKm")
     let empty_ch = extra_raw(b.extra, "emptyCharge")
     let pin = if show_code { "$code" } else { "null" }
-    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"createdAt\":$created,\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"bill\":$bill}"
+    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"bill\":$bill}"
 }
 // final23: map-safe driver JSON. Offline or stale (>30 s) drivers carry
 // NO lat/lng/locAt, so no customer/Admin/driver map can show their cab.
@@ -1994,7 +2000,18 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if sess_user(db, token, "customer", now_epoch) == 0 && sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
         let b = db.bookings[i - 1].clone()
         if b.status == "deleted" { return err(404, "booking not found") }
+        // final31: record who/where/when so Admin sees live SOS location.
+        // No password/confirm on client; login session only.
         b.sos = true
+        let by = if jstr(body, "by") == "driver" { "driver" } else { "customer" }
+        b.extra = extra_set(b.extra, "sosAt", "${now_epoch * 1000}")
+        b.extra = extra_set_str(b.extra, "sosBy", by)
+        let slat = jdec(body, "lat", 6)
+        let slng = jdec(body, "lng", 6)
+        if slat != 0 && slng != 0 {
+            b.extra = extra_set(b.extra, "sosLatE6", "$slat")
+            b.extra = extra_set(b.extra, "sosLngE6", "$slng")
+        }
         db.bookings[i - 1] = b
         return ok_json("{\"ok\":true,\"sos\":true}")
     }
@@ -3038,8 +3055,8 @@ fn with_extra(base: str, extra: str) -> str {
 // App version is authoritative from CODE (APK v2.8/code32, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "3.0" }
-pub fn app_version_code() -> u64 { 34 }
+pub fn app_version_name() -> str { "3.3" }
+pub fn app_version_code() -> u64 { 37 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -4946,9 +4963,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"3.0\",\"versionCode\":34")
-    assert r.json.contains("\"driver\":{\"versionName\":\"3.0\",\"versionCode\":34")
-    assert r.json.contains("\"admin\":{\"versionName\":\"3.0\",\"versionCode\":34")
+    assert r.json.contains("\"customer\":{\"versionName\":\"3.3\",\"versionCode\":37")
+    assert r.json.contains("\"driver\":{\"versionName\":\"3.3\",\"versionCode\":37")
+    assert r.json.contains("\"admin\":{\"versionName\":\"3.3\",\"versionCode\":37")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -4956,7 +4973,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "3.0" && app_version_code() == 34
+    assert app_version_name() == "3.3" && app_version_code() == 37
 }
 
 test "final23 offline driver off every map instantly" {
@@ -5062,4 +5079,31 @@ test "final24 admin delete trip gone everywhere refund once" {
     assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":$bid}", atok, now).status == 200
     assert db.drivers[0].wallet == 500
     assert handle(mut db, "GET", "/api/my-bookings", "", ctok, now).json == "{\"ok\":true,\"bookings\":[]}"
+}
+
+test "final31 sos records by location time for admin" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    db.session_secret = "test-secret"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Sos Me\",\"phone\":\"9000000095\",\"password\":\"demo123\"}", "", now)
+    assert rc.status == 200
+    let ctok = jstr(rc.json, "token")
+    let cid = jnum(rc.json, "id")
+    db.bookings.push(Book { id: 9101, customer_id: cid.to_u64(), driver_id: 0, status: "started", pickup: "Karur", drop: "Erode", km_x10: 650, offer: 0, total: 975, commission: 49, driver_net: 926, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":1798214400000" })
+    // no login -> 401; logged in -> ok, no password needed
+    assert handle(mut db, "POST", "/api/sos", "{\"bookingId\":9101,\"by\":\"customer\",\"lat\":10.9595,\"lng\":78.076}", "", now).status == 401
+    let r = handle(mut db, "POST", "/api/sos", "{\"bookingId\":9101,\"by\":\"customer\",\"lat\":10.9595,\"lng\":78.076}", ctok, now)
+    assert r.status == 200 && r.json.contains("\"sos\":true")
+    assert db.bookings[0].sos
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("\"sosBy\":\"customer\"")
+    assert adm.json.contains("\"sosAt\":1798214400000")
+    assert adm.json.contains("\"lat\":10.959500")
+    assert adm.json.contains("\"lng\":78.076000")
+    // sos fields survive encode/decode (extra)
+    let db2 = db_decode(db_encode(db))
+    assert db2.bookings[0].sos
+    assert extra_str(db2.bookings[0].extra, "sosBy") == "customer"
 }

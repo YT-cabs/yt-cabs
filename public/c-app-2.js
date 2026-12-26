@@ -110,6 +110,49 @@ function aiDocHtml(d) {
       return `<p>${aiBadge(v.verdict)} <b>${esc(docLabel(k))}</b>${bits ? '<br><span class="muted">' + esc(bits) + '</span>' : ''}</p>`;
     }).join('');
 }
+
+// final31 SOS: tap = immediate 112 option, NO password, NO confirm.
+// Admin alert + location go in background; WhatsApp/SMS share to Admin
+// phone (settings sosPhone/whatsappPhone) when set.
+function sosAdminPhone() {
+  let d = String(settings.sosPhone || settings.whatsappPhone || '').replace(/\D/g, '');
+  if (d.length === 10) d = '91' + d;
+  return d.length >= 11 ? d : '';
+}
+function sosTap(b, by) {
+  ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+  const phone = sosAdminPhone();
+  let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
+    : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
+  const shareText = () => {
+    const loc = pos ? `https://maps.google.com/?q=${pos.lat},${pos.lng}` : (b ? b.pickup : '');
+    return encodeURIComponent(`🆘 YT Cabs SOS! ${by === 'driver' ? 'Driver' : 'Customer'} emergency. Trip ${b ? b.code || ('YT' + b.id) : ''} ${b ? b.pickup + ' -> ' + b.drop : ''} Location: ${loc}`);
+  };
+  const shareHtml = () => phone ? `
+    <p><a href="https://wa.me/${phone}?text=${shareText()}" target="_blank" rel="noopener"><button class="big green">💬 WhatsApp ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
+    <p><a href="sms:+${phone}?&body=${shareText()}"><button class="big">✉️ SMS ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
+    <p><a href="tel:+${phone}"><button class="big">📞 ${L('நிர்வாகியை அழை', 'Call Admin')}</button></a></p>` : '';
+  const m = showModal(`<h3>🆘 ${L('அவசரம்!', 'Emergency!')}</h3>
+    <p id="sosStatus">${L('நிர்வாகிக்கு அவசரச் செய்தி அனுப்புகிறது…', 'Sending SOS to Admin…')}</p>
+    <p><a href="tel:112"><button class="danger big">📞 112 ${L('காவல்துறை / அவசரம்', 'Police / Emergency')}</button></a></p>
+    <div id="sosShare">${shareHtml()}</div>`);
+  const done = ok => {
+    const st = m.querySelector('#sosStatus');
+    if (st) st.textContent = ok ? L('✅ அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', '✅ SOS sent to Admin')
+      : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
+    const sh = m.querySelector('#sosShare'); if (sh) sh.innerHTML = shareHtml();
+  };
+  const send = () => api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
+    .then(() => done(true)).catch(() => done(false));
+  if (navigator.geolocation) {
+    let sent = false;
+    const go = p => { if (sent) return; sent = true; if (p) pos = p; send(); };
+    setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
+    navigator.geolocation.getCurrentPosition(
+      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
+      () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
+  } else send();
+}
 function showModal(html) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="card">${html}<button class="big" onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
@@ -177,35 +220,4 @@ function maybeShowTripThanks(b, force = false) {
     { name: 'crown', center: '♛', ring: '◆', float: '◆' },
     { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
     { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
-    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
-  ];
-  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
-  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
-    ? (lastDesign + 1) % thanksDesigns.length
-    : Math.floor(Math.random() * thanksDesigns.length);
-  store.set('yt_thanks_design', String(designIdx));
-  const design = thanksDesigns[designIdx];
-  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${i}">${design.ring}</span>`).join('');
-  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${i}">${design.float}</span>`).join('');
-  const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
-    <div class="thanks-bg" aria-hidden="true">${floats}</div>
-    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
-    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
-    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
-    <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
-    <p class="bill-total">₹${bill.total}</p>
-    <div class="kv"><span>${bill.km} km · ${L('கட்டணம்', 'Fare')}</span><b>₹${bill.distanceFare}</b></div>
-    ${bill.waitingCharge ? `<div class="kv"><span>${L('காத்திருப்பு', 'Waiting')}</span><b>₹${bill.waitingCharge}</b></div>` : ''}
-    ${bill.emptyCharge ? `<div class="kv"><span>${L('கூடுதல் தூரம்', 'Empty')}</span><b>₹${bill.emptyCharge}</b></div>` : ''}
-    ${bill.toll ? `<div class="kv"><span>${L('சுங்கம்', 'Toll')}</span><b>₹${bill.toll}</b></div>` : ''}
-    ${bill.parking ? `<div class="kv"><span>${L('நிறுத்தம்', 'Parking')}</span><b>₹${bill.parking}</b></div>` : ''}
-    ${bill.discount > 0 ? `<div class="kv"><span>🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${bill.offerPct}%</span><b>−₹${bill.discount}</b></div>` : ''}
-    ${onlinePayHtml(b)}
-    <button class="ghost thanks-bill" id="thanksBill">🧾 ${t('bill')}</button>
-    <p class="thanks-rate">${L('ஓட்டுநருக்கு மதிப்பீடு கொடுங்கள்', 'Rate your driver')}</p>
-    <div class="stars" id="thanksStars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>
-    <p class="muted" id="thanksMsg">${b.rating ? L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!') : ''}</p>
-    <p class="muted" id="thanksAutoClose">${L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds')}</p>
-  </div>`);
-  const thanksCard = modal.querySelector('.card'); if (thanksCard) thanksCard.classList.add('thanks-card', 'thanks-card-' + design.name);
-  // 
+    { name: 'fireworks', center: '✺', 

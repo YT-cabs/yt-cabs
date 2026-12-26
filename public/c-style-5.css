@@ -2,3 +2,6 @@ flex;align-items:center;gap:13px;background:rgba(17,17,17,.97);color:#fff;border
 .yt-welcome.show{opacity:1;transform:none}
 .yt-welcome-text{font-size:16px;font-weight:800;line-height:1.45}
 @media(prefers-reduced-motion:reduce){.yt-robot,.robot-eye,.robot-antenna,.yt-robot.speaking .robot-mouth{animation:none}}
+
+.sup-confirm{display:flex;flex-direction:column;gap:8px;padding:10px;margin:8px;border:2px solid #f5c518;border-radius:14px;font-size:15px;line-height:1.5}
+.sup-confirm-btns{display:flex;gap:8px}.sup-confirm-btns button{flex:1;min-height:48px;font-size:16px;border-radius:12px}

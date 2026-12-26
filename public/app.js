@@ -631,6 +631,49 @@ function aiDocHtml(d) {
       return `<p>${aiBadge(v.verdict)} <b>${esc(docLabel(k))}</b>${bits ? '<br><span class="muted">' + esc(bits) + '</span>' : ''}</p>`;
     }).join('');
 }
+
+// final31 SOS: tap = immediate 112 option, NO password, NO confirm.
+// Admin alert + location go in background; WhatsApp/SMS share to Admin
+// phone (settings sosPhone/whatsappPhone) when set.
+function sosAdminPhone() {
+  let d = String(settings.sosPhone || settings.whatsappPhone || '').replace(/\D/g, '');
+  if (d.length === 10) d = '91' + d;
+  return d.length >= 11 ? d : '';
+}
+function sosTap(b, by) {
+  ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+  const phone = sosAdminPhone();
+  let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
+    : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
+  const shareText = () => {
+    const loc = pos ? `https://maps.google.com/?q=${pos.lat},${pos.lng}` : (b ? b.pickup : '');
+    return encodeURIComponent(`🆘 YT Cabs SOS! ${by === 'driver' ? 'Driver' : 'Customer'} emergency. Trip ${b ? b.code || ('YT' + b.id) : ''} ${b ? b.pickup + ' -> ' + b.drop : ''} Location: ${loc}`);
+  };
+  const shareHtml = () => phone ? `
+    <p><a href="https://wa.me/${phone}?text=${shareText()}" target="_blank" rel="noopener"><button class="big green">💬 WhatsApp ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
+    <p><a href="sms:+${phone}?&body=${shareText()}"><button class="big">✉️ SMS ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
+    <p><a href="tel:+${phone}"><button class="big">📞 ${L('நிர்வாகியை அழை', 'Call Admin')}</button></a></p>` : '';
+  const m = showModal(`<h3>🆘 ${L('அவசரம்!', 'Emergency!')}</h3>
+    <p id="sosStatus">${L('நிர்வாகிக்கு அவசரச் செய்தி அனுப்புகிறது…', 'Sending SOS to Admin…')}</p>
+    <p><a href="tel:112"><button class="danger big">📞 112 ${L('காவல்துறை / அவசரம்', 'Police / Emergency')}</button></a></p>
+    <div id="sosShare">${shareHtml()}</div>`);
+  const done = ok => {
+    const st = m.querySelector('#sosStatus');
+    if (st) st.textContent = ok ? L('✅ அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', '✅ SOS sent to Admin')
+      : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
+    const sh = m.querySelector('#sosShare'); if (sh) sh.innerHTML = shareHtml();
+  };
+  const send = () => api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
+    .then(() => done(true)).catch(() => done(false));
+  if (navigator.geolocation) {
+    let sent = false;
+    const go = p => { if (sent) return; sent = true; if (p) pos = p; send(); };
+    setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
+    navigator.geolocation.getCurrentPosition(
+      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
+      () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
+  } else send();
+}
 function showModal(html) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="card">${html}<button class="big" onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
@@ -830,14 +873,23 @@ function wireCustAuth() {
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
 }
+
+// final32: Customer APK download card — WEBSITE Book page only, clearly
+// visible top AND bottom. Inside any APK (ytAppMode) it never shows;
+// in-app update banner handles updates there instead.
+const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.3</h3>
+  <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.3)</button></a>
+  <p class="muted">Android · v3.3 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
-    app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm();
+    app.innerHTML = `<div id="map" class="hero-map"></div>` + customerApkCard() + custAuthForm() + customerApkCard();
     initMap(myPos); wireCustAuth(); return;
   }
   const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
-  app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div>
+  app.innerHTML = `<div id="map" class="hero-map"></div>` + customerApkCard() + `<div class="card sheet"><div class="grab"></div>
     <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
     <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
     <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
@@ -853,7 +905,7 @@ function renderBook() {
     <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
     <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
     <button class="big yellow" id="bookBtn">🚕 ${t('book')}</button>
-    <p class="muted msg" id="bookMsg"></p></div>
+    <p class="muted msg" id="bookMsg"></p></div>` + customerApkCard() + `
     <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
     <aside class="drawer" aria-label="Menu">
       <div class="drawer-head">${custProfile?.photo ? `<img class="avatar" src="${custProfile.photo}">` : `<span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>`}
@@ -1196,10 +1248,7 @@ function drawTrack() {
     await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +s.dataset.n } }, 'customer');
     b.rating = +s.dataset.n; drawTrack(); alert(L('⭐ நன்றி!', '⭐ Thanks!'));
   });
-  const sos = $('#sosBtn'); if (sos) sos.onclick = () => getLocation(async pos => {
-    await api('/api/sos', { body: { bookingId: b.id, by: 'customer', lat: pos.lat, lng: pos.lng } });
-    showModal(`<h3>🆘 ${L('அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', 'SOS sent to Admin')}</h3><p><a href="tel:112"><button class="danger big">📞 112</button></a></p>${settings.sosPhone ? `<p><a href="tel:${settings.sosPhone}"><button class="big">📞 ${L('உரிமையாளர்', 'Owner')}</button></a></p>` : ''}`);
-  });
+  const sos = $('#sosBtn'); if (sos) sos.onclick = () => sosTap(b, 'customer'); // final31 immediate, no password
 }
 // Professional invoice (final14): A4-ratio PNG, yellow/black/white.
 // Customer copy never shows commission/driver net; driver/Admin copy has a
@@ -1422,13 +1471,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.0</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.0)</button></a>
-  <p class="muted">Android · v3.0 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.0</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.3</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.3)</button></a>
+  <p class="muted">Android · v3.3 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.3</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.0)</button></a>
-  <p class="muted">Android · v3.0</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.3)</button></a>
+  <p class="muted">Android · v3.3</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1460,7 +1509,7 @@ function renderDriver() {
     };
     return;
   }
-  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>` + driverApkCard();
+  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center;margin-bottom:48px">${L('வருகிறது…', 'Loading…')}</p></div>` + driverApkCard();
   initMap();
   if (!driverState) { // instant home from last known state; fresh state
     // replaces it in background. Offer/active trip are NEVER cached (stale
@@ -1497,7 +1546,7 @@ function ensureAudio() {
   } catch {}
   return audioCtx;
 }
-document.addEventListener('pointerdown', () => { if (token('driver') || token('customer')) ensureAudio(); }, { passive: true });
+document.addEventListener('pointerdown', () => { if (token('driver') || token('customer') || token('admin')) ensureAudio(); }, { passive: true });
 function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
   if (!alertSoundOn) { if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
   const ctx = ensureAudio(); if (!ctx) return;
@@ -1771,7 +1820,7 @@ function drawDriver() {
       const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">₹${done.bill.total}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${done.bill.km} km</p>`); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
-  if ($('#dSos')) $('#dSos').onclick = () => getLocation(async pos => { await api('/api/sos', { body: { bookingId: active.id, by: 'driver', lat: pos.lat, lng: pos.lng } }); alert(L('🆘 அவசரச் செய்தி அனுப்பப்பட்டது', '🆘 SOS sent')); });
+  if ($('#dSos')) $('#dSos').onclick = () => sosTap(active, 'driver'); // final31 immediate, no password
   wireWallet(s);
   wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
   if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
@@ -2119,6 +2168,26 @@ function adminErrorBox(e) {
   const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
   const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; renderAdmin(); };
 }
+
+// final31: loud repeating Admin SOS alert (sound + vibration) until OK.
+let seenSosKeys = null;
+function checkAdminSosAlert() {
+  const list = (adminState && adminState.sos) || [];
+  const keys = list.map(x => x.id + ':' + (x.sosAt || x.at || 0));
+  if (seenSosKeys === null) { seenSosKeys = new Set(keys); return; } // seed: no blast for old SOS on open
+  const fresh = list.filter((x, i) => !seenSosKeys.has(keys[i]));
+  keys.forEach(k => seenSosKeys.add(k));
+  if (!fresh.length) return;
+  const x = fresh[0];
+  ensureAudio(); startAlert('sos-' + x.id + '-' + (x.sosAt || ''));
+  const m = showModal(`<h3>🆘 ${L('அவசர SOS!', 'Emergency SOS!')}</h3>
+    <p><b>${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))}</b> · ${esc(x.name || '')} · ${esc(x.phone || '')}</p>
+    <p>${esc(x.pickup || '')} → ${esc(x.drop || '')} · ${x.sosAt || x.at ? fmtTime(x.sosAt || x.at) : ''}</p>
+    ${x.lat ? `<p><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.lat},${x.lng}"><button class="danger big">📍 ${L('இருப்பிடம் வரைபடம்', 'Location map')}</button></a></p>` : ''}
+    ${x.phone ? `<p><a href="tel:${esc(x.phone)}"><button class="big green">📞 ${L('அழை', 'Call')} ${esc(x.phone)}</button></a></p>` : ''}`);
+  const ok = m.querySelector('button.big:last-child') || m.querySelector('.card > button');
+  m.querySelectorAll('button').forEach(btn => { if (btn.textContent.trim() === L('சரி', 'OK')) btn.onclick = () => { stopAlert(); m.remove(); }; });
+}
 let adminRefreshBusy = false;
 async function refreshAdmin() {
   if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
@@ -2126,6 +2195,7 @@ async function refreshAdmin() {
   try {
     adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
     adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final24
+    checkAdminSosAlert(); // final31 loud alert for new SOS
     if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
     if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
   } catch (e) {
@@ -2842,7 +2912,8 @@ function bookingDraftLoad() {
 // Support is a small floating button above the bottom tabs; panel opens on tap.
 let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
 let supportDraft = '', supportListening = false, supportRecog = null;
-let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null; // continuous call-like conversation until user taps stop/close
+let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
+let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
 let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
 
 // Help-chat language is SEPARATE from the website interface language:
@@ -2917,8 +2988,13 @@ const supportSpeechLang = () => (SUPPORT_LANGS[supportChatLang()] || SUPPORT_LAN
 // delayed start after cancel(), per-chunk watchdog + one retry, and a
 // generation token so stop/new reply kills the old queue cleanly.
 let supportSpeechGen = 0, supportSpeechKeepalive = null, supportUtterances = [];
-function supportSpeechChunks(text) {
+const SUPPORT_BRAND_SAY = {ta:'ஒய் டி கேப்ஸ்',hi:'वाई टी कैब्स',te:'వై టీ క్యాబ్స్',ml:'വൈ ടി ക്യാബ്സ്',kn:'ವೈ ಟಿ ಕ್ಯಾಬ್ಸ್',bn:'ওয়াই টি ক্যাবস',mr:'वाय टी कॅब्स',gu:'વાય ટી કેબ્સ',pa:'ਵਾਈ ਟੀ ਕੈਬਸ',or:'ୱାଇ ଟି କ୍ୟାବ୍ସ',ur:'وائی ٹی کیبز'};
+function supportSpeechChunks(text, langCode) {
+  const lc = String(langCode || supportChatLang()).slice(0,2);
   let t = String(text || '')
+    .replace(/YT\s*Cabs/gi, SUPPORT_BRAND_SAY[lc] || 'Y T Cabs')
+    .replace(/\bOnline\b/gi, lc==='ta' ? 'ஆன்லைன்' : 'online')
+    .replace(/\bSOS\b/g, lc==='ta' ? 'எஸ் ஓ எஸ்' : 'S O S')
     .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
     .replace(/[*_#`>]/g, ' ')
     .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
@@ -2930,9 +3006,10 @@ function supportSpeechChunks(text) {
   const chunks = [];
   for (const sent of sentences) {
     let rest = sent.trim();
-    while (rest.length > 90) { // split long sentence at a word boundary
-      let cut = rest.lastIndexOf(' ', 90);
-      if (cut < 30) cut = rest.indexOf(' ', 60);
+    const MAXC = 55; // short chunks = clear, slow speech in every Indian language
+    while (rest.length > MAXC) {
+      let cut = rest.lastIndexOf(' ', MAXC);
+      if (cut < 20) cut = rest.indexOf(' ', 35);
       if (cut < 0) break;
       chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
     }
@@ -2946,7 +3023,7 @@ function stopSupportSpeech() {
   supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
   try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
 }
-function speakSupport(text, onDone, force, langOverride) {
+function speakSupport(text, onDone, force, langOverride, slow) {
   const gen = ++supportSpeechGen;
   let finished = false;
   const done = () => {
@@ -2958,7 +3035,8 @@ function speakSupport(text, onDone, force, langOverride) {
   };
   try {
     if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
-    const chunks = supportSpeechChunks(text);
+    const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
+    const chunks = supportSpeechChunks(text, langCode0);
     if (!chunks.length) { done(); return; }
     const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
     if (wasSpeaking) speechSynthesis.cancel();
@@ -2969,11 +3047,17 @@ function speakSupport(text, onDone, force, langOverride) {
       if (gen !== supportSpeechGen) return;
       try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
     }, 4000);
-    const langCode = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang());
-    const pickVoice = () => {
+    const langCode = (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' && !langOverride) ? 'ta-IN' : langCode0;
+    const pickVoice = () => { // best clear voice for this language
       const voices = speechSynthesis.getVoices() || [];
-      return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
-        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
+      const score = v => { if (!v.lang) return -1; const l = v.lang.toLowerCase().replace('_','-');
+        let n = l === langCode.toLowerCase() ? 100 : l.startsWith(langCode.slice(0,2).toLowerCase()) ? 60 : -1;
+        if (n < 0) return -1;
+        if (v.localService) n += 10;
+        if (/google|microsoft|natural|neural|premium|enhanced/i.test(v.name||'')) n += 15;
+        if (/compact|eloquence|espeak/i.test(v.name||'')) n -= 30;
+        return n; };
+      return voices.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1] || null;
     };
     let idx = 0, retried = false;
     const speakNext = () => {
@@ -2982,19 +3066,19 @@ function speakSupport(text, onDone, force, langOverride) {
       const chunk = chunks[idx];
       const u = new SpeechSynthesisUtterance(chunk);
       supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
-      u.lang = langCode; u.rate = 0.92; u.pitch = 1;
+      u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
       const v = pickVoice(); if (v) u.voice = v;
       let advanced = false;
       const advance = retry => {
         if (advanced || gen !== supportSpeechGen) return;
         advanced = true; clearTimeout(watchdog);
         if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; speakNext();
+        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
       };
       u.onend = () => advance(false);
       u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
       // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 6000 + chunk.length * 260);
+      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
       try { speechSynthesis.speak(u); } catch { advance(true); }
     };
     // cancel() + immediate speak() cuts the first words on Chrome: delay.
@@ -3003,7 +3087,7 @@ function speakSupport(text, onDone, force, langOverride) {
 }
 if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
 function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false;
+  supportVoiceMode = false; supportPendingVoice = null;
   clearTimeout(supportRestartTimer);
   try { if (supportRecog) supportRecog.stop(); } catch {}
   supportListening = false; supportRecog = null;
@@ -3036,6 +3120,37 @@ async function loadDailyAd() {
   try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
   catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
   drawDailyAd();
+}
+
+
+// Repeat-confirm (all Indian languages): robot repeats what it heard, user
+// says yes/no (voice or button) before the question is sent. Prevents
+// misheard Tamil/Hindi/etc. questions going to the AI wrong.
+const SUPPORT_CONFIRM = {
+  ta:{heard:q=>`நீங்கள் கேட்டது: ${q}. சரியா? ஆமாம், இல்லை என்று சொல்லுங்கள்.`,yes:'ஆமாம், சரி',no:'இல்லை, மறுபடி',again:'சரி, மறுபடி சொல்லுங்கள்.',yesWords:['ஆமாம்','ஆமா','சரி','yes','ok'],noWords:['இல்லை','இல்ல','தப்பு','no']},
+  en:{heard:q=>`You asked: ${q}. Is that right? Say yes or no.`,yes:'Yes, correct',no:'No, repeat',again:'Okay, please say it again.',yesWords:['yes','correct','right','ok'],noWords:['no','wrong']},
+  hi:{heard:q=>`आपने पूछा: ${q}. सही है? हाँ या नहीं बोलिए।`,yes:'हाँ, सही',no:'नहीं, फिर से',again:'ठीक है, फिर से बोलिए।',yesWords:['हाँ','हां','सही','yes'],noWords:['नहीं','गलत','no']},
+  te:{heard:q=>`మీరు అడిగింది: ${q}. సరైనదేనా? అవును లేదా కాదు చెప్పండి.`,yes:'అవును, సరి',no:'కాదు, మళ్లీ',again:'సరే, మళ్లీ చెప్పండి.',yesWords:['అవును','సరి','yes'],noWords:['కాదు','తప్పు','no']},
+  ml:{heard:q=>`നിങ്ങൾ ചോദിച്ചത്: ${q}. ശരിയാണോ? അതെ അല്ലെങ്കിൽ അല്ല എന്ന് പറയൂ.`,yes:'അതെ, ശരി',no:'അല്ല, വീണ്ടും',again:'ശരി, വീണ്ടും പറയൂ.',yesWords:['അതെ','ശരി','yes'],noWords:['അല്ല','തെറ്റ്','no']},
+  kn:{heard:q=>`ನೀವು ಕೇಳಿದ್ದು: ${q}. ಸರಿಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.`,yes:'ಹೌದು, ಸರಿ',no:'ಇಲ್ಲ, ಮತ್ತೆ',again:'ಸರಿ, ಮತ್ತೆ ಹೇಳಿ.',yesWords:['ಹೌದು','ಸರಿ','yes'],noWords:['ಇಲ್ಲ','ತಪ್ಪು','no']},
+  bn:{heard:q=>`আপনি জিজ্ঞাসা করেছেন: ${q}. ঠিক আছে? হ্যাঁ বা না বলুন।`,yes:'হ্যাঁ, ঠিক',no:'না, আবার',again:'ঠিক আছে, আবার বলুন।',yesWords:['হ্যাঁ','ঠিক','yes'],noWords:['না','ভুল','no']},
+  mr:{heard:q=>`तुम्ही विचारले: ${q}. बरोबर आहे का? हो किंवा नाही म्हणा.`,yes:'हो, बरोबर',no:'नाही, पुन्हा',again:'ठीक आहे, पुन्हा म्हणा.',yesWords:['हो','बरोबर','yes'],noWords:['नाही','चूक','no']},
+  gu:{heard:q=>`તમે પૂછ્યું: ${q}. બરાબર છે? હા અથવા ના કહો.`,yes:'હા, બરાબર',no:'ના, ફરી',again:'બરાબર, ફરી કહો.',yesWords:['હા','બરાબર','yes'],noWords:['ના','ખોટું','no']},
+  pa:{heard:q=>`ਤੁਸੀਂ ਪੁੱਛਿਆ: ${q}. ਠੀਕ ਹੈ? ਹਾਂ ਜਾਂ ਨਹੀਂ ਕਹੋ।`,yes:'ਹਾਂ, ਠੀਕ',no:'ਨਹੀਂ, ਫਿਰ',again:'ਠੀਕ ਹੈ, ਫਿਰ ਕਹੋ।',yesWords:['ਹਾਂ','ਠੀਕ','yes'],noWords:['ਨਹੀਂ','ਗਲਤ','no']},
+  or:{heard:q=>`ଆପଣ ପଚାରିଲେ: ${q}. ଠିକ୍ ଅଛି? ହଁ କିମ୍ବା ନା କୁହନ୍ତୁ।`,yes:'ହଁ, ଠିକ୍',no:'ନା, ପୁଣି',again:'ଠିକ୍ ଅଛି, ପୁଣି କୁହନ୍ତୁ।',yesWords:['ହଁ','ଠିକ୍','yes'],noWords:['ନା','ଭୁଲ','no']},
+  ur:{heard:q=>`آپ نے پوچھا: ${q}. ٹھیک ہے؟ ہاں یا نہیں کہیں۔`,yes:'ہاں، ٹھیک',no:'نہیں، پھر',again:'ٹھیک ہے، پھر کہیں۔',yesWords:['ہاں','ٹھیک','yes'],noWords:['نہیں','غلط','no']},
+};
+const supConfirm = () => SUPPORT_CONFIRM[supportChatLang()] || SUPPORT_CONFIRM.en;
+function confirmVoiceQuestion(q) {
+  supportPendingVoice = { q };
+  drawSupport();
+  speakSupport(supConfirm().heard(q), () => restartSupportListening(250));
+}
+function resolveVoiceConfirm(ok) {
+  const pend = supportPendingVoice; supportPendingVoice = null;
+  if (!pend) { drawSupport(); return; }
+  if (ok) { drawSupport(); sendSupport(pend.q, true); }
+  else { drawSupport(); speakSupport(supConfirm().again, () => restartSupportListening(250)); }
 }
 
 async function sendSupport(qOverride, viaVoice) {
@@ -3074,11 +3189,18 @@ function startSupportListening() {
   if (!supportSpeaking) stopSupportSpeech();
   const rec = new SR();
   supportRecog = rec;
-  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
   let finalText = '', fatal = false;
   rec.onresult = e => {
     let interim = '';
-    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
+    for (const r of e.results) {
+      // pick clearest alternative: confidence + native-script match for chat language
+      let best = r[0], bestScore = -1;
+      for (let ai = 0; ai < r.length; ai++) { const a = r[ai]; let sc = (a.confidence || 0.5);
+        if (/[\u0900-\u0D7F\u0600-\u06FF]/.test(a.transcript || '')) sc += 0.15;
+        if (sc > bestScore) { bestScore = sc; best = a; } }
+      if (r.isFinal) finalText += best.transcript; else interim += best.transcript;
+    }
     supportDraft = (finalText || interim).trim();
     const i = $('#supInput'); if (i) i.value = supportDraft;
   };
@@ -3093,7 +3215,17 @@ function startSupportListening() {
     supportListening = false; if (supportRecog === rec) supportRecog = null;
     const q = finalText.trim();
     if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-    if (q) sendSupport(q, true);
+    if (q) {
+      if (supportPendingVoice) { // user answering yes/no to repeat-confirm
+        const low = q.toLowerCase(), c = supConfirm();
+        if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
+        else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
+        else { supportPendingVoice = null; confirmVoiceQuestion(q); } // said a new question instead
+      } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
+        const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
+        if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
+      } else confirmVoiceQuestion(q); // always repeat + confirm voice questions
+    }
     else { drawSupport(); restartSupportListening(600); } // silence: keep listening
   };
   try { rec.start(); supportListening = true; drawSupport(); }
@@ -3125,7 +3257,7 @@ function robotWelcome(role, name) {
   const nm = speakName(name);
   const ta = lang === 'ta';
   const text = role === 'driver'
-    ? (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். நல்ல பயணங்கள் கிடைக்கட்டும். Online போக தயாரா?`
+    ? (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். நல்ல பயணம் கிடைக்கட்டும். Online போகலாமா?`
           : `Hello ${nm}! Welcome to YT Cabs. Wishing you good trips. Ready to go online?`)
     : (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். எங்கே போக வேண்டும்?`
           : `Hello ${nm}! Welcome to YT Cabs. Where would you like to go?`);
@@ -3161,6 +3293,7 @@ function drawSupport() {
       <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
       <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
       <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
+      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
       ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
       <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
       <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
@@ -3169,7 +3302,9 @@ function drawSupport() {
   const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };
   const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
   const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
-  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true));
+  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true, null, true));
+  const cy = $('#supConfirmYes'); if (cy) cy.onclick = () => resolveVoiceConfirm(true);
+  const cn = $('#supConfirmNo'); if (cn) cn.onclick = () => resolveVoiceConfirm(false);
   const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
   const input = $('#supInput');
   if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
