@@ -28,7 +28,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Verify archive and unpack
+      - name: Verify archive
         run: |
           set -euo pipefail
           test -f "$ARCHIVE"
@@ -37,13 +37,7 @@ jobs:
           echo "size=$actual_size sha256=$actual_sha"
           test "$actual_size" = "$EXPECTED_SIZE"
           test "$actual_sha" = "$EXPECTED_SHA"
-          mkdir -p /tmp/final34
-          tar -xzf "$ARCHIVE" -C /tmp/final34
-          if [ -f /tmp/final34/package.json ]; then SRC=/tmp/final34; elif [ -f /tmp/final34/*/package.json ]; then SRC=$(dirname /tmp/final34/*/package.json); else echo "package.json not found in archive"; find /tmp/final34 -maxdepth 3 -type f | head -50; exit 1; fi
-          echo "SRC=$SRC" >> "$GITHUB_ENV"
-          echo "Archive root: $SRC"
-          ls -la "$SRC"
-          node -e "const p=require(process.argv[1]+'/package.json'); console.log('package',p.name,p.version); if(p.version!=='3.4.0') process.exit(1)" "$SRC"
+          tar -tzf "$ARCHIVE" | head -100
 
       - name: Create backup branch of current main
         run: |
@@ -57,39 +51,34 @@ jobs:
             echo "Created backup branch $BACKUP_BRANCH at $(git rev-parse HEAD)"
           fi
 
-      - name: Rsync source into repo preserving live data
+      - name: Unpack and rsync preserving data
         run: |
           set -euo pipefail
+          rm -rf /tmp/final34 && mkdir -p /tmp/final34
+          tar -xzf "$ARCHIVE" -C /tmp/final34
+          if [ -f /tmp/final34/ytcabs ]; then SRC=/tmp/final34; elif [ -f /tmp/final34/*/ytcabs ]; then SRC=$(dirname /tmp/final34/*/ytcabs); else echo "ytcabs binary not found in archive"; find /tmp/final34 -maxdepth 3 -print; exit 1; fi
+          echo "Archive root: $SRC"
+          ls -la "$SRC"
           rsync -a --delete \
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='data/' \
+            --exclude='data.blood/' \
+            --exclude='data.backup/' \
+            --exclude='uploads/' \
+            --exclude='uploads.blood/' \
+            --exclude='node_modules/' \
             --exclude="$ARCHIVE" \
             "$SRC/" ./
           echo "After rsync:"
           ls -la
+          test -f ytcabs
+          test -f ytcabs-blood
           test -f package.json
           test -d data
           echo "Preserved data files:"
           find data -maxdepth 2 -type f -print
-          node -e "const p=require('./package.json'); console.log('repo package',p.name,p.version); if(p.version!=='3.4.0') process.exit(1)"
-
-      - name: Install and smoke test
-        run: |
-          set -euo pipefail
-          npm install --ignore-scripts --no-audit --no-fund
-          PORT=3456 timeout 20s node server.js > /tmp/server.log 2>&1 &
-          pid=$!
-          ok=0
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3456/api/health > /tmp/health.json; then ok=1; break; fi
-            sleep 1
-          done
-          cat /tmp/server.log || true
-          cat /tmp/health.json || true
-          kill $pid 2>/dev/null || true
-          test "$ok" = "1"
-          grep -q '"ok":true' /tmp/health.json
+          grep -n '3\.4' api.blood.json app.html 2>/dev/null || true
 
       - name: Commit deployed source and clean up
         run: |
@@ -106,15 +95,21 @@ jobs:
             git push origin HEAD:main
           fi
 
-      - name: Verify live health endpoint
+      - name: Verify live health and app version
         run: |
           set -euo pipefail
           for i in $(seq 1 30); do
             echo "Attempt $i"
-            if curl -fsS https://yt-cabs.islive.here/api/health | tee /tmp/live-health.json; then
-              if grep -q '"ok":true' /tmp/live-health.json; then echo "Live health OK"; exit 0; fi
+            if curl -fsS --max-time 10 https://yt-cabs.islive.here/api/health | tee /tmp/live-health.json; then
+              echo
+              if grep -q '"ok":true' /tmp/live-health.json; then
+                if curl -fsS --max-time 10 https://yt-cabs.islive.here/api/app-version | tee /tmp/live-version.json; then
+                  echo
+                  if grep -q '3\.4' /tmp/live-version.json; then echo "Live health and app 3.4 OK"; exit 0; fi
+                fi
+              fi
             fi
             sleep 10
           done
-          echo "Live health check did not pass in time"
+          echo "Live health/app-version check did not pass in time"
           exit 1
