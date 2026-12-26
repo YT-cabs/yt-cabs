@@ -15,12 +15,13 @@ jobs:
           fetch-depth: 0
       - name: Verify backup, unpack final48 and rsync without delete
         run: |
-          set -euxo pipefail
+          set -eux
           git rev-parse --verify refs/remotes/origin/backup-before-final48-20261226-1834
           test "$(stat -c%s yt-cabs-live-blood-final48.tar.gz)" = "1241298"
           echo "7a092864bfb389413e4eebf92ab951084f66c428ef5b2fd1795e7bcb7d77e0a0  yt-cabs-live-blood-final48.tar.gz" | sha256sum -c -
-          if tar -tzf yt-cabs-live-blood-final48.tar.gz | grep -Eq '(^/|(^|/)\.\.(/|$))'; then echo 'unsafe tar path'; exit 1; fi
-          tar -tzf yt-cabs-live-blood-final48.tar.gz | head -100
+          tar -tzf yt-cabs-live-blood-final48.tar.gz > /tmp/final48-list.txt
+          if grep -Eq '(^/|(^|/)\.\.(/|$))' /tmp/final48-list.txt; then echo 'unsafe tar path'; exit 1; fi
+          sed -n '1,100p' /tmp/final48-list.txt
           mkdir -p /tmp/final48-raw /tmp/final48
           tar -xzf yt-cabs-live-blood-final48.tar.gz -C /tmp/final48-raw
           TOP_COUNT=$(find /tmp/final48-raw -mindepth 1 -maxdepth 1 | wc -l)
