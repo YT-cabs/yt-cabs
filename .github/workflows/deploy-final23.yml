@@ -1,0 +1,52 @@
+name: Deploy final23
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-final23.yml'
+      - 'yt-cabs-live-blood-final23.tar.gz'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final23
+  cancel-in-progress: false
+jobs:
+  unpack:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify and unpack final23
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(stat -c%s yt-cabs-live-blood-final23.tar.gz)" = "1065508"
+          echo "1fb4e6d33e61bbf62698e06329e1affee24db3172ce81672a716034e048a543e  yt-cabs-live-blood-final23.tar.gz" | sha256sum -c -
+          tmp="$(mktemp -d)"
+          tar -xzf yt-cabs-live-blood-final23.tar.gz -C "$tmp"
+          mapfile -t top < <(find "$tmp" -mindepth 1 -maxdepth 1 -print)
+          test "${#top[@]}" -eq 1
+          src="${top[0]}"
+          test -d "$src"
+          test -f "$src/Dockerfile"
+          test -f "$src/ytcabs-blood"
+          test ! -e "$tmp/server.js"
+          test ! -e "$tmp/package.json"
+          rsync -a --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' --exclude='node_modules/' --exclude='.git/' "$src/" ./
+          cp -f "$src/ytcabs-blood" ./ytcabs-blood
+          chmod +x ./ytcabs-blood
+          test -x ./ytcabs-blood
+          cmp "$src/ytcabs-blood" ./ytcabs-blood
+          sha256sum ./ytcabs-blood
+          rm -f yt-cabs-live-blood-final23.tar.gz .github/workflows/deploy-final23.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -f
+          git add -f ytcabs-blood
+          git status --short
+          git commit -m 'Deploy final23: unpack yt-cabs-live-blood-final23'
+          git push origin HEAD:main
