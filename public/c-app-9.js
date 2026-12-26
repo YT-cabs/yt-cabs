@@ -1,172 +1,143 @@
-Admin(); window.scrollTo(0, 0); });
-  const acpBack = $('#acpBack'); if (acpBack) acpBack.onclick = () => { clearAdminEditCache(); adminEditCustomerId = ''; drawAdmin(); };
-  const acpSave = $('#acpSaveBtn'); if (acpSave) acpSave.onclick = () => adminAction(acpSave, async () => {
-    const r = await api('/api/admin/customer-profile-update', { body: { customerId: adminEditCustomerId, name: $('#acpName').value.trim(), phone: $('#acpPhone').value.trim(), password: $('#acpPass').value } }, 'admin');
-    clearAdminEditCache(); adminEditCustomerId = ''; return r;
-  }, L('✅ வாடிக்கையாளர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Customer profile saved'));
-  const acpBlock = $('#acpBlockBtn'); if (acpBlock) acpBlock.onclick = () => {
-    if (!confirm(L('இந்த வாடிக்கையாளரைத் தடுக்கவா? அவர் login செய்ய முடியாது, இப்போதைய login-ம் நின்றுவிடும்.', 'Block this customer? They cannot login and their current session stops.'))) return;
-    adminAction(acpBlock, async () => { const r = await api('/api/admin/customer-block', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
-      L('⛔ வாடிக்கையாளர் தடுக்கப்பட்டார்', '⛔ Customer blocked')); };
-  const acpUnblock = $('#acpUnblockBtn'); if (acpUnblock) acpUnblock.onclick = () => {
-    if (!confirm(L('தடையை நீக்கவா? அவர் மீண்டும் login செய்யலாம்.', 'Unblock this customer? They can login again.'))) return;
-    adminAction(acpUnblock, async () => { const r = await api('/api/admin/customer-unblock', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
-      L('✅ தடை நீக்கப்பட்டது', '✅ Customer unblocked')); };
-  const acpRemove = $('#acpRemoveBtn'); if (acpRemove) acpRemove.onclick = () => {
-    if (!confirm(L('இந்த வாடிக்கையாளர் கணக்கை நீக்கவா? கணக்கு போய்விடும், login நின்றுவிடும். பழைய பயண வரலாறு நிர்வாகியிடம் இருக்கும்.', 'Remove this customer account? The account and its login are deleted. Past trip history stays with Admin.'))) return;
-    if (!confirm(L('உறுதியாக நீக்கவா? இதைத் திரும்பப் பெற முடியாது.', 'Really remove? This cannot be undone.'))) return;
-    adminAction(acpRemove, async () => { const r = await api('/api/admin/customer-remove', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); adminEditCustomerId = ''; return r; },
-      L('🗑 வாடிக்கையாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
-  document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
-  const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
-  const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
-  const adpSave = $('#adpSaveBtn'); if (adpSave) adpSave.onclick = async () => {
-    const body = { driverId: adminEditDriverId, name: $('#adpName').value.trim(), phone: $('#adpPhone').value.trim(), password: $('#adpPass').value,
-      vehicleNo: $('#adpVeh').value.trim(), carModel: $('#adpModel').value.trim(), carType: $('#adpType').value, status: $('#adpStatus').value,
-      walletAdjust: $('#adpWalletAmt').value.trim(), walletNote: $('#adpWalletNote').value.trim() };
-    const bad = !body.name || !body.vehicleNo ? L('பெயர், வாகன எண் வேண்டும்.', 'Name and vehicle number required.')
-      : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).')
-      : body.password && body.password.length < 4 ? L('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 4 characters.')
-      : body.walletAdjust && !Number(body.walletAdjust) ? L('பணப்பை சரிசெய்யும் தொகை சரியில்லை (+500 / -100 போல).', 'Wallet adjust must be a number (like +500 / -100).') : '';
-    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை','Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.','The form is kept as-is — fix it and save again.')}</p>`); return; }
-    body.photo = await fileToDataUrl($('#adpPhoto')); body.docs = {};
-    for (const k of ['licence','rc','permit','insurance','pollution']) body.docs[k] = { img: await fileToDataUrl($('#adDoc_' + k)), expiry: $('#adExp_' + k).value };
-    adminAction(adpSave, async () => {
-      const r = await api('/api/admin/driver-profile-update', { body }, 'admin');
-      clearAdminEditCache(); adminEditDriverId = ''; // back to list on success
-      return r;
-    }, L('✅ ஓட்டுநர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Driver profile saved'));
-  };
-  const adpRemove = $('#adpRemoveBtn'); if (adpRemove) adpRemove.onclick = async () => {
-    const d = (adminState?.drivers || []).find(x => String(x.id) === String(adminEditDriverId));
-    const nm = d ? d.name : '';
-    if (!confirm(L(`ஓட்டுநர் ${nm}-ஐ நீக்கவா? அவர் login செய்ய முடியாது. பணப்பை இருப்பு ₹${d?.walletBalance ?? 0}. பழைய பயண வரலாறு இருக்கும்.`, `Remove driver ${nm}? They will not be able to login. Wallet balance ₹${d?.walletBalance ?? 0}. Trip history stays.`))) return;
-    if (!confirm(L('உறுதியா? இதை மாற்ற முடியாது.', 'Are you sure? This cannot be undone.'))) return;
-    adminAction(adpRemove, async () => {
-      const r = await api('/api/admin/driver-remove', { body: { driverId: adminEditDriverId } }, 'admin');
-      clearAdminEditCache(); adminEditDriverId = '';
-      return r;
-    }, L('✅ ஓட்டுநர் நீக்கப்பட்டார்', '✅ Driver removed'));
-  };
-  document.querySelectorAll('.drvStatus').forEach(b => b.onclick = () => adminAction(b,
-    () => api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'),
-    b.dataset.st === 'approved' ? L('✅ ஓட்டுநருக்கு ஒப்புதல் கொடுக்கப்பட்டது', '✅ Driver approved') : L('✅ ஓட்டுநர் தடுக்கப்பட்டார்', '✅ Driver blocked')));
-  document.querySelectorAll('.assignBtn').forEach(b => b.onclick = () => {
-    const sel = $('#asg_' + b.dataset.id);
-    if (!sel || !sel.value) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('அமர்த்த ஒப்புதல் பெற்ற ஓட்டுநர் யாரும் இல்லை / தேர்ந்தெடுக்கவில்லை.', 'No approved driver to assign / none selected.')}</p>`); return; }
-    adminAction(b, () => api('/api/admin/assign', { body: { bookingId: b.dataset.id, driverId: sel.value } }, 'admin'), L('✅ ஓட்டுநர் அமர்த்தப்பட்டார்', '✅ Driver assigned'));
-  });
-  document.querySelectorAll('.rechDecide').forEach(b => b.onclick = () => adminAction(b,
-    () => api('/api/admin/wallet-recharge-decide', { body: { rechargeId: b.dataset.id, decision: b.dataset.dec } }, 'admin'),
-    b.dataset.dec === 'approved' ? L('✅ நிரப்பல் ஒப்புதல் பெற்று பணப்பையில் சேர்ந்தது', '✅ Recharge approved and credited to wallet') : L('✅ நிரப்பல் நிராகரிக்கப்பட்டது', '✅ Recharge rejected')));
-  document.querySelectorAll('.adjBtn').forEach(b => b.onclick = () => {
-    const amtEl = document.querySelector('.adjAmt[data-id="' + b.dataset.id + '"]');
-    const noteEl = document.querySelector('.adjNote[data-id="' + b.dataset.id + '"]');
-    if (!amtEl.value.trim() || !Number(amtEl.value)) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரிசெய்யும் தொகையைக் கொடுங்கள் (+500 / -100 போல).', 'Enter the adjust amount (like +500 / -100).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது.', 'The form is kept as-is.')}</p>`); return; }
-    adminAction(b, () => api('/api/admin/wallet-adjust', { body: { driverId: b.dataset.id, amount: amtEl.value, note: noteEl.value } }, 'admin'),
-      L('✅ பணப்பை சரிசெய்யப்பட்டது', '✅ Wallet adjusted'), ['adjAmt:' + b.dataset.id, 'adjNote:' + b.dataset.id]);
-  });
-  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
-    () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
-  document.querySelectorAll('.billBtn').forEach(b => b.onclick = e => { e.stopPropagation(); downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))); });
-  document.querySelectorAll('.bookingOpenBtn').forEach(b => b.onclick = e => { e.stopPropagation(); adminBookingDetailId = b.dataset.id; drawAdmin(); window.scrollTo(0, 0); });
-  document.querySelectorAll('[data-booking-open]').forEach(card => card.onclick = e => { if (e.target.closest('button,select,input,a')) return; adminBookingDetailId = card.dataset.bookingOpen; drawAdmin(); window.scrollTo(0, 0); });
-  const bkBack = $('#bkBack'); if (bkBack) bkBack.onclick = () => { adminBookingDetailId = ''; drawAdmin(); };
-  const bkBill = $('#bkBill'); if (bkBill) bkBill.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(adminBookingDetailId)));
-  const bkSave = $('#bkSave'); if (bkSave) bkSave.onclick = () => {
-    const body = { bookingId: adminBookingDetailId, pickup: $('#bkPickup').value.trim(), drop: $('#bkDrop').value.trim(), km: $('#bkKm').value };
-    if ($('#bkWait')) { body.waitingHrs = $('#bkWait').value; body.toll = $('#bkToll').value; body.parking = $('#bkPark').value; }
-    adminAction(bkSave, () => api('/api/admin/booking-update', { body }, 'admin'), L('✅ முன்பதிவு திருத்தப்பட்டது', '✅ Booking updated'));
-  };
-  const bkDelete = $('#bkDelete'); if (bkDelete) bkDelete.onclick = () => {
-    if (!confirm(L('இந்த முன்பதிவை நீக்கவா? தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும். நீக்கினால் திரும்ப வராது.', 'Delete this booking? Any deducted commission will be refunded to the driver wallet. This cannot be undone.'))) return;
-    adminAction(bkDelete, async () => { await api('/api/admin/delete-booking', { body: { bookingId: adminBookingDetailId } }, 'admin'); adminBookingDetailId = ''; }, L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
-  };
-  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
-    const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
-    const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
-      `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
-    if (!confirm(msg)) return;
-    adminAction(b, () => api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'),
-      L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
-  });
-  const add = $('#adAdd'); if (add) add.onclick = () => {
-    const body = { name: $('#adName').value.trim(), phone: $('#adPhone').value.trim(), password: $('#adPass').value, vehicleNo: $('#adVeh').value.trim() };
-    const bad = !body.name ? L('ஓட்டுநர் பெயரைக் கொடுங்கள்.', 'Enter the driver name.') : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).') : body.password.length < 4 ? L('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 4 characters.') : '';
-    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேருங்கள்.', 'The form is kept as-is — fix it and add again.')}</p>`); return; }
-    adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
-      L('✅ ஓட்டுநர் சேர்க்கப்பட்டார் — கைபேசி எண் + கடவுச்சொல்லால் உள்நுழையலாம்', '✅ Driver added — they can login with phone + password'), ['#adName', '#adPhone', '#adPass', '#adVeh']);
-  };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; adminEditDriverId = ''; renderAdmin(); };
-}
-
-
-// ---------- festival greetings (auto, IST date; banner only, never blocks booking) ----------
-// Fixed dates repeat yearly. Movable festivals (Ramzan/Bakrid/Deepavali/…)
-// use the Tamil Nadu dates table below — refresh it each year (moon-sighting
-// can shift Eid by a day). Greeting only: no fare/offer/commission change.
-const FESTIVAL_FIXED = [ // [month, dayFrom, dayTo, emoji, taTitle, enTitle, taText, enText]
-  [1, 1, 1, '🎆', 'புத்தாண்டு வாழ்த்துகள்!', 'Happy New Year!', 'புது வருடம் உங்கள் வாழ்வில் மகிழ்ச்சியும் வெற்றியும் தரட்டும் — YT Cabs', 'Wishing you happiness and success this New Year — YT Cabs'],
-  [1, 14, 17, '🌾', 'பொங்கல் வாழ்த்துகள்!', 'Happy Pongal!', 'இனிய பொங்கல் நல்வாழ்த்துகள்! உங்கள் இல்லம் செழிப்பால் நிறையட்டும் — YT Cabs', 'Warm Pongal wishes! May your home be filled with prosperity — YT Cabs'],
-  [1, 26, 26, '🇮🇳', 'குடியரசு தின வாழ்த்துகள்!', 'Happy Republic Day!', 'இனிய குடியரசு தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Republic Day wishes — YT Cabs'],
-  [2, 14, 14, '💛', 'காதலர் தின வாழ்த்துகள்!', "Happy Lovers' Day!", 'அன்பானவர்களோடு இனிய பயணம் அமைய வாழ்த்துகள் — YT Cabs', 'Wishing you a lovely journey with your loved one — YT Cabs'],
-  [3, 8, 8, '🌸', 'மகளிர் தின வாழ்த்துகள்!', "Happy Women's Day!", 'அனைத்து மகளிருக்கும் இனிய மகளிர் தின வாழ்த்துகள் — YT Cabs', "Happy Women's Day to all women — YT Cabs"],
-  [4, 14, 14, '🌼', 'தமிழ்ப் புத்தாண்டு வாழ்த்துகள்!', 'Happy Tamil New Year!', 'இனிய தமிழ்ப் புத்தாண்டு நல்வாழ்த்துகள் — YT Cabs', 'Happy Tamil New Year wishes — YT Cabs'],
-  [5, 1, 1, '🛠', 'உழைப்பாளர் தின வாழ்த்துகள்!', 'Happy Labour Day!', 'உழைக்கும் அனைவருக்கும் இனிய உழைப்பாளர் தின வாழ்த்துகள் — YT Cabs', 'Happy Labour Day to everyone who works hard — YT Cabs'],
-  [8, 15, 15, '🇮🇳', 'சுதந்திர தின வாழ்த்துகள்!', 'Happy Independence Day!', 'இனிய சுதந்திர தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Independence Day wishes — YT Cabs'],
-  [9, 5, 5, '📚', 'ஆசிரியர் தின வாழ்த்துகள்!', "Happy Teachers' Day!", 'அனைத்து ஆசிரியர்களுக்கும் இனிய ஆசிரியர் தின வாழ்த்துகள் — YT Cabs', "Happy Teachers' Day to all teachers — YT Cabs"],
-  [10, 2, 2, '🕊', 'காந்தி ஜெயந்தி வாழ்த்துகள்!', 'Gandhi Jayanti wishes!', 'இனிய காந்தி ஜெயந்தி நல்வாழ்த்துகள் — YT Cabs', 'Gandhi Jayanti wishes — YT Cabs'],
-  [11, 14, 14, '🧒', 'குழந்தைகள் தின வாழ்த்துகள்!', "Happy Children's Day!", 'அனைத்துக் குழந்தைகளுக்கும் இனிய குழந்தைகள் தின வாழ்த்துகள் — YT Cabs', "Happy Children's Day to all children — YT Cabs"],
-  [12, 24, 25, '🎄', 'கிறிஸ்துமஸ் வாழ்த்துகள்!', 'Merry Christmas!', 'இனிய கிறிஸ்துமஸ் நல்வாழ்த்துகள்! உங்கள் பயணம் இனிதாக அமையட்டும் — YT Cabs', 'Merry Christmas! Wishing you a joyful journey — YT Cabs'],
-  [12, 31, 31, '🎆', 'புத்தாண்டு வாழ்த்துகள்!', 'Happy New Year!', 'வரும் புது வருடம் மகிழ்ச்சியும் வெற்றியும் தரட்டும் — YT Cabs', 'Wishing you happiness and success in the New Year — YT Cabs'],
-];
-// Movable festivals, Tamil Nadu dates (refresh yearly): [date, emoji, ta, en, taText, enText]
-const FESTIVAL_MOVABLE = [
-  ['2026-03-21', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
-  ['2027-03-10', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
-  ['2028-02-26', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
-  ['2026-05-28', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
-  ['2027-05-17', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
-  ['2028-05-05', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
-  ['2026-04-03', '✝️', 'புனித வெள்ளி', 'Good Friday', 'புனித வெள்ளி நினைவுகூரல் — YT Cabs', 'Good Friday blessings — YT Cabs'],
-  ['2027-03-26', '✝️', 'புனித வெள்ளி', 'Good Friday', 'புனித வெள்ளி நினைவுகூரல் — YT Cabs', 'Good Friday blessings — YT Cabs'],
-  ['2026-09-14', '🐘', 'விநாயகர் சதுர்த்தி வாழ்த்துகள்!', 'Happy Vinayagar Chaturthi!', 'இனிய விநாயகர் சதுர்த்தி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vinayagar Chaturthi wishes — YT Cabs'],
-  ['2027-09-04', '🐘', 'விநாயகர் சதுர்த்தி வாழ்த்துகள்!', 'Happy Vinayagar Chaturthi!', 'இனிய விநாயகர் சதுர்த்தி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vinayagar Chaturthi wishes — YT Cabs'],
-  ['2026-10-19', '🪔', 'ஆயுத பூஜை வாழ்த்துகள்!', 'Happy Ayudha Pooja!', 'இனிய ஆயுத பூஜை நல்வாழ்த்துகள் — YT Cabs', 'Happy Ayudha Pooja wishes — YT Cabs'],
-  ['2027-10-08', '🪔', 'ஆயுத பூஜை வாழ்த்துகள்!', 'Happy Ayudha Pooja!', 'இனிய ஆயுத பூஜை நல்வாழ்த்துகள் — YT Cabs', 'Happy Ayudha Pooja wishes — YT Cabs'],
-  ['2026-10-20', '🏹', 'விஜயதசமி வாழ்த்துகள்!', 'Happy Vijayadashami!', 'இனிய விஜயதசமி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vijayadashami wishes — YT Cabs'],
-  ['2027-10-09', '🏹', 'விஜயதசமி வாழ்த்துகள்!', 'Happy Vijayadashami!', 'இனிய விஜயதசமி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vijayadashami wishes — YT Cabs'],
-  ['2026-11-08', '🪔', 'தீபாவளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில் ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
-  ['2027-10-28', '🪔', 'தீபாவளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில் ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
-  ['2028-10-17', '🪔', 'தீபாவளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில் ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
-];
-const nthSunday = (year, month, n) => { // month 1-12; returns day-of-month
-  const firstDow = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
-  return 1 + ((7 - firstDow) % 7) + (n - 1) * 7;
-};
-function festivalFor(istKey) { // 'YYYY-MM-DD' in Asia/Kolkata -> greeting or null
-  const [y, m, d] = String(istKey || '').split('-').map(Number);
-  if (!y || !m || !d) return null;
-  const mv = FESTIVAL_MOVABLE.find(f => f[0] === istKey);
-  if (mv) return { key: istKey + mv[3], emoji: mv[1], ta: mv[2], en: mv[3], taText: mv[4], enText: mv[5] };
-  if (m === 5 && d === nthSunday(y, 5, 2)) // Mother's Day: 2nd Sunday of May
-    return { key: istKey + 'mothers', emoji: '💐', ta: 'அன்னையர் தின வாழ்த்துகள்!', en: "Happy Mother's Day!", taText: 'அனைத்து அம்மாக்களுக்கும் இனிய அன்னையர் தின வாழ்த்துகள் — YT Cabs', enText: "Happy Mother's Day to all mothers — YT Cabs" };
-  if (m === 6 && d === nthSunday(y, 6, 3)) // Father's Day: 3rd Sunday of June
-    return { key: istKey + 'fathers', emoji: '👨', ta: 'தந்தையர் தின வாழ்த்துகள்!', en: "Happy Father's Day!", taText: 'அனைத்து அப்பாக்களுக்கும் இனிய தந்தையர் தின வாழ்த்துகள் — YT Cabs', enText: "Happy Father's Day to all fathers — YT Cabs" };
-  const fx = FESTIVAL_FIXED.find(f => f[0] === m && d >= f[1] && d <= f[2]);
-  if (fx) return { key: y + '-' + fx[0] + '-' + fx[1] + fx[5], emoji: fx[3], ta: fx[4], en: fx[5], taText: fx[6], enText: fx[7] };
-  return null;
-}
-const istTodayKey = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-function drawFestivalGreeting() {
-  const box = $('#festivalGreeting'); if (!box) return;
-  const fest = festivalFor(istTodayKey());
-  let dismissed = '';
-  try { dismissed = localStorage.getItem('yt_fest_dismissed') || ''; } catch {}
-  if (!fest || dismissed === fest.key) { box.hidden = true; box.innerHTML = ''; return; }
-  box.hidden = false;
-  box.innerHTML = `<div class="festival-greeting" role="status"><div class="festival-ico" aria-hidden="true">${fest.emoji}</div>
-    <div class="grow"><b>${esc(L(fest.ta, fest.en))}</b><p>${esc(L(fest.taText, fest.enText))}</p></div>
-    <button type="button" class="festival-close" id="festivalClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>`;
-  const close = $('#festivalClose');
-  if (close) close.onclick = () => { try { localStorage.setItem('yt_fest_dismissed', fest.
+   const dayStats = adminHistDate ? { trips: dayDone.length, revenue: dayDone.reduce((a, b) => a + (b.bill?.total || 0), 0), commission: dayDone.reduce((a, b) => a + (b.bill?.commission || 0), 0) } : s.today;
+    box.innerHTML = `<div class="card"><h3>${adminHistDate ? '📅 ' + adminHistDate : L('இன்று', 'Today')}</h3>
+    ${histFilterHtml(adminHistDate, 'admin-hist-input')}
+    <div class="stat-grid">
+      <div class="stat"><b>${dayStats.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
+      <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
+      <div class="stat"><b>₹${dayStats.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
+    <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
+    ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
+    <button class="ghost" id="alogout">${t('logout')}</button></div>`; }
+  if (adminTab === 'customers') {
+    const editC = adminEditCustomerId ? s.customers.find(c => String(c.id) === String(adminEditCustomerId)) : null;
+    if (adminEditCustomerId && !editC) adminEditCustomerId = '';
+    if (editC) { const c = editC;
+      box.innerHTML = `<button type="button" class="ghost" id="acpBack">← ${L('பின்','Back')}</button>
+      <div class="card admin-edit-card"><h3>👤 ${L('வாடிக்கையாளர் சுயவிவரம்','Customer profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="row" style="align-items:center"><span class="avatar avatar-initial" style="width:56px;height:56px">${esc((c.name||'C').trim().charAt(0).toUpperCase())}</span>
+      <div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div>
+      <a href="tel:${esc(c.phone)}"><button class="ghost">📞 ${esc(c.phone)}</button></a></div>
+      <label>${t('name')}</label><input id="acpName" value="${esc(c.name)}">
+      <label>${t('phone')}</label><input id="acpPhone" inputmode="tel" value="${esc(c.phone || '')}">
+      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="acpPass" type="password" autocomplete="new-password">
+      ${c.blocked ? `<p><span class="pill off">⛔ ${L('தடுக்கப்பட்டுள்ளார்','Blocked')}</span></p>` : ''}
+      <button class="big" id="acpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      <div class="row" style="gap:8px;margin-top:10px">
+      ${c.blocked
+        ? `<button class="big ghost" id="acpUnblockBtn" style="flex:1">✅ ${L('தடை நீக்கு','Unblock customer')}</button>`
+        : `<button class="big ghost" id="acpBlockBtn" style="flex:1">⛔ ${L('தடு','Block customer')}</button>`}
+      <button class="big danger" id="acpRemoveBtn" style="flex:1">🗑 ${L('நீக்கு','Remove customer')}</button></div>
+      <p class="muted">${L('தடுத்தால் இவர் login செய்ய முடியாது, பழைய login-ம் நின்றுவிடும். நீக்கினால் கணக்கு போய்விடும்; பழைய பயண வரலாறு நிர்வாகியிடம் அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் தடுக்கவும் நீக்கவும் முடியாது.','Blocked: cannot login and old sessions stop. Removed: account is deleted; past trip history stays with Admin. Neither works while a trip is active.')}</p>
+      <p class="muted">${L('காலியாக விட்ட கடவுச்சொல் பழையதே இருக்கும். எண் மாறினால் புதிய எண்ணில் தான் login செய்ய முடியும்.','Blank password keeps the old one. If the number changes, login works only with the new number.')}</p></div>`;
+    } else {
+      box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>
+      <p class="muted">${L('சுயவிவரத்தைத் திருத்த வாடிக்கையாளரைத் தட்டுங்கள்.','Tap a customer to edit their profile.')}</p>
+      ${s.customers.map(c => `<div class="admin-driver-row"><button type="button" class="admin-driver-main" data-edit-customer="${c.id}">
+        <span class="avatar avatar-initial">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span>
+        <span class="grow"><b>${esc(c.name)}</b>${c.blocked ? ` <span class="pill off">⛔ ${L('தடை','Blocked')}</span>` : ''}<span class="muted">${esc(c.phone)}</span></span>
+        <span class="admin-edit-ico">✏️<i>›</i></span></button>
+        <a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
+    }
+  }
+  if (adminTab === 'drivers') {
+    const editD = adminEditDriverId ? s.drivers.find(d => String(d.id) === String(adminEditDriverId)) : null;
+    const mapEl = $('#map'); if (mapEl) mapEl.style.display = editD ? 'none' : 'block'; // edit view separate: no map above the form
+    if (adminEditDriverId && !editD) adminEditDriverId = ''; // driver gone: back to list
+    if (editD) { const d = editD;
+      box.innerHTML = `<button type="button" class="ghost" id="adpBack">← ${L('பின்','Back')}</button>
+      <div class="card admin-edit-card"><h3>👤 ${L('ஓட்டுநர் சுயவிவரம்','Driver profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="row" style="align-items:center">${d.photo ? `<img class="avatar" style="width:56px;height:56px" src="${d.photo}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <div class="grow"><b>${esc(d.name)}</b><br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.profileUpdatedAt ? `<br><span class="muted">${L('கடைசியாகத் திருத்தியது','Last edited')}: ${fmtDate(d.profileUpdatedAt)}</span>` : ''}</div></div>
+      ${onlineDurFull(d)}
+      <label>🖼 ${docLabel('profile')} — ${d.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${photoField('adpPhoto')}
+      <label>🚗 ${L('வாகனப் படம்','Vehicle photo')} — ${d.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${d.vehiclePhoto ? `<img class="doc admin-doc-thumb" src="${d.vehiclePhoto}">` : ''}${photoField('adpVehPhoto')}
+      <label>${t('name')}</label><input id="adpName" value="${esc(d.name)}">
+      <label>${t('phone')}</label><input id="adpPhone" inputmode="tel" value="${esc(d.phone || '')}">
+      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="adpPass" type="password" autocomplete="new-password">
+      <label>${L('வாகன எண்','Vehicle number')}</label><input id="adpVeh" value="${esc(d.vehicleNo || '')}">
+      <label>${L('வாகன மாதிரி','Car model')}</label><input id="adpModel" value="${esc(d.carModel || '')}">
+      <label>${L('வாகன வகை','Car type')}</label><select id="adpType">${['Mini','Sedan','SUV'].map(v => `<option value="${v}"${v === d.carType ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
+      <label>${L('நிலை','Status')}</label><select id="adpStatus">${['approved','pending','blocked'].map(v => `<option value="${v}"${v === d.status ? ' selected' : ''}>${stateLabel(v)}</option>`).join('')}</select>
+      <div class="row"><button class="green drvStatus" data-id="${d.id}" data-st="approved">${L('ஒப்புதல் கொடு','Approve')}</button>
+      <button class="danger drvStatus" data-id="${d.id}" data-st="blocked">${L('தடு','Block')}</button>
+      <a href="tel:${esc(d.phone)}"><button class="ghost">📞 ${esc(d.phone)}</button></a></div>
+      ${aiDocHtml(d)}
+      ${['licence','rc','permit','insurance','pollution'].map(k => { const doc = (d.docs || {})[k] || {}; const v = d.aiDocs?.docs?.[k]?.verdict;
+        return `<label>${docLabel(k)} ${doc.img ? '✅' : ''}${v ? ' · ' + (v === 'correct' ? '✅' : v === 'wrong' ? '❌' : '⚠️') : ''} — ${doc.img ? L('படத்தை மாற்று','Change photo') : L('படம் சேர்','Add photo')}</label>${doc.img ? `<img class="doc admin-doc-thumb" src="${doc.img}">` : ''}${photoField('adDoc_' + k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="adExp_${k}" type="date" value="${esc(doc.expiry || '')}">`; }).join('')}
+      <label>👛 ${L('பணப்பை சரிசெய் (+ சேர் / − குறை, வேண்டுமெனில் மட்டும்)','Wallet adjust (+ add / − deduct, optional)')} · ${L('இருப்பு','Balance')} ₹${d.walletBalance ?? 0}</label>
+      <div class="row"><input id="adpWalletAmt" type="number" placeholder="+500 / -100"><input id="adpWalletNote" placeholder="${L('குறிப்பு','note')}"></div>
+      <button class="big" id="adpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      <button type="button" class="big danger" id="adpRemoveBtn">🗑 ${L('ஓட்டுநரை நீக்கு','Remove driver')}</button>
+      <p class="muted">${L('நீக்கினால் ஓட்டுநர் login செய்ய முடியாது. பழைய பயணம், வருவாய், தரகு, பணப்பை வரலாறு அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் நீக்க முடியாது.','Removing stops this driver logging in. Past trips, revenue, commission and wallet history stay. A driver on an active trip cannot be removed.')}</p>
+      <p class="muted">${L('ஆவணம்/படம் மாறினால் மீண்டும் சரிபார்க்கப்படும். காலியாக விட்ட படம்/கடவுச்சொல் பழையதே இருக்கும்.','Changed documents/picture are re-checked. Blank picture/password keeps the old one.')}</p></div>`;
+    } else {
+      box.innerHTML = `<div class="card"><h3>🧑‍✈️ ${L('ஓட்டுநர்கள்','Drivers')} (${s.drivers.length})</h3>
+      <p class="muted">${L('சுயவிவரத்தைத் திருத்த ஓட்டுநரைத் தட்டுங்கள்.','Tap a driver to edit their profile.')}</p>
+      <p class="muted">📍 ${L('இயங்கும் ஓட்டுநரின் 📍 அழுத்தினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போகும். பெயரைத் தட்டினால் சுயவிவரம் திருத்தலாம்.','Tap 📍 on an online driver and the map goes straight to where they are. Tap the name to edit the profile.')}</p>
+      ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
+      ${s.drivers.map(d => `<div class="admin-driver-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}">
+        <button type="button" class="admin-driver-main" data-edit-driver="${d.id}">
+        ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+        <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.phone)} · ${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})</span>
+        <span><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.blocked ? ' · ' + L('பணப்பை 0 — பயணம் வராது','wallet 0 — no orders') : ''}</span>${onlineDurLine(d)}</span>
+        <span class="admin-edit-ico">✏️<i>›</i></span></button>
+        ${d.online ? `<button type="button" class="admin-locate" data-locate-driver="${d.id}" title="${L('வரைபடத்தில் காட்டு','Show on map')}">📍</button>` : ''}</div>`).join('') || '<p class="muted">—</p>'}</div>` +
+      `<div class="card"><h3>${L('ஓட்டுநரைச் சேர்','Add driver')}</h3><label>${t('name')}</label><input id="adName"><label>${t('phone')}</label><input id="adPhone">
+       <label>${t('password')}</label><input id="adPass"><label>${L('வாகன எண்','Vehicle')}</label><input id="adVeh">
+       <button class="big" id="adAdd">${L('சேர்','Add')}</button></div>`;
+    }
+  }
+  if (adminTab === 'bookings' && adminBookingDetailId) {
+    const b = s.bookings.find(x => String(x.id) === String(adminBookingDetailId));
+    if (!b) adminBookingDetailId = '';
+    else {
+      const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+      box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
+      <div class="card"><p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
+      <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
+      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.phone))}
+      ${kv(L('ஓட்டுநர்', 'Driver'), b.driver?.name ? esc(b.driver.name) + ' · ' + esc(b.driver.phone || '') + (b.driver.vehicleNo ? ' · ' + esc(b.driver.vehicleNo) : '') : '—')}
+      ${kv('🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point'), esc(b.pickup))}
+      ${kv('🔴 ' + L('இறங்கும் இடம் (Drop)', 'Drop / end point'), esc(b.drop))}
+      ${kv(L('தூரம்', 'Distance'), (b.km ?? '-') + ' km')}
+      ${kv(L('முன்பதிவு நேரம்', 'Booked at'), b.createdAt ? fmtDate(b.createdAt) + ' IST' : '—')}
+      ${b.completedAt ? kv(L('முடிந்த நேரம்', 'Completed at'), fmtDate(b.completedAt) + ' IST') : ''}
+      ${b.cancelledAt ? kv(L('ரத்து நேரம்', 'Cancelled at'), fmtDate(b.cancelledAt) + ' IST') : ''}
+      ${b.rating ? kv(L('மதிப்பீடு', 'Rating'), '⭐' + b.rating) : ''}
+      ${b.bill ? kv(L('கட்டணம்', 'Fare'), '₹' + b.bill.distanceFare) + kv(L('காத்திருப்பு', 'Waiting'), '₹' + b.bill.waitingCharge) + kv(L('கூடுதல் தூரம்', 'Empty'), '₹' + (b.bill.emptyCharge || 0)) + kv(L('சுங்கம் / நிறுத்தம்', 'Toll / parking'), '₹' + b.bill.toll + ' / ₹' + b.bill.parking) + (b.bill.discount > 0 ? kv(L('சலுகை', 'Offer'), b.bill.offerPct + '% −₹' + b.bill.discount) : '') + kv(L('மொத்தம்', 'TOTAL'), '₹' + b.bill.total) + kv(L('தரகு', 'Commission'), '₹' + b.bill.commission + (b.commissionVia === 'wallet' ? ' · ' + L('பணப்பையிலிருந்து', 'wallet') : '')) + kv(L('ஓட்டுநருக்கு', 'Driver net'), '₹' + (b.bill.driverNet ?? '-')) : kv(L('மதிப்பீட்டுக் கட்டணம்', 'Estimated fare'), '₹' + (b.estFare ?? b.total ?? '-'))}
+      ${b.gpsKm || b.mapKm ? kv('🛰 ' + L('AI துல்லியச் சரிபார்ப்பு (server-உள்ளேயே)', 'AI accuracy check (on-server)'), 'GPS ' + Number(b.gpsKm || 0).toFixed(1) + ' km · ' + L('வரைபடம்', 'map') + ' ' + Number(b.mapKm || 0).toFixed(1) + ' km · ' + L('வேறுபாடு', 'deviation') + ' ' + (b.gpsDeviationPct || 0) + '% · ' + L('காத்திருப்பு', 'waiting') + ' ' + (b.gpsWaitMin || 0) + ' min' + (b.gpsFlag ? ' · ⚠️ ' + L('பெரிய வேறுபாடு — வரைபட km-ல் கட்டணம், சரிபாருங்கள்', 'large deviation — fare on map km, please check') : b.gpsReliable ? ' · ✅ GPS km' : ' · ' + L('GPS நம்பகமில்லை — வரைபட km', 'GPS unreliable — map km'))) : ''}
+      ${gpsTripHtml(b)}
+      ${odoAiLine(b, 'start')}${odoAiLine(b, 'end')}
+      <div class="row">${b.bill ? `<button class="big yellow" id="bkBill">⬇️ ${L('ரசீது download', 'Download bill')}</button>` : ''}</div></div>
+      <div class="card"><h3>✏️ ${L('திருத்து', 'Edit')}</h3>
+      <label>${L('ஏறும் இடம்', 'Pickup')}</label><input id="bkPickup" value="${esc(b.pickup)}">
+      <label>${L('இறங்கும் இடம்', 'Drop')}</label><input id="bkDrop" value="${esc(b.drop)}">
+      <label>${L('தூரம் km', 'Distance km')}</label><input id="bkKm" type="number" step="any" min="0" value="${b.km ?? ''}">
+      ${b.bill ? `<label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="bkWait" type="number" step="0.5" min="0" value="${((b.bill.waitingMin || 0) / 60)}">
+      <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="bkToll" type="number" min="0" value="${b.bill.toll}"></div>
+      <div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="bkPark" type="number" min="0" value="${b.bill.parking}"></div></div>
+      <p class="muted">${L('சேமித்தால் கட்டணம் மீண்டும் கணக்காகும்; தரகு வித்தியாசம் ஓட்டுநர் பணப்பையில் சரியாகும்.', 'Saving recalculates the fare; the commission difference settles in the driver wallet.')}</p>` : ''}
+      <button class="big" id="bkSave">${L('சேமி', 'Save')}</button>
+      <button class="danger" id="bkDelete">🗑 ${L('முன்பதிவை நீக்கு', 'Delete booking')}</button></div>`;
+    }
+  }
+  if (adminTab === 'bookings' && !adminBookingDetailId) { const bkF = s.bookings.filter(b => onHistDay(adminHistDate, b.completedAt || b.cancelledAt || b.createdAt));
+    const bkDone = bkF.filter(b => b.status === 'completed');
+    box.innerHTML = `<div class="card"><h3>📋 ${L('முன்பதிவுகள்', 'Bookings')}</h3>${histFilterHtml(adminHistDate, 'admin-hist-input')}
+    <div class="stat-grid"><div class="stat"><b>${bkDone.length}</b><span>${adminHistDate ? L('அன்றைய பயணங்கள்', "That day's trips") : L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
+    <div class="stat"><b>₹${bkDone.reduce((a, b) => a + (b.bill?.total || 0), 0)}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
+    <div class="stat"><b>₹${bkDone.reduce((a, b) => a + (b.bill?.commission || 0), 0)}</b><span>${L('மொத்த தரகு', 'Total commission')}</span></div></div></div>` +
+    (bkF.map(b => `<div class="card booking-card" data-booking-open="${b.id}" role="button" tabindex="0">
+    <p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span></p><p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
+    <p class="muted">${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.cancelledAt || b.createdAt)}${b.driver?.name ? ' · 🧑‍✈️ ' + esc(b.driver.name) : ''}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)} · ${L('குறியீடு', 'code')} ${esc(b.code)}
+    ${b.status === 'cancelled' ? `<br>❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}` : ''}${b.bill ? `<br>₹${b.bill.total} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${b.bill.discount > 0 ? ` · <span class="offer-line">🎉 ${b.bill.offerPct}% −₹${b.bill.discount}</span>` : ''} (${L('தரகு', 'commission')} ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : b.commissionPaid ? L('செலுத்தப்பட்டது', 'paid') : L('நிலுவை', 'due')})` : ''} ${b.rating ? '⭐' + b.rating : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
+    ${b.proofAi ? `<p>${aiBadge(b.proofAi.verdict)} ${L('தரகுக் கட்டணப் படம்', 'commission screenshot')}${b.proofAi.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(b.proofAi.extracted.txnId) + (b.proofAi.extracted.amount ? ' · ₹' + esc(b.proofAi.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
+    ${b.proofImg ? `<img class="doc" src="${b.proofImg}">` : ''}
+    ${odoAiLine(b, 'start')}${odoAiLine(b, 'end')}${b.startPhoto ? `<img class="doc" src="${b.startPhoto}">` : ''}${b.endPhoto ? `<img class="doc" src="${b.endPhoto}">` : ''}
+    ${['waiting', 'offered'].includes(b.status) ? `<div class="row"><select id="asg_${b.id}">${s.drivers.filter(d => d.status === 'approved').map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select>
+    <button class="assignBtn" data-id="${b.id}">${L('ஓட்டுநரை அமர்த்து', 'Assign')}</button><button class="ghost restartBtn" data-id="${b.id}">${L('மீண்டும் தேடு', 'Restart dispatch')}</button></div>` : ''}
+    <div class="row"><button class="ghost bookingOpenBtn" data-id="${b.id}">👁 ${L('விவரம் பார்', 'View detail')}</button>${b.bill ? `<button class="ghost billBtn" data-id="${b.id}">⬇️ ${t('bill')}</button>` : ''}<button class="danger delBookingBtn" data-id="${b.id}">🗑 ${L('நீக்கு', 'Delete')}</button></div></div>`).join('') || `<div class="card"><p class="muted">${adminHistDate ? L('அந்தத் தேதியில் முன்பதிவு இல்லை.', 'No bookings on that date.') : '—'}</p></div>`); }
+  if (adminTab === 'commission') { const rechF = (s.recharges || []).filter(r => onHistDay(adminHistDate, r.createdAt));
+    const allHist = s.commissionHistory || [];
+    const inPeriod = h => { const d = istDay(h.at); if (!d) return adminCommPeriod === 'all';
+      const today = istDay(Date.now()), yday = istDay(Date.now() - 86400000), weekAgo = istDay(Date.now() - 

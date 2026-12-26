@@ -60,7 +60,7 @@ pub fn quote_round(km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64,
     let applied_offer = if first5 { 0 } else { offer }
     let base = dist + wait
     let discount = pct_of(base, applied_offer)
-    let eff_comm_pct = if first5 { 0 } else if applied_offer >= 5 { 0 } else { 5 - applied_offer }
+    let eff_comm_pct = if first5 { 0 } else { 5 } // final14: offer is customer-only; commission full 5%
     let commission = pct_of(base, eff_comm_pct)
     let total = base - discount + empty + toll
     Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: applied_offer }
@@ -72,7 +72,7 @@ pub fn quote_drop(km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64, 
     let empty = empty_charge(empty_km_x10)
     let base = dist + wait
     let discount = pct_of(base, offer)
-    let eff_comm_pct = if offer >= 5 { 0 } else { 5 - offer }
+    let eff_comm_pct = 5 // final14: offer customer-only
     let commission = pct_of(base, eff_comm_pct)
     let total = base - discount + empty + toll
     Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: offer }
@@ -250,8 +250,8 @@ test "100 km at 2 percent offer" {
     assert q.distance_fare == 1500
     assert q.discount == 30
     assert q.total == 1470
-    assert q.commission == 45
-    assert q.driver_net == 1425
+    assert q.commission == 75
+    assert q.driver_net == 1395
 }
 
 test "slab rate applies to all km" {

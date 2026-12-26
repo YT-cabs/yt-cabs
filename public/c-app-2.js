@@ -1,4 +1,64 @@
-arged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
+(ok && $('#map') === el) initMap(center);
+      else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
+    return;
+  }
+  try {
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; }
+    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
+    el.innerHTML = '';
+    map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
+    let tileErrors = 0, fellBack = false;
+    // Full satellite view (Esri World Imagery) + place/road labels overlay.
+    // Route polyline (black casing + yellow core) and markers draw above.
+    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
+    // Labels: Esri reference layers (keyless). CARTO keyless basemap
+    // tiles now return an "API KEY REQUIRED" watermark image (final11).
+    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' }),
+      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' })];
+    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
+    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
+      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); labels.forEach(l => map.removeLayer(l)); } catch {}
+        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
+        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
+        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
+        ct.addTo(map); refreshMapSize(true); }
+    });
+    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
+    tiles.addTo(map); labels.forEach(l => l.addTo(map));
+    // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv'))) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
+    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
+    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
+    refreshMapSize(true);
+  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
+}
+window.addEventListener('resize', () => refreshMapSize(false));
+window.addEventListener('orientationchange', () => refreshMapSize(true));
+function setMarker(key, pos, label, opts) {
+  if (!pos || pos.lat == null || pos.lng == null) return;
+  opts = opts || {};
+  const prev = markerPos[key];
+  let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
+  if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
+  markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
+  const carKey = (opts.car || markerCarState[key]?.car || 'Sedan') + ':' + Math.round(heading / 10) * 10;
+  if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading }; if ($('#map')) initMap(markerPos[key]); return; }
+  if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
+    if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
+    if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
+  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }) }).addTo(map).bindPopup(label || key);
+    const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
+    if (short && markers[key].bindTooltip) markers[key].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
+  markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
+  if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
+  refreshMapSize(false);
+}
+function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
+function fareInfo() {
+  const km = estKm ? estKm.toFixed(1) : '?';
+  showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
+  ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
+  <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
   <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ₹${settings.emptyRate ?? 10}/km ${L('கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra (exact charge shown once a driver accepts)')}</p>
   ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண்டு.', 'Applied automatically on trips above 5 km; waiting charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${odoOn() ? L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.') : L('இறுதிக் கட்டணம் பயண தூரத்தின்படி.', 'Final fare is by trip distance.')}</p>`);
@@ -182,64 +242,4 @@ function turnstileToken(id) {
   if (!el) return '';
   if (el.dataset.token) return el.dataset.token;
   const hidden = el.querySelector('input[name="cf-turnstile-response"]');
-  return hidden ? hidden.value : '';
-}
-function resetTurnstile(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.dataset.token = '';
-  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
-}
-
-// ---------- customer booking ----------
-function custAuthForm() {
-  return `<div class="card sheet"><div class="grab"></div>
-    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
-    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
-    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
-    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
-    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
-    ${turnstileSlot('ts-cust')}
-    <button class="big" id="clogin">${t('login')} →</button>
-    <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
-    <p class="muted msg" id="authMsg"></p></div>`;
-}
-function wireCustAuth() {
-  const custAuth = async path => {
-    try {
-      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value.trim(), turnstileToken: turnstileToken('ts-cust') } });
-      saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
-      view = 'book'; syncTabs(); renderBook();
-    } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
-  };
-  mountTurnstile();
-  if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
-}
-function renderBook() {
-  const logged = token('customer');
-  if (!logged) { // login/register first — no guest booking form
-    app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm();
-    initMap(myPos); wireCustAuth(); return;
-  }
-  const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
-  app.innerHTML = `<div id="map" class="hero-map"></div><div class="card sheet"><div class="grab"></div>
-    <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
-    <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
-    <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
-    <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
-    <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
-    <div class="segmented"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')}</button></div>
-    <p class="muted" id="tripTypeMsg">${L('ஒரு வழிப் பயணம்: 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.', 'Drop Taxi: only for trips over 50 km.')}</p>
-    <label>${L('வாகன வகை', 'Vehicle category')}</label>
-    <div class="segmented" id="catSeg">${(settings.categories || [{ id: 'sedan', name: 'Sedan', enabled: true }]).filter(c => c.enabled).map(c => `<button class="${vehicleCategory === c.id ? '' : 'ghost'} catBtn" data-cat="${c.id}">${carTypeLabel(c.name)}${c.first5Fare ? ` · 5km ₹${c.first5Fare}` : ''}</button>`).join('')}</div>
-    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-divider"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோடு', 'Erode')}" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
-    <input id="name" type="hidden" value="${esc(savedName)}"><input id="phone" type="hidden" value="${esc(savedPhone)}">
-    <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
-    <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
-    <button class="big yellow" id="bookBtn">🚕 ${t('book')}</button>
-    <p class="muted msg" id="bookMsg"></p></div>
-    <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
-    <aside class="drawer" aria-label="Menu">
-      <div class="drawer-head"><span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc
+  return hidden ? hidden

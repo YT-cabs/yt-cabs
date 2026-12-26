@@ -1,289 +1,172 @@
-ang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
-    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
-    .replace(/\s+/g, ' ').trim();
-  if (!t) return [];
-  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
-  const chunks = [];
-  for (const sent of sentences) {
-    let rest = sent.trim();
-    while (rest.length > 90) { // split long sentence at a word boundary
-      let cut = rest.lastIndexOf(' ', 90);
-      if (cut < 30) cut = rest.indexOf(' ', 60);
-      if (cut < 0) break;
-      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
-    }
-    if (rest) chunks.push(rest);
-  }
-  return chunks.filter(Boolean);
-}
-function stopSupportSpeech() {
-  supportSpeechGen++;
-  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-  supportUtterances = []; supportSpeaking = false;
-  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
-}
-function speakSupport(text, onDone, force) {
-  const gen = ++supportSpeechGen;
-  let finished = false;
-  const done = () => {
-    if (finished || gen !== supportSpeechGen) return;
-    finished = true; supportSpeaking = false;
-    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-    supportUtterances = [];
-    if (onDone) onDone();
-  };
-  try {
-    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
-    const chunks = supportSpeechChunks(text);
-    if (!chunks.length) { done(); return; }
-    const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
-    if (wasSpeaking) speechSynthesis.cancel();
-    supportSpeaking = true;
-    // Chrome keepalive: long speech silently pauses; resume() revives it.
-    clearInterval(supportSpeechKeepalive);
-    supportSpeechKeepalive = setInterval(() => {
-      if (gen !== supportSpeechGen) return;
-      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
-    }, 4000);
-    const langCode = /[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang();
-    const pickVoice = () => {
-      const voices = speechSynthesis.getVoices() || [];
-      return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
-        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
+alue="${rc[k.charAt(0).toLowerCase() + k.slice(1)] ?? ''}" placeholder="0">`).join(''); }).join('')}
+      <label><input id="set_odometerEnabled" type="checkbox" ${st.odometerEnabled ? 'checked' : ''}> ${L('தூரமானி (odometer) சரிபார்ப்பு — இப்போது அணைக்கப்பட்டுள்ளது', 'Odometer check — currently OFF')}</label>
+      <label>${L('கட்டண முகவரி', 'UPI ID')}</label><input id="set_upiId" value="${esc(st.upiId)}">
+      <label>${L('அவசர உரிமையாளர் கைபேசி', 'SOS owner phone')}</label><input id="set_sosPhone" value="${esc(st.sosPhone)}">
+      <label>${L('விளம்பர வாட்ஸ்அப் எண்', 'Advertisement WhatsApp number')}</label><input id="set_whatsappPhone" inputmode="tel" placeholder="98XXXXXXXX" value="${esc(st.whatsappPhone || '')}">
+      <p class="muted">${L('தினசரி விளம்பரத்தில் உள்ள வாட்ஸ்அப் பொத்தான் இந்த எண்ணுக்குச் செய்தி அனுப்பத் திறக்கும். தானாகச் செய்தி போகாது — அழுத்துபவர் அனுப்ப வேண்டும்.', 'The WhatsApp button on the daily ad opens a message to this number. Nothing is sent automatically — the person tapping it sends/forwards it.')}</p>
+      <button class="big" id="saveSettings">${L('சேமி', 'Save')}</button></div>`;
+    $('#saveSettings').onclick = e => {
+      const keys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
+      const body = {};
+      for (const k of keys) {
+        const v = $('#set_' + k).value.trim();
+        if (v === '' || !Number.isFinite(+v) || +v < 0) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரியான எண்ணைக் கொடுங்கள் (0 அல்லது அதற்கு மேல்).', 'Enter a valid number (0 or more).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.', 'The form is kept as-is — fix it and save again.')}</p>`); return; }
+        body[k] = +v;
+      }
+      for (const cat of ['mini', 'suv']) for (const k of ['First5Fare', 'RateUpto30', 'Rate31to50', 'Rate51to130', 'RateAbove130', 'DropRate', 'WaitingPerHour']) {
+        const v = $('#set_' + cat + k).value.trim(); body[cat + k] = v === '' ? 0 : +v;
+        if (!Number.isFinite(body[cat + k]) || body[cat + k] < 0) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரியான எண்ணைக் கொடுங்கள் (0 அல்லது அதற்கு மேல்).', 'Enter a valid number (0 or more).')}</p>`); return; } }
+      body.odometerEnabled = $('#set_odometerEnabled').checked; body.upiId = $('#set_upiId').value.trim(); body.sosPhone = $('#set_sosPhone').value.trim(); body.whatsappPhone = $('#set_whatsappPhone').value.trim();
+      adminAction(e.currentTarget, async () => {
+        await api('/api/admin/settings', { body }, 'admin'); loadSettings();
+        keys.concat(['upiId', 'sosPhone', 'whatsappPhone']).forEach(k => adminDirty.delete('#set_' + k)); // saved: values stay shown, refresh can resume
+      }, L('✅ அமைப்புகள் சேமிக்கப்பட்டன', '✅ Settings saved'));
     };
-    let idx = 0, retried = false;
-    const speakNext = () => {
-      if (gen !== supportSpeechGen || finished) return;
-      if (idx >= chunks.length) { done(); return; }
-      const chunk = chunks[idx];
-      const u = new SpeechSynthesisUtterance(chunk);
-      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
-      u.lang = langCode; u.rate = 0.92; u.pitch = 1;
-      const v = pickVoice(); if (v) u.voice = v;
-      let advanced = false;
-      const advance = retry => {
-        if (advanced || gen !== supportSpeechGen) return;
-        advanced = true; clearTimeout(watchdog);
-        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; speakNext();
-      };
-      u.onend = () => advance(false);
-      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
-      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 6000 + chunk.length * 260);
-      try { speechSynthesis.speak(u); } catch { advance(true); }
-    };
-    // cancel() + immediate speak() cuts the first words on Chrome: delay.
-    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
-  } catch { done(); }
-}
-if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
-function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false;
-  clearTimeout(supportRestartTimer);
-  try { if (supportRecog) supportRecog.stop(); } catch {}
-  supportListening = false; supportRecog = null;
-  stopSupportSpeech();
-}
-function restartSupportListening(delay = 350) {
-  clearTimeout(supportRestartTimer);
-  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
-  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
-}
-function waShareLink() {
-  const ad = dailyAdData || {};
-  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
-  const num = String(settings.whatsappPhone || ad.whatsappPhone || '').replace(/\D/g, '');
-  const full = num.length === 10 ? '91' + num : num;
-  return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
-}
-function drawDailyAd() {
-  const box = $('#dailyAd'); if (!box) return;
-  // Today's offer is for customers only — never on Driver/Admin views.
-  if (!dailyAdData || view !== 'book') { box.hidden = true; return; }
-  const ad = dailyAdData;
-  box.hidden = false;
-  box.innerHTML = `<div class="daily-ad"><div class="daily-ad-ico">${esc(ad.emoji || '🚕')}</div>
-    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய சலுகை', 'Today\u2019s offer')}${ad.offerPct ? ' · ' + ad.offerPct + '% ' + L('தள்ளுபடி', 'OFF') : ''}</div>
-    <b>${esc(ad.title)}</b><p>${esc(ad.text)}</p></div>
-    <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
-}
-async function loadDailyAd() {
-  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
-  catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
-  drawDailyAd();
-}
-
-async function sendSupport(qOverride, viaVoice) {
-  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
-  if (!q || supportBusy) { restartSupportListening(); return; }
-  supportDraft = '';
-  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
-  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
-  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
-  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
-  let reply = '';
-  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
-  else try {
-    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
-    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
-    reply = r.reply || '';
-    if (reply) helpCacheSave(q, reply);
-  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : e.message; }
-  supportMsgs.push({ role: 'bot', text: reply });
-  supportBusy = false; drawSupport();
-  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
-  if (viaVoice || supportVoiceMode) {
-    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
-    speakSupport(reply, () => restartSupportListening());
-    if (supportOpen) drawSupport();
-  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
-}
-function startSupportListening() {
-  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    supportVoiceMode = false;
-    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
-    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
   }
-  if (!supportSpeaking) stopSupportSpeech();
-  const rec = new SR();
-  supportRecog = rec;
-  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  let finalText = '', fatal = false;
-  rec.onresult = e => {
-    let interim = '';
-    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
-    supportDraft = (finalText || interim).trim();
-    const i = $('#supInput'); if (i) i.value = supportDraft;
-  };
-  rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      fatal = true; supportVoiceMode = false;
-      supportMsgs.push({ role: 'bot', text: supT('noMic') });
-    }
-    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
-  };
-  rec.onend = () => {
-    supportListening = false; if (supportRecog === rec) supportRecog = null;
-    const q = finalText.trim();
-    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-    if (q) sendSupport(q, true);
-    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
-  };
-  try { rec.start(); supportListening = true; drawSupport(); }
-  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
-}
-function drawSupport() {
-  const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
-  root.innerHTML = `
-    ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b>💬 ${supT('title')}</b>
-      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
-      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
-      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
-      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
-    </section>` : ''}
-    <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
-  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
-  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
-  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
-  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true));
-  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
-  const input = $('#supInput');
-  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
-  const mic = $('#supMic');
-  if (mic) mic.onclick = () => {
-    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
-    supportVoiceMode = true; supportVoiceReply = true;
-    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
-    startSupportListening();
-  };
-}
-
-// ---------- shell ----------
-// City-limits banner + today's-offer ad: customer booking view only.
-// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
-function syncPromoVisibility() {
-  const show = view === 'book';
-  const banner = $('#banner'); if (banner) banner.hidden = !show;
-  if (show) drawDailyAd();
-  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
-}
-
-function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
-function render() {
-  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
-  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
-  syncTabs();
-  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
-  catch (e) { // visible error + retry, never a silent loading screen
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
-      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
-      <p class="muted">${esc(e && e.message || e)}</p>
-      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+  if (adminTab === 'map') {
+    const online = s.drivers.filter(d => d.online), offline = s.drivers.filter(d => !d.online);
+    const mapRow = d => `<button type="button" class="admin-map-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}" data-locate-driver="${d.id}">
+      ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})${d.locAt ? ' · 📍 ' + fmtTime(d.locAt) : ' · ' + L('இருப்பிடம் வரவில்லை','no location yet')}</span>${onlineDurLine(d)}</span>
+      <span class="pill on">${L('இயங்குகிறது', 'ONLINE')}</span><span class="admin-locate-ico">📍</span></button>`;
+    box.innerHTML = `<div class="card"><h3>🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')} (${online.length})</h3>
+    <p class="muted">${L('ஓட்டுநரைத் தட்டினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போய்க் காட்டும்.','Tap a driver and the map goes straight to where they are.')}</p>
+    ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
+    ${online.map(mapRow).join('') || `<p class="muted">${L('இப்போது யாரும் இயங்கவில்லை.','Nobody is online now.')}</p>`}
+    ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}${onlineDurLine(d)}</p>`).join('')}` : ''}</div>`;
   }
-  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
-}
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
-$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
-function applyLang() {
-  document.documentElement.lang = lang;
-  document.title = L('YT Cabs', 'YT Cabs');
-  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
-  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
-  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
-  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
-  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
-  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
-  drawFestivalGreeting(); // festival banner follows interface language
-}
-async function loadSettings() { // background only — first render never waits for this
-  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { settings = { ...settings, ...s }; if (s.settings && s.settings.categories) settings.categories = s.settings.categories; if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan'; safeSettingsCacheSave(); } } catch {}
-  applyLang(); drawDailyAd(); mountTurnstile();
-}
-setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
-  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
-  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
-}, 1000);
-// 5-second auto-refresh (Book-page live cab / driver / admin), preserving
-// booking form input by only redrawing the live-cab data box.
-setInterval(() => {
-  pingDevice(); // links device to logged-in user once identity is known
-  if (view === 'driver') refreshDriver();
-  if (view === 'admin') refreshAdmin(); // refreshAdmin itself skips redraw while typing/modal open
-  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
-    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
-      const wasActive = trackBooking.status !== 'completed';
-      trackBooking = r.booking; drawTrack();
-      if (wasActive && trackBooking.status === 'completed') { maybeShowTripThanks(trackBooking, true); loadMyTrips(); } // thank-you popup once + refresh My trips
-    }).catch(() => {});
+  if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
+    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤120 s) only
+    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }));
+    s.drivers.filter(d => !driverFreshOnMap(d)).forEach(d => removeMarker('drv' + d.id)); // offline/stale: marker gone immediately on refresh
+    const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
+    if (adminFocusDriverId && !foc) adminFocusDriverId = ''; // went offline / location lost
+    if (foc && map) { try { map.setView([+foc.lat, +foc.lng], Math.max(map.getZoom() || 16, 15), { animate: false }); } catch {} } // stay on clicked driver, follow live
+    else if (pts.length && map) { try { map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 }); } catch {} }
+    setTimeout(() => { try { map && map.invalidateSize(); } catch {} }, 300);
   }
-}, 5000);
-async function verifyRememberedLogin() { // background, all roles in parallel;
-  // a slow/hung /api/me must NEVER delay the first render (old code chained
-  // customer->driver->admin->settings before render: up to ~48s of loading).
-  await Promise.all(['customer', 'driver', 'admin'].map(async role => {
-    if (!token(role)) return;
+  if (!['map', 'drivers'].includes(adminTab)) (s.drivers || []).forEach(d => removeMarker('drv' + d.id));
+  wireHistFilter('admin-hist-input', v => { adminHistDate = v; }, drawAdmin);
+  const acs = $('#adminCommSearch');
+  if (acs) acs.oninput = () => { adminCommSearch = acs.value; const pos = acs.selectionStart; drawAdmin(); const n = $('#adminCommSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
+  document.querySelectorAll('.commPeriodBtn').forEach(b => b.onclick = () => { adminCommPeriod = b.dataset.period; drawAdmin(); });
+  document.querySelectorAll('.commTypeBtn').forEach(b => b.onclick = () => { adminCommType = b.dataset.type; drawAdmin(); });
+  document.querySelectorAll('[data-comm-driver]').forEach(b => b.onclick = () => { adminCommSearch = b.dataset.commDriver; drawAdmin(); });
+  const cpi = $('#commPctInput');
+  if (cpi) cpi.oninput = () => { const v = Number(cpi.value); const ex = $('#commPctExAmt'), xp = $('#commPctExPct');
+    if (ex && isFinite(v)) ex.textContent = '₹' + Math.round(570 * v / 100); if (xp) xp.textContent = cpi.value + '%'; };
+  const cps = $('#commPctSave');
+  if (cps) cps.onclick = () => { const v = Number($('#commPctInput').value);
+    if (!isFinite(v) || v < 0 || v > 50) return alert(L('0 முதல் 50 வரை சரியான % போடுங்கள்', 'Enter a valid % between 0 and 50'));
+    if (!confirm(L('தரகு ' + v + '% ஆக சேமிக்கவா? அடுத்த பயணங்களில் இந்த % தான் பணப்பையிலிருந்து குறையும்.', 'Save commission as ' + v + '%? This % will be deducted from driver wallets on new trips.'))) return;
+    adminAction(cps, async () => { await api('/api/admin/settings', { body: { commissionPct: v } }, 'admin'); adminDirty.delete('#commPctInput'); loadSettings(); },
+      L('✅ தரகு ' + v + '% சேமிக்கப்பட்டது', '✅ Commission ' + v + '% saved')); };
+  document.querySelectorAll('.commEditBtn').forEach(btn => btn.onclick = () => {
+    const oldAmt = Number(btn.dataset.amt || 0);
+    const v = prompt(L('புதிய தரகு தொகை ₹ (இப்போது ₹' + oldAmt + ')', 'New commission amount ₹ (now ₹' + oldAmt + ')'), oldAmt);
+    if (v == null) return;
+    const newAmt = Math.round(Number(v));
+    if (!isFinite(newAmt) || newAmt < 0) return alert(L('சரியான தொகை போடுங்கள்', 'Enter a valid amount'));
+    if (newAmt === oldAmt) return;
+    const diff = newAmt - oldAmt;
+    if (!confirm(L('தரகு ₹' + oldAmt + ' → ₹' + newAmt + ' ஆக மாறும். ஓட்டுநர் பணப்பையில் ' + (diff > 0 ? '₹' + diff + ' கூடுதலாகக் குறையும்' : '₹' + (-diff) + ' திரும்ப வரும்') + '. உறுதியா?', 'Commission changes ₹' + oldAmt + ' → ₹' + newAmt + '. Driver wallet ' + (diff > 0 ? 'loses ₹' + diff + ' more' : 'gets ₹' + (-diff) + ' back') + '. Confirm?'))) return;
+    adminAction(btn, async () => api('/api/admin/commission-edit', { body: { bookingId: btn.dataset.id, amount: newAmt } }, 'admin'),
+      L('✅ தரகு திருத்தப்பட்டது — பணப்பை சரியாகிவிட்டது', '✅ Commission edited — wallet settled'));
+  });
+  // Admin trip view: pickup/drop/cab markers separate, like customer/driver
+  const admFocus = adminBookingDetailId ? (adminState?.bookings || []).find(x => String(x.id) === String(adminBookingDetailId)) : null;
+  if (admFocus && admFocus.pickupLat != null) setMarker('pickup', { lat: admFocus.pickupLat, lng: admFocus.pickupLng }, '🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point') + ': ' + admFocus.pickup);
+  if (admFocus && admFocus.dropLat != null) setMarker('drop', { lat: admFocus.dropLat, lng: admFocus.dropLng }, '🔴 ' + L('இறங்கும் இடம் (Drop)', 'Drop / end point') + ': ' + admFocus.drop);
+  if (admFocus?.driver?.lat != null && driverFreshOnMap(admFocus.driver)) setMarker('cab', { lat: admFocus.driver.lat, lng: admFocus.driver.lng }, '🚕 ' + L('வாகனம்', 'Cab') + ': ' + (admFocus.driver.name || '') + ' · ' + carTypeLabel(admFocus.driver.carType || 'Sedan'), { car: admFocus.driver.carType || 'Sedan' }); else removeMarker('cab');
+  if (!admFocus && view === 'admin') { removeMarker('pickup'); removeMarker('drop'); removeMarker('cab'); }
+  document.querySelectorAll('[data-edit-driver]').forEach(b => b.onclick = () => { clearAdminEditCache(); adminEditDriverId = b.dataset.editDriver; drawAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-edit-customer]').forEach(b => b.onclick = () => { clearAdminEditCache(); adminEditCustomerId = b.dataset.editCustomer; drawAdmin(); window.scrollTo(0, 0); });
+  const acpBack = $('#acpBack'); if (acpBack) acpBack.onclick = () => { clearAdminEditCache(); adminEditCustomerId = ''; drawAdmin(); };
+  const acpSave = $('#acpSaveBtn'); if (acpSave) acpSave.onclick = () => adminAction(acpSave, async () => {
+    const r = await api('/api/admin/customer-profile-update', { body: { customerId: adminEditCustomerId, name: $('#acpName').value.trim(), phone: $('#acpPhone').value.trim(), password: $('#acpPass').value } }, 'admin');
+    clearAdminEditCache(); adminEditCustomerId = ''; return r;
+  }, L('✅ வாடிக்கையாளர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Customer profile saved'));
+  const acpBlock = $('#acpBlockBtn'); if (acpBlock) acpBlock.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளரைத் தடுக்கவா? அவர் login செய்ய முடியாது, இப்போதைய login-ம் நின்றுவிடும்.', 'Block this customer? They cannot login and their current session stops.'))) return;
+    adminAction(acpBlock, async () => { const r = await api('/api/admin/customer-block', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('⛔ வாடிக்கையாளர் தடுக்கப்பட்டார்', '⛔ Customer blocked')); };
+  const acpUnblock = $('#acpUnblockBtn'); if (acpUnblock) acpUnblock.onclick = () => {
+    if (!confirm(L('தடையை நீக்கவா? அவர் மீண்டும் login செய்யலாம்.', 'Unblock this customer? They can login again.'))) return;
+    adminAction(acpUnblock, async () => { const r = await api('/api/admin/customer-unblock', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('✅ தடை நீக்கப்பட்டது', '✅ Customer unblocked')); };
+  const acpRemove = $('#acpRemoveBtn'); if (acpRemove) acpRemove.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளர் கணக்கை நீக்கவா? கணக்கு போய்விடும், login நின்றுவிடும். பழைய பயண வரலாறு நிர்வாகியிடம் இருக்கும்.', 'Remove this customer account? The account and its login are deleted. Past trip history stays with Admin.'))) return;
+    if (!confirm(L('உறுதியாக நீக்கவா? இதைத் திரும்பப் பெற முடியாது.', 'Really remove? This cannot be undone.'))) return;
+    adminAction(acpRemove, async () => { const r = await api('/api/admin/customer-remove', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); adminEditCustomerId = ''; return r; },
+      L('🗑 வாடிக்கையாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
+  document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
+  const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
+  const adpSave = $('#adpSaveBtn'); if (adpSave) adpSave.onclick = async () => {
+    const body = { driverId: adminEditDriverId, name: $('#adpName').value.trim(), phone: $('#adpPhone').value.trim(), password: $('#adpPass').value,
+      vehicleNo: $('#adpVeh').value.trim(), carModel: $('#adpModel').value.trim(), carType: $('#adpType').value, status: $('#adpStatus').value,
+      walletAdjust: $('#adpWalletAmt').value.trim(), walletNote: $('#adpWalletNote').value.trim() };
+    const bad = !body.name || !body.vehicleNo ? L('பெயர், வாகன எண் வேண்டும்.', 'Name and vehicle number required.')
+      : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).')
+      : body.password && body.password.length < 4 ? L('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 4 characters.')
+      : body.walletAdjust && !Number(body.walletAdjust) ? L('பணப்பை சரிசெய்யும் தொகை சரியில்லை (+500 / -100 போல).', 'Wallet adjust must be a number (like +500 / -100).') : '';
+    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை','Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.','The form is kept as-is — fix it and save again.')}</p>`); return; }
     try {
-      const me = await api('/api/me', { timeoutMs: 8000 }, role);
-      if (me.token) saveToken(role, me.token); // sliding renewal
-      if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); }
-    } catch (e) {
-      if (e.status === 401) { clearToken(role); // stale login: redraw that view to login form
-        if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
-      // network error: keep login, page already rendered
-    }
-  }));
-}
-// INSTANT first render with built-in defaults; settings/login-verify/ad all
-// load in the background and update the page when they arrive.
-safeSettingsCacheLoad(); dailyAdCacheLoad();
-applyLang(); render(); drawSupport(); drawOfflineBar(); drawDailyAd();
-pingDevice(true);
-loadSettings();
-verifyRememberedLogin().then(() => pingDevice());
+      body.photo = await fileToDataUrl($('#adpPhoto'));
+      body.vehiclePhoto = await fileToDataUrl($('#adpVehPhoto'));
+      body.docs = {};
+      for (const k of ['licence','rc','permit','insurance','pollution']) body.docs[k] = { img: await fileToDataUrl($('#adDoc_' + k)), expiry: $('#adExp_' + k).value };
+    } catch (e) { alert(e.message); return; }
+    adminAction(adpSave, async () => {
+      const r = await api('/api/admin/driver-profile-update', { body }, 'admin');
+      clearAdminEditCache(); adminEditDriverId = ''; // back to list on success
+      return r;
+    }, L('✅ ஓட்டுநர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Driver profile saved'));
+  };
+  const adpRemove = $('#adpRemoveBtn'); if (adpRemove) adpRemove.onclick = async () => {
+    const d = (adminState?.drivers || []).find(x => String(x.id) === String(adminEditDriverId));
+    const nm = d ? d.name : '';
+    if (!confirm(L(`ஓட்டுநர் ${nm}-ஐ நீக்கவா? அவர் login செய்ய முடியாது. பணப்பை இருப்பு ₹${d?.walletBalance ?? 0}. பழைய பயண வரலாறு இருக்கும்.`, `Remove driver ${nm}? They will not be able to login. Wallet balance ₹${d?.walletBalance ?? 0}. Trip history stays.`))) return;
+    if (!confirm(L('உறுதியா? இதை மாற்ற முடியாது.', 'Are you sure? This cannot be undone.'))) return;
+    adminAction(adpRemove, async () => {
+      const r = await api('/api/admin/driver-remove', { body: { driverId: adminEditDriverId } }, 'admin');
+      clearAdminEditCache(); adminEditDriverId = '';
+      return r;
+    }, L('✅ ஓட்டுநர் நீக்கப்பட்டார்', '✅ Driver removed'));
+  };
+  document.querySelectorAll('.drvStatus').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'),
+    b.dataset.st === 'approved' ? L('✅ ஓட்டுநருக்கு ஒப்புதல் கொடுக்கப்பட்டது', '✅ Driver approved') : L('✅ ஓட்டுநர் தடுக்கப்பட்டார்', '✅ Driver blocked')));
+  document.querySelectorAll('.assignBtn').forEach(b => b.onclick = () => {
+    const sel = $('#asg_' + b.dataset.id);
+    if (!sel || !sel.value) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('அமர்த்த ஒப்புதல் பெற்ற ஓட்டுநர் யாரும் இல்லை / தேர்ந்தெடுக்கவில்லை.', 'No approved driver to assign / none selected.')}</p>`); return; }
+    adminAction(b, () => api('/api/admin/assign', { body: { bookingId: b.dataset.id, driverId: sel.value } }, 'admin'), L('✅ ஓட்டுநர் அமர்த்தப்பட்டார்', '✅ Driver assigned'));
+  });
+  document.querySelectorAll('.rechDecide').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/wallet-recharge-decide', { body: { rechargeId: b.dataset.id, decision: b.dataset.dec } }, 'admin'),
+    b.dataset.dec === 'approved' ? L('✅ நிரப்பல் ஒப்புதல் பெற்று பணப்பையில் சேர்ந்தது', '✅ Recharge approved and credited to wallet') : L('✅ நிரப்பல் நிராகரிக்கப்பட்டது', '✅ Recharge rejected')));
+  document.querySelectorAll('.adjBtn').forEach(b => b.onclick = () => {
+    const amtEl = document.querySelector('.adjAmt[data-id="' + b.dataset.id + '"]');
+    const noteEl = document.querySelector('.adjNote[data-id="' + b.dataset.id + '"]');
+    if (!amtEl.value.trim() || !Number(amtEl.value)) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரிசெய்யும் தொகையைக் கொடுங்கள் (+500 / -100 போல).', 'Enter the adjust amount (like +500 / -100).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது.', 'The form is kept as-is.')}</p>`); return; }
+    adminAction(b, () => api('/api/admin/wallet-adjust', { body: { driverId: b.dataset.id, amount: amtEl.value, note: noteEl.value } }, 'admin'),
+      L('✅ பணப்பை சரிசெய்யப்பட்டது', '✅ Wallet adjusted'), ['adjAmt:' + b.dataset.id, 'adjNote:' + b.dataset.id]);
+  });
+  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
+  document.querySelectorAll('.billBtn').forEach(b => b.onclick = e => { e.stopPropagation(); downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))); });
+  document.querySelectorAll('.bookingOpenBtn').forEach(b => b.onclick = e => { e.stopPropagation(); adminBookingDetailId = b.dataset.id; drawAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-booking-open]').forEach(card => card.onclick = e => { if (e.target.closest('button,select,input,a')) return; adminBookingDetailId = card.dataset.bookingOpen; drawAdmin(); window.scrollTo(0, 0); });
+  const bkBack = $('#bkBack'); if (bkBack) bkBack.onclick = () => { adminBookingDetailId = ''; drawAdmin(); };
+  const bkBill = $('#bkBill'); if (bkBill) bkBill.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(adminBookingDetailId)));
+  const bkSave = $('#bkSave'); if (bkSave) bkSave.onclick = () => {
+    const body = { bookingId: adminBookingDetailId, pickup: $('#bkPickup').value.trim(), drop: $('#bkDrop').value.trim(), km: $('#bkKm').value };
+    if ($('#bkWait')) { body.waitingHrs = $('#bkWait').value; body.toll = $('#bkToll').value; body.parking = $('#bkPark').value; }
+    adminAction(bkSave, () => api('/api/admin/booking-update', { body }, 'admin'), L('✅ முன்பதிவு திருத்தப்பட்டது', '✅ Booking updated'));
+  };
+  const bkDelete = $('#bkDelete'); if (bkDelete) bkDelete.onclick = () => {
+    if (!confirm(L('இந்த முன்பதிவை நீக்கவா? தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும். நீக்கினால் திரும்ப வராது.', 'Delete this booking? Any deducted commission will be refunded to the driver wallet. This cannot be undone.'))) return;
+    adminAction(bkDelete, async () => { await api('/api/admin/delete-booking', { body: { bookingId: adminBookingDetailId } }, 'admin'); adminBookingDetailId = ''; }, L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+  };
+  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
+    const bk = s.boo

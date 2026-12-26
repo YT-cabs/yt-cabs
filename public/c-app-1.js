@@ -1,4 +1,20 @@
-(nq)) s += 34;
+min to respect free fair-use.
+const placeCache = new Map();
+const normPlace = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
+function havKm(a, b) { const R = 6371, rad = x => x * Math.PI / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h)); }
+const PLACE_TYPE_BOOST = { city: 18, town: 17, village: 12, suburb: 12, neighbourhood: 10, hamlet: 8,
+  bus_station: 15, station: 15, aerodrome: 16, airport: 16, hospital: 13, university: 11, college: 10,
+  school: 9, marketplace: 11, place_of_worship: 8, hotel: 9, attraction: 10, administrative: 6,
+  residential: 4, road: 1, house: -6, building: -4, postcode: 8 };
+function rankPlaces(results, q, anchor) {
+  const nq = normPlace(q), tokens = nq.split(' ').filter(w => w.length > 1);
+  const scored = results.map((r, idx) => {
+    const nn = normPlace(r.name), nl = normPlace(r.label);
+    let s = (r.importance || 0) * 22 + Math.max(0, 8 - idx); // source order/importance
+    if (nn === nq) s += 90; else if (nn.startsWith(nq)) s += 40;
+    else if (nn.includes(nq)) s += 34;
     else if (tokens.length) s += 30 * tokens.filter(w => nn.includes(w)).length / tokens.length;
     if (tokens.length) s += 10 * tokens.filter(w => nl.includes(w)).length / tokens.length;
     s += PLACE_TYPE_BOOST[r.type] ?? 5;
@@ -141,7 +157,7 @@ function clearRouteLayers() {
 function clearRouteLine() { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
 function drawRouteLine() {
   clearRouteLayers();
-  if (!map || !Leaf() || view === 'admin') return;
+  if (!map || !Leaf()) return;
   const a = markerPos.pickup, b = markerPos.drop;
   if (!a || !b) return;
   const pts = (routeKey === routeKeyFor(a, b) && routePts.length >= 2) ? routePts : [[a.lat, a.lng], [b.lat, b.lng]];
@@ -173,7 +189,6 @@ function fetchRoute(a, b) { // shared by fare km + map line; one OSRM call per p
 }
 async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
 function ensurePickupDropRoute() {
-  if (view === 'admin') { clearRouteLayers(); return; }
   const a = markerPos.pickup, b = markerPos.drop;
   if (!a || !b) { clearRouteLine(); return; }
   const key = routeKeyFor(a, b);
@@ -232,8 +247,36 @@ function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet meas
   if (!map) return;
   [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
 }
-function markerIcon(k) { const e = k.startsWith('drv') ? '🚕' : ({ cab: '🚕', pickup: '🟢', drop: '🏁', me: '🧑‍✈️' }[k] || '📍');
-  return Leaf().divIcon({ className: 'yt-marker', html: `<span>${e}</span>`, iconSize: [34, 34], iconAnchor: [17, 17] }); }
+// Top-view car icons by category (Ponnuvel 07:25): Mini = small hatchback,
+// Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
+// up; rotated to heading when known. Pickup = green point dot, Drop = red
+// point dot (no flag).
+function carSvg(cat) {
+  const c = String(cat || 'Sedan').toLowerCase();
+  if (c === 'mini') return { w: 34, h: 46, svg: `<svg viewBox="0 0 34 46" width="34" height="46" aria-label="Mini"><rect x="4" y="3" width="26" height="40" rx="10" fill="#f5c518" stroke="#111" stroke-width="2.5"/><path d="M7 15 Q17 10 27 15 L26 21 L8 21 Z" fill="#111"/><rect x="8" y="22" width="18" height="9" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M8 33 L26 33 L25 39 Q17 42 9 39 Z" fill="#111"/><circle cx="9" cy="7" r="2.4" fill="#fff" stroke="#111"/><circle cx="25" cy="7" r="2.4" fill="#fff" stroke="#111"/><rect x="1" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="1" y="30" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="30" width="4" height="8" rx="2" fill="#111"/></svg>` };
+  if (c === 'suv') return { w: 44, h: 58, svg: `<svg viewBox="0 0 44 58" width="44" height="58" aria-label="SUV"><rect x="4" y="2" width="36" height="54" rx="8" fill="#f5c518" stroke="#111" stroke-width="3"/><path d="M8 15 L36 15 L34 22 L10 22 Z" fill="#111"/><rect x="9" y="23" width="26" height="20" rx="3" fill="#fff" stroke="#111" stroke-width="1.8"/><line x1="13" y1="24" x2="13" y2="42" stroke="#111" stroke-width="2.4"/><line x1="31" y1="24" x2="31" y2="42" stroke="#111" stroke-width="2.4"/><path d="M10 45 L34 45 L35 52 L9 52 Z" fill="#111"/><circle cx="11" cy="7" r="3" fill="#fff" stroke="#111"/><circle cx="33" cy="7" r="3" fill="#fff" stroke="#111"/><rect x="0" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="0" y="38" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="38" width="5" height="11" rx="2" fill="#111"/></svg>` };
+  return { w: 38, h: 56, svg: `<svg viewBox="0 0 38 56" width="38" height="56" aria-label="Sedan"><rect x="5" y="2" width="28" height="52" rx="11" fill="#f5c518" stroke="#111" stroke-width="2.6"/><path d="M9 19 Q19 14 29 19 L28 25 L10 25 Z" fill="#111"/><rect x="10" y="26" width="18" height="11" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M10 39 L28 39 L29 46 Q19 50 9 46 Z" fill="#111"/><circle cx="11" cy="7" r="2.6" fill="#fff" stroke="#111"/><circle cx="27" cy="7" r="2.6" fill="#fff" stroke="#111"/><rect x="1" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="1" y="36" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="36" width="4.5" height="9" rx="2" fill="#111"/></svg>` };
+}
+const markerCarState = {};
+function markerIcon(k, opts) {
+  opts = opts || {};
+  if (k === 'pickup' || k === 'drop') { // round point dots, distinct colours
+    const col = k === 'pickup' ? '#0a8a5c' : '#d92d20';
+    return Leaf().divIcon({ className: 'yt-marker yt-point', html: `<span class="yt-dot" style="background:${col}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  if (k === 'cab' || k === 'me' || k.startsWith('drv')) {
+    const car = carSvg(opts.car || 'Sedan');
+    const rot = Number.isFinite(opts.heading) ? Math.round(opts.heading) : 0;
+    return Leaf().divIcon({ className: 'yt-marker yt-car', html: `<span class="yt-car-wrap" style="transform:rotate(${rot}deg)">${car.svg}</span>`, iconSize: [car.w, car.h], iconAnchor: [car.w / 2, car.h / 2] });
+  }
+  return Leaf().divIcon({ className: 'yt-marker', html: `<span>📍</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
+}
+function bearingDeg(a, b) {
+  const rad = x => x * Math.PI / 180;
+  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
 function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
   const c = center || markerPos.cab || markerPos.pickup || { lat: 10.9601, lng: 78.0766 };
   el.innerHTML = `<iframe class="gmap" title="map" loading="lazy" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>`;
@@ -242,54 +285,4 @@ function initMap(center) {
   const el = $('#map'); if (!el) return;
   if (!Leaf()) { // show loading, retry with fallback CDN, never blank grey box
     el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
-    ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
-      else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
-    return;
-  }
-  try {
-    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; }
-    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
-    el.innerHTML = '';
-    map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
-    let tileErrors = 0, fellBack = false;
-    // Full satellite view (Esri World Imagery) + place/road labels overlay.
-    // Route polyline (black casing + yellow core) and markers draw above.
-    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
-    // Labels: Esri reference layers (keyless). CARTO keyless basemap
-    // tiles now return an "API KEY REQUIRED" watermark image (final11).
-    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' }),
-      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' })];
-    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
-    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
-      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); labels.forEach(l => map.removeLayer(l)); } catch {}
-        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
-        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
-        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
-        ct.addTo(map); refreshMapSize(true); }
-    });
-    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
-    tiles.addTo(map); labels.forEach(l => l.addTo(map));
-    // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
-    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv'))) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
-    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
-    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
-    refreshMapSize(true);
-  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
-}
-window.addEventListener('resize', () => refreshMapSize(false));
-window.addEventListener('orientationchange', () => refreshMapSize(true));
-function setMarker(key, pos, label) {
-  if (!pos || pos.lat == null || pos.lng == null) return;
-  markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
-  if (!map || !Leaf()) { if ($('#map')) initMap(markerPos[key]); return; }
-  if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]); if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
-  else markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key) }).addTo(map).bindPopup(label || key);
-  if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
-  refreshMapSize(false);
-}
-function removeMarker(key) { delete markerPos[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
-function fareInfo() {
-  const km = estKm ? estKm.toFixed(1) : '?';
-  showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
-  ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
-  <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, ch
+    ensureLeaflet().then(ok => { if 

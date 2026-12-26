@@ -19,7 +19,7 @@ while :; do
   esac
   fare=$("$BIN" fare 1000 2 2>&1) || { echo "BUG $ts fare exit non-zero: $fare"; exit 1; }
   case "$fare" in
-    *"total=1470"*"driver_net=1425"*) ;;
+    *"total=1470"*"driver_net=1395"*) ;;
     *) echo "BUG $ts fare wrong (100km 2% must total 1470): $fare"; exit 1 ;;
   esac
   first5=$("$BIN" fare 50 5 2>&1)

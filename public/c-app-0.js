@@ -22,6 +22,8 @@ let trackBooking = null, driverState = null, adminState = null, adminTab = 'toda
 let adminFocusDriverId = ''; // Admin map: driver clicked in list -> map stays centred on them across 5s refresh
 let wakeLock = null, watchId = null, lastOfferId = null;
 let driverMenuOpen = false, custMenuOpen = false;
+let custMenuSection = ''; // '' = menu options only; 'trips' = My Trips panel; 'profile' = profile edit
+let custProfile = null;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
 let driverMenuSection = ''; // separate view: '' = options list only; else that section alone with Back // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
@@ -73,7 +75,9 @@ const onlineDurFull = d => { // Admin + own driver profile: current + today + to
 // Clear IST date+time line for wallet / trip history entries.
 const histDate = (ta, en, v) => v ? `<span class="hist-date">📅 ${L(ta, en)}: <b>${fmtDate(v)}</b> IST</span>` : '';
 // Date search (IST day) for wallet / trip history, driver + Admin.
-let histFilterDate = '', adminHistDate = '';
+let histFilterDate = '', adminHistDate = '', adminCommSearch = '';
+let adminCommPeriod = 'all', adminCommType = 'all';
+let tripPeriod = 'all', tripSearch = '', tripStatus = 'all', tripDetailId = '';
 const istDay = v => { const t = new Date(v).getTime(); return isNaN(t) ? '' : new Date(t + 19800000).toISOString().slice(0, 10); }; // +5:30, no DST
 const onHistDay = (day, v) => !day || istDay(v) === day;
 const histFilterHtml = (day, cls) => `<div class="hist-filter"><label>🔍 ${L('தேதியில் தேடு', 'Search by date')}</label>
@@ -165,11 +169,13 @@ function pickedFile(input) { // Take Photo (capture) input wins, else Choose Fil
   return (cam && cam.files && cam.files[0]) || (input.files && input.files[0]) || null;
 }
 function fileToDataUrl(input) {
-  return new Promise(res => {
+  return new Promise((res, rej) => {
     const f = pickedFile(input); if (!f) return res('');
-    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => res(''); r.readAsDataURL(f); };
-    // Compress big phone photos so odometer/doc uploads don't fail on size
-    if (!/^image\//.test(f.type) || f.size < 400000) return done();
+    if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
+    if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
+    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
+    // Compress phone photos so uploads never fail on size
+    if (f.size < 150000) return done();
     const url = URL.createObjectURL(f), img = new Image();
     img.onload = () => { try {
       const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
@@ -177,7 +183,7 @@ function fileToDataUrl(input) {
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
       res(c.toDataURL('image/jpeg', 0.82));
     } catch { URL.revokeObjectURL(url); done(); } };
-    img.onerror = () => { URL.revokeObjectURL(url); done(); };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not open this photo. Please choose another photo.'))); };
     img.src = url;
   });
 }
@@ -189,11 +195,15 @@ function photoField(id) {
 document.addEventListener('change', e => {
   if (!e.target.classList || !e.target.classList.contains('photo-input')) return;
   const base = e.target.id.replace(/Cam$/, ''), nameEl = document.getElementById(base + 'Name');
-  if (nameEl && e.target.files && e.target.files[0]) nameEl.textContent = '✅ ' + e.target.files[0].name;
+  if (nameEl && e.target.files && e.target.files[0]) {
+    const f = e.target.files[0];
+    if (/^image\//.test(f.type)) { const u = URL.createObjectURL(f); nameEl.innerHTML = `<img class="photo-preview" src="${u}" alt=""> ✅ ` + esc(f.name); }
+    else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
+  }
 });
 function getLocation(cb) { // must be called from a tap
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed }; cb && cb(myPos); },
+  navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
     e => alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it for this page.')), { enableHighAccuracy: true, timeout: 15000 });
 }
 // ---- Place search: as close to Google Maps as free allows ----
@@ -202,20 +212,4 @@ function getLocation(cb) { // must be called from a tap
 // (autocomplete-tuned, location bias). Ranking = name relevance + place type
 // + Tamil Nadu bias + distance from anchor (nearby first for generic searches
 // like "bus stand"/"hospital", exact town names still win from far away).
-// Results deduped across sources; cached 5 min to respect free fair-use.
-const placeCache = new Map();
-const normPlace = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
-function havKm(a, b) { const R = 6371, rad = x => x * Math.PI / 180;
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h)); }
-const PLACE_TYPE_BOOST = { city: 18, town: 17, village: 12, suburb: 12, neighbourhood: 10, hamlet: 8,
-  bus_station: 15, station: 15, aerodrome: 16, airport: 16, hospital: 13, university: 11, college: 10,
-  school: 9, marketplace: 11, place_of_worship: 8, hotel: 9, attraction: 10, administrative: 6,
-  residential: 4, road: 1, house: -6, building: -4, postcode: 8 };
-function rankPlaces(results, q, anchor) {
-  const nq = normPlace(q), tokens = nq.split(' ').filter(w => w.length > 1);
-  const scored = results.map((r, idx) => {
-    const nn = normPlace(r.name), nl = normPlace(r.label);
-    let s = (r.importance || 0) * 22 + Math.max(0, 8 - idx); // source order/importance
-    if (nn === nq) s += 90; else if (nn.startsWith(nq)) s += 40;
-    else if (nn.includes
+// Results deduped across sources; cached 5 
