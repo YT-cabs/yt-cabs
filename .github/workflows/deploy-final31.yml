@@ -20,13 +20,19 @@ jobs:
         run: |
           set -euo pipefail
           ARCHIVE=yt-cabs-live-blood-final31.tar.gz
+          ls -l "$ARCHIVE"
           test "$(stat -c%s "$ARCHIVE")" = "1106221"
-          echo "967aacff6796a9f7d3c206833940f3eb51756b95f2173cdb17b331a1d6d68a1a  $ARCHIVE" | sha256sum -c -
+          sha256sum "$ARCHIVE"
+          ACTUAL=$(sha256sum "$ARCHIVE" | cut -d' ' -f1)
+          echo "ACTUAL_SHA256=$ACTUAL"
+          echo "EXPECTED_SHA256=967aacff6796a9f7d3c206833940f3eb51756b95f2173cdb17b331a1d6d68a1a"
+          test "$ACTUAL" = "967aacff6796a9f7d3c206833940f3eb51756b95f2173cdb17b331a1d6d68a1a"
           BACKUP="backup-before-final31-${GITHUB_RUN_ID}"
           git branch "$BACKUP"
           git push origin "$BACKUP"
           echo "Backup branch: $BACKUP"
-          find data -type f -exec sha256sum {} + 2>/dev/null | sort > /tmp/data-before.txt || true
+          : > /tmp/data-before.txt
+          if [ -d data ]; then find data -type f -exec sha256sum {} + | sort > /tmp/data-before.txt; fi
           mkdir -p /tmp/final31
           tar -xzf "$ARCHIVE" -C /tmp/final31
           SRC=/tmp/final31
@@ -39,7 +45,8 @@ jobs:
           find "$SRC" -maxdepth 2 -type f | sort | head -100
           grep -RInE "appVersion[^0-9]*3\.1|version[^0-9]*3\.1" "$SRC" --exclude-dir=node_modules | head -20 || true
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='yt-cabs-live-blood-final31.tar.gz' "$SRC/" ./
-          find data -type f -exec sha256sum {} + 2>/dev/null | sort > /tmp/data-after.txt || true
+          : > /tmp/data-after.txt
+          if [ -d data ]; then find data -type f -exec sha256sum {} + | sort > /tmp/data-after.txt; fi
           diff /tmp/data-before.txt /tmp/data-after.txt
           echo "Existing data/ preserved unchanged"
           if [ -f server.js ]; then node --check server.js; fi
