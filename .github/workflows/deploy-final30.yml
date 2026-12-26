@@ -40,11 +40,13 @@ jobs:
             SRC='/tmp/final30'
           fi
           echo "Source root: $SRC"
-          test -f "$SRC/ytcabs"
-          test -f "$SRC/ytcabs-blood"
-          chmod +x "$SRC/ytcabs" "$SRC/ytcabs-blood" || true
+          ls -la "$SRC"
+          file "$SRC/ytcabs" "$SRC/ytcabs-blood" || true
+          test -e "$SRC/ytcabs" -o -L "$SRC/ytcabs"
+          test -e "$SRC/ytcabs-blood" -o -L "$SRC/ytcabs-blood"
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='node_modules/' --exclude='data/' --exclude='uploads/' --exclude='yt-cabs-live-blood-final30.tar.gz' --exclude='yt-cabs-live-blood-final*.tar.gz' "$SRC/" ./
           chmod +x ytcabs ytcabs-blood || true
+          ls -la ytcabs ytcabs-blood || true
           rm -f "$ARCHIVE" .github/workflows/deploy-final30.yml
           rmdir .github/workflows .github 2>/dev/null || true
           git config user.name 'github-actions[bot]'
