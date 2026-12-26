@@ -19,18 +19,31 @@ jobs:
           echo "fa8dd50d87d767e543244bb0f72b5d6c5c61bf4f51e8b0aa8b76e6368c714bec  yt-cabs-live-blood-final25.tar.gz" | sha256sum -c -
       - name: Deploy without deleting preserved data
         run: |
+          set -x
           mkdir -p /tmp/final25
+          tar -tzf yt-cabs-live-blood-final25.tar.gz > /tmp/list.txt; head -n 100 /tmp/list.txt
           tar -xzf yt-cabs-live-blood-final25.tar.gz -C /tmp/final25
+          find /tmp/final25 -maxdepth 4 -print > /tmp/find.txt; head -n 200 /tmp/find.txt
           ROOT=/tmp/final25
           if [ ! -f "$ROOT/package.json" ]; then
-            found=$(find /tmp/final25 -maxdepth 3 -name package.json -print -quit)
-            test -n "$found"
-            ROOT=$(dirname "$found")
+            found=$(find /tmp/final25 -maxdepth 5 -name package.json -not -path '*/node_modules/*' -print -quit)
+            if [ -n "$found" ]; then ROOT=$(dirname "$found"); fi
           fi
-          test -f "$ROOT/yt-cabs-server"
+          if [ ! -f "$ROOT/yt-cabs-server" ] && [ ! -f "$ROOT/package.json" ]; then
+            bin=$(find /tmp/final25 -name yt-cabs-server -type f -print -quit)
+            if [ -n "$bin" ]; then ROOT=$(dirname "$bin"); fi
+          fi
+          echo "Deploy root: $ROOT"
+          ls -la "$ROOT"
           rsync -a --exclude='.git/' --exclude='.env' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='node_modules/' "$ROOT"/ ./
+          if [ ! -f yt-cabs-server ]; then
+            bin=$(find /tmp/final25 -name yt-cabs-server -type f -print -quit)
+            test -n "$bin"
+            cp "$bin" ./yt-cabs-server
+          fi
           test -f yt-cabs-server
           chmod +x yt-cabs-server
+          ls -l yt-cabs-server
           rm -f yt-cabs-live-blood-final25.tar.gz .github/workflows/deploy-final25.yml
       - name: Commit final25
         run: |
