@@ -2074,7 +2074,7 @@ async function downloadBillInner(b, audience) {
   // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final59'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final60'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });

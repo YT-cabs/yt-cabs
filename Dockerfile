@@ -1,4 +1,4 @@
-# YT Cabs Blood server image (final59).
+# YT Cabs Blood server image (final60).
 # Runtime needs only the Blood binary + public/; docs, tests, sources and
 # caches are excluded from the build context by .dockerignore.
 # curl + ca-certificates are required at runtime: the Blood server shells
@@ -19,19 +19,18 @@ ENV PUBLIC_DIR=/app/public \
     PORT=8080 \
     DATA_FILE=/data/data.json
 EXPOSE 8080
-# Non-root runtime. NOTE for deploy: an existing Railway /data volume
-# created by the old root image may be root-owned; verify uid 10001 can
-# write DATA_FILE (chown the volume/file once via Railway shell if the
-# health endpoint reports persistent:false) before calling deploy done.
-USER ytcabs
-# Healthy means more than HTTP 200: the data file must be writable by
-# the non-root user ("persistent":true -- catches a root-owned /data
-# volume) and the running build must be this release
-# ("version":"final59" -- catches a stale image still serving).
+# final60: run as root. final59's non-root uid 10001 could not open the
+# existing root-owned Railway /data volume (502, data untouched), so the
+# USER directive is reverted to root until /data ownership is migrated
+# with a verified backup. Do not re-add USER ytcabs without that migration.
+USER root
+# Healthy means more than HTTP 200: the data file must be writable
+# ("persistent":true) and the running build must be this release
+# ("version":"final60" -- catches a stale image still serving).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD h=$(curl -fsS "http://127.0.0.1:${PORT:-8080}/api/health") \
    && printf '%s' "$h" | grep -q '"persistent":true' \
-   && printf '%s' "$h" | grep -q '"version":"final59"'
+   && printf '%s' "$h" | grep -q '"version":"final60"'
 # Exec-form CMD. The /bin/sh -c wrapper exists only to expand Railway's
 # $PORT / $DATA_FILE into argv (the Blood binary takes serve [port]
 # [data.json] and does not read those env vars itself); `exec` replaces

@@ -3154,7 +3154,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final57: unauth health reveals no provider/config inventory;
         // persist failure (recorded by serve layer in settings) surfaces
         let persist_err = extra_str(db.settings_extra, "persistError")
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final59\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"odometerEnabled\":${odometer_enabled(db)}}")
+        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final60\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"odometerEnabled\":${odometer_enabled(db)}}")
     }
     if route == "/api/public-settings" {
         let sj = public_settings_json(db, offer)
