@@ -1,6 +1,6 @@
 # Final24 — Admin delete trip/bill gone everywhere
 
-Ponnuvel 26 Dec 2026: Admin-ல trip/bill delete பண்ணதுக்கு அப்புறமும் அது இருக்கு.
+Owner 26 Dec 2026: Admin-ல trip/bill delete பண்ணதுக்கு அப்புறமும் அது இருக்கு.
 
 Root causes: soft-delete (status=deleted) rows were still returned by
 /api/my-bookings, /api/admin/state bookings+sos, /api/driver/state

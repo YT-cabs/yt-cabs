@@ -121,7 +121,7 @@ html[data-theme="dark"] .cat-card.on .cat-fare{color:var(--yellow)!important}
 /* final57 long unspaced lines (addresses/names/URLs) wrap, never overflow */
 .card p,.txn,.list-row,.trip-card,.admin-driver-row,.admin-map-row,.rech-status-row,.kv,.place-item{overflow-wrap:anywhere;word-break:break-word}
 
-/* ---------- final58 theme scope exclusions ----------
+/* ---------- final59 theme scope exclusions ----------
    Generic final57 card/h3/muted rules must NOT flatten the intentionally
    black wallet/commission/PIN heroes or the thanks gradient, in either
    theme. Contrast checked both ways (yellow/white on #111, dark on
@@ -150,3 +150,39 @@ html[data-theme="dark"] .rechQuick.on{background:var(--yellow)!important;color:#
 .modal .card.thanks-card-star h3,.modal .card.thanks-card-moon h3,.modal .card.thanks-card-diya h3,.modal .card.thanks-card-crown h3,.modal .card.thanks-card-fireworks h3{color:#ffffff!important}
 .modal .card.thanks-card-star .muted,.modal .card.thanks-card-moon .muted,.modal .card.thanks-card-diya .muted,.modal .card.thanks-card-crown .muted,.modal .card.thanks-card-fireworks .muted{color:#e8e8ea!important}
 .modal .card.thanks-card-flower{background:linear-gradient(160deg,#fff7ed 0%,#ffe4e6 50%,#ffffff 100%)!important}
+
+/* ---------- final59 H1 thanks designs + L2 disabled contrast ----------
+   Every thanks design keeps its gradient in BOTH themes (!important,
+   last block wins): the generic light/dark card rules previously
+   flattened 5 designs to white-on-white in light mode. Light designs
+   get dark text, dark designs white text, muted/kv/ghost included. */
+.modal .card.thanks-card-flower{background:linear-gradient(160deg,#fff7ed 0%,#ffe4e6 50%,#ffffff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-heart{background:linear-gradient(160deg,#fff0f3 0%,#ffd9e2 50%,#ffffff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-star{background:linear-gradient(160deg,#101018 0%,#2a2140 55%,#4a3200 130%)!important;color:#ffffff!important}
+.modal .card.thanks-card-sun{background:linear-gradient(160deg,#fff3c4 0%,#ffe29a 50%,#fff8e1 100%)!important;color:#141416!important}
+.modal .card.thanks-card-moon{background:linear-gradient(160deg,#141433 0%,#2b2b5e 55%,#4a3a6b 130%)!important;color:#ffffff!important}
+.modal .card.thanks-card-lotus{background:linear-gradient(160deg,#f3e8ff 0%,#e9d5ff 50%,#ffffff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-butterfly{background:linear-gradient(160deg,#e0f2fe 0%,#bae6fd 45%,#fce7f3 100%)!important;color:#141416!important}
+.modal .card.thanks-card-diya{background:linear-gradient(160deg,#3b1d00 0%,#7c2d12 55%,#92400e 130%)!important;color:#fff7ed!important}
+.modal .card.thanks-card-balloon{background:linear-gradient(160deg,#fff7ed 0%,#ffedd5 40%,#e0f2fe 100%)!important;color:#141416!important}
+.modal .card.thanks-card-crown{background:linear-gradient(160deg,#1c1917 0%,#44403c 55%,#713f12 130%)!important;color:#fef3c7!important}
+.modal .card.thanks-card-diamond{background:linear-gradient(160deg,#ecfeff 0%,#a5f3fc 50%,#e0e7ff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fef9c3 0%,#dcfce7 35%,#dbeafe 65%,#fce7f3 100%)!important;color:#141416!important}
+.modal .card.thanks-card-fireworks{background:linear-gradient(160deg,#0f172a 0%,#312e81 55%,#831843 130%)!important;color:#ffffff!important}
+.modal .card.thanks-card-flower h3,.modal .card.thanks-card-heart h3,.modal .card.thanks-card-sun h3,.modal .card.thanks-card-lotus h3,.modal .card.thanks-card-butterfly h3,.modal .card.thanks-card-balloon h3,.modal .card.thanks-card-diamond h3,.modal .card.thanks-card-rainbow h3{color:#141416!important}
+.modal .card.thanks-card-star h3,.modal .card.thanks-card-moon h3,.modal .card.thanks-card-diya h3,.modal .card.thanks-card-crown h3,.modal .card.thanks-card-fireworks h3{color:#ffffff!important}
+.modal .card.thanks-card-flower .muted,.modal .card.thanks-card-heart .muted,.modal .card.thanks-card-sun .muted,.modal .card.thanks-card-lotus .muted,.modal .card.thanks-card-butterfly .muted,.modal .card.thanks-card-balloon .muted,.modal .card.thanks-card-diamond .muted,.modal .card.thanks-card-rainbow .muted{color:#3f3f46!important}
+.modal .card.thanks-card-star .muted,.modal .card.thanks-card-moon .muted,.modal .card.thanks-card-diya .muted,.modal .card.thanks-card-crown .muted,.modal .card.thanks-card-fireworks .muted{color:#e8e8ea!important}
+.modal .card.thanks-card-star .kv,.modal .card.thanks-card-moon .kv,.modal .card.thanks-card-diya .kv,.modal .card.thanks-card-crown .kv,.modal .card.thanks-card-fireworks .kv{border-color:rgba(255,255,255,.35)!important;color:#ffffff!important}
+.modal .card.thanks-card-diya .muted{color:#ffffff!important}/* AA on #92400e: 7.1:1 */
+.modal .card.thanks-card .thanks-sub,.modal .card.thanks-card .thanks-rate{color:inherit!important}
+/* L2 disabled contrast AA: no opacity fade on text (opacity .45-.55
+   dropped text below 4.5:1); disabled = muted surface + AA text. */
+button:disabled,input:disabled,select:disabled,textarea:disabled,[aria-disabled="true"]{opacity:1!important;cursor:not-allowed}
+button:disabled{background:#e4e4e0!important;color:#3f3f46!important;border-color:#c9c9c2!important}
+html[data-theme="dark"] button:disabled{background:#2c2c2e!important;color:#d8d8de!important;border-color:#48484a!important}
+@media(prefers-color-scheme:dark){button:disabled{background:#2c2c2e!important;color:#d8d8de!important;border-color:#48484a!important}}
+.segmented button:disabled,.cat-card.disabled,.support-row button:disabled{opacity:1!important;color:#3f3f46!important}
+html[data-theme="dark"] .segmented button:disabled,html[data-theme="dark"] .cat-card.disabled,html[data-theme="dark"] .support-row button:disabled{color:#d8d8de!important}
+.cat-card.disabled .muted,.cat-card.disabled .cat-fare{color:#3f3f46!important}
+html[data-theme="dark"] .cat-card.disabled .muted,html[data-theme="dark"] .cat-card.disabled .cat-fare{color:#d8d8de!important}

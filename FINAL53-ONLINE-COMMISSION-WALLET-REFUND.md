@@ -1,6 +1,6 @@
 # Final53 — online commission not double-charged (26 Dec 2026)
 
-- Bug (Ponnuvel): drivers already keep money in wallet. Trip end deducts
+- Bug (the owner): drivers already keep money in wallet. Trip end deducts
   commission from wallet before customer pays; online split also took
   commission (fare - commission - 2.5% gateway = driver net, 7.5% total
   at 5% commission) — commission was taken twice.

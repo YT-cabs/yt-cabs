@@ -16,7 +16,7 @@ Not deployed by builder.
 - Customer copy never shows commission/driver net. Driver/Admin copy has
   a separated commission section. Owner personal name never appears.
 
-## 2. Commission (Ponnuvel 26 Dec 2026 07:04 IST)
+## 2. Commission (the owner 26 Dec 2026 07:04 IST)
 - Daily offer is customer-only: discount reduces customer payable only.
 - Commission = full % set in Admin commission box (default 5%, one
   decimal, 0–50), on onboard fare + waiting only; toll/parking/empty
@@ -121,7 +121,7 @@ Not deployed by builder.
 - Alert: loud repeating WebAudio multi-tone + vibration until
   accept/reject/timeout; audio unlocked on Go ONLINE tap and any tap
   (silent buffer for iOS/WebView, resume-retry). Customer gets a short
-  assigned chime + vibration. NO sound-test button (Ponnuvel 07:15).
+  assigned chime + vibration. NO sound-test button (the owner 07:15).
 
 ## 8. Driver Trip History (07:16 IST)
 - Today/Yesterday/This week/All, earnings summary (trips, km, fare,
@@ -136,7 +136,7 @@ Not deployed by builder.
 - Booking shows three cards with seats (4/4/6), fare for the entered
   distance incl. offer, availability/ETA when pickup known; selecting
   changes fare + booking category. /api/estimate returns categories[].
-- Mini/SUV rates only from Admin settings Ponnuvel enters; not entered
+- Mini/SUV rates only from Admin settings the owner enters; not entered
   → card disabled, "Rate not set yet", fare null — never invented.
   Sedan rates unchanged. Test-only rates verified 19 km:
   Mini ₹475 / Sedan ₹570 / SUV ₹760 (test DB only, not live prices).

@@ -1,5 +1,5 @@
 # final16 — bill car image (26 Dec 2026)
-Ponnuvel: car number இடத்தில் வெறும் box இருக்கு, car image வை.
+Owner: car number இடத்தில் வெறும் box இருக்கு, car image வை.
 - Bill vehicle strip: drawn side-view yellow car illustration beside vehicle
   number/model, shape by category (Mini hatchback / Sedan long-low /
   SUV tall boxy + roof rails). No emoji box.

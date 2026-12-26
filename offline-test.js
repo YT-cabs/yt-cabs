@@ -11,6 +11,8 @@ const settings = { first5Fare: 100, waitingPerHour: 70, dropMinKm: 50 }; // fina
 const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
 const helpCacheFind = () => '';
 const supportChatLang = () => langCode;
+const num = (v, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
+const money = v => '₹' + num(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 eval(block); // defines offlineHelpReply
 
 const leak = /commission|per km|₹\s*(30|20|15|13|14)\s*\/|50\s*km.*(radius|within)|wallet/i;
@@ -82,13 +84,13 @@ const adminPopup = app.slice(app.indexOf('function adminDriverPopup'), app.index
 t58(!adminPopup.includes('<a ') && !adminPopup.includes('<b>'), 'adminDriverPopup plain text, no HTML');
 t58(!app.includes('b.proofImg') && !app.includes('src="${b.'), 'no unvalidated proof/photo img src');
 t58((app.match(/src="\$\{imgSrcAttr\(/g) || []).length >= 10, 'all photo img src validated');
-t58(app.includes("yt_token_' + role + '_bak") && app.includes("credentials: 'same-origin'"), 'cookie backup cannot clobber HttpOnly cookie; same-origin credentials');
+t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-origin'") && app.includes('delete r.token'), 'final59 web cookie-only session flag + discard login token; same-origin credentials');
 
 // HIGH4 CSP + final58 assets
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final58'") && sw.includes('yt-cabs-final58') && bugAi.includes('final58') && !idxHtml.includes('final57') && !sw.includes('final57'), 'cache/assets bumped final58');
+t58(idxHtml.includes("V='final59'") && sw.includes('yt-cabs-final59') && bugAi.includes('final59') && !idxHtml.includes('final58') && !sw.includes('final58') && !bugAi.includes('final58'), 'cache/assets bumped final59');
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -111,8 +113,8 @@ t58(!/Pay Online UPI/.test(app.split("supportChatLang() === 'ta'")[1] || '') || 
 t58(app.includes('function applyPublicSettings') && app.includes('categories: sanitizeCategories(s.categories)'), 'public-settings whitelist on receipt');
 t58(!app.includes('settings.sosPhone') && !app.includes('settings.whatsappPhone') && !app.includes('settings.offerPct'), 'private fields never in settings');
 t58(app.includes("api('/api/sos-contact'"), 'SOS phone only from authenticated endpoint');
-t58(app.includes('renderCatCards(); } catch {} // final58 settings arrival'), 'settings arrival re-renders category cards');
-t58(app.includes("c.id === 'sedan' && c.enabled ? '₹'"), 'Sedan price pre-estimate; Mini/SUV unpriced');
+t58(app.includes('invalidateEstimate(); if (estKm) refreshEstimate(); else renderCatCards();'), 'final59 settings arrival invalidates+refreshes estimate');
+t58(app.includes("c.id === 'sedan' && c.enabled ? money(c.first5Fare || settings.first5Fare || 100)"), 'Sedan First 5 km price pre-estimate; Mini/SUV unpriced');
 
 // MED13 stale fare invalidation (behavioural)
 {
@@ -149,10 +151,10 @@ for (const sel of ['.wallet-hero h3', '.card.comm-hero', '.card.pin-card .pin-co
 t58(css.includes('.wallet-hero{background:#111111!important') && css.includes('.card.pin-card{background:#111111!important'), 'wallet/PIN heroes stay black both themes');
 
 // MED16 chunk lengths+hashes, loader/SW validation, precache fallbacks
-t58(makeChunks.includes('hashlib.sha256') && makeChunks.includes('CHUNK_MANIFEST') && makeChunks.includes("final58"), 'make-chunks emits final58 lengths+sha256 manifest');
-t58(makeChunks.includes('/icons/logo.png') && makeChunks.includes('/app.js?v=final58') && makeChunks.includes('/style.css?v=final58'), 'make-chunks precaches logo + single-file fallbacks');
+t58(makeChunks.includes('hashlib.sha256') && makeChunks.includes('CHUNK_MANIFEST') && /final5[89]/.test(makeChunks), 'make-chunks emits lengths+sha256 manifest (parent bumps to final59)');
+t58(makeChunks.includes('/icons/logo.png') && (/\/app\.js\?v=(final5[89]|\{version\})/.test(makeChunks) && /\/style\.css\?v=(final5[89]|\{version\})/.test(makeChunks)), 'make-chunks precaches logo + single-file fallbacks');
 t58(idxHtml.includes('validateBuf') && idxHtml.includes("crypto.subtle.digest('SHA-256'") && idxHtml.includes('armed until the BODY'), 'loader validates hash/length, timeout until body complete');
-t58(sw.includes('CHUNK_MANIFEST') && sw.includes("crypto.subtle.digest('SHA-256'") && sw.includes('/icons/logo.png') && sw.includes('/app.js?v=final58'), 'SW validates manifest before cache + precaches fallbacks');
+t58(sw.includes('CHUNK_MANIFEST') && sw.includes("crypto.subtle.digest('SHA-256'") && sw.includes('/icons/logo.png') && sw.includes('/app.js?v=final59'), 'SW validates manifest before cache + precaches fallbacks');
 {
   // hash validation logic itself: known sha256 of "abc"
   const crypto = require('crypto');
@@ -197,4 +199,225 @@ t58(!app.includes("L('Pay Online UPI','Pay Online UPI')"), 'Tamil Pay Online lea
 t58(app.includes('waitingPerHour: 70') || app.includes('num(s.waitingPerHour, 70)'), 'waiting ₹70 preserved');
 t58(!/offerPct|daily offer/i.test(app.replace(/no offer|offer removed|சலுகை எதுவும் இல்லை/gi, '')), 'no daily offer anywhere');
 
-console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ')');
+// ================= final59 regressions =================
+let final59Count = 0;
+const t59 = (cond, msg) => { final59Count++; assert(cond, 'final59: ' + msg); };
+// H2 help filter behavioural
+for (const bad of ['Driver gets 95% of the fare', '95 percent goes to driver', '95 சதவீதம் ஓட்டுநருக்கு',
+  'company share is small', 'owner keeps a share', 'driver net amount is shown', 'net payout after gateway fee',
+  'gateway fee is deducted', 'above 50 km it is ₹15', 'up to 30 km ₹30', '31-50 km rate ₹20',
+  '₹13 for each km', 'km ku 15 rupees', 'ஒரு km-க்கு ₹15', 'rate slab applies',
+  'call 09876543210', 'call +91 98765 43210', 'call nine eight seven six five four three two one zero',
+  'அழைக்கவும் ௯௮௭௬௫௪௩௨௧௦', 'share of fare goes to company', 'ஓட்டுநருக்கு பங்கு செல்லும்']) {
+  t59(helpReplyUnsafe(bad) === true, 'H2 help blocks: ' + bad);
+}
+for (const good of ['First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per hour after the first hour.',
+  'முதல் 5 km ₹100. காத்திருப்பு மணிக்கு ₹70.', 'Book in the app and pay online or cash.', 'No offer — full fare only.']) {
+  t59(helpReplyUnsafe(good) === false, 'H2 help allows: ' + good);
+}
+t59(app.includes("'yt_help_cache_v2'") && app.includes("store.del('yt_help_cache')"), 'H2 help cache v2, old purged');
+t59(app.includes('helpReplySafe(e.message)') && app.includes('!helpReplyUnsafe(x.a)') && app.includes('!helpReplyUnsafe(cached)'), 'H2 error msgs + cached replies filtered');
+// H3/H4 auth
+t59(app.includes("'X-YT-Req': '1'") && bugAi.includes("'X-YT-Req': '1'"), 'X-YT-Req on api + bug-report');
+t59(!/clearToken\('(customer|driver|admin)'\)/.test(app) && (app.match(/cleanupRole\('(customer|driver|admin)'\)/g) || []).length >= 5, 'H3 all 401 paths cleanupRole');
+t59(app.includes('if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute)'), 'H3 central api 401 cleanup (wrong-password routes exempt)');
+t59(app.includes('Max-Age=\' + (90 * 86400)') && !app.includes('180 * 86400'), 'H4 cookie max-age 90d');
+t59(app.includes('web cookie-only') && app.includes("store.set('yt_session_' + role, '1')") && (app.match(/delete r\.token/g) || []).length >= 3, 'H4 web cookie-only, login token discarded');
+t59(app.includes('ytApkUa') && app.includes("Authorization: 'Bearer ' + bearer"), 'H4 APK bearer only');
+t59(app.indexOf('cleanupRole(role);') > 0 && app.indexOf('cleanupRole(role);') < app.indexOf("api('/api/logout'"), 'M6 logout local clear before server notify');
+t59(app.includes('yt_session_out_'), 'M6 logout tombstone vs cookie probe');
+// H5 labels + M9 helpers behavioural
+const helpers59 = new Function(extract('// ESC-SAFE-START', '// ESC-SAFE-END') + '\n;return { num, money, idAttr };')();
+t59(helpers59.num('12x') === 0 && helpers59.num('12.5') === 12.5 && helpers59.money('1000') === '₹1,000' && helpers59.money('<x>') === '₹0', 'M9 num/money coercion');
+t59(helpers59.idAttr('a"><script>') === 'ascript', 'M9 idAttr strips unsafe id chars');
+t59(app.includes("('❔ ' + esc(f ?? ''))") && app.includes('}[s] || esc(s ?? \'\')') && app.includes('}[n] || esc(n ?? \'\')') && app.includes('}[k] || esc(k ?? \'\')'), 'H5 flavor whitelist + label escape fallbacks');
+t59(!/₹\$\{/.test(app), 'M9 no raw ₹${} interpolations left');
+// M1 payment/recharge confirming
+t59(app.includes("'yt_pay_confirming'") && app.includes("'yt_pay_idem'") && app.includes('payConfirmingReconcile'), 'M1 payment confirming+idempotency persisted');
+t59(app.includes('payConfirmingIds.has(String(b.id))') && app.includes('Payment is confirming — do not pay again'), 'M1 confirming rendered, no re-pay');
+t59(app.includes("'yt_rech_confirming'") && app.includes('rechargeConfirmingReconcile') && !/setTimeout\(\(\) => \{ rechargeConfirming = false/.test(app), 'M1 recharge unblock server-only, no timer');
+// M2/M3 draft/settings
+t59(app.includes('validDraftPos') && app.includes('estKm never restored') && app.includes('invalidateEstimate(); bookingDraftSave();'), 'M2 draft validate + text-edit invalidate');
+t59(app.includes('waitingPerHour: 70') && app.includes('first5Fare: num(s.first5Fare, 100) > 0 ? num(s.first5Fare, 100) : 100') && app.includes("id: 'sedan', name: 'Sedan'"), 'L3 settings invariants waiting70/first5/Sedan fallback');
+t59(app.includes('First 5 km') && app.includes('Price not available'), 'M3 Sedan First 5 km; Mini/SUV price not available');
+// M4 SW + index
+t59(sw.includes('-staging') && sw.includes('atomic promote') && sw.includes('matchCurrent') && !sw.includes('caches.match('), 'M4 SW staging/promote/scoped match');
+t59(sw.includes('normalizeShellKey') && sw.includes('invalid navigation response') && /"\/bug-ai\.js":\[\d+,"[0-9a-f]{64}"\]/.test(sw) && /"\/privacy\.html":\[\d+,"[0-9a-f]{64}"\]/.test(sw) && !sw.includes('[null,null]'), 'M4 SW normalize + nav fallback + manifest hashes filled');
+t59(!idxHtml.includes("sc.src='app.js") && idxHtml.includes('NO unvalidated direct'), 'M4 no unvalidated direct script fallback');
+// M5 bug-ai behavioural
+{ const bugApi2 = require(path.join(pub, 'bug-ai.js'));
+  t59(bugApi2.sanitizeBugText('call +91 98765 43210 now').includes('[phone]'), 'M5 spaced phone stripped');
+  t59(bugApi2.sanitizeBugText('pay name@okhdfcbank').includes('[upi]'), 'M5 UPI stripped');
+  t59(bugApi2.classifyBug('chunk hash mismatch') === 'stale_code' && bugApi2.classifyBug('x is not a function') !== 'stale_code', 'M5 stale only explicit mismatch');
+  const fakeEl = { getAttribute: () => null, id: '', tagName: 'BUTTON', textContent: 'Secret Name 9876543210' };
+  t59(bugApi2.optionLabel(fakeEl) === 'button option', 'M5 allowlist labels, no visible text'); }
+t59(bugAi.includes('POLL_RE') && bugAi.includes('paymentOrBookingBusy') && bugAi.includes('reload_skipped_offline_no_cache_delete') && bugAi.includes('curLang()'), 'M5 polling excluded, busy/offline guards, toast-time lang');
+// M7/M8/M10/L5/L6
+t59(app.includes('canonicalCarType') && app.includes('carType: canonicalCarType(src.carType), online: false'), 'M7 driver cache no online, canonical category');
+t59(app.includes('paidOnline = isTripPaid(b)') && app.includes('Customer collection') && app.includes('actualLines') && app.includes('y + 96'), 'M8 bill paid/confirming/combined/actual-wrap height');
+t59(app.includes('const validIndianMobile') && app.includes('[6-9]'), 'M10 SOS/WhatsApp validation');
+t59(app.includes('sandbox="allow-scripts allow-same-origin allow-popups"') && app.includes('routeApprox') && app.includes('markerAt'), 'L5 iframe sandbox, approx route, fresh markers');
+t59(app.includes("commissionVia !== 'online-split'") && app.includes('Commission refund (online split)'), 'L6 wallet refund classification matches Admin');
+// L1/L2/L4/L7 + H1
+const css59 = css;
+for (const d of ['flower','heart','star','sun','moon','lotus','butterfly','diya','balloon','crown','diamond','rainbow','fireworks']) {
+  t59(new RegExp('thanks-card-' + d + '\\{background:linear-gradient[^}]*!important').test(css59), 'H1 thanks gradient !important: ' + d);
+}
+t59(css59.includes('button:disabled{background:#e4e4e0!important;color:#3f3f46!important'), 'L2 disabled AA contrast');
+t59(app.includes("(v === 'ta' || v === 'en') ? v : 'ta'"), 'L7 lang whitelist ta|en');
+t59(idxHtml.includes("localStorage.removeItem('yt_app_mode')") && app.includes("localStorage.removeItem('yt_app_mode')"), 'L4 yt_app_mode cleared on web');
+t59(idxHtml.includes('aria-label="தொடர்பு"') && idxHtml.includes('fixed page (no page zoom)'), 'L1 static Tamil shell + zoom documented');
+for (const f of ['privacy.html','terms.html','refund.html']) {
+  t59(fs.readFileSync(path.join(pub, f), 'utf8').includes('தமிழ் சுருக்கம்'), 'L1 Tamil policy paragraph: ' + f);
+}
+// preserved
+t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
+t59(!idxHtml.includes('final58') && !sw.includes('final58') && !app.includes('final58'), 'version refs final59');
+// ================= final59 deep-check regressions =================
+let deepCount = 0;
+const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };
+const sliceFn = (start, end) => { const a = app.indexOf(start), b = app.indexOf(end, a);
+  assert(a >= 0 && b > a, 'slice ' + start); return app.slice(a, b); };
+
+// 1) per-role cookie probe + saveToken matching role + clear others
+td(app.includes("api('/api/me?role=' + role") && app.includes('me.role !== role'), '1 probe /api/me verifies me.role matches');
+td(app.includes('function saveToken(role, tok, respRole') && app.includes('respRole !== role'), '1 saveToken only matching role');
+td(app.includes('clearOtherRoleFlags(role); // login: other roles out')
+  && app.includes('clearOtherRoleFlags(role); // logout'), '1 other role flags cleared on login/logout');
+td(app.includes("'X-YT-Role': role"), '1 role header picks per-role session cookie');
+for (const role of ['customer', 'driver', 'admin'])
+  td(app.includes("saveToken('" + role + "', r.token, r.role)"), '1 login passes respRole: ' + role);
+
+// 2) wrong-password 401 exempt routes
+td(app.includes('wrongPasswordRoute') && app.includes('profile-update') && app.includes('payout-account|bank-link')
+  && app.includes('!wrongPasswordRoute'), '2 profile-update/bank-link 401 exempt from cleanup');
+
+// 3) applyPublicSettings merges top-level turnstileSiteKey/customerOnlinePay (behavioural)
+{
+  const fn = sliceFn('function applyPublicSettings', 'function safeSettingsCacheSave');
+  const run = new Function('sanitizeCategories', 'let settings = {}, vehicleCategory = "sedan";' + fn
+    + '\n;return { applyPublicSettings, get: () => settings };')(sanitizeCategories);
+  run.applyPublicSettings({ settings: { first5Fare: 100 }, turnstileSiteKey: 'abcDEF123_-xyz', customerOnlinePay: true });
+  td(run.get().turnstileSiteKey === 'abcDEF123_-xyz' && run.get().customerOnlinePay === true, '3 top-level turnstile/customerOnlinePay merged');
+  run.applyPublicSettings({ settings: { turnstileSiteKey: 'nestedKEY123', customerOnlinePay: false }, customerOnlinePayEnabled: true });
+  td(run.get().customerOnlinePay === true, '3 customerOnlinePayEnabled alias merged');
+  run.applyPublicSettings({ turnstileSiteKey: 'bad key!', customerOnlinePay: 'yes' });
+  td(run.get().turnstileSiteKey === '' && run.get().customerOnlinePay === false, '3 merged fields still whitelisted');
+}
+
+// 4) cash bill never Online Unpaid: only onlinePayAvailable
+td(app.includes("const onlinePending = !paidOnline && !payConfirming && b.onlinePayment?.onlinePayAvailable === true;")
+  && !app.includes("['pending', 'created', 'initiated', 'unpaid', 'failed'].includes(String(b.onlinePayment?.status"), '4 bill Online Unpaid only when onlinePayAvailable');
+
+// 5) payment/recharge confirming terminal+stale, verify paid/credited false
+td(app.includes("'failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale'"), '5 pay terminal incl expired/stale');
+td(app.includes('PAY_CONFIRMING_STALE_MS') && app.includes('payConfirmingAt'), '5 pay confirming stale expiry with timestamps');
+td(app.includes("RECH_TERMINAL = ['failed', 'rejected', 'cancelled', 'canceled', 'refunded', 'expired', 'stale'"), '5 recharge terminal incl expired/stale');
+{
+  const { verifyPaidOk } = new Function(sliceFn('const PAY_TERMINAL', '// Confirming ids')
+    + sliceFn('// A verify response', 'const isTripPaid') + '\n;return { verifyPaidOk };')();
+  td(verifyPaidOk({ paid: false }) === false && verifyPaidOk({ credited: false }) === false, '5 verify paid/credited false -> confirming');
+  td(verifyPaidOk({ paid: true }) === true && verifyPaidOk({ credited: true }) === true && verifyPaidOk({}) === true, '5 verify true/absent -> paid');
+  td(verifyPaidOk({ status: 'pending' }) === false && verifyPaidOk({ status: 'expired' }) === false, '5 verify pending/expired -> confirming');
+}
+td((app.match(/if \(!verifyPaidOk\(v\)\) throw/g) || []).length === 2, '5 both verify handlers check paid/credited');
+
+// 6) recharge list filter type recharge
+td(app.includes("(!r.type || r.type === 'recharge') && onHistDay(histFilterDate, r.createdAt)"), '6 recharge list filters type recharge');
+
+// 7) Admin docs cache by driver id re-merge; aiDocs absent graceful (behavioural)
+td(app.includes('adminDocsCacheStore(r.driver)') && app.includes('adminDocsCacheMerge(); // full doc images survive'), '7 docs cached by id + re-merged after refresh');
+{
+  const cache = new Function('let adminState = { drivers: [{ id: 7, docs: { licence: { hasImg: true, expiry: "2030-01-01" } } }] };'
+    + sliceFn('let adminDocsCache = {};', 'const cleanSaved')
+    + '\n;return { adminDocsCacheStore, adminDocsCacheMerge, get: () => adminState };')();
+  cache.adminDocsCacheStore({ id: 7, docs: { licence: { img: 'data:image/png;base64,AAA', expiry: '2020-01-01' } }, aiDocs: { overall: 'correct', docs: {} } });
+  cache.adminDocsCacheMerge();
+  const d = cache.get().drivers[0];
+  td(d.docs.licence.img.includes('base64') && d.docs.licence.expiry === '2030-01-01' && d.aiDocs.overall === 'correct',
+    '7 cached img/aiDocs re-merged, fresh expiry kept');
+  const ai = new Function('L', 'docLabel', 'fmtDate', 'esc',
+    sliceFn('const aiBadge', '// final31 SOS') + '\n;return { aiDocHtml };')(
+    (ta, en) => en, k => k, () => '', esc);
+  td(ai.aiDocHtml(null).includes('not run') && ai.aiDocHtml({}).includes('not run')
+    && ai.aiDocHtml({ aiDocs: {} }).includes('not run')
+    && ai.aiDocHtml({ aiDocs: { overall: 'correct', docs: { licence: null } } }).includes('AI correct'),
+    '7 aiDocs absent/malformed handled gracefully');
+}
+
+// 8) cleanupRole scope: never delete confirming/idempotency, role-scoped
+{
+  const body = sliceFn('function cleanupRole(role)', 'async function logoutRole');
+  td(!body.includes('payConfirmingIds.clear') && !body.includes("store.del('yt_pay_confirming')")
+    && !body.includes("store.del('yt_pay_idem')") && !body.includes("store.del('yt_rech_confirming')")
+    && !body.includes("removeItem('yt_rech_idem')") && !body.includes('rechargeConfirming = false'),
+    '8 cleanup never deletes payment-confirming/idempotency');
+  td(body.includes("if (role === 'customer')") && body.includes("if (role === 'driver')") && body.includes("if (role === 'admin')")
+    && body.includes("['yt_track','yt_booking_draft'") && body.includes("['yt_driver_cache','yt_driver_online']")
+    && body.includes('adminDocsCache = {}'), '8 cleanup role-scoped in-memory+storage');
+}
+
+// 9) draft save on place-select/GPS/trip-type
+td(app.includes('rememberPlace(r); invalidateEstimate(); estKm = null; bookingDraftSave();'), '9 draft save on place-select');
+td(app.includes('bookingDraftSave(); // GPS pickup'), '9 draft save on GPS pickup');
+td(app.includes('invalidateEstimate(); bookingDraftSave(); refreshEstimate(); }); // trip-type in draft'), '9 draft save on trip-type');
+
+// 10) Help filter bypasses (behavioural)
+for (const bad of ['30 rupees for 1 km', '₹30 for one kilometre', 'One km is 30', '1 km is ₹30',
+  'each km costs 30 rupees', 'Driver gets 95 out of 100', '95 out of 100 goes to driver',
+  'We retain 5 out of 100', 'company retains five out of hundred',
+  'call nine eight 7 6 five 4 three 2 one 0', 'call nine 8 seven 6 five 4 three 2 one zero',
+  'pay name at okhdfcbank', 'UPI id is yt.cabs at okaxis', 'send to name at the rate paytm']) {
+  td(helpReplyUnsafe(bad) === true, '10 help blocks: ' + bad);
+}
+for (const good of ['First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per hour after the first hour.',
+  'Cab will arrive at Karur bus stand.', 'Pay cash to the driver at the end of the trip.',
+  'Drop Taxi is only for trips over 50 km, with no free waiting.',
+  'Pay to the driver at Karur.', 'The cab is 1 km away, about 5 minutes.']) {
+  td(helpReplyUnsafe(good) === false, '10 help allows: ' + good);
+}
+
+// 11) offer emptyKm/emptyCharge field names (behavioural)
+{
+  const { offerEmpty } = new Function(sliceFn('const offerEmpty', '// Toll/parking proof') + '\n;return { offerEmpty };')();
+  td(offerEmpty({ emptyKm: 3.5, emptyCharge: 15 }).km === 3.5 && offerEmpty({ emptyKm: 3.5, emptyCharge: 15 }).charge === 15,
+    '11 offer emptyKm/emptyCharge read');
+  td(offerEmpty({ offerEmptyKm: 2, offerEmptyCharge: 0 }).km === 2 && offerEmpty({}) === null, '11 legacy offerEmpty* fallback, absent null');
+  td(!app.includes('offer.offerEmptyKm'), '11 no stale offerEmptyKm reads');
+}
+
+// 12) Drop estimate 400 switches to Round
+td(app.includes("e.status === 400 && reqType === 'drop'") && app.includes("tripType = 'round';"), '12 Drop estimate 400 -> switch Round + re-estimate');
+
+// 13) thanks diya muted contrast AA (computed)
+{
+  const lum = h => { const c = [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255)
+    .map(x => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+  const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+  td(css.includes('thanks-card-diya .muted{color:#ffffff!important}') && css.includes('#92400e 130%')
+    && ratio('#ffffff', '#92400e') >= 4.5, '13 diya muted AA contrast ' + ratio('#ffffff', '#92400e').toFixed(2) + ':1');
+}
+
+// 14) toll/parking receipt+customer-confirmed flags, trip end + Admin edit (behavioural)
+{
+  const tp = new Function('L', 'document', sliceFn('const tollParkFlag =', 'const fmtDate')
+    + '\n;return { tollParkFlagsHtml, tollParkFlagsRead, tollParkFlagNote };')(
+    (ta, en) => en, { getElementById: id => ({ tpTollReceipt: { checked: true }, tpParkCustConfirm: { checked: true } }[id] || { checked: false }) });
+  const html = tp.tollParkFlagsHtml('tp', { bill: { tollReceipt: true } });
+  td(html.includes('id="tpTollReceipt"') && html.includes('checked') && html.includes('Toll confirmed by customer')
+    && html.includes('Parking receipt available'), '14 toll/parking checkboxes rendered + prefilled');
+  const flags = tp.tollParkFlagsRead('tp');
+  td(flags.tollReceipt === true && flags.parkingCustomerConfirmed === true && flags.tollCustomerConfirmed === false,
+    '14 toll/parking flags read');
+  td(tp.tollParkFlagNote({ bill: { tollReceipt: true, tollCustomerConfirmed: true } }, 'toll').includes('customer confirmed'),
+    '14 bill note shows receipt/customer-confirmed');
+}
+td(app.includes("tollParkFlagsHtml('tp', active)") && app.includes("...tollParkFlagsRead('tp')"), '14 flags sent on trip end');
+td(app.includes("tollParkFlagsHtml('bkTp', b)") && app.includes("Object.assign(body, tollParkFlagsRead('bkTp'))"), '14 flags in Admin edit');
+
+// 15) adopt r.token in api() for APK bearer fresh token
+td(app.includes("if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);")
+  && app.includes('delete j.token;'), '15 api adopts fresh APK token (matching role), discards on web');
+
+console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ')');

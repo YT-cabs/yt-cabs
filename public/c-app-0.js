@@ -2,20 +2,21 @@
 // top-level (not inside an iframe) on the free-hosting subdomain.
 const $ = s => document.querySelector(s);
 const app = $('#app');
-let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
+let lang = (() => { try { const v = localStorage.getItem('yt_lang'); return (v === 'ta' || v === 'en') ? v : 'ta'; } catch { return 'ta'; } })(); // final59 lang whitelist ta|en only
 let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
 // final29: each APK shows ONLY its own view. Customer APK = book only,
 // Driver APK = driver only, Admin APK = admin only; other bottom tabs
 // hidden and view locked. Website (no app marker) keeps all 3 tabs.
 // App marker = ?app= param or YTCabsApp UA (old APKs have both); a bare
 // ?mode= on the website does NOT lock (website keeps all tabs).
+const ytApkUa = /YTCabsApp\/[\d.]+\s+(driver|customer|admin)/.test(navigator.userAgent); // final59 APK context = APK UA only
 const ytAppMode = (() => { try {
   const q = new URLSearchParams(location.search);
   const ua = (navigator.userAgent.match(/YTCabsApp\/[\d.]+\s+(driver|customer|admin)/) || [])[1] || '';
-  const mode = ua || q.get('mode'); // final58: detectable APK role (UA) always wins over ?mode=
-  if ((q.get('app') || ua) && ['driver','customer','admin'].includes(mode)) {
-    localStorage.setItem('yt_app_mode', mode); return mode;
-  }
+  const mode = ua || q.get('mode'); // APK role (UA) always wins over ?mode=
+  if (ua) { localStorage.setItem('yt_app_mode', ua); return ua; } // final59 yt_app_mode only in APK context
+  try { localStorage.removeItem('yt_app_mode'); } catch {} // web: clear any stale APK marker
+  if (q.get('app') && ['driver','customer','admin'].includes(mode)) return mode; // in-memory lock only, never stored on web
   return '';
 } catch { return ''; } })();
 const ytLockedView = ytAppMode === 'driver' ? 'driver' : ytAppMode === 'admin' ? 'admin' : ytAppMode === 'customer' ? 'book' : '';
@@ -60,12 +61,13 @@ function ytApplyAppTabs() {
   if (nav) nav.classList.add('app-single-tab');
 }
 const odoOn = () => settings.odometerEnabled === true;
-let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 70, dropMinKm: 50, emptyFreeKm: 2, customerOnlinePay: false, odometerEnabled: false, categories: null }; // final58 public whitelist only: no SOS/WhatsApp/offer/commission/rates
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 70, dropMinKm: 50, emptyFreeKm: 2, customerOnlinePay: false, odometerEnabled: false, categories: null }; // final59 public whitelist only: no SOS/WhatsApp/offer/commission/rates
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
-let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, markerView = {}, mapResizeObs = null, leafletLoading = null; // final57 markerView: view that owns each marker
+let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, markerView = {}, markerAt = {}, mapResizeObs = null, leafletLoading = null; // markerView: owning view; markerAt: freshness
 let routeLayers = [], routePts = [], routeKey = '', routeSeq = 0, routeFetch = { key: '', promise: null }; // pickup->drop road line
+let routeApprox = false; // final59 OSRM fallback distance is approximate, labelled as such
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
 let adminFocusDriverId = ''; // Admin map: driver clicked in list -> map stays centred on them across 5s refresh
 let wakeLock = null, watchId = null, lastOfferId = null;
@@ -80,8 +82,8 @@ let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') 
 // English mode only English (brand/proper nouns, km and ₹ excepted).
 const L = (ta, en) => lang === 'ta' ? ta : en;
 const T = {
-  ta: { book: 'முன்பதிவு செய்', track: 'வாகனத்தைப் பார்', banner: f => `நகர எல்லைக்குள்: முதல் 5 km ₹${f} மட்டும்!`, pickup: 'ஏறும் இடம்', drop: 'இறங்கும் இடம்', name: 'பெயர்', phone: 'கைபேசி எண்', when: 'தேதி / நேரம்', fare: 'தோராயக் கட்டணம்', allowLoc: '📍 இருப்பிடத்தை அனுமதிக்க இங்கே தட்டுங்கள்', login: 'உள்நுழை', register: 'பதிவு செய்', password: 'கடவுச்சொல்', logout: 'வெளியேறு', code: 'முன்பதிவுக் குறியீடு', waiting: 'ஓட்டுநருக்காகக் காத்திருக்கிறது…', bill: 'ரசீதைப் பதிவிறக்கு', roundTrip: '🔁 சென்று திரும்பும் பயணம்', dropTaxi: '➡️ ஒரு வழிப் பயணம்' },
-  en: { book: 'Book', track: 'View cab', banner: f => `City limits: First 5 km ₹${f} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
+  ta: { book: 'முன்பதிவு செய்', track: 'வாகனத்தைப் பார்', banner: f => `நகர எல்லைக்குள்: முதல் 5 km ${money(f)} மட்டும்!`, pickup: 'ஏறும் இடம்', drop: 'இறங்கும் இடம்', name: 'பெயர்', phone: 'கைபேசி எண்', when: 'தேதி / நேரம்', fare: 'தோராயக் கட்டணம்', allowLoc: '📍 இருப்பிடத்தை அனுமதிக்க இங்கே தட்டுங்கள்', login: 'உள்நுழை', register: 'பதிவு செய்', password: 'கடவுச்சொல்', logout: 'வெளியேறு', code: 'முன்பதிவுக் குறியீடு', waiting: 'ஓட்டுநருக்காகக் காத்திருக்கிறது…', bill: 'ரசீதைப் பதிவிறக்கு', roundTrip: '🔁 சென்று திரும்பும் பயணம்', dropTaxi: '➡️ ஒரு வழிப் பயணம்' },
+  en: { book: 'Book', track: 'View cab', banner: f => `City limits: First 5 km ${money(f)} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
 };
 const t = k => T[lang][k] || k;
 // final57 shell-claim: a pre-created (shell) account claimed on register/
@@ -107,9 +109,9 @@ const ytAppUpdateCheck = async () => {
     // No trustworthy code (old APK hardcodes app=4.0): native banner in
     // the APK already checks BuildConfig correctly, so web stays silent
     // instead of repeating a false popup after a successful update.
-    const mode = ua[2] || q.get('mode') || localStorage.getItem('yt_app_mode') || ''; // final58 APK role first
+    const mode = ua[2] || ''; // final59 APK UA only (yt_app_mode never trusted on web)
     if (!curCode || !['driver','customer','admin'].includes(mode)) return; // browser/PWA: no banner
-    const r = await fetch('/api/app-version', { cache: 'no-store' });
+    const r = await fetch('/api/app-version', { cache: 'no-store', credentials: 'same-origin', headers: { 'X-YT-Req': '1' } });
     if (!r.ok) return;
     const info = (await r.json())[mode];
     if (!info || !info.versionName) return;
@@ -124,7 +126,7 @@ const ytAppUpdateCheck = async () => {
     const btn = document.createElement('button');
     btn.type='button'; btn.textContent = L('Update செய்','Update');
     btn.setAttribute('style','background:#f5c518;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:800;font-size:16px;min-height:48px');
-    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); const apk = /^\/downloads\/yt-cabs-(customer|driver|admin)\.apk$/.test(info.apkUrl || '') ? info.apkUrl : '/downloads/yt-cabs-' + mode + '.apk'; location.href = apk + '?v=' + encodeURIComponent(info.versionCode || info.versionName); }; // final58 same-origin APK only
+    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); const apk = /^\/downloads\/yt-cabs-(customer|driver|admin)\.apk$/.test(info.apkUrl || '') ? info.apkUrl : '/downloads/yt-cabs-' + mode + '.apk'; location.href = apk + '?v=' + encodeURIComponent(info.versionCode || info.versionName); }; // final59 same-origin APK only
     bar.appendChild(btn); document.body.appendChild(bar); // final37: no dismiss — update cannot be missed
   } catch {}
 };
@@ -134,10 +136,33 @@ const tripLabel = b => (b && b.tripType === 'drop') ? t('dropTaxi') : t('roundTr
 const emptyLine = b => { // empty/pickup distance breakup (bill first, else accept-time fields)
   const km = b?.bill?.emptyKm ?? b?.emptyKm, ch = b?.bill?.emptyCharge ?? b?.emptyCharge;
   if (km == null || ch == null) return '';
-  return L(`ஏறும் இடத்திற்கு வாகனம் வந்த தூரம் ${Number(km).toFixed(1)} km (முதல் ${settings.emptyFreeKm ?? 2} km இலவசம்) · கூடுதல் கட்டணம் ₹${ch}`,
-           `Pickup empty ${Number(km).toFixed(1)} km (first ${settings.emptyFreeKm ?? 2} km free) · empty charge ₹${ch}`);
+  return L(`ஏறும் இடத்திற்கு வாகனம் வந்த தூரம் ${Number(km).toFixed(1)} km (முதல் ${settings.emptyFreeKm ?? 2} km இலவசம்) · கூடுதல் கட்டணம் ${money(ch)}`,
+           `Pickup empty ${Number(km).toFixed(1)} km (first ${settings.emptyFreeKm ?? 2} km free) · empty charge ${money(ch)}`);
 };
 const discountLine = b => ''; // final49: daily offer removed, never displayed
+// Offer empty-travel fields: server sends emptyKm/emptyCharge (older
+// offerEmptyKm/offerEmptyCharge still accepted as fallback).
+const offerEmpty = o => { const km = o?.emptyKm ?? o?.offerEmptyKm, ch = o?.emptyCharge ?? o?.offerEmptyCharge;
+  return km == null ? null : { km: Number(km) || 0, charge: Number(ch) || 0 }; };
+// Toll/parking proof flags: receipt available + customer confirmed,
+// per charge. Sent on trip end (driver) and Admin booking edit.
+const tollParkFlag = (b, k) => !!(b?.bill?.[k] ?? b?.[k]);
+const tollParkFlagsHtml = (prefix, src) => `
+    <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="${prefix}TollReceipt" style="width:auto;margin-top:4px"${tollParkFlag(src, 'tollReceipt') ? ' checked' : ''}><span>🧾 ${L('சுங்க ரசீது உள்ளது', 'Toll receipt available')}</span></label>
+    <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="${prefix}TollCustConfirm" style="width:auto;margin-top:4px"${tollParkFlag(src, 'tollCustomerConfirmed') ? ' checked' : ''}><span>✅ ${L('சுங்கத்தை வாடிக்கையாளர் உறுதி செய்தார்', 'Toll confirmed by customer')}</span></label>
+    <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="${prefix}ParkReceipt" style="width:auto;margin-top:4px"${tollParkFlag(src, 'parkingReceipt') ? ' checked' : ''}><span>🧾 ${L('நிறுத்த ரசீது உள்ளது', 'Parking receipt available')}</span></label>
+    <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="${prefix}ParkCustConfirm" style="width:auto;margin-top:4px"${tollParkFlag(src, 'parkingCustomerConfirmed') ? ' checked' : ''}><span>✅ ${L('நிறுத்தக் கட்டணத்தை வாடிக்கையாளர் உறுதி செய்தார்', 'Parking confirmed by customer')}</span></label>`;
+const tollParkFlagsRead = prefix => ({
+  tollReceipt: !!document.getElementById(prefix + 'TollReceipt')?.checked,
+  tollCustomerConfirmed: !!document.getElementById(prefix + 'TollCustConfirm')?.checked,
+  parkingReceipt: !!document.getElementById(prefix + 'ParkReceipt')?.checked,
+  parkingCustomerConfirmed: !!document.getElementById(prefix + 'ParkCustConfirm')?.checked,
+});
+const tollParkFlagNote = (b, kind) => {
+  const bits = [tollParkFlag(b, kind + 'Receipt') ? L('ரசீது உள்ளது', 'receipt') : '',
+    tollParkFlag(b, kind + 'CustomerConfirmed') ? L('வாடிக்கையாளர் உறுதி', 'customer confirmed') : ''].filter(Boolean);
+  return bits.length ? ' (' + bits.join(' · ') + ')' : '';
+};
 const fmtDate = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleString(lang === 'ta' ? 'ta-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); };
 const fmtTime = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleTimeString(lang === 'ta' ? 'ta-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }); };
 // Driver online duration — Admin + driver's own home/profile (server sends own stats only to that driver).
@@ -149,11 +174,11 @@ const fmtClock = ms => { const sec = Math.max(0, Math.floor((Number(ms) || 0) / 
   return (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(ss).padStart(2, '0'); };
 const driverOnlinePill = me => { // driver home pill: live timer + today total (own stats)
   if (!me.online) return `<span class="pill off online-pill"><span>⚪ ${L('நிறுத்தம்', 'OFFLINE')}</span>${me.todayOnlineMs != null ? `<span class="online-pill-today">⏱ ${L('இன்று','Today')} ${fmtDur(me.todayOnlineMs)}</span>` : ''}</span>`;
-  return `<span class="pill on online-pill"><span>🟢 ${L('இயங்குகிறது', 'ONLINE')}${me.onlineSince ? ` · <b class="online-timer" data-online-since="${me.onlineSince}" data-timer="1">${fmtClock(Date.now() - me.onlineSince)}</b>` : ''}</span>${me.todayOnlineMs != null ? `<span class="online-pill-today">⏱ ${L('இன்று மொத்தம்','Today total')} <b data-online-today="${me.todayOnlineMs}" data-online-at="${Date.now()}">${fmtDur(me.todayOnlineMs)}</b></span>` : ''}</span>`;
+  return `<span class="pill on online-pill"><span>🟢 ${L('இயங்குகிறது', 'ONLINE')}${me.onlineSince ? ` · <b class="online-timer" data-online-since="${num(me.onlineSince)}" data-timer="1">${fmtClock(Date.now() - me.onlineSince)}</b>` : ''}</span>${me.todayOnlineMs != null ? `<span class="online-pill-today">⏱ ${L('இன்று மொத்தம்','Today total')} <b data-online-today="${num(me.todayOnlineMs)}" data-online-at="${Date.now()}">${fmtDur(me.todayOnlineMs)}</b></span>` : ''}</span>`;
 };
 const onlineDurLine = d => { // compact line under driver name (Admin Map / Drivers list)
   if (!d || (d.todayOnlineMs == null && !d.onlineSince && !d.lastOnlineAt)) return '';
-  if (d.online && d.onlineSince) return `<span class="muted online-dur">⏱ ${L('இப்போது ஆன்லைன்','Online now')}: <b data-online-since="${d.onlineSince}">${fmtDur(Date.now() - d.onlineSince)}</b> · ${L('இன்று மொத்தம்','Today')}: <b>${fmtDur(d.todayOnlineMs)}</b></span>`;
+  if (d.online && d.onlineSince) return `<span class="muted online-dur">⏱ ${L('இப்போது ஆன்லைன்','Online now')}: <b data-online-since="${num(d.onlineSince)}">${fmtDur(Date.now() - d.onlineSince)}</b> · ${L('இன்று மொத்தம்','Today')}: <b>${fmtDur(d.todayOnlineMs)}</b></span>`;
   return `<span class="muted online-dur">⏱ ${d.lastOnlineAt ? L('கடைசியாக ஆன்லைன்','Last online') + ': <b>' + fmtDate(d.lastOnlineAt) + '</b> IST · ' : ''}${L('இன்று மொத்தம்','Today')}: <b>${fmtDur(d.todayOnlineMs)}</b></span>`;
 };
 const onlineDurFull = d => { // Admin + own driver profile: current + today + total + sessions + last online
@@ -179,33 +204,6 @@ function wireHistFilter(cls, set, redraw) {
   document.querySelectorAll('.' + cls).forEach(el => el.onchange = () => { set(el.value || ''); redraw(); });
   document.querySelectorAll('.' + cls + '-quick').forEach(b => b.onclick = () => { set(b.dataset.off === '' ? '' : istDay(Date.now() + Number(b.dataset.off) * 86400000)); redraw(); });
 }
-const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: L('தோல்வி', 'Failed') }[v] || ''); // final58 whitelist
-const carTypeLabel = v => { const k = ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; return lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[k]) : k; }; // final58 whitelist
-const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || k);
-const commissionViaLabel = b => b?.commissionVia === 'online-split' ? L('ஆன்லைன் பிரிவில் எடுக்கப்பட்டது, பணப்பை தரகு திரும்ப வந்தது', 'taken in online split, wallet commission refunded') : b?.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : '';
-const walletNote = n => ({ 'Wallet recharge (AI auto-approved)': L('பணப்பை நிரப்பல் (தானியங்கி ஒப்புதல்)', 'Wallet recharge (AI auto-approved)'), 'Wallet recharge approved': L('பணப்பை நிரப்பல் ஒப்புதல்', 'Wallet recharge approved'), 'Trip commission': L('பயணத் தரகு', 'Trip commission'), 'Commission refund (booking deleted)': L('தரகு திரும்ப வந்தது (முன்பதிவு நீக்கப்பட்டது)', 'Commission refund (booking deleted)'), 'Commission refund (online payment)': L('தரகு திரும்ப வந்தது (ஆன்லைன் கட்டணம்)', 'Commission refund (online payment)'), 'Admin manual adjust': L('நிர்வாகி சரிசெய்தது', 'Admin manual adjust') }[n] || n || '');
-// final57: new/changed passwords: >=8 chars and not spaces-only (8 spaces passed length checks before)
-const newPasswordBad = (pw, min = 8) => { const p = String(pw ?? ''); return !p.trim() || p.length < min; };
-const newPasswordMsg = (min = 8) => L('கடவுச்சொல் குறைந்தது ' + min + ' எழுத்துகள், வெறும் இடைவெளி மட்டும் கூடாது.', 'Password must be at least ' + min + ' characters and not only spaces.');
-// ESC-SAFE-START (extracted by offline tests; keep self-contained)
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); // final58: ' too
-// final58 image-src whitelist: raster data-URLs (uploaded photos), local
-// blob: previews, same-origin paths only. No javascript:/data:text/
-// data:image/svg+xml (scriptable), no protocol-relative/external URLs.
-const safeImgSrc = v => {
-  const u = String(v ?? '').trim();
-  if (!u) return '';
-  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(u)) return u;
-  if (/^blob:/i.test(u)) { try { return new URL(u).origin === location.origin ? u : ''; } catch { return ''; } }
-  if (u.startsWith('//') || u.includes('\\')) return '';
-  try { const url = new URL(u, location.origin); return url.origin === location.origin ? url.pathname + url.search : ''; } catch { return ''; }
-};
-const imgSrcAttr = v => esc(safeImgSrc(v));
-const telHref = v => { const d = String(v ?? '').replace(/[^\d+]/g, ''); return /^\+?\d{5,15}$/.test(d) ? 'tel:' + d : '#'; };
-const CAT_IDS = ['mini', 'sedan', 'suv'];
-const catId = v => CAT_IDS.includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : '';
-const sanitizeCategories = list => {
-  const seen = new Set(), out = [];
-  for (const c of (Array.isArray(list) ? list : [])) {
-    const id = catId(c && c.id); if (!id || seen.has(id)) continue; seen.add(id);
-    cons
+const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: L('தோல்வி', 'Failed') }[v] || ''); // final59 whitelist
+const carTypeLabel = v => { const k = ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; return lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[k]) : k; }; // final59 whitelist
+const canonicalCarType = v => ({ mini: 'Mini', 

@@ -145,8 +145,8 @@ fn b64_val(b: u8) -> u64 {
     if b >= 65 && b <= 90 { (b - 65).to_u64() }
     else if b >= 97 && b <= 122 { (b - 97 + 26).to_u64() }
     else if b >= 48 && b <= 57 { (b - 48 + 52).to_u64() }
-    else if b == 45 { 62 }
-    else if b == 95 { 63 }
+    else if b == 45 || b == 43 { 62 }
+    else if b == 95 || b == 47 { 63 }
     else { 64 }
 }
 

@@ -1,4 +1,38 @@
-t fare = Number(c.fare), first5 = Number(c.first5Fare);
+sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; // final59 canonical category
+const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || esc(k ?? '')); // final59 escaped fallback; callers must not esc() again
+const commissionViaLabel = b => b?.commissionVia === 'online-split' ? L('ஆன்லைன் பிரிவில் எடுக்கப்பட்டது, பணப்பை தரகு திரும்ப வந்தது', 'taken in online split, wallet commission refunded') : b?.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : '';
+const walletNote = n => ({ 'Wallet recharge (AI auto-approved)': L('பணப்பை நிரப்பல் (தானியங்கி ஒப்புதல்)', 'Wallet recharge (AI auto-approved)'), 'Wallet recharge approved': L('பணப்பை நிரப்பல் ஒப்புதல்', 'Wallet recharge approved'), 'Trip commission': L('பயணத் தரகு', 'Trip commission'), 'Commission refund (booking deleted)': L('தரகு திரும்ப வந்தது (முன்பதிவு நீக்கப்பட்டது)', 'Commission refund (booking deleted)'), 'Commission refund (online payment)': L('தரகு திரும்ப வந்தது (ஆன்லைன் கட்டணம்)', 'Commission refund (online payment)'), 'Admin manual adjust': L('நிர்வாகி சரிசெய்தது', 'Admin manual adjust'), 'Commission refund (online split)': L('தரகு திரும்ப வந்தது (ஆன்லைன் பிரிவு)', 'Commission refund (online split)') }[n] || esc(n ?? '')); // final59 escaped fallback
+// final57: new/changed passwords: >=8 chars and not spaces-only (8 spaces passed length checks before)
+const newPasswordBad = (pw, min = 8) => { const p = String(pw ?? ''); return !p.trim() || p.length < min; };
+const newPasswordMsg = (min = 8) => L('கடவுச்சொல் குறைந்தது ' + min + ' எழுத்துகள், வெறும் இடைவெளி மட்டும் கூடாது.', 'Password must be at least ' + min + ' characters and not only spaces.');
+// ESC-SAFE-START (extracted by offline tests; keep self-contained)
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); // final59: ' too
+// final59 image-src whitelist: raster data-URLs (uploaded photos), local
+// blob: previews, same-origin paths only. No javascript:/data:text/
+// data:image/svg+xml (scriptable), no protocol-relative/external URLs.
+const safeImgSrc = v => {
+  const u = String(v ?? '').trim();
+  if (!u) return '';
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(u)) return u;
+  if (/^blob:/i.test(u)) { try { return new URL(u).origin === location.origin ? u : ''; } catch { return ''; } }
+  if (u.startsWith('//') || u.includes('\\')) return '';
+  try { const url = new URL(u, location.origin); return url.origin === location.origin ? url.pathname + url.search : ''; } catch { return ''; }
+};
+const imgSrcAttr = v => esc(safeImgSrc(v));
+// final59 numeric coercion helpers: every server number interpolated into
+// HTML goes through num()/money()/idAttr() so a string payload can never
+// break out of text/attribute context.
+const num = (v, dflt = 0) => { const n = Number(v); return Number.isFinite(n) ? n : dflt; };
+const money = v => '₹' + num(v).toLocaleString('en-IN', { maximumFractionDigits: 2 });
+const idAttr = v => esc(String(v ?? '').replace(/[^A-Za-z0-9_-]/g, ''));
+const telHref = v => { const d = String(v ?? '').replace(/[^\d+]/g, ''); return /^\+?\d{5,15}$/.test(d) ? 'tel:' + d : '#'; };
+const CAT_IDS = ['mini', 'sedan', 'suv'];
+const catId = v => CAT_IDS.includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : '';
+const sanitizeCategories = list => {
+  const seen = new Set(), out = [];
+  for (const c of (Array.isArray(list) ? list : [])) {
+    const id = catId(c && c.id); if (!id || seen.has(id)) continue; seen.add(id);
+    const fare = Number(c.fare), first5 = Number(c.first5Fare);
     out.push({ id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
       enabled: c.enabled === true, seats: id === 'suv' ? 6 : 4,
       fare: Number.isFinite(fare) && fare > 0 ? fare : null,
@@ -15,59 +49,139 @@ const store = {
   del(k) { try { localStorage.removeItem(k); } catch {} }
 };
 const cookieGet = k => { const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + k + '=([^;]+)')); return m ? decodeURIComponent(m[1]) : null; };
-const cookieSet = (k, v) => { document.cookie = k + '=' + encodeURIComponent(v) + '; Path=/; Max-Age=' + (180 * 86400) + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); };
+const cookieSet = (k, v) => { document.cookie = k + '=' + encodeURIComponent(v) + '; Path=/; Max-Age=' + (90 * 86400) + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); }; // final59 90d, aligned with server session
 const cookieDel = k => { document.cookie = k + '=; Path=/; Max-Age=0; SameSite=Lax'; };
-// final58: JS backup cookie uses its OWN name. If the backend sets an
-// HttpOnly yt_token_<role> cookie, JS must never overwrite/clobber it;
-// api() sends it via credentials:'same-origin' and the Bearer header
-// from localStorage keeps working either way.
-function saveToken(role, tok) { if (!tok) return; store.set('yt_token_' + role, tok); cookieSet('yt_token_' + role + '_bak', tok); }
-function clearToken(role) { store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak'); cookieDel('yt_token_' + role); }
+// final59 auth storage:
+// - Web (non-APK UA): cookie-only. The server sets an HttpOnly session
+//   cookie; the bearer token in login JSON is DISCARDED, never stored in
+//   localStorage or a JS cookie. Only a non-sensitive session flag
+//   (yt_session_<role>='1') is kept so the UI knows it is logged in;
+//   api() sends the cookie via credentials:'same-origin', no Authorization.
+// - APK UA: bearer kept (localStorage + _bak JS cookie, 90d) because the
+//   native foreground service needs it. JS backup cookie uses its OWN
+//   name and never clobbers the HttpOnly yt_token_<role> cookie.
+const hasSession = role => ytApkUa ? !!store.get('yt_token_' + role) || !!cookieGet('yt_token_' + role + '_bak')
+  : store.get('yt_session_' + role) === '1';
+const YT_ROLES = ['customer', 'driver', 'admin'];
+function clearToken(role) {
+  store.del('yt_token_' + role); store.del('yt_session_' + role);
+  cookieDel('yt_token_' + role + '_bak');
+  if (ytApkUa) cookieDel('yt_token_' + role); // web: never touch HttpOnly cookie name from JS
+}
+// Per-role session cookies (yt_session_<role> server-side): a login for
+// one role must never leave another role's flag/token behind on this
+// device, and a response naming a DIFFERENT role is never saved under
+// the requested role. clearOthers=false is only for verifying/renewing
+// an already-established session (probe / fresh-token adoption), where
+// another role's valid per-role session may legitimately coexist.
+function clearOtherRoleFlags(role) {
+  for (const other of YT_ROLES) if (other !== role) {
+    try { cleanupRole(other); } catch { clearToken(other); } // flag + in-memory + storage, consistently
+    store.set('yt_session_out_' + other, '1'); // probe must not resurrect it
+  }
+}
+function saveToken(role, tok, respRole, clearOthers = true) {
+  if (!YT_ROLES.includes(role)) return false;
+  if (respRole && respRole !== role) { // matching role only
+    clearToken(role); store.set('yt_session_out_' + role, '1');
+    return false;
+  }
+  if (clearOthers) clearOtherRoleFlags(role); // login: other roles out
+  store.del('yt_session_out_' + role); // fresh login clears logout tombstone
+  if (!ytApkUa) { // web: discard bearer from login JSON, cookie-only auth
+    store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak');
+    store.set('yt_session_' + role, '1'); return true;
+  }
+  if (tok) { store.set('yt_token_' + role, tok); cookieSet('yt_token_' + role + '_bak', tok); }
+  store.set('yt_session_' + role, '1');
+  return true;
+}
+// token(): APK returns the bearer; web returns a non-secret sentinel when
+// the session flag is set (truthiness checks only — api() never sends it
+// as Authorization on web).
 const token = role => {
+  if (!ytApkUa) return hasSession(role) ? 'cookie' : null;
   let tok = store.get('yt_token_' + role);
-  if (!tok) { tok = cookieGet('yt_token_' + role + '_bak') || cookieGet('yt_token_' + role); if (tok) store.set('yt_token_' + role, tok); }
+  if (!tok) { tok = cookieGet('yt_token_' + role + '_bak'); if (tok) store.set('yt_token_' + role, tok); }
   else if (!cookieGet('yt_token_' + role + '_bak')) cookieSet('yt_token_' + role + '_bak', tok);
   return tok;
 };
+// final59 migration: web browsers holding an old localStorage/JS-cookie
+// bearer drop it now and keep only the session flag (server cookie is
+// the credential; if it is gone, the next 401 cleans up to login).
+if (!ytApkUa) for (const role of ['customer', 'driver', 'admin']) {
+  if (store.get('yt_token_' + role) || cookieGet('yt_token_' + role + '_bak')) {
+    store.set('yt_session_' + role, '1');
+    store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak');
+  }
+}
 
-// final58 shared per-role logout cleanup: offer/alert/nav/markers/
-// profile/draft/thanks/Admin cache — one path for every logout + 401.
+// Shared per-role logout/401 cleanup — ROLE-SCOPED consistently:
+// in-memory state, markers and storage of THIS role only; another
+// role's session/state on the same device is untouched. Payment-
+// confirming state and idempotency keys are NEVER deleted here (logout
+// or 401): only server reconciliation (paid / terminal / stale) clears
+// them, so a paid-but-unverified trip can never be paid a second time.
 function cleanupRole(role) {
-  try { renderOfferOverlay(null); } catch {}
-  try { stopAllAlert(); } catch {}
-  try { clearNav(); } catch {}
-  try { document.querySelectorAll('.modal').forEach(m => m.remove()); } catch {}
-  const markerKeys = role === 'admin' ? Object.keys(markerPos).filter(k => k.startsWith('drv') || ['cab','pickup','drop'].includes(k))
-    : role === 'driver' ? ['me','pickup','drop'] : ['cab','pickup','drop'];
-  markerKeys.forEach(k => { try { removeMarker(k); } catch {} });
-  try { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; } catch {}
+  const viewFor = { customer: 'book', driver: 'driver', admin: 'admin' }[role];
+  Object.keys(markerPos).forEach(k => {
+    if (markerView[k] === viewFor || (role === 'admin' && k.startsWith('drv'))
+      || (role === 'driver' && k === 'me')
+      || (role === 'customer' && ['pickup', 'drop', 'cab'].includes(k))) {
+      try { removeMarker(k); } catch {}
+    }
+  });
   if (role === 'customer') {
+    try { stopSupportVoice(); } catch {}
+    try { document.querySelectorAll('.modal .thanks-popup').forEach(el => el.closest('.modal')?.remove()); } catch {}
+    try { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; } catch {}
     trackBooking = null; custProfile = null; custMenuOpen = false; custMenuSection = '';
-    thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
-    paidBookingIds.clear(); payConfirmingIds.clear(); payOnlineInFlight.clear();
-    Object.keys(payOnlineIdemKeys).forEach(k => delete payOnlineIdemKeys[k]);
-    ['yt_track','yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen'].forEach(k => store.del(k));
-    draftRestored = false; pickupPos = null; dropPos = null; estKm = null;
+    try { supportMsgs = []; supportDraft = ''; supportOpen = false; } catch {}
+    pickupPos = null; dropPos = null; estKm = null; routeApprox = false;
+    tripType = 'round'; vehicleCategory = 'sedan'; draftRestored = false;
+    try { thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; } } catch {}
+    // payConfirmingIds / payOnlineIdemKeys / yt_pay_confirming /
+    // yt_pay_idem deliberately kept (see header).
+    ['yt_track','yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen','yt_recent_places'].forEach(k => store.del(k));
     try { invalidateEstimate(); } catch {}
-  } else if (role === 'driver') {
+  }
+  if (role === 'driver') {
+    try { renderOfferOverlay(null); } catch {}
+    try { stopAllAlert(); } catch {}
+    try { clearNav(); } catch {}
+    try { document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } catch {}
     driverState = null; driverNotifs = null; driverMenuOpen = false; driverMenuSection = '';
-    lastOfferId = null; window.__rechAmtDraft = '';
+    lastOfferId = null; tripDetailId = ''; histFilterDate = '';
+    tripPeriod = 'all'; tripSearch = ''; tripStatus = 'all';
+    // rechargeConfirming / yt_rech_confirming / yt_rech_idem kept.
+    try { rechargeInFlight = false; window.__rechAmtDraft = ''; } catch {}
+    try { driverFormCache = {}; } catch {}
     try { syncBubbleOnline(false); } catch {}
     try { stopWatch(); } catch {}
     ['yt_driver_cache','yt_driver_online'].forEach(k => store.del(k));
-    try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
-  } else if (role === 'admin') {
-    adminState = null; adminFocusDriverId = '';
+  }
+  if (role === 'admin') {
+    adminState = null; adminFocusDriverId = ''; adminTab = 'today';
+    adminHistDate = ''; adminCommSearch = ''; adminCommPeriod = 'all'; adminCommType = 'all';
     try { adminFormCache = {}; adminDirty.clear(); adminClearKeys.clear(); adminNotice = ''; adminEditDriverId = ''; adminEditCustomerId = ''; adminBookingDetailId = ''; } catch {}
-    adminHistDate = ''; adminCommSearch = '';
+    try { adminDocsCache = {}; } catch {}
   }
   clearToken(role);
 }
 async function logoutRole(role, renderFn) {
-  if (role === 'driver') { try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} }
-  try { await api('/api/logout', { body: { role } }, role); } catch {}
+  // final59: local clear FIRST (UI logged out immediately, nothing of the
+  // old session left on screen/storage), then notify the server. The
+  // HttpOnly cookie is still sent with the notify (JS cannot clear it);
+  // on APK the captured bearer is passed explicitly. A logout tombstone
+  // stops the cookie-probe resurrecting the session if notify fails.
+  const bearer = ytApkUa ? token(role) : null;
   cleanupRole(role);
+  clearOtherRoleFlags(role); // logout: no other role flag left behind either
+  store.set('yt_session_out_' + role, '1');
   if (renderFn) renderFn();
+  const auth = bearer ? { authToken: bearer } : {};
+  if (role === 'driver') { try { await api('/api/driver/offline', { body: {}, ...auth }); } catch {} }
+  try { await api('/api/logout', { body: { role }, ...auth }); } catch {}
 }
 
 // ---- Device usage ping (Admin -> Devices chart) ----
@@ -88,7 +202,7 @@ function deviceIdentity() {
 }
 function pingDevice(force) {
   try {
-    const appMode = (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : '') || store.get('yt_app_mode') || ''; // final58 APK role first
+    const appMode = (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : /YTCabsApp\/admin/.test(navigator.userAgent) ? 'admin' : ''); // final59 APK UA only
     let installId = '';
     try { installId = (window.YTCabsApp && window.YTCabsApp.getInstallId) ? String(window.YTCabsApp.getInstallId() || '') : ''; } catch {}
     if (!installId) {
@@ -99,7 +213,7 @@ function pingDevice(force) {
     const sig = [appMode || 'web', installId, idn.userRole, idn.userPhone].join('|');
     if (!force && sig === lastDevicePingSig) return; // identity unchanged: no spam
     lastDevicePingSig = sig;
-    fetch('/api/device-ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    fetch('/api/device-ping', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-YT-Req': '1' },
       body: JSON.stringify({ flavor: appMode || 'web', installId, versionName: appMode ? '' : 'web',
         model: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
         platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
@@ -111,13 +225,26 @@ async function api(path, opts = {}, role) {
   const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
   let r, j;
   try {
-    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    const bearer = opts.authToken || (role && ytApkUa ? token(role) : null); // final59 web: cookie-only, no Authorization
+    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, 'X-YT-Req': '1', ...(role && YT_ROLES.includes(role) ? { 'X-YT-Role': role } : {}), ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined }); // X-YT-Role picks the per-role session cookie
     j = await r.json().catch(() => ({})); // timeout also covers a stalled body
   } catch (e) {
     const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
     err.status = 0; throw err;
   } finally { clearTimeout(timer); }
-  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null; throw err; }
+  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null;
+    // Wrong-current-password routes answer 401/403 for the PASSWORD,
+    // not an expired session: never log the user out for a typo there.
+    const wrongPasswordRoute = /\/api\/(customer|driver)\/profile-update\b|\/api\/driver\/(payout-account|bank-link)\b/.test(path);
+    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute) { try { cleanupRole(role); } catch {} }
+    throw err; }
+  // Adopt a fresh bearer token the server returns mid-session (sliding
+  // renewal): APK stores it for the matching role only; web discards it
+  // (cookie-only). Either way it never rides into app state/DOM.
+  if (j && typeof j === 'object' && 'token' in j) {
+    if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);
+    delete j.token;
+  }
   return j;
 }
 function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
@@ -158,134 +285,3 @@ document.addEventListener('change', e => {
     else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
   }
 });
-function getLocation(cb, attempt) { // must be called from a tap
-  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
-    e => {
-      // final35: in the APK the first call can race the Android permission
-      // dialog and fail code 1 even though permission was just turned ON.
-      // Retry twice quietly before telling the customer it is blocked.
-      if (e && e.code === 1 && (attempt || 0) < 2) {
-        setTimeout(() => getLocation(cb, (attempt || 0) + 1), 1800);
-        return;
-      }
-      alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it for this page.'));
-    }, { enableHighAccuracy: true, timeout: 15000 });
-}
-// ---- Place search: as close to Google Maps as free allows ----
-// Two free OpenStreetMap sources merged + locally re-ranked (no API key, no
-// card): Nominatim (Tamil names, address details, importance) + Photon
-// (autocomplete-tuned, location bias). Ranking = name relevance + place type
-// + Tamil Nadu bias + distance from anchor (nearby first for generic searches
-// like "bus stand"/"hospital", exact town names still win from far away).
-// Results deduped across sources; cached 5 min to respect free fair-use.
-const placeCache = new Map();
-const normPlace = s => String(s || '').toLowerCase().replace(/[^\p{L}\p{N} ]/gu, ' ').replace(/\s+/g, ' ').trim();
-function havKm(a, b) { const R = 6371, rad = x => x * Math.PI / 180;
-  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(h)); }
-const PLACE_TYPE_BOOST = { city: 18, town: 17, village: 12, suburb: 12, neighbourhood: 10, hamlet: 8,
-  bus_station: 15, station: 15, aerodrome: 16, airport: 16, hospital: 13, university: 11, college: 10,
-  school: 9, marketplace: 11, place_of_worship: 8, hotel: 9, attraction: 10, administrative: 6,
-  residential: 4, road: 1, house: -6, building: -4, postcode: 8 };
-function rankPlaces(results, q, anchor) {
-  const nq = normPlace(q), tokens = nq.split(' ').filter(w => w.length > 1);
-  const scored = results.map((r, idx) => {
-    const nn = normPlace(r.name), nl = normPlace(r.label);
-    let s = (r.importance || 0) * 22 + Math.max(0, 8 - idx); // source order/importance
-    if (nn === nq) s += 90; else if (nn.startsWith(nq)) s += 40;
-    else if (nn.includes(nq)) s += 34;
-    else if (tokens.length) s += 30 * tokens.filter(w => nn.includes(w)).length / tokens.length;
-    if (tokens.length) s += 10 * tokens.filter(w => nl.includes(w)).length / tokens.length;
-    s += PLACE_TYPE_BOOST[r.type] ?? 5;
-    const inTN = r.lat >= 7.9 && r.lat <= 13.7 && r.lng >= 76.2 && r.lng <= 80.5;
-    if (/tamil nadu|தமிழ்நாடு/i.test(r.state || '')) s += 26; else if (inTN) s += 13; else s -= 12;
-    r.distKm = anchor ? havKm(anchor, r) : null;
-    if (anchor) s -= 20 * Math.log10(1 + r.distKm / 5); // nearby first, gently
-    return { ...r, score: s };
-  }).sort((a, b) => b.score - a.score);
-  const out = [];
-  for (const r of scored) { // dedupe: same place from both sources / near-identical pins
-    if (out.some(o => (normPlace(o.name) === normPlace(r.name) && havKm(o, r) < 0.6)
-      || (o.osmId && r.osmId && o.osmId === r.osmId))) continue;
-    out.push(r); if (out.length >= 6) break;
-  }
-  return out;
-}
-async function fetchPlacesJson(url, signal) {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 4500);
-  const onAbort = () => ctl.abort(); if (signal) signal.addEventListener('abort', onAbort, { once: true });
-  try { const r = await fetch(url, { signal: ctl.signal }); return r.ok ? await r.json() : null; }
-  catch { return null; } finally { clearTimeout(t); if (signal) signal.removeEventListener('abort', onAbort); }
-}
-async function searchPlaces(q, signal, anchor) {
-  anchor = anchor || myPos || pickupPos || null;
-  const cacheKey = normPlace(q) + '|' + lang + '|' + (anchor ? anchor.lat.toFixed(1) + ',' + anchor.lng.toFixed(1) : '-');
-  const hit = placeCache.get(cacheKey);
-  if (hit && Date.now() - hit.at < 300000) return hit.results;
-  const viewbox = anchor
-    ? [anchor.lng - 0.7, anchor.lat + 0.6, anchor.lng + 0.7, anchor.lat - 0.6].map(n => n.toFixed(3)).join(',')
-    : '76.2,13.7,80.5,7.9'; // Tamil Nadu box when no GPS yet
-  const nomParams = new URLSearchParams({ format: 'jsonv2', limit: '12', countrycodes: 'in',
-    viewbox, bounded: '0', addressdetails: '1', dedupe: '1', 'accept-language': lang, q });
-  const phoParams = new URLSearchParams({ q, limit: '10', lang: 'en' });
-  if (anchor) { phoParams.set('lat', anchor.lat); phoParams.set('lon', anchor.lng); }
-  const [nom, pho] = await Promise.all([
-    fetchPlacesJson('https://nominatim.openstreetmap.org/search?' + nomParams, signal),
-    fetchPlacesJson('https://photon.komoot.io/api/?' + phoParams, signal)]);
-  if (signal && signal.aborted) throw new DOMException('aborted', 'AbortError');
-  let results = [];
-  for (const x of (Array.isArray(nom) ? nom : [])) {
-    const a = x.address || {};
-    const name = x.name || String(x.display_name || '').split(',')[0];
-    const parts = [a.suburb || a.neighbourhood || a.village || a.town || a.city, a.city || a.town,
-      a.state_district || a.county, a.state].filter(Boolean);
-    results.push({ name, label: [name, ...parts].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 4).join(', '),
-      sub: parts.filter(v => normPlace(v) !== normPlace(name)).slice(0, 3).join(', '),
-      lat: +x.lat, lng: +x.lon, type: x.type || x.addresstype, state: a.state || '',
-      importance: +x.importance || 0, osmId: x.osm_type && x.osm_id ? x.osm_type + x.osm_id : '' });
-  }
-  for (const f of ((pho && pho.features) || [])) {
-    const p = f.properties || {}, c = (f.geometry || {}).coordinates || [];
-    if (p.countrycode && p.countrycode !== 'IN') continue;
-    const name = p.name || p.street || p.city; if (!name) continue;
-    const parts = [p.district, p.city, p.county, p.state].filter(Boolean);
-    results.push({ name, label: [name, ...parts].filter((v, i, arr) => arr.indexOf(v) === i).slice(0, 4).join(', '),
-      sub: parts.filter(v => normPlace(v) !== normPlace(name)).slice(0, 3).join(', '),
-      lat: +c[1], lng: +c[0], type: p.osm_value || p.type, state: p.state || '',
-      importance: 0.35, osmId: p.osm_type && p.osm_id ? String(p.osm_type).toLowerCase() + p.osm_id : '' });
-  }
-  results = results.filter(x => x.label && Number.isFinite(x.lat) && Number.isFinite(x.lng));
-  if (!results.length && !/tamil nadu/i.test(q)) { // last resort: TN-qualified retry
-    nomParams.set('q', q + ', Tamil Nadu, India');
-    const retry = await fetchPlacesJson('https://nominatim.openstreetmap.org/search?' + nomParams, signal);
-    for (const x of (Array.isArray(retry) ? retry : [])) {
-      const name = x.name || String(x.display_name || '').split(',')[0];
-      results.push({ name, label: String(x.display_name || name).split(',').slice(0, 4).join(',').trim(), sub: '',
-        lat: +x.lat, lng: +x.lon, type: x.type, state: (x.address || {}).state || '', importance: +x.importance || 0, osmId: '' });
-    }
-    results = results.filter(x => x.label && Number.isFinite(x.lat));
-  }
-  const ranked = rankPlaces(results, q, anchor);
-  if (placeCache.size > 100) placeCache.clear();
-  placeCache.set(cacheKey, { at: Date.now(), results: ranked });
-  return ranked;
-}
-async function geocode(q) { try { const r = await searchPlaces(q); return r[0] ? { lat: r[0].lat, lng: r[0].lng } : null; } catch { return null; } }
-function recentPlaces() { try { return JSON.parse(store.get('yt_recent_places') || '[]'); } catch { return []; } }
-function rememberPlace(r) {
-  const list = [{ name: r.name, label: r.label, sub: r.sub || '', lat: r.lat, lng: r.lng },
-    ...recentPlaces().filter(x => normPlace(x.label) !== normPlace(r.label))].slice(0, 5);
-  store.set('yt_recent_places', JSON.stringify(list)); // on this phone only
-}
-function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical behaviour for both
-  const input = $('#' + kind), list = $('#' + kind + 'Suggest');
-  if (!input || !list) return;
-  let timer = null, seq = 0, ctl = null;
-  const hide = () => { list.hidden = true; list.innerHTML = ''; };
-  const anchorFor = () => kind === 'drop' ? (pickupPos || myPos) : (myPos || dropPos);
-  const showResults = (results, recent) => {
-    list.hidden = false;
-    list.innerHTML = (recent ? `<div class="place-note">🕘 ${L('சமீபத்திய இடங்கள்', 'Recent places')}</div>` : '')
-      + results.map((r, i) => `<button type="button" class="place-item" data-i="${i}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (r.distKm < 1 ? Math.round(r.distKm * 1000) + ' m' : r.distKm.toFixed(r.distKm < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
- 

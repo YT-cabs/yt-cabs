@@ -205,7 +205,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
     provide { std.sys.Host, Net } {
         let a = std.os.args()
         let cmd = if a.len() > 0 { a[0] } else { "health" }
-        if cmd == "health" {
+        if cmd == "health" || cmd == "healthcheck" {
             std.sys.Stdio.write_out(health_json())?
         } else if cmd == "demo" {
             std.sys.Stdio.write_out(demo_text())?
@@ -231,7 +231,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, std.Overflow } {
             let pct = offer_pct(day)
             std.sys.Stdio.write_out("offer=$pct%\n")?
         } else {
-            std.sys.Stdio.write_out("usage: ytcabs serve [port] [data.json]|health|demo|fare <km_x10> <offer%> [wait_min] [empty_km_x10] [toll]|drop <km_x10> <offer%>|offer <epoch_day>|encrypt-file <in> <out>|decrypt-file <in> <out>\n")?
+            std.sys.Stdio.write_out("usage: ytcabs serve [port] [data.json]|health|healthcheck|demo|fare <km_x10> <offer%> [wait_min] [empty_km_x10] [toll]|drop <km_x10> <offer%>|offer <epoch_day>|encrypt-file <in> <out>|decrypt-file <in> <out>\n")?
         }
     }
 }
@@ -389,6 +389,7 @@ fn query_to_json(target: str) -> str {
     let query = target[qpos + 1..target.len()].clone()
     let out = "{"
     let first = true
+    let seen_keys = ","
     for pair in query.split("&") {
         let eq = try { pair.find("=")? } catch { NotFound => pair.len() }
         if eq >= pair.len() { continue }
@@ -418,6 +419,9 @@ fn query_to_json(target: str) -> str {
                 dec.push(val[run_start..i])
             }
         }
+        // final59: duplicate query keys - first value wins
+        if seen_keys.contains(",${key},") { continue }
+        seen_keys.push("$key,")
         if !first { out.push(",") }
         first = false
         // numeric values unquoted so jnum works, others quoted
@@ -451,15 +455,19 @@ fn http_bytes_cookie(status: u64, ctype: str, payload: Vec<u8>, cookie: str) -> 
 
 fn http_bytes_full(status: u64, ctype: str, payload: Vec<u8>, fname: str, cookie: str) -> Vec<u8> {
     let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 405 { "Method Not Allowed" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 429 { "Too Many Requests" } else if status == 503 { "Service Unavailable" } else if status == 500 { "Internal Server Error" } else if status == 408 { "Request Timeout" } else { "Bad Request" }
-    // Security headers on every response. HSTS pins browsers/apps to
-    // HTTPS. final58 HIGH4 CSP: Leaflet tiles/CDN, Razorpay checkout
-    // (script + iframe + connect), Turnstile and map tiles keep working
-    // over https; object/embed and foreign framing are closed.
+    // Security headers on every response. final59 M12 narrow CSP
+    // allowlist mirrors public/index.html (no broad https:); HSTS
+    // includeSubDomains.
     // API JSON is never stored by caches.
     let cache = if ctype == "application/json" { "no-store" } else { "no-cache" }
     let disp = if ctype == "application/vnd.android.package-archive" { "Content-Disposition: attachment; filename=\"$fname\"\r\n" } else { "" }
-    let set_cookie = if cookie.len() > 0 { "Set-Cookie: $cookie\r\n" } else { "" }
-    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}${set_cookie}Strict-Transport-Security: max-age=31536000\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\nContent-Security-Policy: default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; font-src 'self' https: data:; media-src 'self' https: data: blob:; connect-src 'self' https: wss:; frame-src https:; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https:\r\n\r\n"
+    let set_cookie = ""
+    if cookie.len() > 0 {
+        for one_cookie in cookie.split("\n") {
+            if one_cookie.trim().len() > 0 { set_cookie.push("Set-Cookie: ${one_cookie.trim()}\r\n") }
+        }
+    }
+    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}${set_cookie}Strict-Transport-Security: max-age=31536000; includeSubDomains\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://challenges.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://server.arcgisonline.com https://checkout.razorpay.com; font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; media-src 'self' data: blob:; connect-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com https://nominatim.openstreetmap.org https://photon.komoot.io https://router.project-osrm.org; frame-src https://checkout.razorpay.com https://api.razorpay.com https://challenges.cloudflare.com https://www.google.com https://maps.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'\r\n\r\n"
     let out = std.bytes.of_str(head)
     let i: u64 = 0
     while i < payload.len() { out.push(payload[i]); i = i + 1 }
@@ -542,32 +550,75 @@ fn waf_rec_key(rec: str) -> str {
 }
 
 fn waf_is_security_key(key: str) -> bool {
-    key.starts_with("authfail:") || key.starts_with("authfailip:")
+    key.starts_with("authfail:") || key.starts_with("authfailip:") || key.starts_with("authfailacct:")
 }
 
 pub fn waf_bound(mut db: Db, now_epoch: u64) {
-    if db.waf.len() <= 4000 { return }
+    // final59 H7: always drop expired (block over + window older than
+    // the max 3600 s WAF window), then prioritise active blocks, auth
+    // counters (incl authfailacct), then most-recent counters.
+    let live: Vec<str> = []
+    let i: u64 = 0
+    while i < db.waf.len() {
+        let rec = db.waf[i]
+        let win = waf_rec_window(rec)
+        let until = waf_rec_until(rec)
+        if until > now_epoch || win == 0 || now_epoch < win || now_epoch - win < 3600 {
+            live.push(rec.clone())
+        }
+        i = i + 1
+    }
+    if live.len() <= 4000 { db.waf = live; return }
     let kept: Vec<str> = []
-    // pass 1: active blocks, pass 2: auth lockout counters,
-    // pass 3: most recent other counters up to the cap
     let pass: u64 = 0
-    while pass < 3 {
-        let i: u64 = 0
-        while i < db.waf.len() && kept.len() < 4000 {
-            let rec = db.waf[i]
+    while pass < 2 {
+        i = 0
+        while i < live.len() && kept.len() < 4000 {
+            let rec = live[i]
             let key = waf_rec_key(rec)
             let blocked = waf_rec_until(rec) > now_epoch
-            let take = if pass == 0 { blocked } else if pass == 1 { !blocked && waf_is_security_key(key) } else { !blocked && !waf_is_security_key(key) }
+            let take = if pass == 0 { blocked } else { !blocked && waf_is_security_key(key) }
             if take { kept.push(rec.clone()) }
             i = i + 1
         }
         pass = pass + 1
     }
+    // most-recent first for the rest (selection by window start desc)
+    let rest: Vec<str> = []
+    i = 0
+    while i < live.len() {
+        let rec = live[i]
+        if waf_rec_until(rec) <= now_epoch && !waf_is_security_key(waf_rec_key(rec)) { rest.push(rec.clone()) }
+        i = i + 1
+    }
+    while kept.len() < 4000 && rest.len() > 0 {
+        let best_i: u64 = 0
+        let best_win: u64 = 0
+        i = 0
+        while i < rest.len() {
+            if waf_rec_window(rest[i]) >= best_win { best_win = waf_rec_window(rest[i]); best_i = i }
+            i = i + 1
+        }
+        kept.push(rest[best_i].clone())
+        let next_rest: Vec<str> = []
+        i = 0
+        while i < rest.len() { if i != best_i { next_rest.push(rest[i].clone()) }; i = i + 1 }
+        rest = next_rest
+    }
     db.waf = kept
 }
 
+// final60: bounding is O(n); run it only over the 4000 cap or every
+// 300 s, never on every request (health/static stay O(1) here).
+fn waf_bound_maybe(mut db: Db, now_epoch: u64) {
+    if db.waf.len() > 4000 || db.waf_bound_at == 0 || now_epoch < db.waf_bound_at || now_epoch - db.waf_bound_at >= 300 {
+        waf_bound(mut db, now_epoch)
+        db.waf_bound_at = now_epoch
+    }
+}
+
 fn sync_waf_state(mut db: Db) {
-    waf_bound(mut db, 0)
+    waf_bound_maybe(mut db, db.now_hint) // real time, never 0
     let joined = ""
     let i: u64 = 0
     while i < db.waf.len() {
@@ -599,126 +650,175 @@ fn restore_waf_state(mut db: Db, now_epoch: u64) {
             let joined = jstr("{${db.extra_top[i]}}", "wafState")
             for rec in joined.split("\n") {
                 let parts = rec.split("|")
-                if parts.len() == 4 && db.waf.len() < 4000 {
+                if parts.len() == 4 {
                     let win = waf_rec_window(rec)
                     let until = waf_rec_until(rec)
-                    // keep live blocks and counters still inside any
-                    // window the WAF uses (max 3600 s); drop the rest
                     if until > now_epoch || (now_epoch >= win && now_epoch - win < 3600) {
                         db.waf.push(rec.clone())
                     }
                 }
             }
+            waf_bound(mut db, now_epoch)
             return
         }
         i = i + 1
     }
 }
 
-// final58 HIGH1 interim global external-call budget (serve loop is
-// single-threaded, so every external call blocks everyone; this is the
-// admission semaphore until true async): a global ceiling plus
-// per-kind global, per-IP and per-token budgets. Unauthenticated AI
-// (Help/daily-ad) is ~3/min/IP with a short provider chain in
-// ext_exec; authenticated AI gets a per-token budget. Turnstile
-// siteverify counts inside the same global budget. Over budget:
-// AI/place/vision answer from local fallbacks, payments get 429.
+// External-call budget by worst-case seconds (final59 H4): serve loop
+// is single-threaded, so admission is priced in blocking seconds with
+// lowered slow-path limits. Over budget: AI/place/vision answer from
+// local fallbacks, payments get 429.
 fn waf_peek_ok(db: Db, key: str, limit: u64, window_s: u64, now_epoch: u64) -> bool {
     !waf_blocked(db, key, now_epoch) && waf_count(db, key, window_s, now_epoch) < limit
 }
+fn waf_peek_cost_ok(db: Db, key: str, limit: u64, window_s: u64, now_epoch: u64, cost: u64) -> bool {
+    !waf_blocked(db, key, now_epoch) && waf_count(db, key, window_s, now_epoch) + cost <= limit
+}
+// final59 H4: worst-case blocking seconds per external kind (matches
+// ext_exec timeouts/chains). Budgets are seconds, not call counts, and
+// slow admission is lowered: the loop is single-threaded.
+pub fn ext_worst_seconds(kind: str, authed: bool) -> u64 {
+    if kind == "ai_support" || kind == "ai_daily" { if authed { 13 } else { 5 } }
+    else if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" { 10 }
+    else if kind == "place_search" { 4 }
+    else if kind == "route" { 3 }
+    else if kind == "turnstile" { 3 }
+    else if kind == "razp_order_wallet" || kind == "razp_order_customer" || kind == "razp_account" { 10 }
+    else { 10 }
+}
 fn ext_budget_ok(mut db: Db, kind: str, ip: str, token: str, now_epoch: u64) -> bool {
     let th = if token.len() > 0 { sha256_hex(token)[0..16].clone() } else { ip.clone() }
+    let authed = token_valid_any(db, token, now_epoch)
+    let cost = ext_worst_seconds(kind, authed)
     if kind == "ai_support" || kind == "ai_daily" {
-        if token_valid_any(db, token, now_epoch) {
-            if !waf_hit(mut db, "extaitok:$th", 10, 60, 60, now_epoch) { return false }
-            if !waf_hit(mut db, "extai:$ip", 20, 60, 60, now_epoch) { return false }
+        if authed {
+            if !waf_hit(mut db, "extaitok:$th", 6, 60, 60, now_epoch) { return false }
+            if !waf_hit(mut db, "extai:$ip", 12, 60, 60, now_epoch) { return false }
         } else {
             if !waf_hit(mut db, "extai:$ip", 3, 60, 60, now_epoch) { return false }
         }
-        if !waf_hit(mut db, "extglobal:ai", 12, 60, 60, now_epoch) { return false }
-        return waf_hit(mut db, "extglobal:all", 240, 60, 60, now_epoch)
+        if !waf_hit_cost(mut db, "extsec:ai", 90, 60, 60, now_epoch, cost) { return false }
+        return waf_hit_cost(mut db, "extsec:all", 180, 60, 60, now_epoch, cost)
     }
-    if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" || kind == "odo_start" || kind == "odo_end" || kind == "vision_wallet" {
-        if !waf_hit(mut db, "vision:$ip", 20, 600, 300, now_epoch) { return false }
-        if !waf_hit(mut db, "visiontok:$th", 20, 600, 300, now_epoch) { return false }
-        if !waf_hit(mut db, "extglobal:vision", 30, 600, 300, now_epoch) { return false }
-        return waf_hit(mut db, "extglobal:all", 240, 60, 60, now_epoch)
+    if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" {
+        if !waf_hit(mut db, "vision:$ip", 10, 600, 300, now_epoch) { return false }
+        if !waf_hit(mut db, "visiontok:$th", 10, 600, 300, now_epoch) { return false }
+        if !waf_hit_cost(mut db, "extsec:vision", 60, 60, 60, now_epoch, cost) { return false }
+        return waf_hit_cost(mut db, "extsec:all", 180, 60, 60, now_epoch, cost)
     }
     if kind == "place_search" || kind == "route" {
         let key = if kind == "place_search" { "place:$ip" } else { "route:$ip" }
-        if !waf_hit(mut db, key, 40, 60, 60, now_epoch) { return false }
-        if token.len() > 0 && !waf_hit(mut db, "mapstok:$th", 40, 60, 60, now_epoch) { return false }
-        if !waf_hit(mut db, "extglobal:maps", 90, 60, 60, now_epoch) { return false }
-        return waf_hit(mut db, "extglobal:all", 240, 60, 60, now_epoch)
+        if !waf_hit(mut db, key, 20, 60, 60, now_epoch) { return false }
+        if token.len() > 0 && !waf_hit(mut db, "mapstok:$th", 20, 60, 60, now_epoch) { return false }
+        if !waf_hit_cost(mut db, "extsec:maps", 90, 60, 60, now_epoch, cost) { return false }
+        return waf_hit_cost(mut db, "extsec:all", 180, 60, 60, now_epoch, cost)
     }
     if kind == "razp_order_wallet" || kind == "razp_order_customer" {
         if !waf_hit(mut db, "razp:$ip", 20, 600, 300, now_epoch) { return false }
         if !waf_hit(mut db, "razptok:$th", 10, 600, 300, now_epoch) { return false }
-        if !waf_hit(mut db, "extglobal:razp", 60, 600, 300, now_epoch) { return false }
-        return waf_hit(mut db, "extglobal:all", 240, 60, 60, now_epoch)
+        if !waf_hit_cost(mut db, "extsec:razp", 120, 60, 60, now_epoch, cost) { return false }
+        return waf_hit_cost(mut db, "extsec:all", 180, 60, 60, now_epoch, cost)
     }
     if kind == "razp_account" {
         if !waf_hit(mut db, "bank:$ip", 10, 3600, 900, now_epoch) { return false }
         if !waf_hit(mut db, "banktok:$th", 5, 3600, 900, now_epoch) { return false }
-        if !waf_hit(mut db, "extglobal:bank", 20, 3600, 900, now_epoch) { return false }
-        return waf_hit(mut db, "extglobal:all", 240, 60, 60, now_epoch)
+        if !waf_hit_cost(mut db, "extsec:razp", 120, 60, 60, now_epoch, cost) { return false }
+        return waf_hit_cost(mut db, "extsec:all", 180, 60, 60, now_epoch, cost)
     }
     false
 }
-// final58 HIGH2: budget PEEK before the handler creates any pending
-// recharge/payment record. Single-threaded loop, so peek == the check
-// ext_budget_ok will make after the handler; over-budget attempts
-// return 429 with no record minted and no persist churn.
+// Budget PEEK before the handler creates any pending record; mirrors
+// ext_budget_ok exactly (counts + seconds) so over-budget attempts
+// mint nothing.
 fn ext_budget_peek(db: Db, kind: str, ip: str, token: str, now_epoch: u64) -> bool {
     let th = if token.len() > 0 { sha256_hex(token)[0..16].clone() } else { ip.clone() }
     if kind == "razp_order_wallet" || kind == "razp_order_customer" {
+        let cost = ext_worst_seconds(kind, true)
         return waf_peek_ok(db, "razp:$ip", 20, 600, now_epoch) &&
             waf_peek_ok(db, "razptok:$th", 10, 600, now_epoch) &&
-            waf_peek_ok(db, "extglobal:razp", 60, 600, now_epoch) &&
-            waf_peek_ok(db, "extglobal:all", 240, 60, now_epoch)
+            waf_peek_cost_ok(db, "extsec:razp", 120, 60, now_epoch, cost) &&
+            waf_peek_cost_ok(db, "extsec:all", 180, 60, now_epoch, cost)
     }
     true
 }
-// final58 HIGH1: Turnstile siteverify is an external blocking call and
-// counts inside the global budget (per-IP + global), checked BEFORE
-// the curl so an auth flood cannot serialise the loop on siteverify.
+// Turnstile siteverify counts in the seconds budget too.
 fn turnstile_budget_ok(mut db: Db, ip: str, now_epoch: u64) -> bool {
-    if !waf_hit(mut db, "turnstile:$ip", 60, 600, 300, now_epoch) { return false }
-    if !waf_hit(mut db, "extglobal:turnstile", 120, 60, 60, now_epoch) { return false }
-    waf_hit(mut db, "extglobal:all", 240, 60, 60, now_epoch)
+    if !waf_hit(mut db, "turnstile:$ip", 20, 600, 300, now_epoch) { return false }
+    if !waf_hit_cost(mut db, "extsec:turnstile", 60, 60, 60, now_epoch, 3) { return false }
+    waf_hit_cost(mut db, "extsec:all", 180, 60, 60, now_epoch, 3)
 }
-// final58 HIGH4: HttpOnly Secure SameSite session cookie alongside the
-// bearer token (APK/WebView keep using Authorization; web gets a
-// cookie the page JS cannot read). Set on login/register, cleared on
-// logout. Token life is 90 days (api.blood make_token).
+// final58 HIGH4 + final60: HttpOnly Secure SameSite per-role session
+// cookie (yt_session_<role>) alongside the bearer token. Set on
+// login/register AND on every fresh-token response (profile update /
+// password change / bank-link / payout), cleared on logout. The old
+// single yt_session cookie is cleared on issue and only READ as a
+// compat fallback (cookie_token_for). Token life 90 days.
+fn cookie_role_for_path(path: str) -> str {
+    if path == "/api/login-admin" || path.starts_with("/api/admin/") { return "admin" }
+    if path == "/api/login-driver" || path == "/api/register-driver" || path.starts_with("/api/driver/") { return "driver" }
+    if path == "/api/login-customer" || path == "/api/register-customer" || path.starts_with("/api/customer/") || path == "/api/book" || path == "/api/my-bookings" || path == "/api/lookup" { return "customer" }
+    ""
+}
 fn session_cookie_for(path: str, status: u64, json: str) -> str {
     if status != 200 { return "" }
-    if path == "/api/logout" { return "yt_session=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0" }
-    if path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin" || path == "/api/register-customer" || path == "/api/register-driver" {
-        let tok = jstr(json, "token")
-        if tok.len() > 0 && tok.len() <= 4096 && !tok.contains(";") && !tok.contains(" ") && !tok.contains("\r") && !tok.contains("\n") {
-            return "yt_session=$tok; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7776000"
+    let clear_attrs = "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
+    if path == "/api/logout" {
+        let role = jstr(json, "role")
+        if role == "customer" || role == "driver" || role == "admin" {
+            return "yt_session_$role=$clear_attrs\nyt_session=$clear_attrs"
+        }
+        return "yt_session_customer=$clear_attrs\nyt_session_driver=$clear_attrs\nyt_session_admin=$clear_attrs\nyt_session=$clear_attrs"
+    }
+    let fresh = path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin" || path == "/api/register-customer" || path == "/api/register-driver" || path == "/api/customer/profile-update" || path == "/api/driver/profile-update" || path == "/api/driver/bank-link" || path == "/api/driver/payout-account" || path == "/api/customer/password-change" || path == "/api/driver/password-change" || path == "/api/admin/password-change"
+    if !fresh { return "" }
+    let role = cookie_role_for_path(path)
+    if role.len() == 0 { return "" }
+    let tok = jstr(json, "token")
+    if tok.len() > 0 && tok.len() <= 4096 && !tok.contains(";") && !tok.contains(" ") && !tok.contains("\r") && !tok.contains("\n") {
+        return "yt_session_$role=$tok; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=7776000\nyt_session=$clear_attrs"
+    }
+    ""
+}
+fn cookie_value(lines: Vec<str>, name: str) -> str {
+    let raw = header_value(lines, "cookie")
+    if raw.len() == 0 || raw.len() > 8192 { return "" }
+    for part in raw.split(";") {
+        let kv = part.trim()
+        if kv.starts_with("$name=") {
+            return kv[name.len() + 1..kv.len()].trim().clone()
         }
     }
     ""
 }
 fn cookie_token(lines: Vec<str>) -> str {
-    let raw = header_value(lines, "cookie")
-    if raw.len() == 0 || raw.len() > 8192 { return "" }
-    for part in raw.split(";") {
-        let kv = part.trim()
-        if kv.starts_with("yt_session=") {
-            return kv[11..kv.len()].trim().clone()
-        }
+    // compat read: any per-role cookie, then legacy yt_session
+    for role in ["customer", "driver", "admin"] {
+        let v = cookie_value(lines, "yt_session_$role")
+        if v.len() > 0 { return v }
     }
-    ""
+    cookie_value(lines, "yt_session")
+}
+fn cookie_token_for(lines: Vec<str>, path: str, role_hint: str) -> str {
+    // final60: the route selects the role cookie, so a customer cookie
+    // can never authenticate a driver/Admin route (or vice versa).
+    // Ambiguous routes (/api/me, /api/bill, /api/sos, verify) accept an
+    // explicit role hint (X-YT-Role header or ?role=), else any role.
+    let role = if role_hint == "customer" || role_hint == "driver" || role_hint == "admin" { role_hint.clone() } else { cookie_role_for_path(path) }
+    if role.len() > 0 {
+        let v = cookie_value(lines, "yt_session_$role")
+        if v.len() > 0 { return v }
+        return cookie_value(lines, "yt_session")
+    }
+    cookie_token(lines)
 }
 
-pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str, data_file: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+    db.now_hint = now_epoch
     // final57: bound the WAF key list on entry (api.blood waf_hit only
     // prunes opportunistically and keeps every recent key, so a key flood
     // could grow it without bound and make every lookup O(n)).
-    waf_bound(mut db, now_epoch)
+    waf_bound_maybe(mut db, now_epoch)
     let lines = raw.lines()
     if lines.len() == 0 { return http_bytes(400, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"bad request\"}")) }
     let parts = lines[0].split(" ")
@@ -728,6 +828,11 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
     let method = parts[0].clone()
     let target = parts[1].clone()
     let path = target.split("?")[0].clone()
+    // final60 healthcheck support: /healthz + /health aliases, HEAD ok
+    if path == "/healthz" || path == "/health" { path = "/api/health" }
+    if method == "HEAD" && path == "/api/health" {
+        return http_bytes_cookie(200, "application/json", [], "")
+    }
     // header bounds: count and per-line length (head bytes capped in
     // transport); duplicate Authorization/signature/CL/TE is smuggling
     // surface and is rejected, never first/last-wins.
@@ -793,8 +898,23 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
     // SameSite=Lax; bearer-token APK/WebView requests are unchanged.
     let cookie_auth = false
     if effective_token.len() == 0 && path != "/api/razorpay/webhook" {
-        let ct = cookie_token(lines)
+        let role_hint = header_value(lines, "x-yt-role")
+        if role_hint.len() == 0 && target.contains("?") {
+            for pair in target.split("?")[1].split("&") {
+                if pair.starts_with("role=") { role_hint = pair[5..pair.len()].clone() }
+            }
+        }
+        let ct = cookie_token_for(lines, path, role_hint)
         if ct.len() > 0 { effective_token = ct; cookie_auth = true }
+    }
+    // final59 M12: cookie-auth API calls require the custom header the
+    // frontend sends on every call (CSRF guard incl GET mutations like
+    // poll/state dispatch expiry). Bearer/webhook exempt; login/register
+    // exempt so a stale cookie cannot lock the user out.
+    if cookie_auth && path.starts_with("/api/") && path != "/api/login-customer" && path != "/api/login-driver" && path != "/api/login-admin" && path != "/api/register-customer" && path != "/api/register-driver" {
+        if header_value(lines, "x-yt-req") != "1" {
+            return http_bytes(403, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"forbidden\"}"))
+        }
     }
     if cookie_auth && method == "POST" {
         let origin = header_value(lines, "origin")
@@ -854,6 +974,15 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
             waf_after_auth(mut db, path, effective_body, client_ip, r2.status, now_epoch)
             return http_bytes_cookie(r2.status, "application/json", std.bytes.of_str(r2.json), session_cookie_for(path, r2.status, r2.json))
         }
+        // final59 H6: Razorpay intent row is durable BEFORE the gateway
+        // call, so a crash cannot orphan a payable order unknown to DB
+        if (kind == "razp_order_wallet" || kind == "razp_order_customer" || kind == "razp_account") && data_file.len() > 0 {
+            set_persist_error(mut db, false, now_epoch)
+            if !persist_db(mut db, data_file) {
+                set_persist_error(mut db, true, now_epoch)
+                return http_bytes(500, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"could not save, please try again\"}"))
+            }
+        }
         let result = execute_ext(db, r.ext)
         let r2 = handle_ext_result(mut db, r.ext, result, now_epoch)
         waf_after_auth(mut db, path, effective_body, client_ip, r2.status, now_epoch)
@@ -887,9 +1016,9 @@ test "persist decision parsed path method status only" {
     // failure mutations persist: code attempts, current-password
     // failures, login lockout counters
     assert persist_needed("POST", "/api/driver/start", 403)
-    assert persist_needed("POST", "/api/customer/profile-update", 401)
-    assert persist_needed("POST", "/api/driver/profile-update", 401)
-    assert persist_needed("POST", "/api/driver/bank-link", 401)
+    assert persist_needed("POST", "/api/customer/profile-update", 403)
+    assert persist_needed("POST", "/api/driver/profile-update", 403)
+    assert persist_needed("POST", "/api/driver/bank-link", 403)
     assert persist_needed("POST", "/api/login-customer", 401)
     assert persist_needed("POST", "/api/login-admin", 401)
     // device/security/bug records persist on success
@@ -942,7 +1071,7 @@ test "waf state bound sync restore core fingerprint" {
     let fp0 = core_fp(db)
     // junk logout (no session change) leaves fingerprint unchanged
     assert core_fp(db) == fp0
-    db.sessions.push(Sess { token: "abc", role: "revoked", user_id: 9999999999 })
+    db.sessions.push(Sess { token: "abc", role: "revoked", user_id: 9999999999, exp: 9999999999 })
     assert core_fp(db) != fp0
     // lockout + counter records survive sync -> encode -> decode -> restore
     db.waf.push("authfail:1.2.3.4:9000000001|1798214400|9|1798214700")
@@ -1184,14 +1313,18 @@ fn run_mv(from: str, to: str) -> bool needs { std.sys.Process } {
     true
 }
 
-fn random_nonce(mut db: Db, plaintext: str) -> Vec<u8> needs { std.sys.Process } {
-    // fresh 16-byte nonce from /dev/urandom (od is in debian-slim coreutils)
+// final60 CRITICAL: NEVER Fs.read("/dev/urandom") - it is an endless
+// stream, so a whole-file read hangs/OOMs at boot. Bounded od -N<n>
+// only, hard-clamped to 64 bytes whatever the caller asks for.
+fn od_urandom_hex(nbytes: u64) -> str needs { std.sys.Process } {
+    let n = if nbytes == 0 { 16 } else if nbytes > 64 { 64 } else { nbytes }
     let cmd = std.sys.command("od")
     cmd.args.push("-An")
     cmd.args.push("-tx1")
-    cmd.args.push("-N16")
+    cmd.args.push("-N$n")
     cmd.args.push("/dev/urandom")
-    let raw = try { std.sys.Process.run(cmd)?.stdout.clone() } catch { std.sys.IoError => "", std.sys.Nonzero => "" }
+    let raw = try { std.sys.Process.run(cmd)?.stdout.clone() } catch { std.sys.IoError => "!!od-failed!!", std.sys.Nonzero => "!!od-failed!!" }
+    if raw.starts_with("!!") { return "" }
     let hexd = ""
     let i: u64 = 0
     while i < raw.len() {
@@ -1199,11 +1332,34 @@ fn random_nonce(mut db: Db, plaintext: str) -> Vec<u8> needs { std.sys.Process }
         if (b >= 48 && b <= 57) || (b >= 97 && b <= 102) { hexd.push(raw[i..i + 1]) }
         i = i + 1
     }
+    if hexd.len() == n * 2 { hexd } else { "" }
+}
+
+fn random_nonce(mut db: Db, plaintext: str) -> Vec<u8> needs { std.sys.Process } {
+    // fresh 16-byte nonce from /dev/urandom (od is in debian-slim coreutils)
+    let hexd = od_urandom_hex(16)
     if hexd.len() == 32 { return hex_decode(hexd) }
     // Fallback (od missing): SIV-style nonce bound to key+counter+plaintext
     // hash, so a different plaintext still gets a different nonce.
     db.write_counter = db.write_counter + 1
     hex_decode(sha256_hex("${db.data_enc_key}:${db.write_counter}:${sha256_hex(plaintext)}")[0..32])
+}
+
+// final60 boot write probe: prove the data directory is writable
+// (write + read-back + unlink) once at boot; the cached result drives
+// health persistent:false when /data is unwritable, instead of the
+// first real persist failing silently much later.
+fn boot_write_probe(data_file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if data_file.len() == 0 { return false }
+    let probe = "$data_file.probe"
+    let wrote = try { std.sys.write_text(probe, "yt-cabs-probe")?; true } catch { std.sys.IoError => false }
+    if !wrote { return false }
+    let back = try { std.sys.Fs.read_text(probe)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
+    let cmd = std.sys.command("rm")
+    cmd.args.push("-f")
+    cmd.args.push(probe.clone())
+    let removed = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+    back == "yt-cabs-probe" && removed
 }
 
 pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
@@ -1221,16 +1377,24 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
     let wrote = try { std.sys.write_text(tmp, content)?; true } catch { std.sys.IoError => false }
     if !wrote { return false }
     // verify what landed on disk before replacing the good copy
-    let back = try { std.sys.Fs.read_text(tmp)? } catch { std.sys.IoError => "", _ => "" }
+    let back = try { std.sys.Fs.read_text(tmp)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
+    // final59 H1: what we are about to install must strictly validate
+    if !db_text_valid(plaintext) { return false }
     if encrypted {
         let opened = data_decrypt_envelope(db.data_enc_key, db.data_mac_key, back)
-        if !opened.ok || sha256_hex(opened.text) != sha256_hex(plaintext) { return false }
+        if !opened.ok || sha256_hex(opened.text) != sha256_hex(plaintext) || !db_text_valid(opened.text) { return false }
     } else if back != content {
         return false
     }
     let exists = try { std.sys.Fs.exists(data_file)? } catch { std.sys.IoError => false }
     if exists {
-        if !run_mv(data_file, "$data_file.bak") { return false }
+        // rotate to .bak ONLY if current main is openable+valid; a
+        // corrupt main must never overwrite a good .bak
+        let cur = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
+        let cur_opened = open_data_text(db, cur)
+        if cur_opened.ok && db_text_valid(cur_opened.text) {
+            if !run_mv(data_file, "$data_file.bak") { return false }
+        }
     }
     if !run_mv(tmp, data_file) {
         if exists { let _ = run_mv("$data_file.bak", data_file) }
@@ -1247,9 +1411,19 @@ pub fn open_data_text(db: Db, text: str) -> DataOpen {
     if text.len() <= 2 { return DataOpen { ok: true, text: "" } }
     if is_data_envelope(text) {
         if db.data_enc_key.len() == 0 { return DataOpen { ok: false, text: "" } }
-        return data_decrypt_envelope(db.data_enc_key, db.data_mac_key, text)
+        let opened = data_decrypt_envelope(db.data_enc_key, db.data_mac_key, text)
+        if opened.ok && !db_text_valid(opened.text) { return DataOpen { ok: false, text: "" } }
+        return opened
     }
+    // final59 H1 fail closed: partial/corrupt plaintext never decodes
+    if !db_text_valid(text) { return DataOpen { ok: false, text: "" } }
     DataOpen { ok: true, text: text.clone() }
+}
+priv fn boot_choice(main_has: bool, main_valid: bool, bak_has: bool, bak_valid: bool) -> str {
+    if main_valid { return "main" }
+    if bak_valid { return "bak" }
+    if !main_has && !bak_has { return "fresh" }
+    "refuse"
 }
 
 fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
@@ -1264,7 +1438,7 @@ fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, st
         return
     }
     let subs = data_subkeys(key).split(":")
-    let text = try { std.sys.Fs.read_text(in_file)? } catch { std.sys.IoError => "", _ => "" }
+    let text = try { std.sys.Fs.read_text(in_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
     if text.len() == 0 {
         std.sys.Stdio.write_out("cannot read $in_file\n")?
         return
@@ -1304,71 +1478,108 @@ fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, st
 // Driver GPS location is excluded from core_fp: location pings update
 // it constantly and are batched with the counters instead.
 
-fn core_fp(db: Db) -> str {
-    let out = "n=${db.next_id};w=${db.waiting_rate};c=${db.customers.len()};d=${db.drivers.len()};b=${db.bookings.len()};s=${db.sessions.len()};r=${db.recharges.len()};p=${db.payments.len()};dev=${db.devices.len()};sec=${db.sec_events.len()};blk=${db.sec_blocks.len()};set=${db.settings_extra.len()};"
+fn fp_mix(h: u64, v: u64) -> u64 {
+    // FNV-1a 32-bit numeric mix (overflow-safe); fingerprints are numbers
+    let x = (h % 4294967296) ^ (v % 4294967296)
+    (x * 16777619) % 4294967296
+}
+fn fp_i64(h: u64, v: i64) -> u64 {
+    // final60: clamp before to_u64 - a negative wallet/lat/lng/GPS
+    // value must never trap or wrap the fingerprint
+    let c = if v > 1000000000000 { 1000000000000 } else if v < 0 - 1000000000000 { 0 - 1000000000000 } else { v }
+    if c >= 0 { fp_mix(h, c.to_u64()) } else { fp_mix(fp_mix(h, 2654435769), (0 - c).to_u64()) }
+}
+fn fp_str(h: u64, s: str) -> u64 {
+    let x = fp_mix(h, s.len())
+    if s.len() > 0 {
+        x = fp_mix(x, s.byte(0).to_u64() * 257 + s.byte(s.len() - 1).to_u64())
+        if s.len() > 16 { x = fp_mix(x, s.byte(s.len() / 2).to_u64() * 65537 + s.byte(8).to_u64()) }
+    }
+    x
+}
+fn core_fp(db: Db) -> u64 {
+    // final59 M13 content fingerprint: money/status/session fields plus
+    // sampled extra content, so same-length edits are still caught
+    let h: u64 = 2166136261
+    h = fp_mix(h, db.next_id); h = fp_mix(h, db.waiting_rate)
+    h = fp_str(h, db.settings_extra)
     let i: u64 = 0
     while i < db.customers.len() {
         let c = db.customers[i]
-        out.push("C${c.id}:${c.name.len()}:${c.phone}:${c.pass.len()}:${c.extra.len()};")
+        h = fp_mix(h, c.id); h = fp_str(h, c.name); h = fp_str(h, c.phone); h = fp_str(h, c.pass); h = fp_str(h, c.extra)
         i = i + 1
     }
     i = 0
     while i < db.drivers.len() {
         let d = db.drivers[i]
-        // lat/lng/gps_at excluded on purpose (batched location pings)
-        out.push("D${d.id}:${d.approved}:${d.online}:${d.wallet}:${d.vehicle}:${d.pass.len()}:${d.rzp_account}:${d.bank_last4}:${d.doc_verdict.len()}:${d.extra.len()};")
+        h = fp_mix(h, d.id); h = fp_mix(h, if d.approved { 1 } else { 0 }); h = fp_mix(h, if d.online { 1 } else { 0 })
+        h = fp_i64(h, d.wallet); h = fp_str(h, d.name); h = fp_str(h, d.phone); h = fp_str(h, d.vehicle); h = fp_str(h, d.pass)
+        h = fp_str(h, d.rzp_account); h = fp_str(h, d.bank_last4); h = fp_str(h, d.doc_verdict); h = fp_str(h, d.extra)
         i = i + 1
     }
     i = 0
     while i < db.bookings.len() {
         let b = db.bookings[i]
-        out.push("B${b.id}:${b.status}:${b.driver_id}:${b.customer_id}:${b.code_attempts}:${b.total}:${b.commission}:${b.driver_net}:${b.rating}:${b.sos}:${b.refunded}:${b.wallet_refunded}:${b.extra.len()};")
+        h = fp_mix(h, b.id); h = fp_str(h, b.status); h = fp_mix(h, b.driver_id); h = fp_mix(h, b.customer_id)
+        h = fp_mix(h, b.km_x10); h = fp_mix(h, b.total); h = fp_mix(h, b.commission); h = fp_mix(h, b.driver_net)
+        h = fp_mix(h, b.code_attempts); h = fp_mix(h, b.rating); h = fp_mix(h, if b.sos { 1 } else { 0 })
+        h = fp_mix(h, if b.refunded { 1 } else { 0 }); h = fp_mix(h, if b.wallet_refunded { 1 } else { 0 })
+        h = fp_str(h, b.trip_type); h = fp_str(h, b.extra)
         i = i + 1
     }
     i = 0
     while i < db.sessions.len() {
         let s = db.sessions[i]
-        out.push("S${s.token.len()}:${s.role}:${s.user_id};")
+        h = fp_str(h, s.token); h = fp_str(h, s.role); h = fp_mix(h, s.user_id); h = fp_mix(h, s.exp)
         i = i + 1
     }
     i = 0
     while i < db.recharges.len() {
         let r = db.recharges[i]
-        out.push("R${r.id}:${r.status}:${r.amount}:${r.order_id}:${r.extra.len()};")
+        h = fp_mix(h, r.id); h = fp_str(h, r.status); h = fp_mix(h, r.amount); h = fp_str(h, r.order_id); h = fp_str(h, r.txn); h = fp_str(h, r.extra)
         i = i + 1
     }
     i = 0
     while i < db.payments.len() {
         let p = db.payments[i]
-        out.push("P${p.id}:${p.status}:${p.amount}:${p.order_id}:${p.extra.len()};")
+        h = fp_str(h, p.id); h = fp_str(h, p.status); h = fp_mix(h, p.amount); h = fp_mix(h, p.commission); h = fp_str(h, p.order_id); h = fp_str(h, p.txn); h = fp_str(h, p.extra)
         i = i + 1
     }
     i = 0
-    while i < db.devices.len() { out.push("v${db.devices[i].len()};"); i = i + 1 }
+    while i < db.devices.len() { h = fp_str(h, db.devices[i]); i = i + 1 }
     i = 0
-    while i < db.sec_events.len() { out.push("e${db.sec_events[i].len()};"); i = i + 1 }
+    while i < db.sec_events.len() { h = fp_str(h, db.sec_events[i]); i = i + 1 }
     i = 0
-    while i < db.sec_blocks.len() { out.push("k${db.sec_blocks[i].len()};"); i = i + 1 }
+    while i < db.sec_blocks.len() { h = fp_str(h, db.sec_blocks[i]); i = i + 1 }
     i = 0
     while i < db.extra_top.len() {
-        // wafState is the counter mirror; its changes are signal 3
-        if !db.extra_top[i].starts_with("\"wafState\"") {
-            out.push("x${db.extra_top[i].len()};")
-        }
+        if !db.extra_top[i].starts_with("\"wafState\"") { h = fp_str(h, db.extra_top[i]) }
         i = i + 1
     }
-    out
+    h
 }
 
-fn loc_fp(db: Db) -> str {
-    let out = ""
+fn loc_fp(db: Db) -> u64 {
+    // GPS dirty flag incl started-trip GPS metres/waiting (batched flush)
+    let h: u64 = 2166136261
     let i: u64 = 0
     while i < db.drivers.len() {
         let d = db.drivers[i]
-        out.push("${d.id}:${d.lat_e6}:${d.lng_e6}:${d.gps_at};")
+        h = fp_mix(h, d.id); h = fp_i64(h, d.lat_e6); h = fp_i64(h, d.lng_e6); h = fp_mix(h, d.gps_at)
         i = i + 1
     }
-    out
+    i = 0
+    while i < db.bookings.len() {
+        let b = db.bookings[i]
+        if b.status == "started" {
+            h = fp_mix(h, b.id)
+            h = fp_i64(h, extra_num(b.extra, "gpsM"))
+            h = fp_i64(h, extra_num(b.extra, "gpsWaitSec"))
+            h = fp_i64(h, extra_num(b.extra, "gpsPts"))
+        }
+        i = i + 1
+    }
+    h
 }
 
 // Parsed route/status table only. Success on a mutating route persists;
@@ -1379,7 +1590,8 @@ fn persist_needed(method: str, path: str, status: u64) -> bool {
     // failure mutations: start-code attempts, current-password failure
     // counters, login lockout counters (also caught by signals 2/3)
     if path == "/api/driver/start" && status == 403 { return true }
-    if status == 401 && (path == "/api/customer/profile-update" || path == "/api/driver/profile-update" || path == "/api/driver/bank-link" || path == "/api/driver/payout-account" || path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin") { return true }
+    if status == 403 && (path == "/api/customer/profile-update" || path == "/api/driver/profile-update" || path == "/api/driver/bank-link" || path == "/api/driver/payout-account" || path == "/api/customer/password-change" || path == "/api/driver/password-change") { return true }
+    if status == 401 && (path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin") { return true }
     if status != 200 && status != 201 { return false }
     // read-only / external-read successes: no record of their own
     // (dispatch/repair side effects are caught by core_fp)
@@ -1404,7 +1616,7 @@ fn waf_is_volumetric_key(key: str) -> bool {
     // assets) do not by themselves schedule a DB write; they ride along
     // with the next real persist. Security-relevant counters (auth,
     // register, ai, book, record, vision, razp, bank, apk) do.
-    key.starts_with("api:") || key.starts_with("static:") || key.starts_with("estimate:") || key.starts_with("search:") || key.starts_with("place:") || key.starts_with("route:") || key.starts_with("extai:") || key.starts_with("ping:") || key.starts_with("extglobal:") || key.starts_with("turnstile:") || key.starts_with("mapstok:")
+    key.starts_with("api:") || key.starts_with("static:") || key.starts_with("estimate:") || key.starts_with("search:") || key.starts_with("place:") || key.starts_with("route:") || key.starts_with("extai:") || key.starts_with("ping:") || key.starts_with("extglobal:") || key.starts_with("extsec:") || key.starts_with("turnstile:") || key.starts_with("mapstok:")
 }
 
 fn waf_change_class(before: Vec<str>, after: Vec<str>, now_epoch: u64) -> u64 {
@@ -1483,11 +1695,15 @@ fn req_method_path(raw: str) -> Vec<str> {
 // (a Razorpay order already created) cannot roll back; the pending
 // row reuse in api.blood makes the retry safe.
 fn snapshot_needed(method: str, path: str) -> bool {
+    // final59 H6: full-DB clone only where rollback matters (money,
+    // auth, Admin, profile, booking/driver actions). Record/read and
+    // external-read routes skip the clone; persist failure there still
+    // answers 500 and retries (serve loop), never fake success.
     if method != "POST" { return false }
-    let readonly: Vec<str> = ["/api/estimate", "/api/support-chat", "/api/daily-ad", "/api/place-search", "/api/route", "/api/lookup", "/api/bill", "/api/health", "/api/public-settings", "/api/app-version", "/api/me", "/api/document-check", "/api/odometer-check", "/api/wallet-screenshot-check", "/api/sos-contact", "/api/driver/location"]
+    let exempt: Vec<str> = ["/api/estimate", "/api/support-chat", "/api/daily-ad", "/api/place-search", "/api/route", "/api/lookup", "/api/bill", "/api/health", "/api/public-settings", "/api/app-version", "/api/me", "/api/document-check", "/api/odometer-check", "/api/wallet-screenshot-check", "/api/sos-contact", "/api/driver/location", "/api/driver/state", "/api/driver/poll", "/api/device-ping", "/api/security-report", "/api/bug-report"]
     let i: u64 = 0
-    while i < readonly.len() {
-        if path == readonly[i] { return false }
+    while i < exempt.len() {
+        if path == exempt[i] { return false }
         i = i + 1
     }
     true
@@ -1516,31 +1732,32 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         db.data_enc_key = subs[0].clone()
         db.data_mac_key = subs[1].clone()
     }
-    let existing = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "", _ => "" }
+    // Missing file = fresh boot (empty); existing-but-unreadable = corrupt
+    // sentinel so boot_choice refuses instead of overwriting real data.
+    let main_exists = try { std.sys.Fs.exists(data_file)? } catch { std.sys.IoError => true }
+    let bak_exists = try { std.sys.Fs.exists("$data_file.bak")? } catch { std.sys.IoError => true }
+    let existing = if main_exists { try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" } } else { "" }
+    let bak_text = if bak_exists { try { std.sys.Fs.read_text("$data_file.bak")? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" } } else { "" }
     let opened = open_data_text(db, existing)
-    if opened.ok && opened.text.len() > 2 {
+    let bak_opened = open_data_text(db, bak_text)
+    let choice = boot_choice(existing.trim().len() > 2, opened.ok && opened.text.len() > 2, bak_text.trim().len() > 2, bak_opened.ok && bak_opened.text.len() > 2)
+    if choice == "refuse" {
+        // Content exists but neither copy strictly validates: refuse to
+        // serve and never overwrite (partial decode would lose data).
+        std.sys.Stdio.write_out("FATAL data file and .bak are corrupt/partial or cannot be opened. Refusing to serve; files untouched.\n")?
+        return
+    }
+    if choice == "main" || choice == "bak" {
+        let use_text = if choice == "main" { opened.text.clone() } else { bak_opened.text.clone() }
+        let use_raw = if choice == "main" { existing.clone() } else { bak_text.clone() }
         let enc_k = db.data_enc_key.clone()
         let mac_k = db.data_mac_key.clone()
-        db = db_decode(opened.text)
+        db = db_decode(use_text)
         db.data_enc_key = enc_k
         db.data_mac_key = mac_k
-        db.data_at_rest = is_data_envelope(existing)
-    } else if !opened.ok || (existing.len() > 2 && !existing.starts_with("{")) {
-        // Encrypted/corrupt main file: try .bak, else REFUSE to serve.
-        // Starting empty here would let the first POST overwrite real data.
-        let bak = try { std.sys.Fs.read_text("$data_file.bak")? } catch { std.sys.IoError => "", _ => "" }
-        let bak_opened = open_data_text(db, bak)
-        if bak_opened.ok && bak_opened.text.len() > 2 && bak_opened.text.starts_with("{") || (bak_opened.ok && is_data_envelope(bak)) {
-            let enc_k = db.data_enc_key.clone()
-            let mac_k = db.data_mac_key.clone()
-            db = db_decode(bak_opened.text)
-            db.data_enc_key = enc_k
-            db.data_mac_key = mac_k
-            db.data_at_rest = is_data_envelope(bak)
-            std.sys.Stdio.write_out("WARN main data file unreadable; recovered from $data_file.bak\n")?
-        } else {
-            std.sys.Stdio.write_out("FATAL data file is encrypted/corrupt and cannot be opened (DATA_ENCRYPTION_KEY missing or wrong?). Refusing to serve; data file untouched.\n")?
-            return
+        db.data_at_rest = is_data_envelope(use_raw)
+        if choice == "bak" {
+            std.sys.Stdio.write_out("WARN main data file missing/short/corrupt; recovered from $data_file.bak\n")?
         }
     }
     // One-time plaintext -> encrypted migration, with a pre-encryption
@@ -1555,7 +1772,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         if persist_db(mut db, data_file) {
             // rotating .bak would otherwise hold the plaintext copy;
             // replace it with the encrypted file so only $pre is plaintext
-            let enc_now = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "", _ => "" }
+            let enc_now = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
             if enc_now.len() > 0 {
                 let _ = try { std.sys.write_text("$data_file.bak", enc_now)?; true } catch { std.sys.IoError => false }
             }
@@ -1564,12 +1781,31 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
             std.sys.Stdio.write_out("WARN encryption migration failed; plaintext file kept, will retry on next write\n")?
         }
     }
+    // final60: boot write probe (cached; health persistent reads it)
+    db.data_writable = boot_write_probe(data_file)
+    if !db.data_writable {
+        std.sys.Stdio.write_out("WARN data directory is not writable (probe failed for $data_file); health will report persistent:false\n")?
+    }
     // final57: restore persisted WAF counters/lockouts (see sync_waf_state)
     let boot_dummy: [u8; 8] = [0; 8]
     let boot_now_i = Net.time_now(mut boot_dummy)
     restore_waf_state(mut db, if boot_now_i > 0 { boot_now_i.to_u64() } else { 0 })
     db.admin_pass = env_or("ADMIN_PASSWORD", db.admin_pass)
+    // boot entropy for password salts (never encoded/logged).
+    // final60 CRITICAL: bounded od -N32 only - Fs.read("/dev/urandom")
+    // never returns (endless stream) and hung/OOMed boot.
+    let ent_hex = od_urandom_hex(32)
+    if ent_hex.len() == 64 {
+        db.entropy = sha256_hex(ent_hex)
+    }
     db.session_secret = env_or("SESSION_SECRET", "")
+    if db.session_secret.len() > 0 && db.session_secret.len() < 32 {
+        // final60 compat: keep a short configured secret ONLY to verify
+        // existing v2 tokens (never invalidate every session at boot);
+        // make_token still requires >= 32 for new v2 tokens and falls
+        // back to legacy session rows until the secret is lengthened.
+        std.sys.Stdio.write_out("WARN SESSION_SECRET too short (min 32 chars); verifying existing v2 tokens with it, new tokens use legacy session rows - set a 32+ char SESSION_SECRET\n")?
+    }
     db.gemini_key = env_or("GEMINI_API_KEY", "")
     db.groq_key = env_or("GROQ_API_KEY", "")
     db.openrouter_key = env_or("OPENROUTER_API_KEY", "")
@@ -1773,14 +2009,19 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                                     let mp = req_method_path(raw)
                                     let has_snapshot = snapshot_needed(mp[0], mp[1])
                                     let snapshot = if has_snapshot { db.clone() } else { empty_db() }
-                                    let fp_before = core_fp(db)
-                                    let loc_before = loc_fp(db)
-                                    let waf_before = db.waf.clone()
-                                    let resp = http_respond(mut db, raw, now, public_dir)
+                                    // final60 health O(1): health/static/public
+                                    // reads skip both fingerprints and the WAF
+                                    // snapshot diff (their counters are
+                                    // volumetric and ride the next persist)
+                                    let cheap_read = mp[0] == "GET" && (!mp[1].starts_with("/api/") || mp[1] == "/api/health" || mp[1] == "/healthz" || mp[1] == "/health" || mp[1] == "/api/public-settings" || mp[1] == "/api/app-version")
+                                    let fp_before = if cheap_read { 0 } else { core_fp(db) }
+                                    let loc_before = if cheap_read { 0 } else { loc_fp(db) }
+                                    let waf_before: Vec<str> = if cheap_read { [] } else { db.waf.clone() }
+                                    let resp = http_respond(mut db, raw, now, public_dir, data_file)
                                     let status = resp_status(resp)
-                                    let core_changed = core_fp(db) != fp_before
-                                    let loc_changed = loc_fp(db) != loc_before
-                                    let waf_class = waf_change_class(waf_before, db.waf, now)
+                                    let core_changed = !cheap_read && core_fp(db) != fp_before
+                                    let loc_changed = !cheap_read && loc_fp(db) != loc_before
+                                    let waf_class = if cheap_read { 0 } else { waf_change_class(waf_before, db.waf, now) }
                                     // security-record routes are gated by
                                     // an actual record change so a deduped
                                     // report does not rewrite the DB
@@ -1807,13 +2048,16 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                                                 // roll back the mutation; keep
                                                 // WAF counters; client must
                                                 // not see un-saved success
-                                                db = apply_persist_failure(snapshot, db.waf.clone(), now)
+                                                db = apply_persist_failure(snapshot, db.waf, now)
                                                 if status < 500 {
                                                     resp = http_bytes(500, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"could not save, please try again\"}"))
                                                 }
                                             } else {
                                                 set_persist_error(mut db, true, now)
                                                 counter_dirty = true
+                                                if status < 500 {
+                                                    resp = http_bytes(500, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"could not save, please try again\"}"))
+                                                }
                                             }
                                         }
                                     } else if waf_class == 1 || loc_changed {
@@ -1862,9 +2106,9 @@ test "final58 external budget unauth ai turnstile razp peek" {
     assert !ext_budget_ok(mut db, "ai_support", "1.2.3.4", "", now)
     // fake token does not bypass the unauth limit
     assert !ext_budget_ok(mut db, "ai_support", "1.2.3.4", "tok-fake", now)
-    // Turnstile counts inside budget: 60/10min per IP
+    // Turnstile counts inside seconds budget: 20/10min per IP (final59)
     let i: u64 = 0
-    while i < 60 { assert turnstile_budget_ok(mut db, "5.6.7.8", now); i = i + 1 }
+    while i < 20 { assert turnstile_budget_ok(mut db, "5.6.7.8", now); i = i + 1 }
     assert !turnstile_budget_ok(mut db, "5.6.7.8", now)
     // budget-before-record: exhaust Razorpay IP budget, peek refuses and
     // no pending recharge row exists (serve layer 429s before handle)
@@ -1872,10 +2116,11 @@ test "final58 external budget unauth ai turnstile razp peek" {
     db2.rzp_key_id = "rzp_test"
     db2.rzp_key_secret = "secret"
     let rd = handle(mut db2, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000207\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    db2.drivers[0].approved = true
     let dtok = jstr(rd.json, "token")
     assert ext_budget_peek(db2, "razp_order_wallet", "9.9.9.9", dtok, now)
     i = 0
-    while i < 20 { assert ext_budget_ok(mut db2, "razp_order_wallet", "9.9.9.9", "tok-$i", now); i = i + 1 }
+    while i < 12 { assert ext_budget_ok(mut db2, "razp_order_wallet", "9.9.9.9", "tok-$i", now); i = i + 1 } // seconds budget exhausted
     assert !ext_budget_peek(db2, "razp_order_wallet", "9.9.9.9", dtok, now)
     assert db2.recharges.len() == 0
 }
@@ -1883,10 +2128,13 @@ test "final58 external budget unauth ai turnstile razp peek" {
 test "final58 cookie session csp persist rollback" {
     let now: u64 = 1798214400
     let cookie = session_cookie_for("/api/login-customer", 200, "{\"ok\":true,\"token\":\"tok-abc.1\"}")
-    assert cookie.contains("yt_session=tok-abc.1") && cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax")
+    assert cookie.contains("yt_session_customer=tok-abc.1") && cookie.contains("HttpOnly") && cookie.contains("Secure") && cookie.contains("SameSite=Lax")
     assert session_cookie_for("/api/login-customer", 401, "{\"ok\":false}").len() == 0
     assert session_cookie_for("/api/logout", 200, "{\"ok\":true}").contains("Max-Age=0")
     assert cookie_token(["POST /api/me HTTP/1.1", "Cookie: other=1; yt_session=tok-xyz.2"]) == "tok-xyz.2"
+    assert cookie_token_for(["GET /api/driver/state HTTP/1.1", "Cookie: yt_session_customer=ctok; yt_session_driver=dtok"], "/api/driver/state", "") == "dtok"
+    assert cookie_token_for(["GET /api/driver/state HTTP/1.1", "Cookie: yt_session_customer=ctok"], "/api/driver/state", "") == ""
+    assert cookie_token_for(["GET /api/driver/state HTTP/1.1", "Cookie: yt_session=legacy-tok"], "/api/driver/state", "") == "legacy-tok"
     let resp = try { std.text.from_utf8(http_bytes(200, "application/json", std.bytes.of_str("{}")))? } catch { std.Malformed => "" }
     assert resp.contains("Content-Security-Policy:") && resp.contains("frame-src https:") && resp.contains("object-src 'none'") && resp.contains("frame-ancestors 'self'")
     // persist failure rollback: mutation undone, WAF kept, health honest
@@ -1899,4 +2147,107 @@ test "final58 cookie session csp persist rollback" {
     assert rolled.customers.len() == 1 && persist_failed(rolled)
     assert handle(mut rolled, "GET", "/api/health", "", "", now).json.contains("\"persistent\":false")
     assert snapshot_needed("POST", "/api/book") && !snapshot_needed("POST", "/api/driver/location") && !snapshot_needed("GET", "/api/driver/poll")
+}
+
+test "final59 boot choice waf bound budget seconds csp cookie guard" {
+    assert boot_choice(true, true, true, true) == "main"
+    assert boot_choice(false, false, true, true) == "bak"
+    assert boot_choice(true, false, true, true) == "bak"
+    assert boot_choice(false, false, false, false) == "fresh"
+    assert boot_choice(true, false, false, false) == "refuse"
+    assert boot_choice(true, false, true, false) == "refuse"
+    // WAF bound: expired dropped, authfailacct + most-recent retained
+    let db = empty_db()
+    let now: u64 = 1798214400
+    db.waf.push("api:old|${now - 7200}|5|0")
+    db.waf.push("authfailacct:admin|${now - 100}|9|${now + 900}")
+    let i: u64 = 0
+    while i < 4500 { db.waf.push("api:10.0.0.$i|${now - 3000 + i / 2}|1|0"); i = i + 1 }
+    waf_bound(mut db, now)
+    assert db.waf.len() == 4000
+    assert waf_blocked(db, "authfailacct:admin", now)
+    let has_old = false
+    let has_recent = false
+    i = 0
+    while i < db.waf.len() {
+        if db.waf[i].starts_with("api:old|") { has_old = true }
+        if db.waf[i].starts_with("api:10.0.0.4499|") { has_recent = true }
+        i = i + 1
+    }
+    assert !has_old && has_recent
+    // seconds budget
+    assert ext_worst_seconds("ai_support", false) == 5
+    assert ext_worst_seconds("ai_support", true) == 13
+    assert ext_worst_seconds("vision_doc", true) == 10
+    assert ext_worst_seconds("place_search", false) == 4
+    assert !snapshot_needed("POST", "/api/device-ping")
+    assert snapshot_needed("POST", "/api/book")
+    assert query_to_json("/api/x?a=1&a=2").contains("\"a\":1")
+    assert !query_to_json("/api/x?a=1&a=2").contains("\"a\":2")
+    let resp = http_bytes_full(200, "application/json", std.bytes.of_str("{}"), "x.apk", "")
+    let head = try { std.text.from_utf8_slice(resp[0..900])? } catch { std.Malformed => "" }
+    assert head.contains("includeSubDomains")
+    assert head.contains("checkout.razorpay.com")
+    assert !head.contains("script-src 'self' 'unsafe-inline' https:;")
+    // cookie-auth GET mutation guard
+    let db2 = empty_db()
+    db2.customers.push(Cust { id: 4, name: "C", phone: "9000000001", pass: "x", extra: "" })
+    db2.sessions.push(Sess { token: "ctok59", role: "customer", user_id: 4, exp: now + 86400 })
+    let raw1 = "GET /api/my-bookings HTTP/1.1\r\nHost: example.test\r\nCookie: yt_session=ctok59\r\n\r\n"
+    let raw2 = "GET /api/my-bookings HTTP/1.1\r\nHost: example.test\r\nCookie: yt_session=ctok59\r\nX-YT-Req: 1\r\n\r\n"
+    provide { std.sys.Host } {
+        assert resp_status(http_respond(mut db2, raw1, now, "public", "")) == 403
+        assert resp_status(http_respond(mut db2, raw2, now, "public", "")) == 200
+    }
+    // fingerprint catches same-length content change
+    let fp1 = core_fp(db2)
+    db2.customers[0].name = "Z"
+    assert core_fp(db2) != fp1
+}
+
+test "final60 bounded urandom cookies probe fingerprints waf maybe" {
+    let now: u64 = 1798214400
+    provide { std.sys.Host } {
+        // regression: bounded read even when caller asks for a huge n
+        let hex32 = od_urandom_hex(32)
+        assert hex32.len() == 64 || hex32.len() == 0
+        assert od_urandom_hex(1000000).len() <= 128
+        assert !boot_write_probe("/nonexistent-dir-yt60/data.json")
+        assert !boot_write_probe("")
+    }
+    // fresh-token cookie on profile/bank/payout/password routes, per role
+    assert session_cookie_for("/api/customer/profile-update", 200, "{\"ok\":true,\"token\":\"ct2\"}").contains("yt_session_customer=ct2")
+    assert session_cookie_for("/api/driver/profile-update", 200, "{\"ok\":true,\"token\":\"dt2\"}").contains("yt_session_driver=dt2")
+    assert session_cookie_for("/api/driver/bank-link", 200, "{\"ok\":true,\"token\":\"dt3\"}").contains("yt_session_driver=dt3")
+    assert session_cookie_for("/api/driver/payout-account", 200, "{\"ok\":true,\"token\":\"dt4\"}").contains("yt_session_driver=dt4")
+    assert session_cookie_for("/api/login-admin", 200, "{\"ok\":true,\"token\":\"at1\"}").contains("yt_session_admin=at1")
+    assert session_cookie_for("/api/customer/profile-update", 200, "{\"ok\":true}").len() == 0
+    let lo = session_cookie_for("/api/logout", 200, "{\"ok\":true,\"role\":\"driver\"}")
+    assert lo.contains("yt_session_driver=;") && lo.contains("Max-Age=0") && !lo.contains("yt_session_customer=")
+    // fingerprints: negative wallet/lat/lng/GPS never trap; gpsM moves loc_fp
+    let db = empty_db()
+    db.drivers.push(Drv { id: 3, name: "D", phone: "9000000002", pass: "x", approved: true, online: true, wallet: 0 - 500000000, lat_e6: 0 - 90000000, lng_e6: 0 - 180000000, gps_at: now, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "" })
+    db.bookings.push(Book { id: 11, customer_id: 4, driver_id: 3, status: "started", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"gpsM\":-50,\"gpsWaitSec\":-5,\"gpsPts\":3" })
+    let loc1 = loc_fp(db)
+    let core1 = core_fp(db)
+    db.bookings[0].extra = "\"gpsM\":5000,\"gpsWaitSec\":60,\"gpsPts\":9"
+    assert loc_fp(db) != loc1
+    db.drivers[0].wallet = 0 - 500000001
+    assert core_fp(db) != core1
+    // waf_bound_maybe: under cap + inside period = no scan/removal
+    let db2 = empty_db()
+    db2.waf.push("api:old|${now - 7200}|5|0")
+    db2.waf_bound_at = now
+    waf_bound_maybe(mut db2, now + 60)
+    assert db2.waf.len() == 1
+    waf_bound_maybe(mut db2, now + 301)
+    assert db2.waf.len() == 0
+    // health aliases + HEAD through http_respond
+    let db3 = empty_db()
+    provide { std.sys.Host } {
+        assert resp_status(http_respond(mut db3, "GET /healthz HTTP/1.1\r\nHost: example.test\r\n\r\n", now, "public", "")) == 200
+        assert resp_status(http_respond(mut db3, "HEAD /api/health HTTP/1.1\r\nHost: example.test\r\n\r\n", now, "public", "")) == 200
+    }
+    assert persist_needed("POST", "/api/driver/bank-link", 403)
+    assert !persist_needed("POST", "/api/driver/bank-link", 401)
 }

@@ -1,0 +1,15 @@
+# Local/test artefacts only. The deploy artefacts (ytcabs-blood,
+# public/ chunks, public/downloads/*.apk) stay tracked on purpose:
+# Railway deploys this package from the repo.
+__pycache__/
+**/__pycache__/
+*.pyc
+logs/
+tmp/
+.ytcabs-blood.*
+.make-chunks-*.tmp
+data.json
+*.bak
+.env
+.env.*
+!.env.example

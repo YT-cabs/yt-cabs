@@ -1,6 +1,6 @@
 # final8 — interface brand "YT Cabs" only (Karur removed from brand)
 
-Ponnuvel: interface header "YT Cabs Karur" -> "YT Cabs" only.
+Owner: interface header "YT Cabs Karur" -> "YT Cabs" only.
 - Header h1 is now plain "YT Cabs" (brand-city span + JS setter removed).
 - All visible brand strings in app.js (festival greetings, bill header)
   "YT Cabs Karur" / "YT Cabs கரூர்" / "YT Cabs · Karur" -> "YT Cabs".

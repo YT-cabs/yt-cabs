@@ -1,5 +1,5 @@
 # Final21 — Bill Check AI
-- Ponnuvel: bill சரிபார்ப்பதற்கு ஒரு AI set பண்ணு.
+- Owner: bill சரிபார்ப்பதற்கு ஒரு AI set பண்ணு.
 - Server-side bill verification (own server, no external data sharing) runs
   before bill generation/download (/api/bill), at trip end, after Admin
   booking edit, and read-only for all ended bookings in Admin state.

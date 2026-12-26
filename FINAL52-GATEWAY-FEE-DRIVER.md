@@ -1,4 +1,4 @@
-# Final52 — Razorpay fee from driver (26 Dec 2026, Ponnuvel approved)
+# Final52 — Razorpay fee from driver (26 Dec 2026, the owner approved)
 
 - Customer online payment: driver net = fare − commission − Razorpay fee.
 - Simple rule: gateway charge 2.5% flat from driver; total deduction =

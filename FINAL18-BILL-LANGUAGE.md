@@ -1,6 +1,6 @@
 # Final18 — bill language strict + clean end
 
-Ponnuvel (26 Dec 2026): bill Tamil-னா Tamil, English-னா English, two
+Owner (26 Dec 2026): bill Tamil-னா Tamil, English-னா English, two
 language கலந்த மாதிரி வைக்காதே. Bill கீழே thank you / website link
 தேவையில்லை.
 

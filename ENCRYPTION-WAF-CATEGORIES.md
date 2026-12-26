@@ -10,7 +10,7 @@ Built 25 Dec 2026. NOT deployed by this build. No live data/keys touched.
   decrypt-verified with Python. It protects a stolen volume/backup file.
   It does NOT protect against a compromised server/Railway account, because
   the key lives in Railway env next to the data.
-- External Cloudflare firewall/WAF still needs Ponnuvel's own domain +
+- External Cloudflare firewall/WAF still needs the owner's own domain +
   Cloudflare account. It cannot protect the free islive.here subdomain.
   The in-app WAF below is the strongest layer possible on the subdomain;
   it cannot stop a volumetric DDoS that saturates Railway itself.
@@ -29,12 +29,12 @@ Built 25 Dec 2026. NOT deployed by this build. No live data/keys touched.
   (yt-cabs.islive.here + railway fallback), geolocation only own origin,
   update download HTTPS-only incl. redirect hops (no downgrade).
 - Certificate pinning: assessed, NOT added. Railway/IsLive certs rotate and
-  Ponnuvel does not control the CA/key; a leaf/SPKI pin would break the apps
+  the owner does not control the CA/key; a leaf/SPKI pin would break the apps
   on renewal. Revisit only with own domain + stable CA, with backup pin.
 
 ## At rest (data file)
 - Set Railway variable DATA_ENCRYPTION_KEY (long random, 64 hex chars;
-  Ponnuvel enters it himself, never in chat). Absent = final5 plaintext
+  the owner enters it himself, never in chat). Absent = final5 plaintext
   behaviour (atomic writes + .bak still apply).
 - Whole data.json encrypted: scrypt KDF -> domain-separated HMAC subkeys ->
   HMAC-SHA256-CTR + encrypt-then-MAC tag, fresh /dev/urandom nonce per write,
@@ -74,7 +74,7 @@ No-customer-lockout design: generous CGNAT-safe limits, short scoped blocks.
 ## Vehicle categories Mini / Sedan / SUV
 - Sedan = current live card (first5 Rs.100, 30/20/15/13, drop 14, waiting
   Admin setting). Mini/SUV: separate Admin rate-card inputs (first5, slabs,
-  drop, waiting) in Admin Settings; DISABLED until Ponnuvel enters a
+  drop, waiting) in Admin Settings; DISABLED until the owner enters a
   complete card (all > 0). No invented Mini/SUV prices.
 - Customer sees only enabled categories in booking selector; estimate/book
   take vehicleCategory; dispatch matches driver carType category only
@@ -83,8 +83,8 @@ No-customer-lockout design: generous CGNAT-safe limits, short scoped blocks.
   Booking snapshots the rate card; later Admin changes don't alter booked
   fares/bills. Public settings expose only category name/enabled/first5.
 
-## Deploy checklist (parent/Ponnuvel, not done here)
-1. Ponnuvel adds DATA_ENCRYPTION_KEY in Railway himself (64 hex random),
+## Deploy checklist (parent/the owner, not done here)
+1. The owner adds DATA_ENCRYPTION_KEY in Railway himself (64 hex random),
    keeps an offline copy. 2. Backup branch + data copy. 3. Deploy final6
    preserving backend/config/rollback. 4. Verify health flags true, login
    customer/driver/Admin on phone, booking, offline draft, category

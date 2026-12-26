@@ -1,4 +1,148 @@
-{ map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
+#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
+    <a href="geo:${Number(navState.dest.lat)},${Number(navState.dest.lng)}?q=${Number(navState.dest.lat)},${Number(navState.dest.lng)}" style="text-decoration:none;flex:none"><button type="button" aria-label="${L('வரைபடம்', 'Maps')}" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
+}
+function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
+  let b = document.getElementById('navBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'navBanner'; }
+  const m = document.getElementById('map');
+  if (m) { if (b.parentNode !== m) m.appendChild(b);
+    b.setAttribute('style', 'position:absolute;left:8px;right:8px;top:8px;z-index:1100;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
+  } else { if (b.parentNode !== document.body) document.body.appendChild(b);
+    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(70px + env(safe-area-inset-top));z-index:1350;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4)');
+  }
+  return b;
+}
+function showNavBanner(html) {
+  const b = navChipEl(); b.innerHTML = html;
+  const fb = document.getElementById('navFollowBtn');
+  if (fb) fb.onclick = () => { navFollow = !navFollow; if (navState) updateNavBanner(myPos || navState.origin); };
+}
+function navStraightBanner(pos) { // immediate km/ETA before/without OSRM
+  if (!navState || !pos) return false;
+  const km = havKm(pos, navState.dest) * 1.3;
+  const min = Math.max(1, Math.round(km / 30 * 60));
+  showNavBanner(navBannerHtml('⬆️', navFmtDist(km * 1000), navState.destLabel,
+    L('மீதம் ', 'Remaining ') + L('சுமார் ', 'approx. ') + km.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + min + ' ' + L('நிமிடம்', 'min'), ''));
+  return true;
+}
+function updateNavBanner(pos) {
+  if (!navState || !pos) return;
+  const snap = snapToPts(pos, navState.pts);
+  if (!snap) { navStraightBanner(pos); return; } // final42 never blank
+  navState.snap = snap;
+  const remainM = Math.max(0, navState.totalDist - snap.cum);
+  const remainMin = navState.totalDur > 0 && navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : Math.max(1, Math.round(remainM / 1000 / 30 * 60));
+  let next = null;
+  for (const st of navState.steps) { if (st.cum > snap.cum + 5) { next = st; break; } }
+  const distToTurn = next ? Math.max(0, next.cum - snap.cum) : remainM;
+  showNavBanner(navBannerHtml(navArrow(next), navFmtDist(distToTurn),
+    navInstruction(next, navState.destLabel),
+    L('மீதம் ', 'Remaining ') + (navState.approx ? L('சுமார் ', 'approx. ') : '') + (remainM / 1000).toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
+    navState.destLabel));
+  // snapped cab marker + heading, map follows
+  try { setMarker('me', { lat: snap.lat, lng: snap.lng, heading: snap.heading }, '🧑‍✈️ ' + L('நீங்கள்', 'You'), { car: driverState?.me?.carType || 'Sedan', heading: snap.heading }); } catch {}
+  if (navFollow && map && Leaf()) { try { map.setView([snap.lat, snap.lng], Math.max(map.getZoom() || 16, 16), { animate: true }); } catch {} }
+  // off-route: re-route
+  if (snap.off > 60 && Date.now() - navLastFetch > 8000) fetchNavRoute(pos, true);
+}
+async function fetchNavRoute(origin, force) {
+  if (!navState || !origin) return;
+  const key = navState.key;
+  navLastFetch = Date.now();
+  const rt = await fetchRoute(origin, navState.dest, true);
+  if (!navState || navState.key !== key) return;
+  navState.pts = rt.pts; navState.steps = rt.steps || []; navState.approx = !!rt.approx;
+  navState.totalDist = (rt.km || 0) * 1000; navState.totalDur = rt.dur || 0;
+  // step cumulative distance along route
+  let cum = 0;
+  navState.steps.forEach(st => { const sp = snapToPts({ lat: st.loc[0], lng: st.loc[1] }, navState.pts); st.cum = sp ? sp.cum : cum; cum = st.cum; });
+  drawNavLine(); updateNavBanner(origin);
+}
+function updateNav(active, me) {
+  if (!active || view !== 'driver') { if (navState) clearNav(); return; }
+  const toDrop = active.status === 'started';
+  const dest = toDrop ? (active.dropLat != null ? { lat: +active.dropLat, lng: +active.dropLng } : null)
+                      : (active.pickupLat != null ? { lat: +active.pickupLat, lng: +active.pickupLng } : null);
+  if (!dest) { if (navState) clearNav(); return; }
+  const destLabel = toDrop ? (L('இறங்கும் இடம்: ', 'Drop: ') + active.drop) : (L('ஏறும் இடம்: ', 'Pickup: ') + active.pickup);
+  const key = active.id + ':' + (toDrop ? 'drop' : 'pickup');
+  const origin = myPos || (me && me.lat != null ? { lat: me.lat, lng: me.lng } : null);
+  setMarker(toDrop ? 'drop' : 'pickup', dest, destLabel);
+  if (!navState || navState.key !== key) {
+    navState = { key, dest, destLabel, pts: [], steps: [], totalDist: 0, totalDur: 0, origin };
+    navFollow = true;
+    if (!navStraightBanner(origin)) { // no GPS yet: server-known km/ETA
+      const kkm = toDrop ? (active.km || 0) : (active.offerDistKm || active.emptyKm || 0);
+      const kmin = active.etaMin || (kkm ? Math.max(1, Math.round(kkm / 30 * 60)) : 0);
+      showNavBanner(navBannerHtml('⬆️', kkm ? Number(kkm).toFixed(1) + ' km' : '…', destLabel,
+        (kkm ? L('மீதம் ', 'Remaining ') + Number(kkm).toFixed(1) + ' km · ' : '') + (kmin ? L('வரும் நேரம் சுமார் ', 'ETA ~') + kmin + ' ' + L('நிமிடம்', 'min') : L('GPS வருகிறது…', 'Waiting for GPS…')), ''));
+    }
+    if (origin) fetchNavRoute(origin, true);
+    if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); if (m) setTimeout(() => { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
+  } else {
+    navState.destLabel = destLabel; navState.dest = dest;
+    if (origin) { if (!navState.pts.length && Date.now() - navLastFetch > 8000) fetchNavRoute(origin, true); updateNavBanner(origin); }
+    else navChipEl(); // keep chip inside (possibly re-rendered) map
+  }
+}
+function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
+
+const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
+function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
+  // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
+  // turn with a short timeout each; map box shows its own message meanwhile.
+  if (Leaf()) return Promise.resolve(true);
+  if (leafletLoading) return leafletLoading;
+  const CDNS = [
+    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/',
+    'https://unpkg.com/leaflet@1.9.4/dist/',
+    'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
+  ];
+  leafletLoading = (async () => {
+    for (const base of CDNS) {
+      if (Leaf()) return true;
+      const ok = await new Promise(res => {
+        const css = document.createElement('link'); css.rel = 'stylesheet';
+        css.href = base + 'leaflet.css'; css.crossOrigin = 'anonymous'; css.referrerPolicy = 'no-referrer'; document.head.appendChild(css);
+        const js = document.createElement('script');
+        js.src = base + 'leaflet.js'; js.crossOrigin = 'anonymous'; js.referrerPolicy = 'no-referrer';
+        // final59: no SRI hash asserted — Leaflet is loaded from 3 CDN
+        // fallbacks and no verified hash is known for all three; CSP
+        // restricts script/style origins instead. Do not invent hashes.
+        const to = setTimeout(() => res(!!Leaf()), 6000);
+        js.onload = () => { clearTimeout(to); res(!!Leaf()); };
+        js.onerror = () => { clearTimeout(to); res(false); };
+        document.head.appendChild(js);
+      });
+      if (ok) return true;
+    }
+    leafletLoading = null; // allow a later retry (e.g. connection came back)
+    return !!Leaf();
+  })();
+  return leafletLoading;
+}
+// final59: Leaflet popups/tooltips render strings as HTML, so labels are
+// ALWAYS passed as a textContent element — place/driver/vehicle text can
+// never inject markup, centrally for setMarker + restore.
+const popupTextEl = label => { const el = document.createElement('div'); el.style.whiteSpace = 'pre-line'; el.textContent = String(label ?? ''); return el; };
+function clearStaleMapOwnership() { // final59: route/nav/chips of another view never stay
+  if (markerView.pickup !== view || markerView.drop !== view) { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+  if (view !== 'driver') { const nb = document.getElementById('navBanner'); if (nb) nb.remove(); }
+  if (view !== 'book') { const cc = document.getElementById('custNavChip'); if (cc) cc.remove(); }
+}
+function fitMapMarkers() {
+  if (!map || !Leaf()) return;
+  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && markerView[k] === view); // only current view
+  let pts = entries.map(([, x]) => [x.lat, x.lng]);
+  if (markerView.pickup === view && markerView.drop === view && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts); // final59 route owned by this view only
+  try {
+    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { paddingTopLeft: [38, 38], paddingBottomRight: [38, 72], maxZoom: 15 });
+    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
+  } catch {}
+}
+function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
+  if (!map) return;
+  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
 }
 // Top-view car icons by category (owner request): Mini = small hatchback,
 // Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
@@ -32,8 +176,8 @@ function bearingDeg(a, b) {
 }
 function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
   const raw = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 };
-  const c = { lat: Number(raw.lat) || 10.9601, lng: Number(raw.lng) || 78.0766 }; // final58 numeric only
-  el.innerHTML = `<iframe class="gmap" title="map" loading="lazy" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>`;
+  const c = { lat: Number(raw.lat) || 10.9601, lng: Number(raw.lng) || 78.0766 }; // final59 numeric only
+  el.innerHTML = `<iframe class="gmap" title="${L('வரைபடம்', 'Map')}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups" referrerpolicy="no-referrer" src="https://maps.google.com/maps?q=${num(c.lat)},${num(c.lng)}&z=13&output=embed"></iframe>`; // final59 sandboxed embed
 }
 function initMap(center) {
   const el = $('#map'); if (!el) return;
@@ -52,7 +196,7 @@ function initMap(center) {
     if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; navLayers = []; }
     if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
     el.innerHTML = '';
-    clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 }; map = Leaf().map(el, { zoomControl: true }).setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final58 centre only on this view's markers
+    clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 }; map = Leaf().map(el, { zoomControl: true }).setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final59 centre only on this view's markers
     // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
     map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
     map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
@@ -81,7 +225,10 @@ function initMap(center) {
     // (Admin) must not resurrect in Book/Driver, cab (Book/Admin-trip)
     // not in Driver, me (Driver) not in Book/Admin, and a pickup/drop
     // from another view's trip must not appear here.
-    const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop'].filter(k => markerView[k] === view));
+    // final59 restore only FRESH markers: cab/me/drv <=30s, pickup/drop <=30min
+    const freshMarker = k => { const age = Date.now() - (markerAt[k] || 0);
+      return (k === 'pickup' || k === 'drop') ? age <= 30 * 60000 : age <= 30000; };
+    const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop'].filter(k => markerView[k] === view && freshMarker(k)));
     restoreKeys.forEach(k => { const pos = markerPos[k]; if (!pos) return;
       const car = markerCarState[k] || {};
       markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(pos.label || k));
@@ -89,117 +236,4 @@ function initMap(center) {
       if (short && markers[k].bindTooltip) markers[k].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
     });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
-    if (routePts.length >= 2 && markerView.pickup === view && markerView.drop === view) drawRouteLine();
-    if (view === 'driver' && navState && navState.pts.length >= 2) drawNavLine(); // final57 nav is Driver-only
-    if (view === 'driver' && prevNavHtml && navState) showNavBanner(prevNavHtml); // nav chip back inside new map
-    else if (view === 'driver' && navState) navChipEl();
-    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
-    refreshMapSize(true);
-  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
-}
-window.addEventListener('resize', () => refreshMapSize(false));
-window.addEventListener('orientationchange', () => refreshMapSize(true));
-function setMarker(key, pos, label, opts) {
-  if (!pos || pos.lat == null || pos.lng == null) return;
-  // final57: a stale poll/GPS callback from another view must not plant
-  // its marker in the view now on screen (drv=Admin, me=Driver,
-  // cab=Book/Admin-trip; pickup/drop belong to whichever view set them).
-  const markerAllowed = key.startsWith('drv') ? view === 'admin'
-    : key === 'me' ? view === 'driver'
-    : key === 'cab' ? (view === 'book' || view === 'admin') : true;
-  if (!markerAllowed) return;
-  if (markerView[key] && markerView[key] !== view) { // final58 ownership change: stale layer/route out first
-    if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key];
-    if (key === 'pickup' || key === 'drop') { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
-  }
-  markerView[key] = view;
-  opts = opts || {};
-  // final37: customer cab marker snapped to road route, heading along road
-  if (key === 'cab' && routePts.length >= 2) {
-    const sn = snapToPts(pos, routePts);
-    if (sn && sn.off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
-  }
-  const prev = markerPos[key];
-  let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
-  if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
-  markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
-  const carKey = (opts.car || markerCarState[key]?.car || 'Sedan') + ':' + Math.round(heading / 10) * 10;
-  if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading }; if ($('#map')) initMap(markerPos[key]); return; }
-  if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
-    if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
-    if (markers[key].setPopupContent) markers[key].setPopupContent(popupTextEl(label || key));
-    const short0 = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
-    if (short0 && markers[key].bindTooltip && !(markers[key].getTooltip && markers[key].getTooltip()))
-      markers[key].bindTooltip(popupTextEl(short0), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
-  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }), zIndexOffset: (key === 'pickup' || key === 'drop') ? 1000 : (key === 'cab' || key === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(label || key));
-    const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
-    if (short && markers[key].bindTooltip) markers[key].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
-  markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
-  if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
-  refreshMapSize(false);
-}
-function removeMarker(key) { delete markerPos[key]; delete markerView[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
-// Round Trip fare is on up+down total km (pickup->drop->pickup);
-// estKm is the one-way route km, Drop Taxi stays one-way.
-const tripKm = () => (tripType === 'round' && estKm ? estKm * 2 : estKm);
-function fareInfo() {
-  const km = estKm ? tripKm().toFixed(1) : '?';
-  showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
-  ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
-  <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : tripKm() > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
-  <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ${L('கூடுதல் கட்டணம் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra charge applies (exact charge shown once a driver accepts)')}</p>
-  
-  <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் GPS பயண தூரத்தின்படி.', 'Final fare is by GPS trip distance.')}</p>`);
-}
-const aiBadge = v => v === 'correct' ? L('✅ சரியாக உள்ளது', '✅ AI correct') : v === 'wrong' ? L('❌ தவறாக உள்ளது', '❌ AI wrong') : L('⚠️ உறுதியாகத் தெரியவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI uncertain — manual check');
-function aiDocHtml(d) {
-  if (!d.aiDocs) return `<p class="muted">${L('ஆவணச் சரிபார்ப்பு நடக்கவில்லை (பழைய பதிவு) — நேரடியாகச் சரிபாருங்கள்', 'AI document check not run (old registration) — manual check')}</p>`;
-  const a = d.aiDocs;
-  return `<p><b>${aiBadge(a.overall)}</b>${a.checkedAt ? ` <span class="muted">(${fmtDate(a.checkedAt)})</span>` : ''}</p>` +
-    Object.entries(a.docs || {}).map(([k, v]) => {
-      const e = v.extracted || {};
-      const bits = [e.name && L('பெயர்: ', 'name: ') + e.name, e.vehicleNo && L('வாகன எண்: ', 'vehicle: ') + e.vehicleNo, e.docNo && L('எண்: ', 'no: ') + e.docNo, e.expiry && L('காலாவதி: ', 'expiry: ') + e.expiry].filter(Boolean).join(' · ');
-      return `<p>${aiBadge(v.verdict)} <b>${esc(docLabel(k))}</b>${bits ? '<br><span class="muted">' + esc(bits) + '</span>' : ''}</p>`;
-    }).join('');
-}
-
-// final31 SOS: tap = immediate 112 option, NO password, NO confirm.
-// Admin alert + location go in background; WhatsApp/SMS share to Admin
-// phone from authenticated /api/sos-contact only (final58).
-function sosAdminPhone() { return ''; } // final58: never from public settings; authenticated /api/sos-contact only
-function sosTap(b, by) {
-  ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
-  let phone = sosAdminPhone();
-  // final37/57: SOS phone is not public; fetch with login session, keep
-  // it ONLY in this closure (never settings/DOM href), 112 shows instantly
-  api('/api/sos-contact', { timeoutMs: 4000 }, by).then(r => { if (r) { let d = String(r.sosPhone || r.whatsappPhone || '').replace(/\D/g, ''); if (d.length === 10) d = '91' + d; if (d.length >= 11) phone = d; const sh = document.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); } } }).catch(() => {});
-  let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
-    : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
-  const shareText = () => {
-    const loc = pos ? `https://maps.google.com/?q=${pos.lat},${pos.lng}` : (b ? b.pickup : '');
-    return encodeURIComponent(`🆘 YT Cabs SOS! ${by === 'driver' ? 'Driver' : 'Customer'} emergency. Trip ${b ? b.code || ('YT' + b.id) : ''} ${b ? b.pickup + ' -> ' + b.drop : ''} Location: ${loc}`);
-  };
-  // final57: no phone in any href/DOM — URL is built only on tap.
-  const shareHtml = () => phone ? `
-    <p><button type="button" class="big green" data-sos-share="wa">💬 WhatsApp ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></p>
-    <p><button type="button" class="big" data-sos-share="sms">✉️ SMS ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></p>
-    <p><button type="button" class="big" data-sos-share="tel">📞 ${L('நிர்வாகியை அழை', 'Call Admin')}</button></p>` : '';
-  const wireShare = root => { if (!root) return; root.querySelectorAll('[data-sos-share]').forEach(btn => btn.onclick = () => {
-    if (!phone) return;
-    const kind = btn.dataset.sosShare;
-    if (kind === 'wa') window.open('https://wa.me/' + phone + '?text=' + shareText(), '_blank', 'noopener');
-    else if (kind === 'sms') location.href = 'sms:+' + phone + '?&body=' + shareText();
-    else location.href = 'tel:+' + phone;
-  }); };
-  const m = showModal(`<h3>🆘 ${L('அவசரம்!', 'Emergency!')}</h3>
-    <p id="sosStatus">${L('நிர்வாகிக்கு அவசரச் செய்தி அனுப்புகிறது…', 'Sending SOS to Admin…')}</p>
-    <p><a href="tel:112"><button class="danger big">📞 112 ${L('காவல்துறை / அவசரம்', 'Police / Emergency')}</button></a></p>
-    <div id="sosShare">${shareHtml()}</div>`);
-  wireShare(m);
-  const done = ok => {
-    const st = m.querySelector('#sosStatus');
-    if (st) st.textContent = ok ? L('✅ அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', '✅ SOS sent to Admin')
-      : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
-    const sh = m.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); }
-  };
-  const send = () => api
+    if (routePts.length >= 2 && markerVie

@@ -1,6 +1,6 @@
 # Final54 — Driver wallet Razorpay only
 
-Ponnuvel: driver wallet recharge now has Razorpay payment option; the old manual UPI option below it (UPI ID/QR/apps, screenshot, transaction ID submit) is not needed.
+Owner: driver wallet recharge now has Razorpay payment option; the old manual UPI option below it (UPI ID/QR/apps, screenshot, transaction ID submit) is not needed.
 
 - Driver Wallet UI: amount + "Pay online & credit instantly" (Razorpay UPI/card) only. Manual UPI form/buttons/text removed.
 - If Razorpay is disabled, driver sees "online payment not available, try again shortly" — no manual fallback.

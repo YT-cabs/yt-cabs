@@ -24,6 +24,8 @@ function setMarker(){} function bearingDeg(){return 0;} function refreshMapSize(
   global.fetch=async()=>{throw new Error('osrm down');};
   const rt=await fetchRoute({lat:10.96,lng:78.07},{lat:10.98,lng:78.09},true);
   console.assert(rt.km>0&&rt.dur>0&&rt.steps.length===0,'fallback km/eta');
+  console.assert(rt.approx===true,'final59 OSRM fallback labelled approx');
+  console.assert(src2.includes('routeApprox')&&src2.includes('சுமார்'),'final59 approx label rendered');
   // pickup banner inside map
   updateNav({id:1,status:'accepted',pickup:'Karur',drop:'Erode',pickupLat:10.98,pickupLng:78.09,dropLat:11.34,dropLng:77.72,offerDistKm:3.2,etaMin:7},{lat:10.96,lng:78.07});
   await new Promise(r=>setTimeout(r,50));

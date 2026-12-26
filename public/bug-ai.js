@@ -1,4 +1,4 @@
-// YT Cabs Option/Bug Check AI (final58) — client watchdog.
+// YT Cabs Option/Bug Check AI (final59) — client watchdog.
 // Owner: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
 // check பண்ணி bug அப்பவே clear பண்ணணும்.
 // - global error / unhandledrejection capture
@@ -12,19 +12,25 @@
 //   No personal data: emails / long digit runs stripped client + server.
 (function () {
   'use strict';
-  var VERSION = 'final58';
+  var VERSION = 'final59';
 
   // ---------- pure logic (unit-tested in watchdog-test.js) ----------
   function sanitizeBugText(s) {
     return String(s == null ? '' : s)
       .replace(/[\w.+-]+@[\w-]+\.[\w.]+/g, '[email]')
+      .replace(/\b[\w.+-]{2,}@[a-z]{2,}\b/gi, '[upi]') // final59 UPI handle name@bank
+      .replace(/(?:\+?91|0)?[\s().-]*[6-9](?:[\s().-]*\d){9}\b/g, '[phone]') // spaced/+91/0 mobile
+      .replace(/\b\d(?:[\s().-]*\d){6,}\b/g, '[number]') // spaced digit runs
       .replace(/\d{7,}/g, '[number]')
       .replace(/([?&](?:token|password|otp|pin)=)[^&\s]+/gi, '$1[hidden]')
       .replace(/\s+/g, ' ').trim().slice(0, 160);
   }
   function classifyBug(msg) {
     var m = String(msg || '').toLowerCase();
-    if (/chunk|c-app-|c-style-|failed to fetch dynamically|loading chunk|script error|unexpected token|is not a function|is not defined|cannot read propert|undefined is not/.test(m)) return 'stale_code';
+    // final59 stale-code ONLY on explicit version/chunk mismatch evidence;
+    // generic runtime errors (is not a function, cannot read property…)
+    // must never trigger a cache-clear reload.
+    if (/hash mismatch|length \d+\/\d+|chunk|loading chunk|failed to fetch dynamically|version mismatch|stale code|c-app-|c-style-/.test(m)) return 'stale_code';
     if (/failed to fetch|networkerror|load failed|err_internet|err_network|timeout|aborted/.test(m)) return 'network';
     if (/permission|denied|notallowed/.test(m)) return 'permission';
     return 'runtime';
@@ -41,7 +47,7 @@
     if (sig === lastSig && now - lastAt < 10 * 60 * 1000) return false;
     return true;
   }
-  // final58: links whose tap already leaves/downloads must never be
+  // final59: links whose tap already leaves/downloads must never be
   // watchdogged or fallback-navigated again — a second navigation would
   // re-download the APK / re-open geo:/maps/WhatsApp. Buttons INSIDE
   // such anchors count too (their own href is null).
@@ -54,14 +60,22 @@
     if (/^https?:\/\/(wa\.me|maps\.google\.|www\.google\.[^/]+\/maps)/i.test(h)) return true;
     if (/^https?:\/\//i.test(h) && typeof location !== 'undefined') {
       try { if (new URL(h).origin !== location.origin) return true; } catch (e) { return true; }
-    } // final58 exact origin: https://origin.evil.com is external
+    } // final59 exact origin: https://origin.evil.com is external
     return false;
   }
+  // final59 allowlist labels only: never log visible text (trip cards
+  // carry names/places/phones). Only an explicit data-bug-label in a
+  // safe shape, a known view/tab value, or a plain id is logged.
+  var KNOWN_VIEWS = { book: 1, driver: 1, admin: 1, customer: 1, wallet: 1, trips: 1, profile: 1, notifications: 1, settings: 1 };
   function optionLabel(el) {
     if (!el) return 'unknown';
-    var t = (el.getAttribute && (el.getAttribute('data-bug-label') || el.getAttribute('aria-label'))) ||
-      el.id || (el.textContent || '').trim().slice(0, 60) || el.tagName || 'option';
-    return sanitizeBugText(t) || 'option';
+    var get = function (k) { return el.getAttribute ? el.getAttribute(k) : null; };
+    var bug = get('data-bug-label');
+    if (bug && /^[A-Za-z][A-Za-z0-9 _/-]{0,59}$/.test(bug)) return sanitizeBugText(bug);
+    var view = get('data-view') || get('data-tab') || get('data-menu-section');
+    if (view && KNOWN_VIEWS[view]) return 'tab:' + view;
+    if (el.id && /^[a-z][a-z0-9_-]{1,40}$/i.test(el.id)) return '#' + el.id;
+    return String(el.tagName || 'option').toLowerCase() + ' option';
   }
 
   var api = { sanitizeBugText: sanitizeBugText, classifyBug: classifyBug, tapVerdict: tapVerdict, shouldReloadStale: shouldReloadStale, optionLabel: optionLabel, noRepeatHref: noRepeatHref, VERSION: VERSION };
@@ -69,9 +83,10 @@
   if (typeof window === 'undefined' || window.__ytBugAI) return;
   window.__ytBugAI = api;
 
-  var lang = 'ta';
-  try { lang = localStorage.getItem('yt_lang') || 'ta'; } catch (e) {}
-  var L = function (ta, en) { return lang === 'ta' ? ta : en; };
+  // final59 language read at toast/log time (whitelist ta|en), so a
+  // language switch after load is honoured immediately.
+  function curLang() { try { var v = localStorage.getItem('yt_lang'); return v === 'en' ? 'en' : 'ta'; } catch (e) { return 'ta'; } }
+  var L = function (ta, en) { return curLang() === 'ta' ? ta : en; };
   var counters = { mutations: 0, fetches: 0, alerts: 0 };
   var lastError = { msg: '', at: 0, kind: '' };
   var logThrottle = {};
@@ -95,16 +110,37 @@
     try {
       fetch('/api/bug-report', {
         method: 'POST', keepalive: true, credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-YT-Req': '1' },
         body: JSON.stringify({
           option: sanitizeBugText(option), error: sanitizeBugText(error),
           fix: sanitizeBugText(fix), result: sanitizeBugText(result),
-          view: sanitizeBugText(window.__ytView || ''), lang: lang, version: VERSION
+          view: sanitizeBugText(window.__ytView || ''), lang: curLang(), version: VERSION
         })
       }).catch(function () {});
     } catch (e) {}
   }
+  function paymentOrBookingBusy() {
+    try {
+      if (window.__ytBusyPaymentBooking) return true;
+      if (document.querySelector('.razorpay-checkout-frame, iframe[src*="razorpay"]')) return true;
+      var bb = document.getElementById('bookBtn');
+      if (bb && bb.disabled) return true;
+      return false;
+    } catch (e) { return false; }
+  }
   function clearCacheAndReload(option, error) {
+    // final59 never reload/cache-delete during payment/booking or offline
+    // (offline cache delete would strand the phone with no shell at all).
+    if (paymentOrBookingBusy()) {
+      toast(L('⚠️ கட்டணம்/முன்பதிவு நடக்கிறது — முடிந்ததும் மீண்டும் முயலுங்கள்.', '⚠️ Payment/booking in progress — please retry when it finishes.'));
+      logBug(option, error, 'reload_skipped_payment_booking_busy', 'reported');
+      return;
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      toast(L('📴 இணையம் இல்லை — இணையம் வந்ததும் மீண்டும் முயலுங்கள்.', '📴 No internet — please retry when back online.'));
+      logBug(option, error, 'reload_skipped_offline_no_cache_delete', 'reported');
+      return;
+    }
     var sig = classifyBug(error) + '|' + sanitizeBugText(error).slice(0, 60);
     var lastSig = '', lastAt = 0;
     try {
@@ -126,7 +162,7 @@
             '🔧 Found possible old code — clearing cache and fixing it…'));
     logBug(option, error, 'cache_clear_sw_update_reload', 'reloading');
     var done = function () { setTimeout(function () {
-      // final58: preserve ?app/mode so an APK reload stays in its own view
+      // final59: preserve ?app/mode so an APK reload stays in its own view
       var q = new URLSearchParams(location.search), p = new URLSearchParams();
       ['app', 'mode'].forEach(function (k) { if (q.get(k)) p.set(k, q.get(k)); });
       p.set('r', Date.now());
@@ -173,7 +209,15 @@
   // side-effect counters
   try {
     var origFetch = window.fetch;
-    if (origFetch) window.fetch = function () { counters.fetches++; return origFetch.apply(this, arguments); };
+    // final59 tap scope excludes polling: background poll/lookup/settings
+    // fetches are not a response to the user's tap.
+    var POLL_RE = /\/api\/(driver\/poll|lookup|public-settings|app-version|device-ping|bug-report|driver\/state|admin\/state|my-bookings)/;
+    if (origFetch) window.fetch = function () {
+      var u = '';
+      try { u = String((arguments[0] && arguments[0].url) || arguments[0] || ''); } catch (e) {}
+      if (!POLL_RE.test(u)) counters.fetches++;
+      return origFetch.apply(this, arguments);
+    };
   } catch (e) {}
   try {
     var origAlert = window.alert;
@@ -184,6 +228,9 @@
       for (var i = 0; i < muts.length; i++) {
         var t = muts[i].target;
         if (t && t.id === 'ytBugToast') continue;
+        // final59 exclude polling/timer churn from tap-response scope
+        var el = t && t.nodeType === 1 ? t : (t && t.parentElement);
+        if (el && el.closest && el.closest('#navBanner,#custNavChip,#offlineBar,#banner,#festivalGreeting,#dailyAd,[data-online-since],[data-online-today],[data-trip-start]')) continue;
         counters.mutations++;
       }
     }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
@@ -200,12 +247,12 @@
     // fallback handler so the option still works where safely possible
     try {
       var a = el.closest ? el.closest('a[href]') : null;
-      if (a && isNoRepeatLink(el)) return false; // final58 never repeat APK/geo/maps/external navigation
+      if (a && isNoRepeatLink(el)) return false; // final59 never repeat APK/geo/maps/external navigation
       if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
         logBug(label, 'tap_no_response', 'fallback_link_navigate', 'fallback_ok');
         location.href = a.href; return true;
       }
-      // final58: NEVER auto-submit a form / re-click a button: the first
+      // final59: NEVER auto-submit a form / re-click a button: the first
       // tap may already have sent the booking/payment, a second submit
       // would double it. Only safe navigation fallbacks below.
       var tab = el.getAttribute && (el.getAttribute('data-view') || el.getAttribute('data-tab'));
@@ -233,7 +280,7 @@
       return;
     }
     if (verdict === 'retry') {
-      // final58: no auto re-click (double booking/payment risk). Fall
+      // final59: no auto re-click (double booking/payment risk). Fall
       // through to the safe fallback / report stage instead.
       checkTap(el, label, snap, true, hrefBefore);
       return;
@@ -244,9 +291,10 @@
       return;
     }
     var recentStale = lastError.kind === 'stale_code' && Date.now() - lastError.at < 10000;
-    if (recentStale || !el.onclick) {
-      // handler missing / stale code suspected: refresh code, user re-taps after
-      clearCacheAndReload(label, recentStale ? lastError.msg : 'tap_no_response_no_handler');
+    if (recentStale) {
+      // final59 explicit stale-code mismatch only (a missing onclick is
+      // normal for addEventListener handlers — never a reload reason)
+      clearCacheAndReload(label, lastError.msg);
       return;
     }
     toast(L('⚠️ இந்த option respond பண்ணல. Admin-க்கு பதிவு பண்ணிட்டோம்; மீண்டும் தட்டுங்கள்.',
@@ -260,7 +308,7 @@
         : null;
       if (!el || el.id === 'ytBugToast' || el.closest('#ytBugToast')) return;
       if (el.getAttribute && el.getAttribute('data-no-watchdog') != null) return;
-      if (isNoRepeatLink(el)) return; // final58 APK download / geo: / maps / external: tap already acted
+      if (isNoRepeatLink(el)) return; // final59 APK download / geo: / maps / external: tap already acted
       if (el.disabled) return;
       var label = optionLabel(el);
       var snap = { mutations: counters.mutations, fetches: counters.fetches, alerts: counters.alerts };
@@ -275,7 +323,7 @@
     if (pending && Date.now() - pending.at < 120000) {
       sessionStorage.removeItem('yt_bug_pending');
       setTimeout(function () {
-        // final58: never auto re-tap after reload (could double-submit a
+        // final59: never auto re-tap after reload (could double-submit a
         // booking/payment the first tap already sent). User taps again.
         toast(L('✅ சரி பண்ணிட்டோம் — option-ஐ மீண்டும் தட்டுங்கள்.', '✅ Fixed — please tap the option again.'));
         logBug(pending.option, 'stale_code_reload', 'cache_clear_sw_update_reload', 'reload_ok_user_retap');

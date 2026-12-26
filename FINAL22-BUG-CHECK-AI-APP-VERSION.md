@@ -1,5 +1,5 @@
 # Final22 — Option/Bug Check AI + app-version authoritative
-- Ponnuvel: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
+- Owner: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
   check பண்ணி bug அப்பவே clear பண்ணணும்.
 - Client watchdog public/bug-ai.js (loaded before app chunks, precached):
   global error/unhandledrejection capture; tap-no-response detection

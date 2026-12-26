@@ -1,0 +1,46 @@
+# Build context = runtime only (ytcabs-blood + public/ + Dockerfile).
+# Docs, tests, sources and caches never enter the image. Every pattern
+# has a **/ variant too: Docker patterns without ** only match at the
+# context root, so a nested docs/test/env file would otherwise leak in.
+*.md
+*-test.js
+test.sh
+watch.sh
+watch-http.sh
+make-chunks.py
+loader-template.js
+ytcabs/
+__pycache__/
+**/__pycache__/
+*.pyc
+.git/
+.gitignore
+logs/
+tmp/
+.ytcabs-blood.*
+SHA256SUMS
+build-info.txt
+data.json
+*.bak
+.env
+.env.*
+**/*.md
+**/*-test.js
+**/test.sh
+**/watch.sh
+**/watch-http.sh
+**/make-chunks.py
+**/loader-template.js
+**/.git/
+**/.gitignore
+**/logs/
+**/tmp/
+**/.ytcabs-blood.*
+**/SHA256SUMS
+**/build-info.txt
+**/data.json
+**/*.bak
+**/*.pyc
+**/.env
+**/.env.*
+**/ytcabs/

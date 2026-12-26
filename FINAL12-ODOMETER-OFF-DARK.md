@@ -1,6 +1,6 @@
 # YT Cabs final12 — odometer OFF + black-and-white dark mode (26 Dec 2026)
 
-Ponnuvel 05:05 IST: "இப்போதைக்கு odometer ஏ off செய்துவிடு check பண்ண வேண்டாம்"
+Owner 05:05 IST: "இப்போதைக்கு odometer ஏ off செய்துவிடு check பண்ண வேண்டாம்"
 05:06-05:07 IST: interface turns black at night and some words are not
 visible; bring EVERYTHING into black-and-white properly (not force-white).
 

@@ -2,8 +2,8 @@ namespace ytcabs
 
 // Serve-layer external calls (Gemini/Groq/OpenRouter/Cerebras/Mistral/HuggingFace/Cloudflare/Cohere/Together/Turnstile/maps/Razorpay) over HTTPS via the
 // system curl binary: Blood has no audited TLS yet, curl provides it.
-// Keys arrive from env into Db config; they are passed to curl as headers
-// (visible in process list briefly — noted in README as a cutover risk).
+// Keys arrive from env into Db config; final59: secrets/bank details
+// never appear in curl argv (0600 tmpfile config/body, unlinked after).
 
 pub fn url_encode(s: str) -> str {
     let hexd = "0123456789ABCDEF"
@@ -42,20 +42,54 @@ fn curl_timeout_cap(timeout_s: u64) -> u64 {
     if timeout_s > 12 { 12 } else if timeout_s == 0 { 3 } else { timeout_s }
 }
 
-// final58 LOW (secrets/bank out of curl argv): Blood std.sys.Process
-// offers only run(std.sys.command) - no stdin, no env injection
-// (blood guide std: "Process: run(std.sys.command(str))->Output |
-// spawn_io doesn't wait", and spawn_io cannot capture the response).
-// curl -K - / --data @- therefore cannot be fed without writing the
-// secret to a file on disk, which is worse than brief argv exposure
-// inside this single-tenant container. Interim mitigations kept:
-// secrets only in headers/body (never URLs/logs), https-only, no
-// redirects, short timeouts, response caps. Revisit if Blood gains
-// stdin/env for Process.run.
-fn curl_call(method: str, url: str, headers: Vec<str>, body: str, timeout_s: u64, max_bytes: u64) -> str needs { std.sys.Process } {
+// final59 curl argv secrets: headers (API keys / Basic auth) go in a
+// mktemp 0600 curl config file, the body (bank account, Turnstile
+// secret, prompts/images) in a second 0600 tmpfile via
+// data-binary @file. Both are unlinked after the call. If tmpfile
+// creation fails the call fails closed - never an argv fallback.
+pub fn curl_config_escape(v: str) -> str {
+    v.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", " ").replace("\n", " ")
+}
+fn mktemp_0600() -> str needs { std.sys.Process } {
+    let cmd = std.sys.command("mktemp")
+    cmd.args.push("/tmp/ytcabs-curl.XXXXXXXX")
+    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError => return "", std.sys.Nonzero => return "" }
+    let path = out.stdout.trim()
+    if !path.starts_with("/tmp/ytcabs-curl.") || path.len() > 64 { return "" }
+    path.clone()
+}
+fn rm_file(path: str) needs { std.sys.Process } {
+    if path.len() == 0 { return }
+    let cmd = std.sys.command("rm")
+    cmd.args.push("-f")
+    cmd.args.push(path.clone())
+    let _ = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError => return, std.sys.Nonzero => return }
+}
+fn curl_call(method: str, url: str, headers: Vec<str>, body: str, timeout_s: u64, max_bytes: u64) -> str needs { std.sys.Process, std.sys.Fs } {
     if body.len() > 2097152 { return "" }
     let capped = curl_timeout_cap(timeout_s)
     let cap_bytes = if max_bytes == 0 || max_bytes > 1048576 { 262144 } else { max_bytes }
+    let cfg_file = mktemp_0600()
+    if cfg_file.len() == 0 { return "" }
+    let body_file = if method == "POST" { mktemp_0600() } else { "" }
+    if method == "POST" && body_file.len() == 0 { rm_file(cfg_file); return "" }
+    let cfg = ""
+    if method == "POST" {
+        cfg.push("header = \"Content-Type: application/json\"\n")
+        cfg.push("data-binary = \"@${body_file}\"\n")
+    }
+    let i: u64 = 0
+    while i < headers.len() {
+        cfg.push("header = \"${curl_config_escape(headers[i])}\"\n")
+        i = i + 1
+    }
+    let wrote_cfg = try { std.sys.write_text(cfg_file, cfg)?; true } catch { std.sys.IoError => false }
+    let wrote_body = if method == "POST" { try { std.sys.write_text(body_file, body)?; true } catch { std.sys.IoError => false } } else { true }
+    if !wrote_cfg || !wrote_body {
+        rm_file(cfg_file)
+        rm_file(body_file)
+        return ""
+    }
     let cmd = std.sys.command("curl")
     cmd.args.push("-s")
     cmd.args.push("--proto")
@@ -74,21 +108,16 @@ fn curl_call(method: str, url: str, headers: Vec<str>, body: str, timeout_s: u64
     if method == "POST" {
         cmd.args.push("-X")
         cmd.args.push("POST")
-        cmd.args.push("-H")
-        cmd.args.push("Content-Type: application/json")
-        cmd.args.push("--data-binary")
-        cmd.args.push(body.clone())
     }
-    let i: u64 = 0
-    while i < headers.len() {
-        cmd.args.push("-H")
-        cmd.args.push(headers[i].clone())
-        i = i + 1
-    }
+    cmd.args.push("-K")
+    cmd.args.push(cfg_file.clone())
     cmd.args.push(url.clone())
-    let out = try { std.sys.Process.run(cmd)? } catch { std.sys.IoError => return "", std.sys.Nonzero => return "" }
-    if out.stdout.len() > cap_bytes { return "" }
-    out.stdout.clone()
+    let out_text = ""
+    let run_ok = try { let o = std.sys.Process.run(cmd)?; out_text = o.stdout.clone(); true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+    rm_file(cfg_file)
+    rm_file(body_file)
+    if !run_ok || out_text.len() > cap_bytes { return "" }
+    out_text.clone()
 }
 
 // Truncate on a UTF-8 boundary (never split a Tamil character).
@@ -103,7 +132,7 @@ fn valid_image_mime(mime: str) -> bool {
     mime == "image/png" || mime == "image/jpeg" || mime == "image/jpg" || mime == "image/webp"
 }
 
-fn gemini_call(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool, timeout_s: u64) -> str needs { std.sys.Process } {
+fn gemini_call(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool, timeout_s: u64) -> str needs { std.sys.Process, std.sys.Fs } {
     if db.gemini_key.len() == 0 { return "" }
     let parts = "[{\"text\":\"${esc(cap_str(prompt, 8000))}\"}"
     let i: u64 = 0
@@ -139,20 +168,18 @@ fn gemini_call(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: boo
     out.trim()
 }
 
-fn gemini_text(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool) -> str needs { std.sys.Process } {
-    // final57 total budget across the model fallback: text 4+3 s,
-    // vision 8+6 s (was 6+6 and 20+20)
-    let first_to = if images.len() > 0 { 8 } else { 4 }
+fn gemini_text(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
+    // final59 H4 worst case: text 3+2 s, vision 6+4 s
+    let first_to = if images.len() > 0 { 6 } else { 3 }
     let out = gemini_call(db, prompt, images, model, json_mode, first_to)
     if out.len() > 0 || model != "gemini-helium" { return out }
-    // Helium unavailable on this key/free tier: fall back to previous models.
-    gemini_call(db, prompt, images, if images.len() > 0 { "gemini-3.8-flash" } else { "gemini-3.5-flash-lite" }, json_mode, if images.len() > 0 { 6 } else { 3 })
+    gemini_call(db, prompt, images, if images.len() > 0 { "gemini-3.8-flash" } else { "gemini-3.5-flash-lite" }, json_mode, if images.len() > 0 { 4 } else { 2 })
 }
 
-fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
-    groq_text_t(db, prompt, json_mode, 3)
+fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
+    groq_text_t(db, prompt, json_mode, 2)
 }
-fn groq_text_t(db: Db, prompt: str, json_mode: bool, timeout_s: u64) -> str needs { std.sys.Process } {
+fn groq_text_t(db: Db, prompt: str, json_mode: bool, timeout_s: u64) -> str needs { std.sys.Process, std.sys.Fs } {
     if db.groq_key.len() == 0 { return "" }
     let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
     let body = "{\"model\":\"${esc(db.groq_model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(cap_str(prompt, 8000))}\"}],\"max_completion_tokens\":384$fmt}"
@@ -161,31 +188,31 @@ fn groq_text_t(db: Db, prompt: str, json_mode: bool, timeout_s: u64) -> str need
     jstr(resp, "content").trim()
 }
 
-fn openai_text(url: str, key: str, model: str, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn openai_text(url: str, key: str, model: str, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     if key.len() == 0 { return "" }
     let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
     let body = "{\"model\":\"${esc(model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(cap_str(prompt, 8000))}\"}],\"max_tokens\":384$fmt}"
-    let resp = curl_call("POST", url, ["Authorization: Bearer $key"], body, 3, 131072)
+    let resp = curl_call("POST", url, ["Authorization: Bearer $key"], body, 2, 131072)
     if resp.len() == 0 { return "" }
     jstr(resp, "content").trim()
 }
 
-fn openrouter_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn openrouter_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     // Default model openrouter/free routes only to free models; env can override.
     openai_text("https://openrouter.ai/api/v1/chat/completions", db.openrouter_key, db.openrouter_model, prompt, json_mode)
 }
 
-fn cerebras_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn cerebras_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     openai_text("https://api.cerebras.ai/v1/chat/completions", db.cerebras_key, db.cerebras_model, prompt, json_mode)
 }
 
-fn mistral_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn mistral_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     // Key absent = disabled (openai_text returns ""). Note: Mistral free mode
     // may not include API usage; a 402/empty reply just falls through.
     openai_text("https://api.mistral.ai/v1/chat/completions", db.mistral_key, db.mistral_model, prompt, json_mode)
 }
 
-fn hf_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn hf_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     // Hugging Face Inference Providers router (OpenAI-compatible). Key absent
     // = disabled. Free accounts may have no inference credits; an error/empty
     // reply just falls through to the rule-based fallback. JSON mode is not
@@ -195,7 +222,7 @@ fn hf_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process 
     openai_text("https://router.huggingface.co/v1/chat/completions", db.hf_key, db.hf_model, prompt, false)
 }
 
-fn cloudflare_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn cloudflare_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     // Cloudflare Workers AI OpenAI-compatible endpoint. Needs BOTH account id
     // and API token; either absent = disabled, no call made. Free allocation
     // is 10,000 Neurons/day (checked 25 Dec 2026); over cap on Workers Free
@@ -207,7 +234,7 @@ fn cloudflare_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.
     openai_text(url, db.cf_key, db.cf_model, prompt, false)
 }
 
-fn cohere_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn cohere_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     // Cohere OpenAI-compatibility endpoint. Key absent = disabled, no call.
     // WARNING: Cohere trial keys are evaluation/non-commercial only and
     // capped (1,000 calls/month, checked 25 Dec 2026) — a trial key must NOT
@@ -217,7 +244,7 @@ fn cohere_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Proc
     openai_text("https://api.cohere.ai/compatibility/v1/chat/completions", db.cohere_key, db.cohere_model, prompt, false)
 }
 
-fn together_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn together_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process, std.sys.Fs } {
     // Together AI OpenAI-compatible endpoint. Key absent = disabled, no call.
     // Default is the "-Free" Llama endpoint so no paid credits are spent if it
     // still exists; sources conflicted on 25 Dec 2026 (free endpoint/trial
@@ -230,7 +257,7 @@ fn together_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Pr
 // Disabled (either env absent) or non-auth route = always pass, login is
 // never broken by missing config. Enabled + missing/invalid token or
 // siteverify unreachable = fail closed (403 from serve layer).
-pub fn turnstile_gate(db: Db, path: str, body: str) -> bool needs { std.sys.Process } {
+pub fn turnstile_gate(db: Db, path: str, body: str) -> bool needs { std.sys.Process, std.sys.Fs } {
     if !turnstile_enabled(db) { return true }
     let auth = path == "/api/login-customer" || path == "/api/register-customer" || path == "/api/login-driver" || path == "/api/register-driver" || path == "/api/login-admin"
     if !auth { return true }
@@ -248,7 +275,7 @@ fn strip_fences(s: str) -> str {
     t.trim()
 }
 
-pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
+pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process, std.sys.Fs } {
     if ext.len() > 2097152 { return "" }
     let kind = jstr(ext, "kind")
     if kind == "ai_support" || kind == "ai_daily" {
@@ -268,20 +295,30 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
         if text.len() > 0 { return strip_fences(text) }
         let groq = groq_text(db, prompt, json_mode)
         if groq.len() > 0 { return strip_fences(groq) }
-        if db.mistral_key.len() > 0 { return strip_fences(mistral_text(db, prompt, json_mode)) }
-        if db.cf_key.len() > 0 && db.cf_account.len() > 0 { return strip_fences(cloudflare_text(db, prompt, json_mode)) }
-        if db.hf_key.len() > 0 { return strip_fences(hf_text(db, prompt, json_mode)) }
+        // final59: chain continues on empty from every provider
+        if db.mistral_key.len() > 0 {
+            let m = mistral_text(db, prompt, json_mode)
+            if m.len() > 0 { return strip_fences(m) }
+        }
+        if db.cf_key.len() > 0 && db.cf_account.len() > 0 {
+            let c = cloudflare_text(db, prompt, json_mode)
+            if c.len() > 0 { return strip_fences(c) }
+        }
+        if db.hf_key.len() > 0 {
+            let h = hf_text(db, prompt, json_mode)
+            if h.len() > 0 { return strip_fences(h) }
+        }
         return ""
     }
-    if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" || kind == "odo_start" || kind == "odo_end" || kind == "vision_wallet" {
+    if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" {
         let images = extract_data_urls(ext)
         return strip_fences(gemini_text(db, jstr(ext, "prompt"), images, db.gemini_model, true))
     }
     if kind == "place_search" {
         let q = url_encode(cap_str(jstr(ext, "q"), 200))
-        let nom = curl_call("GET", "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=in&viewbox=76.2,13.7,80.5,7.9&bounded=0&addressdetails=1&dedupe=1&q=$q", [], "", 3, 262144)
+        let nom = curl_call("GET", "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=in&viewbox=76.2,13.7,80.5,7.9&bounded=0&addressdetails=1&dedupe=1&q=$q", [], "", 2, 262144)
         // skip second sequential call when Nominatim answered well;
-        // worst case place search is 3+2 s, responses capped at 256 KB
+        // worst case place search is 2+2 s, responses capped at 256 KB
         let pho = if nom.contains("display_name") && nom.len() > 400 { "{}" } else { curl_call("GET", "https://photon.komoot.io/api/?limit=6&lat=10.9601&lon=78.0766&q=$q", [], "", 2, 262144) }
         let nom_ok = if nom.starts_with("[") { nom } else { "[]" }
         let pho_ok = if pho.starts_with("{") { pho } else { "{}" }
@@ -292,7 +329,7 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
         let flat = format_e6(jnum(ext, "fromLatE6"))
         let tlng = format_e6(jnum(ext, "toLngE6"))
         let tlat = format_e6(jnum(ext, "toLatE6"))
-        return curl_call("GET", "https://router.project-osrm.org/route/v1/driving/$flng,$flat;$tlng,$tlat?overview=false", [], "", 4, 131072)
+        return curl_call("GET", "https://router.project-osrm.org/route/v1/driving/$flng,$flat;$tlng,$tlat?overview=false", [], "", 3, 131072)
     }
     if kind == "razp_order_wallet" || kind == "razp_order_customer" {
         let amount_rs = jnum(ext, "amount")
@@ -335,3 +372,10 @@ test "url encode and e6 format" {
     assert cap_str("ab", 3) == "ab"
 }
 
+
+test "final59 curl config escape" {
+    assert curl_config_escape("Authorization: Bearer abc") == "Authorization: Bearer abc"
+    assert curl_config_escape("a\"b") == "a\\\"b"
+    assert curl_config_escape("a\\b") == "a\\\\b"
+    assert !curl_config_escape("a\nb").contains("\n")
+}

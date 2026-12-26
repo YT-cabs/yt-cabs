@@ -29,7 +29,7 @@ sha256 9b0007acc9d53f74a9e7d7c95a2ab81df0b2d5bf1b1aca5136b1c329d85284d3),
 correct MIME + Content-Disposition, SW never caches .apk.
 app-version now customer 2.3/26 driver 2.3/27 + apkUrl.
 
-Preserved: final6 encryption-at-rest (key still Ponnuvel-set), WAF,
+Preserved: final6 encryption-at-rest (key still owner-set), WAF,
 Mini/Sedan/SUV categories, offline PWA/draft, UI. No live data/secrets
 in package. NOT deployed by builder — deploy with backup branch +
 data preservation, then phone-test login/booking/tabs/APK download.

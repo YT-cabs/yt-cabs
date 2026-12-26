@@ -1,6 +1,6 @@
 # Final23 — offline driver off every map instantly
 
-Ponnuvel 26 Dec 2026: "Drivers offline போனதுக்கப்புறம் mapல cab இருக்கிற மாதிரி காட்டுது."
+Owner 26 Dec 2026: "Drivers offline போனதுக்கப்புறம் mapல cab இருக்கிற மாதிரி காட்டுது."
 
 Root causes fixed:
 1. `/api/driver/location` unconditionally set online=true — in-flight GPS/

@@ -3,7 +3,7 @@ Built 26 Dec 2026 from final10 (live satellite version). NOT deployed by
 this build. No live data/keys touched. Cache final11 / yt-cabs-final11.
 
 ## Why
-Ponnuvel cannot create a 64-hex DATA_ENCRYPTION_KEY value himself in
+Owner cannot create a 64-hex DATA_ENCRYPTION_KEY value himself in
 Railway. final11 accepts a passphrase he chooses himself.
 
 ## DATA_ENCRYPTION_KEY now accepts either
@@ -29,7 +29,7 @@ wrong hex key). Plaintext file + passphrase at startup migrates to
 encrypted with one-time data.json.pre-encryption.bak plaintext rollback
 copy (delete after phone verification), same as final6.
 
-## Exact Railway steps for Ponnuvel (after final11 deploy)
+## Exact Railway steps for the owner (after final11 deploy)
 1. Railway -> noble-inspiration -> yt-cabs -> production -> Variables
    -> + New.
 2. Variable Name: DATA_ENCRYPTION_KEY
