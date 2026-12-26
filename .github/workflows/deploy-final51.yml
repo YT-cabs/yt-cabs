@@ -27,8 +27,10 @@ jobs:
           echo "$EXPECTED_SHA  $TARBALL" | sha256sum -c -
           rm -rf /tmp/final51
           mkdir -p /tmp/final51
-          tar -tzf "$TARBALL" | head -n 100
-          if tar -tzf "$TARBALL" | sed 's|^\./||' | grep -Eq '^[^/]+/(sw\.js|index\.html)$' && ! tar -tzf "$TARBALL" | sed 's|^\./||' | grep -Eq '^(sw\.js|index\.html)$'; then
+          tar -tzf "$TARBALL" > /tmp/final51-list.txt
+          head -n 100 /tmp/final51-list.txt || true
+          sed 's|^\./||' /tmp/final51-list.txt > /tmp/final51-clean.txt
+          if grep -Eq '^[^/]+/(sw\.js|index\.html)$' /tmp/final51-clean.txt && ! grep -Eq '^(sw\.js|index\.html)$' /tmp/final51-clean.txt; then
             echo "Nested archive; extracting with --strip-components=1"
             tar -xzf "$TARBALL" --strip-components=1 -C /tmp/final51
           else
