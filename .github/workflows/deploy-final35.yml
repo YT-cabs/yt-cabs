@@ -1,0 +1,74 @@
+name: Deploy final35 with backup, rsync preserving data, health check
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final35.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify final35 archive and extract
+        run: |
+          set -eux
+          ARCHIVE=yt-cabs-live-blood-final35.tar.gz
+          test "$(stat -c%s "$ARCHIVE")" = "1119495"
+          echo "3734eca18fbf1e7071181f7a7ec8d08dd0cb763c95a95b58a51c8b7c728c95ab  $ARCHIVE" | sha256sum -c -
+          mkdir -p /tmp/final35
+          tar -xzf "$ARCHIVE" -C /tmp/final35
+          find /tmp/final35 -maxdepth 3 -name package.json -print
+          SRC=$(dirname "$(find /tmp/final35 -maxdepth 3 -name package.json | head -n1)")
+          test -n "$SRC"
+          grep -E '"version"[[:space:]]*:[[:space:]]*"3\.5' "$SRC/package.json"
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+      - name: Backup current main
+        run: |
+          set -eux
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git push origin HEAD:refs/heads/backup-before-final35-20261226-0442
+      - name: Rsync final35 preserving data
+        run: |
+          set -eux
+          ls -la data || true
+          rsync -a --delete --exclude '.git/' --exclude '.github/' --exclude 'data/' --exclude 'node_modules/' --exclude '*.tar.gz' "$SRC"/ ./
+          ls -la data || true
+          grep -E '"version"[[:space:]]*:[[:space:]]*"3\.5' package.json
+      - name: Smoke test health
+        run: |
+          set -eux
+          npm install --omit=dev --no-audit --no-fund
+          PORT=3456 npm start > /tmp/app.log 2>&1 &
+          APP_PID=$!
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3456/api/health > /tmp/health.json; then break; fi
+            sleep 2
+          done
+          cat /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+          kill $APP_PID || true
+          cat /tmp/app.log
+      - name: Commit deployed final35 source
+        run: |
+          set -eux
+          rm -f yt-cabs-live-blood-final35.tar.gz .github/workflows/deploy-final35.yml
+          rm -rf node_modules
+          git add -A
+          git status --short
+          git commit -m "Deploy final35 app 3.5 (backup backup-before-final35-20261226-0442, rsync preserving data)"
+          git push origin HEAD:main
+      - name: Verify live health
+        run: |
+          set -eux
+          for i in $(seq 1 40); do
+            if curl -fsS https://yt-cabs.islive.here/api/health > /tmp/live.json && grep -q '"ok":true' /tmp/live.json; then cat /tmp/live.json; echo "live health ok"; exit 0; fi
+            cat /tmp/live.json || true
+            sleep 10
+          done
+          echo "live health did not become ok in time"
+          exit 1
