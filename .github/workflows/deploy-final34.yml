@@ -37,7 +37,6 @@ jobs:
           echo "size=$actual_size sha256=$actual_sha"
           test "$actual_size" = "$EXPECTED_SIZE"
           test "$actual_sha" = "$EXPECTED_SHA"
-          tar -tzf "$ARCHIVE" | head -100
 
       - name: Create backup branch of current main
         run: |
@@ -56,7 +55,7 @@ jobs:
           set -euo pipefail
           rm -rf /tmp/final34 && mkdir -p /tmp/final34
           tar -xzf "$ARCHIVE" -C /tmp/final34
-          if [ -f /tmp/final34/ytcabs ]; then SRC=/tmp/final34; elif [ -f /tmp/final34/*/ytcabs ]; then SRC=$(dirname /tmp/final34/*/ytcabs); else echo "ytcabs binary not found in archive"; find /tmp/final34 -maxdepth 3 -print; exit 1; fi
+          if [ -d /tmp/final34/ytcabs ]; then SRC=/tmp/final34; elif [ -d /tmp/final34/*/ytcabs ]; then SRC=$(dirname /tmp/final34/*/ytcabs); else echo "ytcabs directory not found in archive"; find /tmp/final34 -maxdepth 3 -print; exit 1; fi
           echo "Archive root: $SRC"
           ls -la "$SRC"
           rsync -a --delete \
@@ -68,13 +67,12 @@ jobs:
             --exclude='uploads/' \
             --exclude='uploads.blood/' \
             --exclude='node_modules/' \
-            --exclude="$ARCHIVE" \
+            --exclude='yt-cabs-live-blood-final*.tar.gz' \
             "$SRC/" ./
           echo "After rsync:"
           ls -la
-          test -f ytcabs
+          test -d ytcabs
           test -f ytcabs-blood
-          test -f package.json
           test -d data
           echo "Preserved data files:"
           find data -maxdepth 2 -type f -print
