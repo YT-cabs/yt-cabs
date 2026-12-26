@@ -1,4 +1,5 @@
->${L('இந்தத் தேர்வில் பயணம் இல்லை.','No trips in this selection.')}</p>` : ''}`}
+host billBtn" data-id="${b.id}">⬇️ ${t('bill')}</button></div></div>`).join('')}
+    ${!doneF.length && !cancF.length ? `<p class="muted">${L('இந்தத் தேர்வில் பயணம் இல்லை.','No trips in this selection.')}</p>` : ''}`}
     </section>
     <section class="driver-section" data-menu-panel="notifications"${driverMenuSection==='notifications'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
     <div class="card"><h3>🔔 ${L('அறிவிப்புகள்','Notifications')}${notifUnread()>0?` <span class="notif-badge">${notifUnread()}</span>`:''}</h3>
@@ -203,6 +204,4 @@ function walletHistoryHtml(history) {
       detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
         `<br>${L('தரகு', 'Commission')} <b>₹${h.commission ?? amt} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
     } else if (h.type === 'recharge') {
-      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
-    }
-    return `<div clas
+ 

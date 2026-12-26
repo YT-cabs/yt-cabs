@@ -1,4 +1,5 @@
-er.vehicleNo) : '') : '—')}
+one))}
+      ${kv(L('ஓட்டுநர்', 'Driver'), b.driver?.name ? esc(b.driver.name) + ' · ' + esc(b.driver.phone || '') + (b.driver.vehicleNo ? ' · ' + esc(b.driver.vehicleNo) : '') : '—')}
       ${kv('🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point'), esc(b.pickup))}
       ${kv('🔴 ' + L('இறங்கும் இடம் (Drop)', 'Drop / end point'), esc(b.drop))}
       ${kv(L('தூரம்', 'Distance'), (b.km ?? '-') + ' km')}
@@ -95,7 +96,7 @@ er.vehicleNo) : '') : '—')}
     `<div class="card"><h3>🧑‍✈️ ${L('ஓட்டுநர் வாரியாக', 'Per driver')} <span class="muted">(${periodBtns.find(x => x[0] === adminCommPeriod)?.[1] || ''})</span></h3>
     ${driverCards.length ? `<div class="comm-driver-grid">${driverCards.map(({ d, comm, rech, trips }) => `
       <button type="button" class="comm-driver-card" data-comm-driver="${esc(d.name)}">
-      ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      ${d.photo ? `<img class="avatar" src="${esc(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
       <b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}</span>
       <span>${L('தரகு', 'Commission')} <b>₹${comm}</b> · ${trips} ${L('பயணம்', 'trips')}</span>
       <span>${L('நிரப்பல்', 'Recharge')} ₹${rech}</span>
@@ -121,7 +122,4 @@ er.vehicleNo) : '') : '—')}
     const maxFlavor = Math.max(dv.driver, dv.customer, dv.web, 1);
     const maxVer = Math.max(...dv.versions.map(v => v.count), 1);
     const max7 = Math.max(...dv.last7.map(x => x.active), 1);
-    box.innerHTML = `<div class="card"><h3>📱 ${L('சாதனப் பயன்பாடு', 'Device usage')}</h3>
-    <div class="stat-grid">
-      <div class="stat"><b>${dv.total}</b><span>${L('மொத்த சாதனங்கள்', 'Total devices')}</span></div>
-      
+    box.innerHTML = `<div class="card"><h3>📱 ${L('சாதனப் பயன்பாட

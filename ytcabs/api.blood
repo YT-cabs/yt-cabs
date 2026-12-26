@@ -571,7 +571,7 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     let cname = if ci > 0 { db.customers[ci - 1].name.clone() } else { extra_str(b.extra, "name") }
     let cphone = if ci > 0 { db.customers[ci - 1].phone.clone() } else { extra_str(b.extra, "phone") }
     let di = drv_by_id(db, b.driver_id)
-    let drv = if di > 0 { drv_json_at(db.drivers[di - 1], now_epoch) } else { "null" } // final23: offline/stale cab location never sent
+    let drv = if di > 0 { if viewer == "admin" || viewer == "driver" { drv_json_at(db.drivers[di - 1], now_epoch) } else { drv_public_json_at(db.drivers[di - 1], now_epoch) } } else { "null" } // final43: docs/wallet never to customer
     let plat = extra_raw(b.extra, "pickupLat")
     let plng = extra_raw(b.extra, "pickupLng")
     let dlat = extra_raw(b.extra, "dropLat")
@@ -608,6 +608,12 @@ fn drv_json_at(d: Drv, now_epoch: u64) -> str {
     let lng_s = if d.lng_e6 != 0 { e6_str(d.lng_e6) } else { "null" }
     j.replace("\"lat\":$lat_s,\"lng\":$lng_s,\"latE6\":${d.lat_e6},\"lngE6\":${d.lng_e6},\"locAt\":${d.gps_at * 1000}",
               "\"lat\":null,\"lng\":null,\"latE6\":0,\"lngE6\":0,\"locAt\":0")
+}
+fn drv_public_json_at(d: Drv, now_epoch: u64) -> str {
+    let fresh = d.online && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30
+    let lat_s = if fresh && d.lat_e6 != 0 { e6_str(d.lat_e6) } else { "null" }
+    let lng_s = if fresh && d.lng_e6 != 0 { e6_str(d.lng_e6) } else { "null" }
+    "{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"online\":${d.online},\"vehicleNo\":\"${esc(d.vehicle)}\",\"carModel\":\"${esc(extra_str(d.extra, "carModel"))}\",\"carType\":\"${category_label(norm_category(extra_str(d.extra, "carType")))}\",\"photo\":\"${esc(extra_str(d.extra, "photo"))}\",\"vehiclePhoto\":\"${esc(extra_str(d.extra, "vehiclePhoto"))}\",\"lat\":$lat_s,\"lng\":$lng_s,\"latE6\":${if fresh { d.lat_e6 } else { 0 }},\"lngE6\":${if fresh { d.lng_e6 } else { 0 }},\"locAt\":${if fresh { d.gps_at * 1000 } else { 0 }}}"
 }
 fn drv_json(d: Drv) -> str {
     let lat = d.lat_e6
@@ -705,7 +711,7 @@ pub fn category_enabled(db: Db, cat: str) -> bool {
 
 pub fn quote_category(card: RateCard, is_drop: bool, km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64, toll: u64, comm_x10: u64, empty_rate_v: u64, empty_free_v: u64) -> Quote {
     let dist = if is_drop {
-        if km_x10 <= 500 { 0 } else { (km_x10 * card.drop_rate + 5) / 10 }
+        (km_x10 * card.drop_rate + 5) / 10
     } else if km_x10 <= 50 {
         card.first5
     } else {
@@ -1053,6 +1059,58 @@ fn bug_sanitize(s: str) -> str {
     }
     try { std.text.from_utf8(out)? } catch { std.Malformed => "bug" }
 }
+
+// final43 Muse AI: in-code safety checker. ONLY Muse AI label, all
+// checks run locally in Blood code, NO external AI call, no personal
+// data in logs. Auto-repairs safe issues: stale online drivers off,
+// stuck offers escalate via dispatch_tick, waiting expiry.
+fn muse_ai_repair(mut db: Db, now_epoch: u64) -> u64 {
+    let fixed: u64 = 0
+    let i: u64 = 0
+    while i < db.drivers.len() {
+        let d = db.drivers[i].clone()
+        if d.online && (d.gps_at == 0 || now_epoch > d.gps_at + 600) && !driver_on_trip(db, d.id, 0) {
+            d.online = false
+            db.drivers[i] = d
+            fixed = fixed + 1
+        }
+        i = i + 1
+    }
+    fixed
+}
+fn muse_ai_check_json(db: Db, now_epoch: u64) -> str {
+    let stuck_offer: u64 = 0
+    let waiting_old: u64 = 0
+    let active: u64 = 0
+    let dup: u64 = 0
+    let i: u64 = 0
+    while i < db.bookings.len() {
+        let b = db.bookings[i]
+        if b.status == "offered" || b.status == "accepted" || b.status == "reached" || b.status == "odo_saved" || b.status == "started" { active = active + 1 }
+        if b.status == "offered" && extra_num(b.extra, "offeredAt") > 0 && now_epoch * 1000 > extra_num(b.extra, "offeredAt").to_u64() + 25000 { stuck_offer = stuck_offer + 1 }
+        if b.status == "waiting" && extra_num(b.extra, "createdAt") > 0 && now_epoch * 1000 > extra_num(b.extra, "createdAt").to_u64() + 300000 { waiting_old = waiting_old + 1 }
+        let j: u64 = i + 1
+        while j < db.bookings.len() {
+            if db.bookings[j].id == b.id { dup = dup + 1 }
+            j = j + 1
+        }
+        i = i + 1
+    }
+    let stale: u64 = 0
+    i = 0
+    while i < db.drivers.len() {
+        if db.drivers[i].online && (db.drivers[i].gps_at == 0 || now_epoch > db.drivers[i].gps_at + 600) { stale = stale + 1 }
+        i = i + 1
+    }
+    let card = rate_card(db, "sedan")
+    let q1 = quote_category(card, false, 40, 4, 0, 0, 0, commission_pct_x10(db), empty_rate(db), empty_free_x10(db))
+    let q2 = quote_category(card, false, 190, 4, 0, 0, 0, commission_pct_x10(db), empty_rate(db), empty_free_x10(db))
+    let fare_ok = q1.total == card.first5 && q1.commission == 0 && q2.commission > 0 && q2.discount > 0
+    let pub = public_settings_json(db, offer_pct((now_epoch + 19800) / 86400))
+    let privacy_ok = !pub.contains("commissionPct") && !pub.contains("upiId") && !pub.contains("sosPhone")
+    let issues = stuck_offer + waiting_old + stale + dup + if fare_ok { 0 } else { 1 } + if privacy_ok { 0 } else { 1 }
+    "{\"name\":\"Muse AI\",\"local\":true,\"external\":false,\"ok\":${issues == 0},\"issues\":$issues,\"stuckOffers\":$stuck_offer,\"waitingOld\":$waiting_old,\"staleDrivers\":$stale,\"duplicateIds\":$dup,\"activeTrips\":$active,\"fareOk\":$fare_ok,\"privacyOk\":$privacy_ok,\"checkedAt\":${now_epoch * 1000}}"
+}
 fn bug_check_admin_json(db: Db) -> str {
     let total: u64 = 0
     let fixed: u64 = 0
@@ -1381,7 +1439,9 @@ pub fn waf_after_auth(mut db: Db, path: str, body: str, ip_raw: str, status: u64
 // reconstructed per driver from the current wallet backwards.
 // final14 driver/vehicle photo validation + doc merge (blank keeps old)
 fn valid_photo(s: str) -> bool {
-    s.len() == 0 || (s.starts_with("data:image/") && s.len() <= 1500000)
+    if s.len() == 0 { return true }
+    if s.len() > 1500000 || s.contains("\"") || s.contains("<") || s.contains(">") || s.contains("svg") { return false }
+    s.starts_with("data:image/png;base64,") || s.starts_with("data:image/jpeg;base64,") || s.starts_with("data:image/jpg;base64,") || s.starts_with("data:image/webp;base64,")
 }
 fn merge_docs(old_extra: str, docs_raw: str) -> str {
     if docs_raw.len() == 0 { return extra_raw(old_extra, "docs") }
@@ -1418,7 +1478,15 @@ fn notify_driver(mut db: Db, did: u64, ntype: str, title: str, body: str, bookin
     let inner = arr[1..arr.len() - 1]
     let joined = if inner.len() > 0 { "$item,$inner" } else { item }
     // cap size: drop oldest tail beyond ~24k chars at an object boundary
-    let capped = joined // newest first; size bounded by offer/trip volume
+    let capped = joined
+    if capped.len() > 24000 {
+        capped = capped[0..24000]
+        let last = capped.len()
+        while last > 0 && capped.byte(last - 1) != 125 {
+            last = last - 1
+        }
+        capped = if last > 0 { capped[0..last] } else { item }
+    }
     d.extra = extra_set(d.extra, "notifs", "[$capped]")
     db.drivers[di - 1] = d
 }
@@ -1505,6 +1573,15 @@ fn dispatch_tick(mut db: Db, now_epoch: u64) {
     while i < db.bookings.len() {
         let b = db.bookings[i].clone()
         if b.status == "waiting" {
+            let created_w = extra_num(b.extra, "createdAt")
+            if created_w > 0 && now_epoch * 1000 > created_w.to_u64() + 300000 {
+                b.status = "cancelled"
+                b.extra = extra_set(b.extra, "cancelledAt", "${now_epoch * 1000}")
+                b.extra = extra_set_str(b.extra, "cancelReason", "noDriver")
+                db.bookings[i] = b.clone()
+                i = i + 1
+                continue
+            }
             let nb = dispatch_assign(db, b, now_epoch)
             db.bookings[i] = nb.clone()
             if nb.status == "offered" { notify_driver(mut db, nb.driver_id, "offer", "🔔 புதிய பயணம்! New trip!", "${nb.pickup} → ${nb.drop} · 20 வினாடிகளில் Accept பண்ணுங்க", nb.id, now_epoch) }
@@ -1635,6 +1712,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     let ist_day = (now_epoch + 19800) / 86400
     let offer = offer_pct(ist_day)
     dispatch_tick(mut db, now_epoch)
+    muse_ai_repair(mut db, now_epoch)
     if route == "/api/health" {
         return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true,\"dataEncryptionConfigured\":${db.data_enc_key.len() > 0},\"dataEncryptedAtRest\":${db.data_at_rest},\"odometerEnabled\":${odometer_enabled(db)}}")
     }
@@ -1957,7 +2035,11 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let dlng = if jnum(body, "dropLngE6") != 0 { jnum(body, "dropLngE6") } else { jdec(body, "dropLng", 6) }
         let km = jnum(body, "km_x10")
         let km_dec = jdec(body, "estKm", 1)
-        let kmu = if km > 0 { km.to_u64() } else if km_dec > 0 { km_dec.to_u64() } else { dist_km_x10(plat, plng, dlat, dlng) }
+        if plat == 0 || plng == 0 || dlat == 0 || dlng == 0 { return err(400, "pickup and drop location required") }
+        if cust_active_booking(db, cid) { return err(409, "already have an active booking") }
+        let straight = dist_km_x10(plat, plng, dlat, dlng)
+        let kmu_raw = if km > 0 { km.to_u64() } else if km_dec > 0 { km_dec.to_u64() } else { straight }
+        let kmu = if kmu_raw < straight * 8 / 10 { straight } else if kmu_raw > 20000 { 20000 } else { kmu_raw }
         let is_drop = jstr(body, "tripType") == "drop"
         if is_drop && kmu <= 500 { return err(400, "Drop Taxi only above 50 km") }
         let cat = norm_category(if jstr(body, "vehicleCategory").len() > 0 { jstr(body, "vehicleCategory") } else { jstr(body, "carType") })
@@ -1973,7 +2055,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let j: u64 = 0
             while j < db.bookings.len() {
                 let st = db.bookings[j].status
-                if db.bookings[j].driver_id == d.id && (st == "offered" || st == "accepted" || st == "reached" || st == "started") { on_trip = true }
+                if db.bookings[j].driver_id == d.id && (st == "offered" || st == "accepted" || st == "reached" || st == "odo_saved" || st == "started") { on_trip = true }
                 j = j + 1
             }
             let fresh = now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30
@@ -2056,13 +2138,17 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     if route == "/api/sos" {
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if i == 0 { return err(404, "booking not found") }
-        if sess_user(db, token, "customer", now_epoch) == 0 && sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
+        let sos_cid = sess_user(db, token, "customer", now_epoch)
+        let sos_did = sess_user(db, token, "driver", now_epoch)
+        if sos_cid == 0 && sos_did == 0 { return err(401, "login required") }
         let b = db.bookings[i - 1].clone()
         if b.status == "deleted" { return err(404, "booking not found") }
+        if sos_cid != b.customer_id && sos_did != b.driver_id { return err(403, "not your trip") }
+        if b.status != "accepted" && b.status != "reached" && b.status != "odo_saved" && b.status != "started" { return err(409, "SOS during trip only") }
         // final31: record who/where/when so Admin sees live SOS location.
         // No password/confirm on client; login session only.
         b.sos = true
-        let by = if jstr(body, "by") == "driver" { "driver" } else { "customer" }
+        let by = if sos_did == b.driver_id && sos_did > 0 { "driver" } else { "customer" }
         b.extra = extra_set(b.extra, "sosAt", "${now_epoch * 1000}")
         b.extra = extra_set_str(b.extra, "sosBy", by)
         let slat = jdec(body, "lat", 6)
@@ -2277,6 +2363,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final41: odometer photo/AI NEVER blocks start/end.
         if route == "/api/driver/accept" {
             if b.status != "offered" { return err(409, "not offered") }
+            let adi = drv_by_id(db, did)
+            if adi == 0 || !db.drivers[adi - 1].approved || db.drivers[adi - 1].wallet <= 0 || extra_str(db.drivers[adi - 1].extra, "status") == "blocked" { return err(403, "driver not eligible") }
             b.status = "accepted"
         } else if route == "/api/driver/reject" {
             if b.status != "offered" { return err(409, "not offered") }
@@ -2293,6 +2381,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         } else if route == "/api/driver/start" {
             if b.status != "reached" && b.status != "odo_saved" { return err(409, "tap Reached first") }
             let pin_in = if jnum(body, "code") > 0 { jnum(body, "code") } else { jnum(body, "pin") }
+            if b.code_attempts >= 10 { return err(429, "too many wrong codes, ask customer/Admin") }
             if pin_in.to_u64() != b.start_code {
                 b.code_attempts = b.code_attempts + 1
                 db.bookings[i - 1] = b
@@ -2317,7 +2406,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             // fell back to map km) and the reading is sane vs map km.
             let end_odo = if jdec(body, "odoEnd", 1) > 0 { jdec(body, "odoEnd", 1) } else { jdec(body, "odo", 1) }
             let start_odo_in = jdec(body, "odoStart", 1)
-            if start_odo_in > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(start_odo_in.to_u64())) }
+            if start_odo_in > 0 && extra_raw(b.extra, "startOdo").len() == 0 { b.extra = extra_set(b.extra, "startOdo", km_str(start_odo_in.to_u64())) }
             let start_odo = jdec("{${b.extra}}", "startOdo", 1)
             let odo_km_x10 = if end_odo > start_odo && start_odo > 0 { (end_odo - start_odo).to_u64() } else { 0 }
             if odo_km_x10 > 0 { b = gps_set(b, "odoKmX10", odo_km_x10) }
@@ -2333,10 +2422,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                     b = gps_set(b, "odoFlag", 1)
                 }
             }
-            let entered_wait = (jdec(body, "waitingHrs", 2) * 60 / 100).to_u64()
+            let ew_raw = jdec(body, "waitingHrs", 2)
+            let entered_wait = if ew_raw <= 0 { 0 } else if ew_raw > 2400 { 1440 } else { (ew_raw * 60 / 100).to_u64() }
             let wait_min = if gps_wait_min(b) > entered_wait { gps_wait_min(b) } else { entered_wait }
-            let toll = jnum(body, "toll").to_u64()
-            let parking = jnum(body, "parking").to_u64()
+            let toll_n = jnum(body, "toll")
+            let park_n = jnum(body, "parking")
+            let toll = if toll_n <= 0 { 0 } else if toll_n > 100000 { 100000 } else { toll_n.to_u64() }
+            let parking = if park_n <= 0 { 0 } else if park_n > 100000 { 100000 } else { park_n.to_u64() }
             let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
             let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
             b.total = q.total
@@ -2650,17 +2742,16 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             while i < db.bookings.len() { if db.bookings[i].status == "ended" { trips_done = trips_done + 1 }
         i = i + 1
     }
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)}}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)},\"museAi\":${muse_ai_check_json(db, now_epoch)}}")
         }
         if route == "/api/admin/settings" {
             let w = jnum(body, "waitingPerHour")
             if w > 0 { db.waiting_rate = w.to_u64() }
-            let kept = extra_of("{\"x\":1,${db.settings_extra}}", "x,sosPhone,whatsappPhone,upiId")
-            let extra = kept
-            let add = "\"sosPhone\":\"${esc(jstr(body, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(body, "whatsappPhone"))}\",\"upiId\":\"${esc(jstr(body, "upiId"))}\""
-            if extra.len() > 0 { extra.push(",") }
-            extra.push(add)
-            db.settings_extra = extra
+            let sx = db.settings_extra.clone()
+            if body.contains("\"sosPhone\"") { sx = extra_set_str(sx, "sosPhone", jstr(body, "sosPhone")) }
+            if body.contains("\"whatsappPhone\"") { sx = extra_set_str(sx, "whatsappPhone", jstr(body, "whatsappPhone")) }
+            if body.contains("\"upiId\"") { sx = extra_set_str(sx, "upiId", jstr(body, "upiId")) }
+            db.settings_extra = sx.clone()
             // Mini/SUV rate cards: only fields present in body are changed;
             // 0 clears a rate (category stays disabled until complete)
             let rate_keys: Vec<str> = ["miniFirst5Fare", "miniRateUpto30", "miniRate31to50", "miniRate51to130", "miniRateAbove130", "miniDropRate", "miniWaitingPerHour", "suvFirst5Fare", "suvRateUpto30", "suvRate31to50", "suvRate51to130", "suvRateAbove130", "suvDropRate", "suvWaitingPerHour"]
@@ -3166,11 +3257,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v4.2/code46, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v4.3/code47, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "4.2" }
-pub fn app_version_code() -> u64 { 46 }
+pub fn app_version_name() -> str { "4.3" }
+pub fn app_version_code() -> u64 { 47 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -3866,7 +3957,7 @@ test "api full trip flow wallet commission" {
     let dtok = jstr(rd.json, "token")
     let did = jnum(rd.json, "id")
     // gate: not approved yet -> unavailable, radius not leaked
-    let early = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now)
+    let early = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"pickupLatE6\":10959500,\"pickupLngE6\":78076000,\"dropLatE6\":11341000,\"dropLngE6\":77717000}", ctok, now)
     assert early.status == 409
     assert early.json.contains("Cab not available")
     assert !early.json.contains("50")
@@ -3878,7 +3969,7 @@ test "api full trip flow wallet commission" {
     assert wa.json.contains("\"balance\":500")
     let loc = handle(mut db, "POST", "/api/driver/location", "{\"latE6\":10959500,\"lngE6\":78076000}", dtok, now)
     assert loc.status == 200
-    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now)
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"pickupLatE6\":10959500,\"pickupLngE6\":78076000,\"dropLatE6\":11341000,\"dropLngE6\":77717000}", ctok, now)
     assert bk.status == 200
     assert bk.json.contains("\"total\":1470")
     let bid = jnum(bk.json, "id")
@@ -4391,9 +4482,9 @@ test "vehicle categories mini suv disabled until admin rates" {
         di = di + 1
     }
     // SUV booking: no SUV driver -> unavailable (never assign wrong category)
-    assert handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"vehicleCategory\":\"suv\",\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now).status == 409
+    assert handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"vehicleCategory\":\"suv\",\"pickupLatE6\":10959500,\"pickupLngE6\":78076000,\"dropLatE6\":11341000,\"dropLngE6\":77717000}", ctok, now).status == 409
     // Mini booking gets Mini driver + mini fare snapshot
-    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"vehicleCategory\":\"mini\",\"pickupLatE6\":10959500,\"pickupLngE6\":78076000}", ctok, now)
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"vehicleCategory\":\"mini\",\"pickupLatE6\":10959500,\"pickupLngE6\":78076000,\"dropLatE6\":11341000,\"dropLngE6\":77717000}", ctok, now)
     assert bk.status == 200
     assert bk.json.contains("\"vehicleCategory\":\"mini\"")
     assert db.bookings[db.bookings.len() - 1].driver_id == db.drivers[0].id
@@ -4483,7 +4574,7 @@ test "final7 admin driver remove sessions history wallet tamil esc" {
     let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000032\",\"password\":\"demo123\"}", "", now)
     let ctok = jstr(rc.json, "token")
     assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"online\":true}", dtok, now).status == 200
-    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now)
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.341,\"dropLng\":77.717,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now)
     assert bk.status == 200
     let bid = jnum(bk.json, "id")
     // active trip blocks removal
@@ -5078,9 +5169,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"4.2\",\"versionCode\":46")
-    assert r.json.contains("\"driver\":{\"versionName\":\"4.2\",\"versionCode\":46")
-    assert r.json.contains("\"admin\":{\"versionName\":\"4.2\",\"versionCode\":46")
+    assert r.json.contains("\"customer\":{\"versionName\":\"4.3\",\"versionCode\":47")
+    assert r.json.contains("\"driver\":{\"versionName\":\"4.3\",\"versionCode\":47")
+    assert r.json.contains("\"admin\":{\"versionName\":\"4.3\",\"versionCode\":47")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5088,7 +5179,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "4.2" && app_version_code() == 46
+    assert app_version_name() == "4.3" && app_version_code() == 47
 }
 
 test "final23 offline driver off every map instantly" {
@@ -5126,7 +5217,7 @@ test "final23 offline driver off every map instantly" {
     let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000042\",\"password\":\"demo123\"}", "", now + 34)
     let ctok = jstr(rc.json, "token")
     assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"online\":true}", dtok, now + 34).status == 200
-    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now + 34)
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.341,\"dropLng\":77.717,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now + 34)
     assert bk.status == 200 && bk.json.contains("\"lat\":10.9595")
     let bid = jnum(bk.json, "id")
     assert handle(mut db, "POST", "/api/driver/offline", "{}", dtok, now + 35).status == 200

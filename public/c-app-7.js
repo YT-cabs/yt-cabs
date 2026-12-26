@@ -1,4 +1,7 @@
-ait fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value };
+   $('#dreg').onclick = async () => {
+      try {
+        const docs = {};
+        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value };
         await api('/api/register-driver', { body: { name: $('#rname').value, phone: $('#rphone').value, password: $('#rpass').value, turnstileToken: turnstileToken('ts-dreg'), photo: await fileToDataUrl($('#rphoto')), vehiclePhoto: await fileToDataUrl($('#rvehPhoto')), vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
         alert(L('✅ பதிவு முடிந்தது. நிர்வாகி ஒப்புதலுக்காகக் காத்திருங்கள்.', '✅ Registered. Please wait for Admin approval.'));
       } catch (e) { resetTurnstile('ts-dreg'); alert(e.message); }
@@ -89,8 +92,8 @@ function assignedChime() { // short two-tone: driver assigned (customer)
   if (navigator.vibrate) navigator.vibrate(200);
 }
 let driverFormCache = {};
-const PROFILE_FIELDS = ['#pName', '#pPhone', '#pPass', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#startPin', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', ...PROFILE_FIELDS];
+const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
+const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
@@ -212,7 +215,7 @@ async function markNotifRead(id) { // tap/read: badge down, Android notif closes
       (driverNotifs.notifications || []).forEach(n => { if (!id || String(n.id) === String(id)) n.read = true; }); }
     if (driverState) driverState.notifUnread = r.unread;
   } catch {}
-  nativeCancelOffer(); // close Android notification for it
+  if (!driverState?.offer) nativeCancelOffer();
   const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
 }
 function wireNotifItems() {
@@ -228,7 +231,7 @@ function wireNotifItems() {
     refreshDriver();
   });
   const all = document.getElementById('notifReadAll');
-  if (all) all.onclick = async () => { await markNotifRead(0); stopAllAlert(); drawDriver(); };
+  if (all) all.onclick = async () => { await markNotifRead(0); drawDriver(); };
 }
 
 function drawDriver() {
@@ -255,5 +258,4 @@ function drawDriver() {
   const netTotal = doneF.reduce((a, b) => a + (b.bill?.driverNet ?? ((b.bill?.total || 0) - (b.bill?.commission || 0))), 0);
   const kmTotal = doneF.reduce((a, b) => a + Number(b.bill?.km || b.km || 0), 0);
   const tripDetail = tripDetailId ? [...doneAll, ...cancAll].find(b => String(b.id) === String(tripDetailId)) : null;
-  box.innerHTML = `<div class="grab"></div>
-  ${s.__cached ? `<p class="muted" style="text-align:center;margin:2px 0">🔄 ${L('புதுப்பிக்கிறது…', 'Upda
+  box.innerHTML = `<div cla

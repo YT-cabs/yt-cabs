@@ -61,7 +61,7 @@ function renderBook() {
     <p class="muted msg" id="bookMsg"></p></div>` + customerApkCard() + `
     <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
     <aside class="drawer" aria-label="Menu">
-      <div class="drawer-head">${custProfile?.photo ? `<img class="avatar" src="${custProfile.photo}">` : `<span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <div class="drawer-head">${custProfile?.photo ? `<img class="avatar" src="${esc(custProfile.photo)}">` : `<span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>`}
       <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
       <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
       <div class="menu-actions">
@@ -119,7 +119,7 @@ function renderBook() {
   wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
   const upd = () => updateFare();
   $('#pickup').onchange = upd; $('#drop').onchange = upd;
-  $('#bookBtn').onclick = async () => {
+  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled) return; bb.disabled = true; try {
     await updateFare(); // ensure typed pickup/drop coords + distance are fresh
     if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
     try {
@@ -140,6 +140,7 @@ function renderBook() {
       }
       else alert(e.message);
     }
+    } catch (e) { alert(e.message); } finally { bb.disabled = false; }
   };
   $('#logout').onclick = () => { clearToken('customer'); api('/api/logout', { body: { role: 'customer' } }).catch(() => {}); store.del('yt_track'); trackBooking = null; renderBook(); };
 }
@@ -183,7 +184,7 @@ async function loadCustProfile() {
     const home = places.find(x => x.label === 'Home')?.address || '';
     const work = places.find(x => x.label === 'Work')?.address || '';
     box.innerHTML = `
-      <div class="driver-row">${custProfile.photo ? `<img class="avatar" src="${custProfile.photo}">` : `<span class="avatar avatar-initial">${esc((custProfile.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <div class="driver-row">${custProfile.photo ? `<img class="avatar" src="${esc(custProfile.photo)}">` : `<span class="avatar avatar-initial">${esc((custProfile.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
       <div class="grow"><b>${esc(custProfile.name || '')}</b><br><span class="muted">${esc(custProfile.phone || '')}</span></div></div>
       <label>${L('புகைப்படம்', 'Photo')}</label>${photoField('custPhoto')}
       <label>${t('name')}</label><input id="custName" autocomplete="name" value="${esc(custProfile.name || '')}">
@@ -207,6 +208,4 @@ async function loadCustProfile() {
         const savedPlaces = [];
         if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
         if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
-        const r = await api('/api/customer/profile-update', { body: {
-          name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
-          photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
+        const r = await api('/api/customer/profile-update

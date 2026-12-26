@@ -1,4 +1,19 @@
-.replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ').slice(0, 40);
+enna" cx="32" cy="5" r="4" fill="#f5c518" stroke="#111" stroke-width="2"/>
+    <rect x="4" y="26" width="7" height="14" rx="3.5" fill="#111"/>
+    <rect x="53" y="26" width="7" height="14" rx="3.5" fill="#111"/>
+    <rect x="10" y="13" width="44" height="40" rx="13" fill="#f5c518" stroke="#111" stroke-width="3"/>
+    <rect x="16" y="20" width="32" height="24" rx="9" fill="#111"/>
+    <circle class="robot-eye" cx="25" cy="30" r="3.4" fill="#fff"/>
+    <circle class="robot-eye" cx="39" cy="30" r="3.4" fill="#fff"/>
+    <rect class="robot-mouth" x="26" y="38" width="12" height="3" rx="1.5" fill="#f5c518"/>
+    <circle cx="20" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
+    <circle cx="44" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
+  </svg>`;
+}
+function syncRobotSpeaking() {
+  document.querySelectorAll('.yt-robot').forEach(el => el.classList.toggle('speaking', !!supportSpeaking));
+}
+const speakName = n => String(n || '').replace(/[^\p{L}\p{M}\s.'-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ').slice(0, 40);
 let welcomeTimer = null;
 function robotWelcome(role, name) {
   const nm = speakName(name);
