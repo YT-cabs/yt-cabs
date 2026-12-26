@@ -1,0 +1,44 @@
+name: Deploy final59
+on:
+  push:
+    branches: [main]
+    paths: [".github/workflows/deploy-final59.yml"]
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and unpack final59
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE=yt-cabs-live-blood-final59.tar.gz
+          test -f "$FILE"
+          SIZE=$(stat -c%s "$FILE")
+          echo "size=$SIZE"
+          test "$SIZE" = "1568501"
+          echo "a2f92aded09740913e5ecfa37ea668c6e80f22b452b13465953b183e8cb728b1  $FILE" | sha256sum -c -
+          rm -rf /tmp/extract59
+          mkdir -p /tmp/extract59
+          tar -xzf "$FILE" -C /tmp/extract59
+          SRC=/tmp/extract59
+          while true; do
+            mapfile -t ENTRIES < <(find "$SRC" -mindepth 1 -maxdepth 1 -print)
+            if [ "${#ENTRIES[@]}" -eq 1 ] && [ -d "${ENTRIES[0]}" ]; then SRC="${ENTRIES[0]}"; else break; fi
+          done
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='**/data/' --exclude='**/uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.sqlite-*' --include='.env.example' --include='**/.env.example' --exclude='.env' --exclude='.env.*' --exclude='**/.env' --exclude='**/.env.*' --exclude='node_modules/' --exclude='**/node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='*.tar' --exclude='data.json' --exclude='**/data.json' "$SRC"/ ./
+          if [ -f "$SRC/ytcabs-blood" ]; then cp -f "$SRC/ytcabs-blood" ./ytcabs-blood; elif [ -d "$SRC/ytcabs-blood" ]; then cp -a "$SRC/ytcabs-blood" ./; fi
+          if [ -f ./ytcabs-blood ]; then chmod +x ./ytcabs-blood; fi
+          rm -f "$FILE" .github/workflows/deploy-final59.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy final59"
+          git push origin HEAD:main
