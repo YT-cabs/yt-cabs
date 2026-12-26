@@ -1,0 +1,46 @@
+name: Deploy final40
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and unpack final40
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG="yt-cabs-live-blood-final40.tar.gz"
+          EXPECTED_SIZE="1211333"
+          EXPECTED_SHA="78406c47f7dec0d3c6f3f68b0956a21897306588668b03f4183ac92f628f5214"
+          test -f "$PKG"
+          ACTUAL_SIZE="$(stat -c%s "$PKG")"
+          ACTUAL_SHA="$(sha256sum "$PKG" | awk '{print $1}')"
+          echo "size=$ACTUAL_SIZE sha256=$ACTUAL_SHA"
+          test "$ACTUAL_SIZE" = "$EXPECTED_SIZE"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+          rm -rf /tmp/extract && mkdir -p /tmp/extract
+          tar -tzf "$PKG" | head -n 100
+          tar -xzf "$PKG" -C /tmp/extract
+          SRC="/tmp/extract"
+          while true; do
+            if [ -e "$SRC/Dockerfile" ] || [ -e "$SRC/railway.json" ] || [ -e "$SRC/ytcabs-blood" ] || [ -d "$SRC/public" ]; then break; fi
+            mapfile -t ENTRIES < <(find "$SRC" -mindepth 1 -maxdepth 1)
+            if [ "${#ENTRIES[@]}" -eq 1 ] && [ -d "${ENTRIES[0]}" ]; then SRC="${ENTRIES[0]}"; else break; fi
+          done
+          echo "nested_root=$SRC"
+          ls -la "$SRC"
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='data.json' "$SRC"/ ./
+          for f in ./*; do if [ -f "$f" ] && file "$f" | grep -q 'ELF'; then echo "chmod +x $f"; chmod +x "$f"; fi; done
+          if [ -f ./ytcabs-blood ]; then chmod +x ./ytcabs-blood; ls -l ./ytcabs-blood; fi
+          rm -f "$PKG" .github/workflows/deploy-final40.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy YT Cabs final40 (app 4.0/44)"
+          git push origin HEAD:main
