@@ -1,4 +1,18 @@
-v>
+ரகு %, start/end நேரம், வாகன எண், ஒரே மொழி, logo + சின்ன car, address/phone/email/பெயர் இல்லை, footer சரியாக. தப்பு இருந்தா தானா திருத்தி இங்கே பதிவு பண்ணும்.', 'Every bill is verified on our own server before download: fare math, offer customer-only, full commission %, start/end time, vehicle number, single language, logo + small car, no address/phone/email/name, exact footer. Mismatches auto-correct and are logged here.')}</p>
+      <div class="stat-grid">
+        <div class="stat"><b>${bc.checked}</b><span>${L('சரிபார்த்த bill', 'Bills checked')}</span></div>
+        <div class="stat"><b>${bc.pass}</b><span>✅ ${L('சரி', 'Pass')}</span></div>
+        <div class="stat"><b>${bc.fail}</b><span>⚠️ ${L('குறிப்பு', 'Notes')}</span></div>
+        <div class="stat"><b>${bc.corrected}</b><span>🔧 ${L('தானா திருத்தியது', 'Auto-corrected')}</span></div></div>
+      ${(bc.issues || []).map(x => `<div class="list-row"><div class="grow"><b>${esc(x.code)}</b> · ${(x.issues || []).map(c => esc(issueLabel(c))).join(', ')}<br><span class="muted">${L('மொத்தம்', 'Total')} ₹${x.total} → ₹${x.expectedTotal} · ${L('தரகு', 'Commission')} ₹${x.commission} → ₹${x.expectedCommission}</span></div></div>`).join('')
+        || `<p class="muted">✅ ${L('எல்லா bill-ம் சரியாக இருக்கு.', 'All bills are correct.')}</p>`}</div>`; })()}
+    ${(() => { const bg = s.bugCheck || { total: 0, fixed: 0, unresolved: 0, recent: [] };
+      return `<div class="card"><h3>🐞 ${L('Option/Bug Check AI', 'Option/Bug Check AI')}</h3>
+      <p class="muted">${L('Option தொட்டு work ஆகலனா தானா கண்டுபிடிச்சு, மீண்டும் முயற்சி / fallback / cache clear பண்ணி சரி பண்ணும். என்ன option, என்ன error, சரி ஆச்சா — எல்லாம் இங்கே IST நேரத்தோட வரும். Personal data வராது.', 'If an option is tapped and does not work, it auto-detects, retries / falls back / clears cache to fix it. Option, error and fix result appear here with IST time. No personal data.')}</p>
+      <div class="stat-grid">
+        <div class="stat"><b>${bg.total}</b><span>${L('கண்டுபிடித்த bug', 'Bugs found')}</span></div>
+        <div class="stat"><b>${bg.fixed}</b><span>✅ ${L('தானா சரி பண்ணியது', 'Auto-fixed')}</span></div>
+        <div class="stat"><b>${bg.unresolved}</b><span>⚠️ ${L('பார்க்க வேண்டியது', 'Needs attention')}</span></div></div>
       ${(bg.recent || []).map(x => `<div class="list-row"><div class="grow"><b>${esc(x.option)}</b> · ${esc(x.result)}<br>
         <span class="muted">${esc(x.error)} · ${L('சரி செய்த வழி', 'Fix')}: ${esc(x.fix)}${x.view ? ' · ' + esc(x.view) : ''}${x.version ? ' · ' + esc(x.version) : ''}</span><br>
         <span class="muted">📅 ${fmtDate(x.at)} IST</span></div></div>`).join('')
@@ -139,31 +153,4 @@ v>
     if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை','Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.','The form is kept as-is — fix it and save again.')}</p>`); return; }
     try {
       body.photo = await fileToDataUrl($('#adpPhoto'));
-      body.vehiclePhoto = await fileToDataUrl($('#adpVehPhoto'));
-      body.docs = {};
-      for (const k of ['licence','rc','permit','insurance','pollution']) body.docs[k] = { img: await fileToDataUrl($('#adDoc_' + k)), expiry: $('#adExp_' + k).value };
-    } catch (e) { alert(e.message); return; }
-    adminAction(adpSave, async () => {
-      const r = await api('/api/admin/driver-profile-update', { body }, 'admin');
-      clearAdminEditCache(); adminEditDriverId = ''; // back to list on success
-      return r;
-    }, L('✅ ஓட்டுநர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Driver profile saved'));
-  };
-  const adpRemove = $('#adpRemoveBtn'); if (adpRemove) adpRemove.onclick = async () => {
-    const d = (adminState?.drivers || []).find(x => String(x.id) === String(adminEditDriverId));
-    const nm = d ? d.name : '';
-    if (!confirm(L(`ஓட்டுநர் ${nm}-ஐ நீக்கவா? அவர் login செய்ய முடியாது. பணப்பை இருப்பு ₹${d?.walletBalance ?? 0}. பழைய பயண வரலாறு இருக்கும்.`, `Remove driver ${nm}? They will not be able to login. Wallet balance ₹${d?.walletBalance ?? 0}. Trip history stays.`))) return;
-    if (!confirm(L('உறுதியா? இதை மாற்ற முடியாது.', 'Are you sure? This cannot be undone.'))) return;
-    adminAction(adpRemove, async () => {
-      const r = await api('/api/admin/driver-remove', { body: { driverId: adminEditDriverId } }, 'admin');
-      clearAdminEditCache(); adminEditDriverId = '';
-      return r;
-    }, L('✅ ஓட்டுநர் நீக்கப்பட்டார்', '✅ Driver removed'));
-  };
-  document.querySelectorAll('.drvStatus').forEach(b => b.onclick = () => adminAction(b,
-    () => api('/api/admin/driver-status', { body: { driverId: b.dataset.id, status: b.dataset.st } }, 'admin'),
-    b.dataset.st === 'approved' ? L('✅ ஓட்டுநருக்கு ஒப்புதல் கொடுக்கப்பட்டது', '✅ Driver approved') : L('✅ ஓட்டுநர் தடுக்கப்பட்டார்', '✅ Driver blocked')));
-  document.querySelectorAll('.assignBtn').forEach(b => b.onclick = () => {
-    const sel = $('#asg_' + b.dataset.id);
-    if (!sel || !sel.value) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('அமர்த்த ஒப்புதல் பெற்ற ஓட்டுநர் யாரும் இல்லை / தேர்ந்தெடுக்கவில்லை.', 'No approved driver to assign / none selected.')}</p>`); return; }
-    adminAction(b, () => api('/api/admin/assign', { body: { bookingId: b.dataset.id, driverId: sel.value } }, 'admin'), L('✅ ஓட்டுநர் அமர்த்
+      body.vehiclePhoto = await fileToDataUrl(

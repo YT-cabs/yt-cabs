@@ -1,4 +1,18 @@
-s(adminCommSearch.toLowerCase())
+emptyLine(b) : ''}</p>
+    ${b.proofAi ? `<p>${aiBadge(b.proofAi.verdict)} ${L('தரகுக் கட்டணப் படம்', 'commission screenshot')}${b.proofAi.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(b.proofAi.extracted.txnId) + (b.proofAi.extracted.amount ? ' · ₹' + esc(b.proofAi.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
+    ${b.proofImg ? `<img class="doc" src="${b.proofImg}">` : ''}
+    ${odoAiLine(b, 'start')}${odoAiLine(b, 'end')}${b.startPhoto ? `<img class="doc" src="${b.startPhoto}">` : ''}${b.endPhoto ? `<img class="doc" src="${b.endPhoto}">` : ''}
+    ${['waiting', 'offered'].includes(b.status) ? `<div class="row"><select id="asg_${b.id}">${s.drivers.filter(d => d.status === 'approved').map(d => `<option value="${d.id}">${esc(d.name)}</option>`).join('')}</select>
+    <button class="assignBtn" data-id="${b.id}">${L('ஓட்டுநரை அமர்த்து', 'Assign')}</button><button class="ghost restartBtn" data-id="${b.id}">${L('மீண்டும் தேடு', 'Restart dispatch')}</button></div>` : ''}
+    <div class="row"><button class="ghost bookingOpenBtn" data-id="${b.id}">👁 ${L('விவரம் பார்', 'View detail')}</button>${b.bill ? `<button class="ghost billBtn" data-id="${b.id}">⬇️ ${t('bill')}</button>` : ''}<button class="danger delBookingBtn" data-id="${b.id}">🗑 ${L('நீக்கு', 'Delete')}</button></div></div>`).join('') || `<div class="card"><p class="muted">${adminHistDate ? L('அந்தத் தேதியில் முன்பதிவு இல்லை.', 'No bookings on that date.') : '—'}</p></div>`); }
+  if (adminTab === 'commission') { const rechF = (s.recharges || []).filter(r => onHistDay(adminHistDate, r.createdAt));
+    const allHist = s.commissionHistory || [];
+    const inPeriod = h => { const d = istDay(h.at); if (!d) return adminCommPeriod === 'all';
+      const today = istDay(Date.now()), yday = istDay(Date.now() - 86400000), weekAgo = istDay(Date.now() - 6 * 86400000);
+      return adminCommPeriod === 'all' ? true : adminCommPeriod === 'today' ? d === today : adminCommPeriod === 'yesterday' ? d === yday : (d >= weekAgo && d <= today); };
+    const allHistF = allHist.filter(h => inPeriod(h) && onHistDay(adminHistDate, h.at)
+      && (adminCommType === 'all' || h.type === adminCommType)
+      && (!adminCommSearch || (h.driverName || '').toLowerCase().includes(adminCommSearch.toLowerCase())
           || (h.code || '').toLowerCase().includes(adminCommSearch.toLowerCase())
           || (h.pickup || '').toLowerCase().includes(adminCommSearch.toLowerCase())
           || (h.drop || '').toLowerCase().includes(adminCommSearch.toLowerCase())));
@@ -113,18 +127,4 @@ s(adminCommSearch.toLowerCase())
     ${(() => { const bc = s.billCheck || { checked: 0, pass: 0, fail: 0, corrected: 0, issues: [] };
       const issueLabel = c => ({ fare_math: L('கட்டணக் கணக்கு', 'Fare math'), offer_not_customer_only: L('சலுகை/தரகு', 'Offer/commission'), commission_mismatch: L('தரகு மாற்றம்', 'Commission mismatch'), missing_start_time: L('தொடங்கிய நேரம் இல்லை', 'Missing start time'), missing_end_time: L('முடிந்த நேரம் இல்லை', 'Missing end time'), end_before_start: L('நேரம் தலைகீழ்', 'End before start'), missing_vehicle_number: L('வாகன எண் இல்லை', 'Missing vehicle number'), customer_privacy: L('வாடிக்கையாளர் தனியுரிமை', 'Customer privacy'), template_mismatch: L('Bill வடிவம்', 'Bill template') }[c] || c);
       return `<div class="card"><h3>🧾 ${L('Bill Check AI — பில் சரிபார்ப்பு', 'Bill Check AI')}</h3>
-      <p class="muted">${L('ஒவ்வொரு bill-ம் download-க்கு முன்னாடி நம்ம server-லயே சரிபார்க்கும்: கட்டணக் கணக்கு, சலுகை வாடிக்கையாளருக்கு மட்டும், முழு தரகு %, start/end நேரம், வாகன எண், ஒரே மொழி, logo + சின்ன car, address/phone/email/பெயர் இல்லை, footer சரியாக. தப்பு இருந்தா தானா திருத்தி இங்கே பதிவு பண்ணும்.', 'Every bill is verified on our own server before download: fare math, offer customer-only, full commission %, start/end time, vehicle number, single language, logo + small car, no address/phone/email/name, exact footer. Mismatches auto-correct and are logged here.')}</p>
-      <div class="stat-grid">
-        <div class="stat"><b>${bc.checked}</b><span>${L('சரிபார்த்த bill', 'Bills checked')}</span></div>
-        <div class="stat"><b>${bc.pass}</b><span>✅ ${L('சரி', 'Pass')}</span></div>
-        <div class="stat"><b>${bc.fail}</b><span>⚠️ ${L('குறிப்பு', 'Notes')}</span></div>
-        <div class="stat"><b>${bc.corrected}</b><span>🔧 ${L('தானா திருத்தியது', 'Auto-corrected')}</span></div></div>
-      ${(bc.issues || []).map(x => `<div class="list-row"><div class="grow"><b>${esc(x.code)}</b> · ${(x.issues || []).map(c => esc(issueLabel(c))).join(', ')}<br><span class="muted">${L('மொத்தம்', 'Total')} ₹${x.total} → ₹${x.expectedTotal} · ${L('தரகு', 'Commission')} ₹${x.commission} → ₹${x.expectedCommission}</span></div></div>`).join('')
-        || `<p class="muted">✅ ${L('எல்லா bill-ம் சரியாக இருக்கு.', 'All bills are correct.')}</p>`}</div>`; })()}
-    ${(() => { const bg = s.bugCheck || { total: 0, fixed: 0, unresolved: 0, recent: [] };
-      return `<div class="card"><h3>🐞 ${L('Option/Bug Check AI', 'Option/Bug Check AI')}</h3>
-      <p class="muted">${L('Option தொட்டு work ஆகலனா தானா கண்டுபிடிச்சு, மீண்டும் முயற்சி / fallback / cache clear பண்ணி சரி பண்ணும். என்ன option, என்ன error, சரி ஆச்சா — எல்லாம் இங்கே IST நேரத்தோட வரும். Personal data வராது.', 'If an option is tapped and does not work, it auto-detects, retries / falls back / clears cache to fix it. Option, error and fix result appear here with IST time. No personal data.')}</p>
-      <div class="stat-grid">
-        <div class="stat"><b>${bg.total}</b><span>${L('கண்டுபிடித்த bug', 'Bugs found')}</span></div>
-        <div class="stat"><b>${bg.fixed}</b><span>✅ ${L('தானா சரி பண்ணியது', 'Auto-fixed')}</span></div>
-        <div class="stat"><b>${bg.unresolved}</b><span>⚠️ ${L('பார்க்க வேண்டியது', 'Needs attention')}</span></div></di
+      <p class="muted">${L('ஒவ்வொரு bill-ம் download-க்கு முன்னாடி நம்ம server-லயே சரிபார்க்கும்: கட்டணக் கணக்கு, சலுகை வாடிக்கையாளருக்கு மட்டும், முழு த

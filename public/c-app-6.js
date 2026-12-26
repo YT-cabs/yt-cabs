@@ -1,4 +1,8 @@
-Paid') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, { w: 600, s: 29 });
+'₹' + Number(bill.total).toLocaleString('en-IN'), W - M - 34, y + 72, { w: 900, s: 56, c: YEL, a: 'right' });
+  y += 140;
+  y = wrapped(L('எழுத்தில்: ', 'Amount in words: ') + amountInWords(bill.total), M, y, CW, { s: 27, c: GRY }) + 18;
+  const paidOnline = b.onlinePayment?.status === 'paid';
+  text(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, { w: 600, s: 29 });
   y += 54;
   // Commission section: driver/Admin copy only, never customer copy
   if (view !== 'book' && bill.commission != null) {
@@ -14,13 +18,13 @@ Paid') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') +
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.3</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.3)</button></a>
-  <p class="muted">Android · v3.3 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.3</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.4</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.4)</button></a>
+  <p class="muted">Android · v3.4 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.4</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.3)</button></a>
-  <p class="muted">Android · v3.3</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.4)</button></a>
+  <p class="muted">Android · v3.4</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -185,4 +189,4 @@ function drawDriver() {
     ${emptyLine(active) ? `<p>${emptyLine(active)}</p>` : ''}
     ${active.status === 'accepted' ? `<p><b>${L('வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள். அடைந்ததும் கீழே அழுத்துங்கள்.', 'Go to the customer location. Tap below when you reach.')}</b></p><button class="big green" id="reachedBtn">📍 ${L('வந்துவிட்டேன்', 'Reached')}</button><p class="muted" id="odoMsg"></p>`
     : active.status === 'reached' ? (odoOn() ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். படி 2: தொடக்கத் தூரமானியைப் போடுங்கள். பயணம் இன்னும் தொடங்கவில்லை.', 'You have reached. Step 2: Enter the starting odometer. Trip has NOT started yet.')}</b></p><label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>📸 ${L('தூரமானிப் படம் (கட்டாயம் — AI எண்ணைச் சரிபார்க்கும்)', 'Odometer photo (required — AI verifies the reading)')}</label>${photoField('odoPhoto')}<button class="big" id="saveOdoBtn">💾 ${L('தூரமானியைச் சேமி', 'Save odometer')}</button><p class="muted" id="odoMsg"></p>` : `<p><b>✅ ${L('வந்துவிட்டீர்கள். வாடிக்கையாளர் ஏறியதும் அவரது 4 இலக்கக் குறியீட்டைப் போட்டு பயணத்தைத் தொடங்குங்கள்.', 'You have reached. When the customer boards, enter their 4-digit code and start the trip.')}</b></p><label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" class="pin-input" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"><p class="muted" id="odoMsg"></p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`)
-    : active.status === 'odo_saved' ? (odoOn() ? `<p><b>${L('தொடக்கத் தூரமானி சேமிக்கப்பட்டது', 'Starting odometer saved')}: ${active.startOdo ?? '-'} km</b></p><p>${L('பயணம் இன்னும் தொடங்கவில்லை. வாடிக்கையாளர் ஏறியதும் கீழே உள்ள பொத்தானை அழுத்துங்கள்.', 'Trip has NOT started yet. When the customer boards, tap the button below.')}</p><label>${L('தொடக்கத் தூரமானி km (மாற்ற வேண்டுமெனில் திருத்துங்கள்)', 'Starting odometer km (edit if wrong)')}</label><
+    : active.status === 'odo_saved' ? (odoOn() ? `<p><b>${L('

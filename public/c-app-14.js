@@ -1,4 +1,21 @@
-has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
+(ta ? 'இன்றைய சலுகையை இணையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
+  else if (has('fare', 'price', 'charge', 'cost', 'கட்டணம்', 'விலை', 'எவ்வளவு', 'rate'))
+    a = ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${first5} மட்டும். அதற்கு மேல் தூரத்தைப் பொறுத்து கட்டணம் — இணையம் வந்ததும் முன்பதிவு பக்கத்தில் தோராயக் கட்டணம் தெரியும். டோல், பார்க்கிங் தனி.`
+           : `City limits: first 5 km is ₹${first5} only. Above that the fare depends on distance — the approx fare shows on the booking page when online. Toll and parking are extra.`;
+  else if (has('drop', 'one way', 'ஒரு வழி'))
+    a = ta ? 'ஒரு வழிப் பயணம் (Drop Taxi) 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.' : 'Drop Taxi (one way) is only for trips over 50 km.';
+  else if (has('waiting', 'wait', 'காத்திரு'))
+    a = ta ? `காத்திருப்பு கட்டணம் மணிக்கு ₹${settings.waitingPerHour || 100}. டோல், பார்க்கிங் தனி.` : `Waiting is ₹${settings.waitingPerHour || 100} per hour. Toll and parking are extra.`;
+  else if (has('book', 'booking', 'முன்பதிவு', 'புக்'))
+    a = ta ? 'முன்பதிவுக்கு இணையம் வேணும். முதலில் உள்நுழையுங்கள், ஏறும்/இறங்கும் இடம் போட்டு முன்பதிவு அழுத்துங்கள். இணையம் இல்லாமல் நீங்கள் போட்ட விவரம் இந்தக் கைபேசியில் சேமிக்கப்படும் — ஆனால் அது முன்பதிவு ஆகாது; இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.'
+           : 'Booking needs internet. Login first, enter pickup/drop and tap Book. Details typed offline are saved on this phone as a draft only — that is not a booking; tap Book again when online.';
+  else if (has('login', 'register', 'account', 'உள்நுழை', 'பதிவு', 'கணக்கு'))
+    a = ta ? 'முன்பதிவு செய்ய முதலில் உள்நுழையணும் அல்லது புதிய கணக்கு உருவாக்கணும். அதற்கு இணையம் வேணும்.' : 'You must login or create an account before booking. That needs internet.';
+  else if (has('available', 'cab irukka', 'வாகனம் இருக்கா', 'கிடைக்குமா', 'track', 'where', 'எங்கே'))
+    a = ta ? 'வாகனம் கிடைக்குமா, வாகனம் எங்கே இருக்கு — இதை இணையம் இல்லாமல் பார்க்க முடியாதுங்க.' : 'Cab availability and live cab location cannot be checked without internet.';
+  else if (has('cancel', 'ரத்து'))
+    a = ta ? 'முன்பதிவை ரத்து செய்ய இணையம் வேணும் — என் பயணங்களில் ரத்து பொத்தான் இருக்கும்.' : 'Cancelling needs internet — use the Cancel button in My Trips.';
+  else if (has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
     a = ta ? 'பயணம் முடிந்ததும் பணமாகச் செலுத்தலாம். ஆன்லைன் கட்டணம் திரையில் காட்டினால் அதுவும் பயன்படுத்தலாம்.' : 'Pay cash at the end of the trip. If online payment is shown on screen, you can use that too.';
   else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
     a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
@@ -194,44 +211,4 @@ function speakSupport(text, onDone, force, langOverride, slow) {
       const u = new SpeechSynthesisUtterance(chunk);
       supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
       u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
-      const v = pickVoice(); if (v) u.voice = v;
-      let advanced = false;
-      const advance = retry => {
-        if (advanced || gen !== supportSpeechGen) return;
-        advanced = true; clearTimeout(watchdog);
-        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
-      };
-      u.onend = () => advance(false);
-      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
-      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
-      try { speechSynthesis.speak(u); } catch { advance(true); }
-    };
-    // cancel() + immediate speak() cuts the first words on Chrome: delay.
-    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
-  } catch { done(); }
-}
-if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
-function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false; supportPendingVoice = null;
-  clearTimeout(supportRestartTimer);
-  try { if (supportRecog) supportRecog.stop(); } catch {}
-  supportListening = false; supportRecog = null;
-  stopSupportSpeech();
-}
-function restartSupportListening(delay = 350) {
-  clearTimeout(supportRestartTimer);
-  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
-  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
-}
-function waShareLink() {
-  const ad = dailyAdData || {};
-  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
-  const num = String(settings.whatsappPhone || ad.whatsappPhone || '').replace(/\D/g, '');
-  const full = num.length === 10 ? '91' + num : num;
-  return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
-}
-function drawDailyAd() {
-  const box = $('#dailyAd'); if (!box) return;
-  // T
+      const v = pickVoice

@@ -1,4 +1,32 @@
-e/stale cab marker clears within ~2 s
+ctorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
+  drawFestivalGreeting(); // festival banner follows interface language
+}
+async function loadSettings() { // background only — first render never waits for this
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { settings = { ...settings, ...s }; if (s.settings && s.settings.categories) settings.categories = s.settings.categories; if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan'; safeSettingsCacheSave(); } } catch {}
+  applyLang(); drawDailyAd(); mountTurnstile();
+}
+setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
+  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
+  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
+}, 1000);
+// Fast dispatch poll: driver lightweight poll every 1.5 s while online
+// (full state refresh only when offer/active changes, plus 5 s safety),
+// customer every 2 s while searching/assigned, Admin 5 s.
+let pollTick = 0, lastPollKey = '';
+setInterval(() => {
+  pollTick++;
+  if (pollTick % 3 === 0) pingDevice();
+  if (view === 'driver' && token('driver')) {
+    api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
+      const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
+      if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
+      else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
+    }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
+  }
+  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
+  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
+    // final23: lookup every 1.5 s tick in every active status, so an
+    // offline/stale cab marker clears within ~2 s
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
       const prev = trackBooking.status;
       const wasActive = prev !== 'completed';

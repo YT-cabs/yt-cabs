@@ -1,4 +1,8 @@
-   if (alertSoundOn) beep(); // turning on also tests/unlocks audio
+async () => { syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} refreshDriver(); };
+  $('#soundBtn').onclick = () => {
+    alertSoundOn = !alertSoundOn;
+    try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
+    if (alertSoundOn) beep(); // turning on also tests/unlocks audio
     drawDriver();
   };
   $('#wakeBtn').onclick = async () => {
@@ -191,9 +195,4 @@ function wireWallet(s) {
       const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
       const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
-        handler: async resp => {
-          try {
-            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
-            alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப
+        key: o.k

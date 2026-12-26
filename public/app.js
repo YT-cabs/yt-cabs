@@ -252,10 +252,19 @@ document.addEventListener('change', e => {
     else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
   }
 });
-function getLocation(cb) { // must be called from a tap
+function getLocation(cb, attempt) { // must be called from a tap
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
-    e => alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it for this page.')), { enableHighAccuracy: true, timeout: 15000 });
+    e => {
+      // final34: in the APK the first call can race the Android permission
+      // dialog and fail code 1 even though permission was just turned ON.
+      // Retry twice quietly before telling the customer it is blocked.
+      if (e && e.code === 1 && (attempt || 0) < 2) {
+        setTimeout(() => getLocation(cb, (attempt || 0) + 1), 1800);
+        return;
+      }
+      alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it for this page.'));
+    }, { enableHighAccuracy: true, timeout: 15000 });
 }
 // ---- Place search: as close to Google Maps as free allows ----
 // Two free OpenStreetMap sources merged + locally re-ranked (no API key, no
@@ -878,10 +887,10 @@ function wireCustAuth() {
 // visible top AND bottom. Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.3</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.4</h3>
   <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.3)</button></a>
-  <p class="muted">Android · v3.3 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.4)</button></a>
+  <p class="muted">Android · v3.4 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -1471,13 +1480,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.3</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.3)</button></a>
-  <p class="muted">Android · v3.3 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.3</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.4</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.4)</button></a>
+  <p class="muted">Android · v3.4 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.4</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.3)</button></a>
-  <p class="muted">Android · v3.3</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.4)</button></a>
+  <p class="muted">Android · v3.4</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1990,6 +1999,7 @@ function wireWallet(s) {
   };
 }
 let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let gpsRetryTimer = null, gpsRetryCount = 0; // final34 permission-race retry
 let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force) {
   if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
@@ -1997,6 +2007,8 @@ async function sendDriverGps(pos, force) {
   const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
   if (!force && !moved && now - gpsLastSentAt < 4000) return;
   gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
   try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
     const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
@@ -2004,6 +2016,22 @@ async function sendDriverGps(pos, force) {
 }
 function gpsError(e) {
   const m = $('#gpsMsg');
+  // final34: code 1 right after tapping ONLINE / granting permission in
+  // the APK is usually the permission race, not permission really being
+  // off. Retry quietly a few times (native also fires
+  // 'yt-location-granted' on grant / return from Settings); only after
+  // the retries still fail do we say permission is off.
+  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
+    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
+    if (!gpsRetryTimer) {
+      const delays = [1500, 3000, 5000, 8000, 12000];
+      gpsRetryTimer = setTimeout(() => {
+        gpsRetryTimer = null; gpsRetryCount++;
+        if (driverOnlineIntent) startWatch();
+      }, delays[gpsRetryCount]);
+    }
+    return;
+  }
   const txt = e && e.code === 1
     ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
     : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
@@ -2029,9 +2057,28 @@ function stopWatch() {
   driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
   if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
   if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  gpsRetryCount = 0; gpsErrorShown = false;
 }
+// final34: native APK tells the page when Android location permission is
+// granted / the driver returns from Settings with it ON -> retry at once
+// instead of staying stuck on "permission is off".
+window.addEventListener('yt-location-granted', () => {
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  if (driverOnlineIntent && token('driver')) startWatch();
+});
+try {
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then(st => {
+      st.onchange = () => {
+        if (st.state === 'granted') window.dispatchEvent(new Event('yt-location-granted'));
+      };
+    }).catch(() => {});
+  }
+} catch {}
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) startWatch();
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0; startWatch(); }
 });
 
 // ---------- admin ----------

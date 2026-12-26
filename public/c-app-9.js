@@ -1,4 +1,9 @@
-்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
+eyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
+        handler: async resp => {
+          try {
+            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
+            alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
           } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
           refreshDriver();
         },
@@ -20,6 +25,7 @@
   };
 }
 let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let gpsRetryTimer = null, gpsRetryCount = 0; // final34 permission-race retry
 let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force) {
   if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
@@ -27,6 +33,8 @@ async function sendDriverGps(pos, force) {
   const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
   if (!force && !moved && now - gpsLastSentAt < 4000) return;
   gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
   try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
     const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
@@ -34,6 +42,22 @@ async function sendDriverGps(pos, force) {
 }
 function gpsError(e) {
   const m = $('#gpsMsg');
+  // final34: code 1 right after tapping ONLINE / granting permission in
+  // the APK is usually the permission race, not permission really being
+  // off. Retry quietly a few times (native also fires
+  // 'yt-location-granted' on grant / return from Settings); only after
+  // the retries still fail do we say permission is off.
+  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
+    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
+    if (!gpsRetryTimer) {
+      const delays = [1500, 3000, 5000, 8000, 12000];
+      gpsRetryTimer = setTimeout(() => {
+        gpsRetryTimer = null; gpsRetryCount++;
+        if (driverOnlineIntent) startWatch();
+      }, delays[gpsRetryCount]);
+    }
+    return;
+  }
   const txt = e && e.code === 1
     ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
     : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
@@ -59,9 +83,28 @@ function stopWatch() {
   driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
   if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
   if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  gpsRetryCount = 0; gpsErrorShown = false;
 }
+// final34: native APK tells the page when Android location permission is
+// granted / the driver returns from Settings with it ON -> retry at once
+// instead of staying stuck on "permission is off".
+window.addEventListener('yt-location-granted', () => {
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  if (driverOnlineIntent && token('driver')) startWatch();
+});
+try {
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then(st => {
+      st.onchange = () => {
+        if (st.state === 'granted') window.dispatchEvent(new Event('yt-location-granted'));
+      };
+    }).catch(() => {});
+  }
+} catch {}
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) startWatch();
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0; startWatch(); }
 });
 
 // ---------- admin ----------
@@ -234,36 +277,4 @@ async function refreshAdmin() {
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
       clearToken('admin'); adminState = null;
       adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return;
-    }
-    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
-  } finally { adminRefreshBusy = false; }
-}
-function drawAdmin() {
-  const box = $('#adminBox'); if (!box) return;
-  // Defensive defaults: render even if server returns empty/partial/old-shape data
-  const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final24
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
-  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
-  captureAdminForm();
-  const a = document.activeElement;
-  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
-  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
-  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
-  if (adminNotice) {
-    box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
-    const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
-  }
-  restoreAdminForm(focusKey, selStart, selEnd);
-  window.scrollTo(0, scrollY);
-}
-function drawAdminInner(s, box) {
-  if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
-  if (adminTab === 'today') { const dayDone = s.bookings.filter(b => b.status === 'completed' && onHistDay(adminHistDate, b.completedAt || b.createdAt));
-    const dayStats = adminHistDate ? { trips: dayDone.length, revenue: dayDone.reduce((a, b) => a + (b.bill?.total || 0), 0), commission: dayDone.reduce((a, b) => a + (b.bill?.commission || 0), 0) } : s.today;
-    box.innerHTML = `<div class="card"><h3>${adminHistDate ? '📅 ' + adminHistDate : L('இன்று', 'Today')}</h3>
-    ${histFilterHtml(adminHistDate, 'admin-hist-input')}
-    <div class="stat-grid">
-     
+      if (view === 'admin

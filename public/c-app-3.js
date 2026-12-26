@@ -1,4 +1,10 @@
-ring: '✺', float: '✦' },
+ame: 'butterfly', center: '🦋', ring: '🦋', float: '✿' },
+    { name: 'diya', center: '🪔', ring: '✦', float: '✦' },
+    { name: 'balloon', center: '🎈', ring: '●', float: '●' },
+    { name: 'crown', center: '♛', ring: '◆', float: '◆' },
+    { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
+    { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
+    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
   ];
   let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
   const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
@@ -135,10 +141,10 @@ function wireCustAuth() {
 // visible top AND bottom. Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.3</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.4</h3>
   <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.3)</button></a>
-  <p class="muted">Android · v3.3 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.4)</button></a>
+  <p class="muted">Android · v3.4 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -236,13 +242,4 @@ function renderBook() {
     } catch (e) {
       if (e.status === 0) { bookingDraftSave(); // offline: keep draft, say plainly it is NOT booked
         $('#bookMsg').innerHTML = L('📴 இணையம் இல்லை — விவரம் இந்தக் கைபேசியில் சேமிக்கப்பட்டது. இது முன்பதிவு அல்ல. இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.',
-          '📴 No internet — details saved on this phone. This is NOT a booking. Tap Book again when online.'); }
-      else if (e.status === 401) { clearToken('customer'); renderBook(); }
-      else if (e.code === 'driver_not_available') {
-        $('#bookMsg').innerHTML = `🚕 ${esc(e.message)}`;
-        showModal(`<h3>🚕 ${L('இந்த இடத்தில் வாகனம் இல்லை', 'Cab not available at this location')}</h3>`);
-      }
-      else alert(e.message);
-    }
-  };
-  $('#logout').onclick = () => { clearT
+          '📴 No internet — details saved on this phone. This is NOT a booking. Tap Book again wh
