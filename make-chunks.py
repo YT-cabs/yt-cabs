@@ -5,7 +5,7 @@ live (bright4 finding); chunks keep every response small. Re-run after
 editing style.css/app.js/index.html/bug-ai.js/policy pages/icons.
 
 final59: version is a parameter (--version, default final59; e.g.
---version final60 for the next round, no code edit needed). The loader
+--version final61 for the next round, no code edit needed). The loader
 retries each chunk, caps parallelism, falls back to single app.js, and
 validates every chunk and single-file fallback by byte length + SHA-256
 before caching/executing; the service worker validates the same manifest
@@ -39,7 +39,7 @@ import re
 import sys
 import tempfile
 
-DEFAULT_VERSION = "final60"
+DEFAULT_VERSION = "final61"
 CHUNK_CHARS = 20000
 ROOT = pathlib.Path(__file__).resolve().parent
 PUB = ROOT / "public"

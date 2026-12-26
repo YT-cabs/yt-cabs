@@ -519,7 +519,11 @@ fn data_xor(enc_key: Vec<u8>, nonce: Vec<u8>, input: Vec<u8>) -> Vec<u8> {
 }
 
 pub fn is_data_envelope(text: str) -> bool {
-    text.contains("\"ytcabsEncrypted\":1")
+    // final61: STRICT top-level envelope only. A customer savedPlaces
+    // value containing the marker inside a plaintext DB must never
+    // poison boot into treating the whole DB as encrypted.
+    let t = text.trim()
+    t.starts_with("{\"ytcabsEncrypted\":1,\"alg\":\"HMAC-SHA256-CTR+EtM\"") && t.contains("\"tag\":\"") && t.contains("\"data\":\"") && !t.contains("\"customers\":")
 }
 
 pub fn data_encrypt_envelope(enc_hex: str, mac_hex: str, nonce: Vec<u8>, plaintext: str) -> str {

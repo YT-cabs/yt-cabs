@@ -90,7 +90,7 @@ t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-orig
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final60'") && sw.includes('yt-cabs-final60') && bugAi.includes('final60') && !idxHtml.includes("?v=final59") && !sw.includes('?v=final59') && bugAi.includes("VERSION = 'final60'"), 'cache/assets bumped final60');
+t58(idxHtml.includes("V='final61'") && sw.includes('yt-cabs-final61') && bugAi.includes('final61') && !idxHtml.includes("?v=final59") && !sw.includes('?v=final59') && bugAi.includes("VERSION = 'final61'"), 'cache/assets bumped final61');
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -154,7 +154,7 @@ t58(css.includes('.wallet-hero{background:#111111!important') && css.includes('.
 t58(makeChunks.includes('hashlib.sha256') && makeChunks.includes('CHUNK_MANIFEST') && /final5[89]/.test(makeChunks), 'make-chunks emits lengths+sha256 manifest (parent bumps to final59)');
 t58(makeChunks.includes('/icons/logo.png') && (/\/app\.js\?v=(final5[89]|\{version\})/.test(makeChunks) && /\/style\.css\?v=(final5[89]|\{version\})/.test(makeChunks)), 'make-chunks precaches logo + single-file fallbacks');
 t58(idxHtml.includes('validateBuf') && idxHtml.includes("crypto.subtle.digest('SHA-256'") && idxHtml.includes('armed until the BODY'), 'loader validates hash/length, timeout until body complete');
-t58(sw.includes('CHUNK_MANIFEST') && sw.includes("crypto.subtle.digest('SHA-256'") && sw.includes('/icons/logo.png') && sw.includes('/app.js?v=final60'), 'SW validates manifest before cache + precaches fallbacks');
+t58(sw.includes('CHUNK_MANIFEST') && sw.includes("crypto.subtle.digest('SHA-256'") && sw.includes('/icons/logo.png') && sw.includes('/app.js?v=final61'), 'SW validates manifest before cache + precaches fallbacks');
 {
   // hash validation logic itself: known sha256 of "abc"
   const crypto = require('crypto');
@@ -272,7 +272,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
 }
 // preserved
 t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
-t59(idxHtml.includes("V='final60'") && sw.includes('yt-cabs-final60') && !sw.includes('?v=final59'), 'version refs final60');
+t59(idxHtml.includes("V='final61'") && sw.includes('yt-cabs-final61') && !sw.includes('?v=final59'), 'version refs final61');
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
 const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };

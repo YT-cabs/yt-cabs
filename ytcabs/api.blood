@@ -15,13 +15,13 @@ pub struct Book { id: u64, customer_id: u64, driver_id: u64, status: str, pickup
 pub struct Sess { token: str, role: str, user_id: u64, exp: u64 }
 pub struct Rech { id: u64, driver_id: u64, amount: u64, txn: str, status: str, gateway: str, order_id: str, extra: str }
 pub struct Pay { id: str, booking_id: u64, driver_id: u64, amount: u64, commission: u64, status: str, order_id: str, txn: str, gateway: str, extra: str }
-pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, openrouter_key: str, cerebras_key: str, mistral_key: str, hf_key: str, cf_key: str, cf_account: str, cohere_key: str, together_key: str, turnstile_site: str, turnstile_secret: str, gemini_model: str, gemini_text_model: str, groq_model: str, openrouter_model: str, cerebras_model: str, mistral_model: str, hf_model: str, cf_model: str, cohere_model: str, together_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str>, data_enc_key: str, data_mac_key: str, data_at_rest: bool, write_counter: u64, waf: Vec<str>, entropy: str, now_hint: u64, data_writable: bool, waf_bound_at: u64 }
+pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, sessions: Vec<Sess>, recharges: Vec<Rech>, payments: Vec<Pay>, next_id: u64, waiting_rate: u64, admin_pass: str, session_secret: str, gemini_key: str, groq_key: str, openrouter_key: str, cerebras_key: str, mistral_key: str, hf_key: str, cf_key: str, cf_account: str, cohere_key: str, together_key: str, turnstile_site: str, turnstile_secret: str, gemini_model: str, gemini_text_model: str, groq_model: str, openrouter_model: str, cerebras_model: str, mistral_model: str, hf_model: str, cf_model: str, cohere_model: str, together_model: str, rzp_key_id: str, rzp_key_secret: str, rzp_webhook_secret: str, route_enabled: bool, extra_top: Vec<str>, settings_extra: str, devices: Vec<str>, sec_events: Vec<str>, sec_blocks: Vec<str>, data_enc_key: str, data_mac_key: str, data_at_rest: bool, write_counter: u64, waf: Vec<str>, entropy: str, now_hint: u64, data_writable: bool, waf_bound_at: u64, recovered: bool }
 // ext: external action JSON the serve layer must run (AI/maps/Razorpay via
 // curl) then pass to handle_ext_result. Empty = answer is final.
 pub struct Resp { status: u64, json: str, ext: str }
 
 pub fn empty_db() -> Db {
-    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 70, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-helium", gemini_text_model: "gemini-helium", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [], data_enc_key: "", data_mac_key: "", data_at_rest: false, write_counter: 0, waf: [], entropy: "", now_hint: 0, data_writable: true, waf_bound_at: 0 }
+    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 70, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-helium", gemini_text_model: "gemini-helium", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [], data_enc_key: "", data_mac_key: "", data_at_rest: false, write_counter: 0, waf: [], entropy: "", now_hint: 0, data_writable: true, waf_bound_at: 0, recovered: false }
 }
 
 pub fn ai_configured(db: Db) -> bool { db.gemini_key.len() > 0 || db.groq_key.len() > 0 || db.openrouter_key.len() > 0 || db.cerebras_key.len() > 0 || db.mistral_key.len() > 0 || db.hf_key.len() > 0 || (db.cf_key.len() > 0 && db.cf_account.len() > 0) || db.cohere_key.len() > 0 || db.together_key.len() > 0 }
@@ -3154,7 +3154,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final57: unauth health reveals no provider/config inventory;
         // persist failure (recorded by serve layer in settings) surfaces
         let persist_err = extra_str(db.settings_extra, "persistError")
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final60\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"odometerEnabled\":${odometer_enabled(db)}}")
+        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final61\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"odometerEnabled\":${odometer_enabled(db)}}")
     }
     if route == "/api/public-settings" {
         let sj = public_settings_json(db, offer)
@@ -5604,7 +5604,8 @@ pub fn split_fields(obj: str) -> Vec<str> {
         } else {
             while i < obj.len() && obj.byte(i) != 44 && obj.byte(i) != 125 { i = i + 1 }
         }
-        out.push(obj[start..i].clone())
+        if i > obj.len() { i = obj.len() }
+        if start < i { out.push(obj[start..i].clone()) }
     }
     out
 }
@@ -5915,6 +5916,61 @@ pub fn db_text_valid(text: str) -> bool {
         return false
     }
     false
+}
+
+// final61 recovery salvage: db_decode is already lenient (complete
+// objects only, truncated tail ignored). Merge two salvaged copies,
+// base = richer, fill missing records by id/phone from the other.
+pub fn db_record_count(db: Db) -> u64 {
+    db.customers.len() + db.drivers.len() + db.bookings.len() + db.recharges.len() + db.payments.len()
+}
+pub fn db_salvage_merge(a: Db, b: Db) -> Db {
+    let base = if db_record_count(b) > db_record_count(a) { b.clone() } else { a.clone() }
+    let other = if db_record_count(b) > db_record_count(a) { a.clone() } else { b.clone() }
+    let i: u64 = 0
+    while i < other.customers.len() {
+        let found = false
+        let j: u64 = 0
+        while j < base.customers.len() { if base.customers[j].id == other.customers[i].id || (other.customers[i].phone.len() > 0 && base.customers[j].phone == other.customers[i].phone) { found = true }; j = j + 1 }
+        if !found { base.customers.push(other.customers[i].clone()) }
+        i = i + 1
+    }
+    i = 0
+    while i < other.drivers.len() {
+        let found = false
+        let j: u64 = 0
+        while j < base.drivers.len() { if base.drivers[j].id == other.drivers[i].id || (other.drivers[i].phone.len() > 0 && base.drivers[j].phone == other.drivers[i].phone) { found = true }; j = j + 1 }
+        if !found { base.drivers.push(other.drivers[i].clone()) }
+        i = i + 1
+    }
+    i = 0
+    while i < other.bookings.len() {
+        let found = false
+        let j: u64 = 0
+        while j < base.bookings.len() { if base.bookings[j].id == other.bookings[i].id { found = true }; j = j + 1 }
+        if !found { base.bookings.push(other.bookings[i].clone()) }
+        i = i + 1
+    }
+    i = 0
+    while i < other.recharges.len() {
+        let found = false
+        let j: u64 = 0
+        while j < base.recharges.len() { if base.recharges[j].id == other.recharges[i].id { found = true }; j = j + 1 }
+        if !found { base.recharges.push(other.recharges[i].clone()) }
+        i = i + 1
+    }
+    i = 0
+    while i < other.payments.len() {
+        let found = false
+        let j: u64 = 0
+        while j < base.payments.len() { if base.payments[j].id == other.payments[i].id && other.payments[i].id.len() > 0 { found = true }; j = j + 1 }
+        if !found { base.payments.push(other.payments[i].clone()) }
+        i = i + 1
+    }
+    if base.settings_extra.len() == 0 && other.settings_extra.len() > 0 { base.settings_extra = other.settings_extra.clone() }
+    if other.next_id > base.next_id { base.next_id = other.next_id }
+    base.recovered = true
+    base
 }
 pub fn db_decode(text: str) -> Db {
     let db = empty_db()
@@ -9589,4 +9645,28 @@ test "final60 contracts settings aidocs recharge health dbvalid me" {
     assert !db_text_valid("{\"customers\":[1]}")
     assert !db_text_valid("{\"customers\":[]} trailing")
     assert db_text_valid("{\"settings\":{},\"settings\":[]}")
+}
+
+test "final61 salvage corrupt truncated envelope" {
+    let good = "{\"settings\":{\"waitingPerHour\":70,\"nextId\":9},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":2,\"name\":\"B\",\"phone\":\"9000000002\",\"passHash\":\"y\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"completed\",\"total\":1000}]}"
+    // truncated mid-booking: customers+driver salvaged, partial booking dropped
+    let trunc = good[0..good.len() - 30]
+    assert !db_text_valid(trunc)
+    let salv = db_salvage_merge(db_decode(trunc), db_decode(""))
+    assert salv.customers.len() == 2 && salv.drivers.len() == 1 && salv.recovered
+    // merge fills missing booking from other copy
+    let merged = db_salvage_merge(db_decode(trunc), db_decode(good))
+    assert merged.customers.len() == 2 && merged.bookings.len() == 1 && merged.drivers[0].wallet == 500
+    // garbage salvages zero
+    assert db_record_count(db_salvage_merge(db_decode("not json {{{"), db_decode(""))) == 0
+    // poisoned savedPlaces marker is NOT an envelope, plaintext still valid
+    let poison = "{\"settings\":{},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"savedPlaces\":[{\"ytcabsEncrypted\":1}]}]}"
+    assert !is_data_envelope(poison)
+    assert db_text_valid(poison)
+    assert db_decode(poison).customers.len() == 1
+    // real envelope still detected, undecryptable envelope salvages zero records
+    let subs = data_subkeys("test-data-key-0123456789abcdef0123456789abcdef").split(":")
+    let env = data_encrypt_envelope(subs[0], subs[1], hex_decode("000102030405060708090a0b0c0d0e0f"), good)
+    assert is_data_envelope(env)
+    assert db_record_count(db_decode(env)) == 0
 }
