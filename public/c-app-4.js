@@ -1,4 +1,108 @@
-te 12 celebration designs every time (flower/heart/star/sun/moon/
+('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
+    .then(() => done(true)).catch(() => done(false));
+  if (navigator.geolocation) {
+    let sent = false;
+    const go = p => { if (sent) return; sent = true; if (p) pos = p; send(); };
+    setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
+    navigator.geolocation.getCurrentPosition(
+      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
+      () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
+  } else send();
+}
+function showModal(html) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="card">${html}<button class="big" data-modal-ok onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
+  document.body.appendChild(m);
+  return m;
+}
+
+
+// Customer online payment at trip end — button only when server says
+// available (Razorpay + Route approved + driver bank linked). Else cash.
+const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
+const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
+const paidBookingIds = new Set(); // final58 global paid set: every surface agrees
+const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
+const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
+const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
+function refreshAfterPayment(b) { // final58 trips/detail/thanks/track all refresh
+  try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
+  try { const cp = document.querySelector('#ctdPay'); if (cp) { const m = cp.closest('.modal'); if (m) m.remove(); custTripDetail(b); } } catch {}
+  try { if (view === 'book') loadMyTrips(); } catch {}
+}
+async function payTripOnline(b, msgEl, btnEl, onPaid) {
+  if (!b || isTripPaid(b) || !billTotalOk(b)) return;
+  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
+  const bid = String(b.id);
+  if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
+  payOnlineInFlight.add(bid);
+  if (!payOnlineIdemKeys[bid]) {
+    payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
+      (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+  }
+  const idempotencyKey = payOnlineIdemKeys[bid];
+  const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
+  const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
+  let settled = false;
+  const release = paid => {
+    if (settled) return; settled = true;
+    payOnlineInFlight.delete(bid);
+    if (paid) delete payOnlineIdemKeys[bid]; // next trip/attempt gets a fresh key
+    if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
+  };
+  setBtns(true);
+  try {
+    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
+    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+    const rz = new window.Razorpay({
+      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
+      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
+      method: { upi: true, card: true, netbanking: true, wallet: true },
+      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
+      handler: async resp => {
+        try {
+          const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
+          paidBookingIds.add(String(b.id)); payConfirmingIds.delete(String(b.id));
+          b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
+          if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
+          release(true); refreshAfterPayment(b);
+          if (onPaid) try { onPaid(); } catch {}
+        } catch (e) { // final58 verify-failure = confirming state, same idempotency key kept, buttons stay disabled
+          payConfirmingIds.add(String(b.id));
+          if (msgEl) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
+          payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
+          setTimeout(() => { try { loadMyTrips(); } catch {} }, 4000);
+        }
+      },
+      modal: { ondismiss: () => release(false) },
+    });
+    rz.on('payment.failed', () => { if (msgEl) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); release(false); });
+    rz.open();
+  } catch (e) { release(false); if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
+}
+const onlinePayHtml = b => isTripPaid(b) // final58 paid checked BEFORE onlinePayAvailable, total guarded
+  ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
+  : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b))
+    ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் UPI செலுத்து', 'Pay Online UPI')} ₹${b.bill.total}</button><p class="muted">${L('அல்லது பணமாக ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
+
+// Trip-end thank-you popup (customer side only): shown ONCE per trip when
+// the trip completes (live poll transition, or next app open within 24h).
+// Seen booking ids are kept in localStorage so it never repeats.
+let thanksPopupFor = null;
+let thanksPopupTimer = null;
+function maybeShowTripThanks(b, force = false) {
+  if (!b || b.status !== 'completed' || !b.bill || view !== 'book') return false;
+  if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
+  let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
+  if (!Array.isArray(seen)) seen = [];
+  if (seen.includes(b.id)) return false;
+  if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
+  // final57: do NOT mark seen yet. Unpaid (cash / online unavailable /
+  // online pending) popup must stay until dismissed or paid; only then
+  // is it marked seen, so it can never vanish unpaid and never reappear.
+  thanksPopupFor = b.id;
+  const bill = b.bill;
+  // Rotate 12 celebration designs every time (flower/heart/star/sun/moon/
   // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
   // The last design is remembered, so the same design never repeats back-to-back.
   const thanksDesigns = [
@@ -64,23 +168,23 @@ te 12 celebration designs every time (flower/heart/star/sun/moon/
   const okBtn = modal.querySelector('[data-modal-ok]');
   if (okBtn) { okBtn.removeAttribute('onclick'); okBtn.onclick = dismissThanks; }
   const keepThanksPopupOpen = () => {
-    if (b.onlinePayment?.status !== 'paid') return; // unpaid: no timer to cancel, stays open
+    if (!isTripPaid(b)) return; // unpaid: no timer to cancel, stays open
     if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
     const hint = $('#thanksAutoClose'); if (hint) hint.remove();
   };
   if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
   const thanksHint = $('#thanksAutoClose');
-  if (b.onlinePayment?.status === 'paid') {
+  if (isTripPaid(b)) {
     markThanksSeen();
     thanksPopupTimer = setTimeout(dismissThanks, 5000);
   } else if (thanksHint) {
     // unpaid: NO auto-close, whether online pay is offered or cash-only
     thanksHint.textContent = b.onlinePayment?.onlinePayAvailable
-      ? L('Pay Online அல்லது Cash — செலுத்திய பிறகு சரி அழுத்துங்கள். My Trips-லயும் செலுத்தலாம்', 'Pay Online or Cash — tap OK after paying. Also available in My Trips')
+      ? L('ஆன்லைனில் அல்லது பணமாகச் செலுத்திய பிறகு சரி அழுத்துங்கள். என் பயணங்களிலும் செலுத்தலாம்', 'Pay Online or Cash — tap OK after paying. Also available in My Trips')
       : L('ஓட்டுநரிடம் பணமாகச் செலுத்துங்கள் — செலுத்திய பிறகு சரி அழுத்துங்கள்', 'Please pay cash to the driver — tap OK after paying');
   }
   modal.addEventListener('pointerdown', keepThanksPopupOpen);
-  const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b); };
+  const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b, 'customer'); };
   const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { payTripOnline(b, $('#payOnlineMsg'), pb, () => {
     markThanksSeen(); // paid: seen now, popup may auto-close
     const h = $('#thanksAutoClose'); if (h) h.textContent = L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds');
@@ -183,82 +287,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v4.9</h3>
-  <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v4.9)</button></a>
+  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v4.9</h3>
+  <p class="muted">${L('வாடிக்கையாளர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v4.9)</button></a>
   <p class="muted">Android · v4.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
-  if (!logged) { // login/register first — no guest booking form
-    app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm() + customerApkCard();
-    initMap(myPos); wireCustAuth(); return;
-  }
-  const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
-  app.innerHTML = `<div id="map" class="hero-map"></div>` + `<div class="card sheet"><div class="grab"></div>
-    <div class="top-row"><button class="burger" id="custBurger" aria-label="Menu">☰</button>
-    <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
-    <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
-    <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
-    <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
-    <div class="segmented"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn">${t('dropTaxi')}</button></div>
-    <p class="muted" id="tripTypeMsg">${L('ஒரு வழிப் பயணம்: 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.', 'Drop Taxi: only for trips over 50 km.')}</p>
-    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-divider"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோடு', 'Erode')}" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
-    <input id="name" type="hidden" value="${esc(savedName)}"><input id="phone" type="hidden" value="${esc(savedPhone)}">
-    <label>${L('வாகன வகை — இந்தத் தூரத்திற்கான கட்டணம்', 'Vehicle category — fare for this distance')}</label>
-    <div id="catSeg" class="cat-cards"></div>
-    <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
-    <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
-    <button class="big yellow" id="bookBtn">🚕 ${t('book')}</button>
-    <p class="muted msg" id="bookMsg"></p></div>` + customerApkCard() + `
-    <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
-    <aside class="drawer" aria-label="Menu">
-      <div class="drawer-head">${custProfile?.photo ? `<img class="avatar" src="${esc(custProfile.photo)}">` : `<span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
-      <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
-      <div class="menu-actions">
-        <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}"><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span> <i>›</i></button>
-        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}"><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span> <i>›</i></button>
-      </div>
-      <section id="custPanelTrips"${custMenuSection==='trips'?'':' hidden'}>
-        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span></h3>
-        <div id="myTrips"><p class="muted">…</p></div>
-      </section>
-      <section id="custPanelProfile"${custMenuSection==='profile'?'':' hidden'}>
-        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span></h3>
-        <div id="custProfileBox"><p class="muted">…</p></div>
-      </section>
-      <div class="menu-label">${L('கணக்கு', 'Account')}</div>
-      <div class="menu-actions"><button class="ghost" id="logout">🚪 ${t('logout')}</button></div>
-    </aside></div>`;
-  initMap(myPos);
-  loadMyTrips();
-  { const draft = bookingDraftLoad(); // restore saved draft once, clearly NOT booked
-    if (draft && !draftRestored) { draftRestored = true;
-      if (draft.pickup) $('#pickup').value = draft.pickup;
-      if (draft.drop) $('#drop').value = draft.drop;
-      if (draft.when) $('#when').value = draft.when;
-      if (draft.vehicleCategory) vehicleCategory = draft.vehicleCategory;
-      pickupPos = draft.pickupPos || pickupPos; dropPos = draft.dropPos || dropPos; estKm = draft.estKm || estKm;
-      if (draft.pickup || draft.drop) $('#bookMsg').innerHTML = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
-        '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
-    }
-    ['pickup', 'drop', 'when'].forEach(id => { const el = document.getElementById(id);
-      if (el) el.addEventListener('input', bookingDraftSave); });
-  }
-  const setCustMenu = open => { custMenuOpen = open; const d = $('#custDrawer'); if (d) d.classList.toggle('open', open); };
-  $('#custBurger').onclick = () => setCustMenu(true);
-  $('#custDrawerClose').onclick = () => setCustMenu(false);
-  $('#custBackdrop').onclick = () => setCustMenu(false);
-  const setCustSection = sec => { custMenuSection = sec;
-    const tp = $('#custPanelTrips'), pp = $('#custPanelProfile');
-    if (tp) tp.hidden = sec !== 'trips'; if (pp) pp.hidden = sec !== 'profile';
-    if (sec === 'trips') loadMyTrips(); if (sec === 'profile') loadCustProfile(); };
-  $('#custMyTripsBtn').onclick = () => setCustSection(custMenuSection === 'trips' ? '' : 'trips');
-  $('#custProfileBtn').onclick = () => setCustSection(custMenuSection === 'profile' ? '' : 'profile');
-  document.querySelectorAll('.cust-back').forEach(b => b.onclick = () => setCustSection(''));
-  $('#allowLoc').onclick = () => getLocation(async pos => {
-    pickupPos = pos; setMarker('pickup', pos, t('pickup')); if (dropPos) refreshMapSize(true); else if (map) map.setView([pos.lat, pos.lng], 15);
-    try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${lang}&lat=
+  if (

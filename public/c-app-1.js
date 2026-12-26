@@ -1,4 +1,84 @@
-in'))
+t fare = Number(c.fare), first5 = Number(c.first5Fare);
+    out.push({ id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
+      enabled: c.enabled === true, seats: id === 'suv' ? 6 : 4,
+      fare: Number.isFinite(fare) && fare > 0 ? fare : null,
+      first5Fare: Number.isFinite(first5) && first5 > 0 ? first5 : null });
+  }
+  return out.length ? out : null;
+};
+// ESC-SAFE-END
+// Remembered login: localStorage + cookie backup (iOS/private mode can drop
+// one of them). Safe wrappers — storage access itself can throw.
+const store = {
+  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  del(k) { try { localStorage.removeItem(k); } catch {} }
+};
+const cookieGet = k => { const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + k + '=([^;]+)')); return m ? decodeURIComponent(m[1]) : null; };
+const cookieSet = (k, v) => { document.cookie = k + '=' + encodeURIComponent(v) + '; Path=/; Max-Age=' + (180 * 86400) + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); };
+const cookieDel = k => { document.cookie = k + '=; Path=/; Max-Age=0; SameSite=Lax'; };
+// final58: JS backup cookie uses its OWN name. If the backend sets an
+// HttpOnly yt_token_<role> cookie, JS must never overwrite/clobber it;
+// api() sends it via credentials:'same-origin' and the Bearer header
+// from localStorage keeps working either way.
+function saveToken(role, tok) { if (!tok) return; store.set('yt_token_' + role, tok); cookieSet('yt_token_' + role + '_bak', tok); }
+function clearToken(role) { store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak'); cookieDel('yt_token_' + role); }
+const token = role => {
+  let tok = store.get('yt_token_' + role);
+  if (!tok) { tok = cookieGet('yt_token_' + role + '_bak') || cookieGet('yt_token_' + role); if (tok) store.set('yt_token_' + role, tok); }
+  else if (!cookieGet('yt_token_' + role + '_bak')) cookieSet('yt_token_' + role + '_bak', tok);
+  return tok;
+};
+
+// final58 shared per-role logout cleanup: offer/alert/nav/markers/
+// profile/draft/thanks/Admin cache — one path for every logout + 401.
+function cleanupRole(role) {
+  try { renderOfferOverlay(null); } catch {}
+  try { stopAllAlert(); } catch {}
+  try { clearNav(); } catch {}
+  try { document.querySelectorAll('.modal').forEach(m => m.remove()); } catch {}
+  const markerKeys = role === 'admin' ? Object.keys(markerPos).filter(k => k.startsWith('drv') || ['cab','pickup','drop'].includes(k))
+    : role === 'driver' ? ['me','pickup','drop'] : ['cab','pickup','drop'];
+  markerKeys.forEach(k => { try { removeMarker(k); } catch {} });
+  try { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; } catch {}
+  if (role === 'customer') {
+    trackBooking = null; custProfile = null; custMenuOpen = false; custMenuSection = '';
+    thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
+    paidBookingIds.clear(); payConfirmingIds.clear(); payOnlineInFlight.clear();
+    Object.keys(payOnlineIdemKeys).forEach(k => delete payOnlineIdemKeys[k]);
+    ['yt_track','yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen'].forEach(k => store.del(k));
+    draftRestored = false; pickupPos = null; dropPos = null; estKm = null;
+    try { invalidateEstimate(); } catch {}
+  } else if (role === 'driver') {
+    driverState = null; driverNotifs = null; driverMenuOpen = false; driverMenuSection = '';
+    lastOfferId = null; window.__rechAmtDraft = '';
+    try { syncBubbleOnline(false); } catch {}
+    try { stopWatch(); } catch {}
+    ['yt_driver_cache','yt_driver_online'].forEach(k => store.del(k));
+    try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+  } else if (role === 'admin') {
+    adminState = null; adminFocusDriverId = '';
+    try { adminFormCache = {}; adminDirty.clear(); adminClearKeys.clear(); adminNotice = ''; adminEditDriverId = ''; adminEditCustomerId = ''; adminBookingDetailId = ''; } catch {}
+    adminHistDate = ''; adminCommSearch = '';
+  }
+  clearToken(role);
+}
+async function logoutRole(role, renderFn) {
+  if (role === 'driver') { try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} }
+  try { await api('/api/logout', { body: { role } }, role); } catch {}
+  cleanupRole(role);
+  if (renderFn) renderFn();
+}
+
+// ---- Device usage ping (Admin -> Devices chart) ----
+// APK: native ping on open (anonymous) + this web ping with the SAME install
+// id (JS bridge) links the device to the logged-in driver/customer.
+// Browser: anonymous web install id, linked the same way. Guests = unknown.
+let lastDevicePingSig = '';
+function deviceIdentity() {
+  if (view === 'driver' && token('driver') && driverState?.me)
+    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
+  if (view === 'admin' && token('admin'))
     return { userRole: 'admin', userName: 'Admin', userPhone: '' };
   if (token('customer') && (store.get('yt_cust_name') || store.get('yt_cust_phone')))
     return { userRole: 'customer', userName: store.get('yt_cust_name') || '', userPhone: store.get('yt_cust_phone') || '' };
@@ -8,7 +88,7 @@ in'))
 }
 function pingDevice(force) {
   try {
-    const appMode = store.get('yt_app_mode') || (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : '');
+    const appMode = (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : '') || store.get('yt_app_mode') || ''; // final58 APK role first
     let installId = '';
     try { installId = (window.YTCabsApp && window.YTCabsApp.getInstallId) ? String(window.YTCabsApp.getInstallId() || '') : ''; } catch {}
     if (!installId) {
@@ -31,7 +111,7 @@ async function api(path, opts = {}, role) {
   const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
   let r, j;
   try {
-    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
     j = await r.json().catch(() => ({})); // timeout also covers a stalled body
   } catch (e) {
     const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
@@ -74,7 +154,7 @@ document.addEventListener('change', e => {
   const base = e.target.id.replace(/Cam$/, ''), nameEl = document.getElementById(base + 'Name');
   if (nameEl && e.target.files && e.target.files[0]) {
     const f = e.target.files[0];
-    if (/^image\//.test(f.type)) { const u = URL.createObjectURL(f); nameEl.innerHTML = `<img class="photo-preview" src="${u}" alt=""> ✅ ` + esc(f.name); }
+    if (/^image\//.test(f.type)) { const u = URL.createObjectURL(f); nameEl.innerHTML = `<img class="photo-preview" src="${imgSrcAttr(u)}" alt=""> ✅ ` + esc(f.name); }
     else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
   }
 });
@@ -208,79 +288,4 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
     list.hidden = false;
     list.innerHTML = (recent ? `<div class="place-note">🕘 ${L('சமீபத்திய இடங்கள்', 'Recent places')}</div>` : '')
       + results.map((r, i) => `<button type="button" class="place-item" data-i="${i}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (r.distKm < 1 ? Math.round(r.distKm * 1000) + ' m' : r.distKm.toFixed(r.distKm < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
-    list.querySelectorAll('.place-item').forEach(btn => btn.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      const r = results[+btn.dataset.i];
-      input.value = r.label;
-      if (kind === 'pickup') pickupPos = { lat: r.lat, lng: r.lng }; else dropPos = { lat: r.lat, lng: r.lng };
-      rememberPlace(r);
-      setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? t('pickup') : t('drop'));
-      if (pickupPos && dropPos) refreshMapSize(true); else if (map) map.setView([r.lat, r.lng], 13);
-      hide(); updateFare();
-    }));
-  };
-  input.addEventListener('focus', () => { // Google-style: recent places before typing
-    if (input.value.trim().length < 3 && recentPlaces().length) showResults(recentPlaces(), true);
-  });
-  input.addEventListener('input', () => {
-    if (kind === 'pickup') pickupPos = null; else dropPos = null; // typed text no longer matches old coords
-    fareSeq++; estimateSeq++; // final57: in-flight fare/estimate for old place is stale
-    removeMarker(kind); // old marker + route line must not stay for a changed place
-    estKm = null;
-    clearTimeout(timer);
-    const q = input.value.trim();
-    if (q.length < 3) { if (recentPlaces().length) showResults(recentPlaces(), true); else hide(); return; }
-    list.hidden = false;
-    list.innerHTML = `<div class="place-note">${L('இடம் தேடுகிறோம்…', 'Searching places…')}</div>`;
-    timer = setTimeout(async () => { // debounce: search only after typing pauses
-      const mySeq = ++seq;
-      if (ctl) ctl.abort(); ctl = new AbortController();
-      try {
-        const results = await searchPlaces(q, ctl.signal, anchorFor());
-        if (mySeq !== seq || input.value.trim() !== q) return; // stale response
-        if (!results.length) { list.innerHTML = `<div class="place-note">${L('இடம் கிடைக்கவில்லை — வேறு பெயரை முயலுங்கள்', 'No place found — try another name')}</div>`; return; }
-        showResults(results, false);
-      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq) list.innerHTML = `<div class="place-note">${L('தேடல் வேலை செய்யவில்லை — இணையத்தைச் சரிபாருங்கள்', 'Search failed — check connection')}</div>`; }
-    }, 350);
-  });
-  input.addEventListener('blur', () => setTimeout(hide, 200));
-}
-// ---- Pickup -> drop route line on the map ----
-// The road geometry comes from the same free OSRM call that measures the
-// fare distance (overview=full + geojson), so no extra service/key. A bold
-// straight line is drawn the moment both places are known, then replaced by
-// the real road shape; if OSRM fails the straight line stays visible.
-const routeKeyFor = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(n => (+n).toFixed(5)).join(',');
-function clearRouteLayers() {
-  if (map) routeLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
-  routeLayers = [];
-}
-function clearRouteLine() { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
-function drawRouteLine() {
-  clearRouteLayers();
-  if (!map || !Leaf()) return;
-  const a = markerPos.pickup, b = markerPos.drop;
-  if (!a || !b) return;
-  const pts = (routeKey === routeKeyFor(a, b) && routePts.length >= 2) ? routePts : [[a.lat, a.lng], [b.lat, b.lng]];
-  const casing = Leaf().polyline(pts, { color: '#111111', weight: 8, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
-  const core = Leaf().polyline(pts, { color: '#f5c518', weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
-  routeLayers = [casing, core];
-  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
-}
-function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
-  const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
-  if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
-  const promise = (async () => {
-    try {
-      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
-      clearTimeout(to);
-      const j = await r.json(); const rt = j.routes && j.routes[0];
-      if (rt) {
-        const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
-        const steps = ((rt.legs && rt.legs[0] && rt.legs[0].steps) || []).map(st => ({
-          type: st.maneuver && st.maneuver.type || '', modifier: st.maneuver && st.maneuver.modifier || '',
-          name: st.name || '', dist: st.distance || 0, dur: st.duration || 0,
-          loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
-        return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
-      }
+ 

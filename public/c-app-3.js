@@ -1,4 +1,60 @@
-yle.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
+{ map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
+}
+// Top-view car icons by category (owner request): Mini = small hatchback,
+// Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
+// up; rotated to heading when known. Pickup = green point dot, Drop = red
+// point dot (no flag).
+function carSvg(cat) {
+  const c = String(cat || 'Sedan').toLowerCase();
+  if (c === 'mini') return { w: 34, h: 46, svg: `<svg viewBox="0 0 34 46" width="34" height="46" aria-label="Mini"><rect x="4" y="3" width="26" height="40" rx="10" fill="#f5c518" stroke="#111" stroke-width="2.5"/><path d="M7 15 Q17 10 27 15 L26 21 L8 21 Z" fill="#111"/><rect x="8" y="22" width="18" height="9" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M8 33 L26 33 L25 39 Q17 42 9 39 Z" fill="#111"/><circle cx="9" cy="7" r="2.4" fill="#fff" stroke="#111"/><circle cx="25" cy="7" r="2.4" fill="#fff" stroke="#111"/><rect x="1" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="1" y="30" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="30" width="4" height="8" rx="2" fill="#111"/></svg>` };
+  if (c === 'suv') return { w: 44, h: 58, svg: `<svg viewBox="0 0 44 58" width="44" height="58" aria-label="SUV"><rect x="4" y="2" width="36" height="54" rx="8" fill="#f5c518" stroke="#111" stroke-width="3"/><path d="M8 15 L36 15 L34 22 L10 22 Z" fill="#111"/><rect x="9" y="23" width="26" height="20" rx="3" fill="#fff" stroke="#111" stroke-width="1.8"/><line x1="13" y1="24" x2="13" y2="42" stroke="#111" stroke-width="2.4"/><line x1="31" y1="24" x2="31" y2="42" stroke="#111" stroke-width="2.4"/><path d="M10 45 L34 45 L35 52 L9 52 Z" fill="#111"/><circle cx="11" cy="7" r="3" fill="#fff" stroke="#111"/><circle cx="33" cy="7" r="3" fill="#fff" stroke="#111"/><rect x="0" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="0" y="38" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="38" width="5" height="11" rx="2" fill="#111"/></svg>` };
+  return { w: 38, h: 56, svg: `<svg viewBox="0 0 38 56" width="38" height="56" aria-label="Sedan"><rect x="5" y="2" width="28" height="52" rx="11" fill="#f5c518" stroke="#111" stroke-width="2.7"/><path d="M9 19 Q19 14 29 19 L28 25 L10 25 Z" fill="#111"/><rect x="10" y="26" width="18" height="11" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M10 39 L28 39 L29 46 Q19 50 9 46 Z" fill="#111"/><circle cx="11" cy="7" r="2.7" fill="#fff" stroke="#111"/><circle cx="27" cy="7" r="2.7" fill="#fff" stroke="#111"/><rect x="1" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="1" y="36" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="36" width="4.5" height="9" rx="2" fill="#111"/></svg>` };
+}
+const markerCarState = {};
+function markerIcon(k, opts) {
+  opts = opts || {};
+  if (k === 'pickup' || k === 'drop') { // round point dots, distinct colours
+    const col = k === 'pickup' ? '#0a8a5c' : '#d92d20';
+    return Leaf().divIcon({ className: 'yt-marker yt-point', html: `<span class="yt-dot" style="background:${col}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  if (k === 'cab' || k === 'me' || k.startsWith('drv')) {
+    const car = carSvg(opts.car || 'Sedan');
+    const rot = Number.isFinite(opts.heading) ? Math.round(opts.heading) : 0;
+    return Leaf().divIcon({ className: 'yt-marker yt-car', html: `<span class="yt-car-wrap" style="transform:rotate(${rot}deg)">${car.svg}</span>`, iconSize: [car.w, car.h], iconAnchor: [car.w / 2, car.h / 2] });
+  }
+  return Leaf().divIcon({ className: 'yt-marker', html: `<span>📍</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
+}
+function bearingDeg(a, b) {
+  const rad = x => x * Math.PI / 180;
+  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
+  const raw = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 };
+  const c = { lat: Number(raw.lat) || 10.9601, lng: Number(raw.lng) || 78.0766 }; // final58 numeric only
+  el.innerHTML = `<iframe class="gmap" title="map" loading="lazy" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>`;
+}
+function initMap(center) {
+  const el = $('#map'); if (!el) return;
+  if (!Leaf()) { // show loading, retry with fallback CDN, never blank grey box
+    el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
+    ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
+      else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
+    return;
+  }
+  // final57: remember what THIS map instance was showing so a re-init
+  // (re-render/theme/tab) restores markers+tooltips+nav chip. A fresh
+  // page load has markers={} so stale cab/driver markers never resurrect.
+  const prevMarkerKeys = Object.keys(markers);
+  const prevNavHtml = document.getElementById('navBanner')?.innerHTML || '';
+  try {
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; navLayers = []; }
+    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
+    el.innerHTML = '';
+    clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 }; map = Leaf().map(el, { zoomControl: true }).setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final58 centre only on this view's markers
+    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
+    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
     map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
     let tileErrors = 0, fellBack = false;
     // Full satellite view (Esri World Imagery) + place/road labels overlay.
@@ -28,9 +84,9 @@ yle.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
     const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop'].filter(k => markerView[k] === view));
     restoreKeys.forEach(k => { const pos = markerPos[k]; if (!pos) return;
       const car = markerCarState[k] || {};
-      markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(pos.label || k);
+      markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(pos.label || k));
       const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[k];
-      if (short && markers[k].bindTooltip) markers[k].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
+      if (short && markers[k].bindTooltip) markers[k].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
     });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (routePts.length >= 2 && markerView.pickup === view && markerView.drop === view) drawRouteLine();
@@ -52,6 +108,10 @@ function setMarker(key, pos, label, opts) {
     : key === 'me' ? view === 'driver'
     : key === 'cab' ? (view === 'book' || view === 'admin') : true;
   if (!markerAllowed) return;
+  if (markerView[key] && markerView[key] !== view) { // final58 ownership change: stale layer/route out first
+    if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key];
+    if (key === 'pickup' || key === 'drop') { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+  }
   markerView[key] = view;
   opts = opts || {};
   // final37: customer cab marker snapped to road route, heading along road
@@ -67,13 +127,13 @@ function setMarker(key, pos, label, opts) {
   if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading }; if ($('#map')) initMap(markerPos[key]); return; }
   if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
     if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
-    if (markers[key].setPopupContent) markers[key].setPopupContent(label || key);
+    if (markers[key].setPopupContent) markers[key].setPopupContent(popupTextEl(label || key));
     const short0 = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
     if (short0 && markers[key].bindTooltip && !(markers[key].getTooltip && markers[key].getTooltip()))
-      markers[key].bindTooltip(short0, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
-  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }), zIndexOffset: (key === 'pickup' || key === 'drop') ? 1000 : (key === 'cab' || key === 'me') ? 900 : 500 }).addTo(map).bindPopup(label || key);
+      markers[key].bindTooltip(popupTextEl(short0), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
+  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }), zIndexOffset: (key === 'pickup' || key === 'drop') ? 1000 : (key === 'cab' || key === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(label || key));
     const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
-    if (short && markers[key].bindTooltip) markers[key].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
+    if (short && markers[key].bindTooltip) markers[key].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
   markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
   if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
   refreshMapSize(false);
@@ -91,9 +151,6 @@ function fareInfo() {
   
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் GPS பயண தூரத்தின்படி.', 'Final fare is by GPS trip distance.')}</p>`);
 }
-const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
-  const badge = v.verdict === 'match' ? L('✅ AI சரிபார்த்தது', '✅ AI verified') : v.verdict === 'unavailable' ? L('⚠️ AI கிடைக்கவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI unavailable — manual check') : L('❌ AI தடுத்தது', '❌ AI blocked');
-  return `<p>${badge} ${kind === 'start' ? L('தொடக்கத் தூரமானி', 'start odometer') : L('முடிவுத் தூரமானி', 'end odometer')}<br><span class="muted">${L('போட்ட எண்', 'typed')} ${esc(v.typed ?? '-')} km${v.aiReading != null ? ' · AI ' + esc(v.aiReading) + ' km' : ''}${b[kind + 'OdoAiAttempts'] > 1 ? ' · ' + b[kind + 'OdoAiAttempts'] + ' ' + L('முயற்சிகள்', 'attempts') : ''}${v.reason ? ' · ' + esc(v.reason) : ''}</span></p>`; };
 const aiBadge = v => v === 'correct' ? L('✅ சரியாக உள்ளது', '✅ AI correct') : v === 'wrong' ? L('❌ தவறாக உள்ளது', '❌ AI wrong') : L('⚠️ உறுதியாகத் தெரியவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI uncertain — manual check');
 function aiDocHtml(d) {
   if (!d.aiDocs) return `<p class="muted">${L('ஆவணச் சரிபார்ப்பு நடக்கவில்லை (பழைய பதிவு) — நேரடியாகச் சரிபாருங்கள்', 'AI document check not run (old registration) — manual check')}</p>`;
@@ -108,12 +165,8 @@ function aiDocHtml(d) {
 
 // final31 SOS: tap = immediate 112 option, NO password, NO confirm.
 // Admin alert + location go in background; WhatsApp/SMS share to Admin
-// phone (settings sosPhone/whatsappPhone) when set.
-function sosAdminPhone() {
-  let d = String(settings.sosPhone || settings.whatsappPhone || '').replace(/\D/g, '');
-  if (d.length === 10) d = '91' + d;
-  return d.length >= 11 ? d : '';
-}
+// phone from authenticated /api/sos-contact only (final58).
+function sosAdminPhone() { return ''; } // final58: never from public settings; authenticated /api/sos-contact only
 function sosTap(b, by) {
   ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
   let phone = sosAdminPhone();
@@ -149,93 +202,4 @@ function sosTap(b, by) {
       : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
     const sh = m.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); }
   };
-  const send = () => api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
-    .then(() => done(true)).catch(() => done(false));
-  if (navigator.geolocation) {
-    let sent = false;
-    const go = p => { if (sent) return; sent = true; if (p) pos = p; send(); };
-    setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
-    navigator.geolocation.getCurrentPosition(
-      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
-      () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
-  } else send();
-}
-function showModal(html) {
-  const m = document.createElement('div'); m.className = 'modal';
-  m.innerHTML = `<div class="card">${html}<button class="big" data-modal-ok onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
-  document.body.appendChild(m);
-  return m;
-}
-
-
-// Customer online payment at trip end — button only when server says
-// available (Razorpay + Route approved + driver bank linked). Else cash.
-const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
-const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
-async function payTripOnline(b, msgEl, btnEl, onPaid) {
-  if (!b || b.onlinePayment?.status === 'paid') return;
-  const bid = String(b.id);
-  if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
-  payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid]) {
-    payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
-      (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-  }
-  const idempotencyKey = payOnlineIdemKeys[bid];
-  const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
-  const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
-  let settled = false;
-  const release = paid => {
-    if (settled) return; settled = true;
-    payOnlineInFlight.delete(bid);
-    if (paid) delete payOnlineIdemKeys[bid]; // next trip/attempt gets a fresh key
-    if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
-  };
-  setBtns(true);
-  try {
-    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
-    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
-    const rz = new window.Razorpay({
-      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
-      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
-      method: { upi: true, card: true, netbanking: true, wallet: true },
-      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
-      handler: async resp => {
-        try {
-          const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
-          b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
-          if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
-          if (trackBooking && trackBooking.id === b.id) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); }
-          release(true);
-          if (onPaid) try { onPaid(); } catch {}
-        } catch (e) { if (msgEl) msgEl.textContent = L('கட்டணம் முடிந்தது; சிறிது நேரத்தில் உறுதியாகும்.', 'Payment done; it will confirm shortly.'); release(false); }
-      },
-      modal: { ondismiss: () => release(false) },
-    });
-    rz.on('payment.failed', () => { if (msgEl) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); release(false); });
-    rz.open();
-  } catch (e) { release(false); if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
-}
-const onlinePayHtml = b => b.onlinePayment?.status === 'paid'
-  ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
-  : b.onlinePayment?.onlinePayAvailable
-    ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('Pay Online UPI', 'Pay Online UPI')} ₹${b.bill.total}</button><p class="muted">${L('அல்லது Cash-ஆ ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
-
-// Trip-end thank-you popup (customer side only): shown ONCE per trip when
-// the trip completes (live poll transition, or next app open within 24h).
-// Seen booking ids are kept in localStorage so it never repeats.
-let thanksPopupFor = null;
-let thanksPopupTimer = null;
-function maybeShowTripThanks(b, force = false) {
-  if (!b || b.status !== 'completed' || !b.bill || view !== 'book') return false;
-  if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
-  let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
-  if (!Array.isArray(seen)) seen = [];
-  if (seen.includes(b.id)) return false;
-  if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
-  // final57: do NOT mark seen yet. Unpaid (cash / online unavailable /
-  // online pending) popup must stay until dismissed or paid; only then
-  // is it marked seen, so it can never vanish unpaid and never reappear.
-  thanksPopupFor = b.id;
-  const bill = b.bill;
-  // Rota
+  const send = () => api

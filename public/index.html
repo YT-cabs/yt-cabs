@@ -1,5 +1,13 @@
 <!doctype html><html lang="ta"><head>
 <meta name="google-site-verification" content="hyaSzT3Eqokl4aAL3-bVpILV-Pn3nH2DZMn_K22OgXc"><meta charset="utf-8">
+<!-- final58 CSP. Inline loader scripts + inline onclick/style attrs +
+     chunk code executed via a created <script> element require
+     'unsafe-inline' for script/style (hashes/nonces cannot cover the
+     dynamically assembled chunk script or Razorpay/Leaflet inline
+     styles); everything else is locked down. frame-ancestors is
+     ignored in a <meta> CSP by spec — parent/backend should also send
+     it (and this policy) as a response header. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://challenges.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://server.arcgisonline.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://checkout.razorpay.com; connect-src 'self' https://nominatim.openstreetmap.org https://photon.komoot.io https://router.project-osrm.org https://server.arcgisonline.com https://challenges.cloudflare.com https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com; font-src 'self' data: https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; frame-src 'self' https://maps.google.com https://www.google.com https://checkout.razorpay.com https://challenges.cloudflare.com; worker-src 'self' blob:; manifest-src 'self'; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>YT Cabs — Cab Booking in Karur | கரூர் கேப் புக்கிங், முதல் 5 km ₹100</title>
 <meta name="description" content="YT Cabs — book a cab in Karur, Tamil Nadu. City limits first 5 km only ₹100. கரூரில் cab booking: நகர எல்லைக்குள் முதல் 5 கி.மீ ₹100 மட்டும். Live cab tracking, airport & outstation trips.">
@@ -44,7 +52,7 @@
 }
 </script>
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="/icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
-<script>/* final57 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
+<script>/* final58 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
 <header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs</h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
 <div id="offlineBar" hidden role="status"></div><div id="banner"></div>
@@ -66,7 +74,7 @@
 // Website (no marker) keeps Book/Driver/Admin all.
 (function(){try{var q=new URLSearchParams(location.search);
 var ua=(navigator.userAgent.match(/YTCabsApp\/[\d.]+\s+(driver|customer|admin)/)||[])[1]||'';
-var mode=q.get('mode')||ua;
+var mode=ua||q.get('mode'); /* final58 APK role wins over ?mode= */
 if((q.get('app')||ua)&&['driver','customer','admin'].indexOf(mode)>=0){
  var keep=mode==='customer'?'book':mode; window.__ytLockedView=keep; window.__ytView=keep;
  document.querySelectorAll('#tabs button').forEach(function(b){
@@ -118,32 +126,47 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
   +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final57"></script>
+<script src="bug-ai.js?v=final58"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final57',S=7,A=19;
-function get(u,tries){
+var V='final58',S=7,A=20,CH={"s":[[20004,"c4a1cca85781661d424451e9436d489bce7bce8dc3bb8c1b7d559616e336fe96"],[20002,"d8ae668aea601854ca9d191997d78bfe98639dbc8ff831096e69e208a2625768"],[20006,"2fb79c6aee8a29cee3e8ce852c226576256648f5114165069d2eb280e2b5bbd2"],[20006,"a9e155acc2c9ab7a3b5277d0cbf9c0298a83497c12b17cefa0316bd747a759cc"],[20002,"9eb9987da8607e5d8d1d57d42f9219207cdf191e7b3406e1fe1d0e4d63405d8a"],[20000,"e5b2a5c8f26ae259fb987671e503c1ce55b196d864e5c4fd8110e7c1c3b62bb8"],[13791,"afd6048d04eb0b7e9c82871e0d973bc792d1eef6e149cad3131c9f925dffff15"]],"a":[[22404,"7a9ae28278f028686136f7921212b3c136f05e33d6da4049ca4c61cfaf3b0806"],[21045,"942640dc0aced29812d24c742dfd95cef589ed7cbccafbf7e7209a9c01dbb12c"],[20921,"0b50addc6663a62f30b6f7d0c3cfb8ec5733d28ae11d548378ca4cb4d153d861"],[21765,"3f84d8e73c573dabd3852782eaf789ecb68385435431853e5e518aac8c450358"],[22124,"e651a655b7d6f603f51259a5d5b9c76ef5e010c8b8deb5ff9fc38b07aebbacf1"],[22913,"4080a530194d55ef9878a38bf50e3cf5b53289b018691463c369da237037200e"],[22210,"02f09a6180702b3949e0190337c2dea39895b9b8ccdc5cf1280d745e7f0780ea"],[21796,"d23f0be0cd7aaf46312cd57a1835ac7e1b20c4c21c0706e1a4303f813d4c5183"],[21493,"0ef28a862e3b403b07ad1647557de27f77467a8f66d1aa6c3facec7e13965f1b"],[24356,"cc8630eccdbe313594595f9814f673905f68378e9e0e7fd39b1467906200a7c5"],[22520,"d122a21705b0ede0dda23d22e1c60af93ed9dc7a874816de9fc33109f9f81e0f"],[22830,"318355d1b254ed03be9a4b7a23d4afbd6a88d18438cc626743d7ee6aaa099bd4"],[21850,"fb83e817cfdcb3d9f6a83a3e8d573ae6f18beca4c20fd5998859dc8f14d096aa"],[24489,"87e17d4b1554d6391fff7c38f620611bc1bbbb1b77f7c8c37ae2bdd8702d101e"],[25586,"91775daeeb499842a63cfd6fac879839a502c15bd2ab14f9151b3861f92aeae0"],[24074,"ace53714ab1176eef4374ae4470339690fe0aeb81b349aa5cab4dc97bb35ca6f"],[25462,"102d3c72bcad511be5b99aad0bec186636d159df26c327e73fccb5eb0102925b"],[30519,"c92639583382a7d1e3da590286c21c7441839dd1c90666f683b18af8e8d6e2e8"],[22244,"99a97aa853f66c57d84a73aba95ad39fd2914c41ed91990099fde27745b63c84"],[9185,"23d89a325d4fa8e2bc74d3cce4c869d2e7fa0bbd79c5547893afb103e41234dc"]],"f":{"/app.js":[449786,"045c35dd000e5ca5a71be7529b95c7b5ab9744a758b1e9284bd58f833bcd6c5a"],"/style.css":[133811,"78cc7bce3e1b7d6639ddb23953d1b9a3bfa080f32704599e4f2af969241c9e9c"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"]}}; /* final58 chunk lengths+sha256, emitted by make-chunks.py */
+function sha256Hex(buf){
+  if(!(window.crypto&&crypto.subtle&&crypto.subtle.digest))return Promise.resolve(null); // length-only fallback
+  return crypto.subtle.digest('SHA-256',buf).then(function(h){
+    return Array.prototype.map.call(new Uint8Array(h),function(b){return ('0'+b.toString(16)).slice(-2);}).join('');
+  }).catch(function(){return null;});
+}
+function validateBuf(u,buf,expect){
+  // final58: expected [byteLength, sha256] from make-chunks manifest.
+  // Decoded body is validated, so gzip transport never false-rejects.
+  if(expect&&expect[0]!=null&&buf.byteLength!==expect[0])return Promise.reject(new Error(u+' length '+buf.byteLength+'/'+expect[0]));
+  if(!expect||!expect[1])return Promise.resolve(buf);
+  return sha256Hex(buf).then(function(hex){
+    if(hex&&hex!==expect[1])throw new Error(u+' hash mismatch');
+    return buf;
+  });
+}
+function get(u,tries,expect){
   return new Promise(function(res,rej){
     var attempt=0;
     (function go(){
       attempt++;
       var ctl=('AbortController' in window)?new AbortController():null;
+      // final58: timeout stays armed until the BODY is fully read +
+      // validated (headers alone used to clear it; a stalled body hung).
       var to=setTimeout(function(){if(ctl)try{ctl.abort();}catch(e){}},12000);
-      fetch(u+(attempt>1?'&r='+attempt:''),ctl?{signal:ctl.signal}:undefined)
-        .then(function(r){clearTimeout(to);if(!r.ok)throw new Error(u+' '+r.status);var ct=(r.headers.get('content-type')||'').toLowerCase();if(/\.js(\?|$)/.test(u)&&ct.indexOf('javascript')<0&&ct.indexOf('ecmascript')<0)throw new Error(u+' bad type '+ct);if(/\.css(\?|$)/.test(u)&&ct.indexOf('text/css')<0)throw new Error(u+' bad type '+ct);
-          // final57 truncation check: received bytes must match
-          // content-length when not content-encoded (gzip length is
-          // compressed, decoded bytes differ — never compare those).
+      fetch(u+(attempt>1?'&r='+attempt:''),ctl?{signal:ctl.signal,credentials:'same-origin'}:{credentials:'same-origin'})
+        .then(function(r){if(!r.ok)throw new Error(u+' '+r.status);var ct=(r.headers.get('content-type')||'').toLowerCase();if(/\.js(\?|$)/.test(u)&&ct.indexOf('javascript')<0&&ct.indexOf('ecmascript')<0)throw new Error(u+' bad type '+ct);if(/\.css(\?|$)/.test(u)&&ct.indexOf('text/css')<0)throw new Error(u+' bad type '+ct);
           var cl=r.headers.get('content-length'),enc=(r.headers.get('content-encoding')||'').toLowerCase();
           return r.arrayBuffer().then(function(buf){
             if(cl&&(!enc||enc==='identity')&&buf.byteLength!==Number(cl))throw new Error(u+' truncated '+buf.byteLength+'/'+cl);
             if(!buf.byteLength)throw new Error(u+' empty');
-            return new TextDecoder().decode(buf);
-          });})
-        .then(res)
+            return validateBuf(u,buf,expect);
+          }).then(function(buf){return new TextDecoder().decode(buf);});})
+        .then(function(t){clearTimeout(to);res(t);})
         .catch(function(e){clearTimeout(to);if(attempt<tries)setTimeout(go,400*attempt);else rej(e);});
     })();
   });
@@ -154,7 +177,7 @@ function all(p,n,e){
     function pump(){
       while(active<4&&next<n){
         (function(i){active++;
-          get(p+i+'.'+e+'?v='+V,3).then(function(t){out[i]=t;active--;pump();},rej);
+          get(p+i+'.'+e+'?v='+V,3,(p==='c-style-'?CH.s:CH.a)[i]).then(function(t){out[i]=t;active--;pump();},rej);
         })(next++);
       }
       if(next>=n&&active===0)res(out.join(''));
@@ -170,9 +193,15 @@ function fail(){
     +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>';
 }
 function directAppJs(){
-  var sc=document.createElement('script');sc.src='app.js?v='+V+'&r='+Date.now();
-  sc.onerror=fail;document.body.appendChild(sc);
-  setTimeout(function(){if(!window.__ytRendered)fail();},15000);
+  // final58: single-file fallback is length/hash validated BEFORE execute
+  get('app.js?v='+V+'&r='+Date.now(),2,CH.f['/app.js']).then(function(js){
+    var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);
+    setTimeout(function(){if(!window.__ytRendered)fail();},15000);
+  }).catch(function(){
+    var sc=document.createElement('script');sc.src='app.js?v='+V+'&r='+Date.now();
+    sc.onerror=fail;document.body.appendChild(sc);
+    setTimeout(function(){if(!window.__ytRendered)fail();},15000);
+  });
 }
 function reloadForDirectAppJs(){
   // Chunk code already (partly) executed: loading app.js in this same page
@@ -189,7 +218,7 @@ function reloadForDirectAppJs(){
 }
 var useDirect=false;
 try{useDirect=!!sessionStorage.getItem('yt_chunk_fallback');if(useDirect)sessionStorage.removeItem('yt_chunk_fallback');}catch(e){}
-// final57: style chunk failure must be VISIBLE, never a silent unstyled
+// final58: style chunk failure must be VISIBLE, never a silent unstyled
 // page. Fall back to the single style.css and show a banner (inline
 // styles, so it is readable even with no stylesheet at all) until the
 // fallback loads; if that fails too, banner stays with Retry.
@@ -202,10 +231,10 @@ function styleFallback(){
   btn.style.cssText='background:#f5c518;color:#111;border:0;border-radius:10px;padding:8px 14px;font-weight:800;margin-left:8px';
   btn.onclick=function(){location.replace(window.__ytRetryUrl());};
   bar.appendChild(btn);document.body.appendChild(bar);
-  var link=document.createElement('link');link.rel='stylesheet';link.href='style.css?v='+V+'&r='+Date.now();
-  link.onload=function(){var b=document.getElementById('ytStyleFallback');if(b)b.remove();};
-  link.onerror=function(){bar.firstChild.textContent='⚠️ வடிவமைப்பு வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள். / Design could not load — check connection and retry. ';};
-  document.head.appendChild(link);
+  get('style.css?v='+V+'&r='+Date.now(),2,CH.f['/style.css']).then(function(css){
+    var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
+    var b=document.getElementById('ytStyleFallback');if(b)b.remove();
+  }).catch(function(){bar.firstChild.textContent='⚠️ வடிவமைப்பு வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள். / Design could not load — check connection and retry. ';});
 }
 all('c-style-',S,'css').then(function(css){
   if(!css||css.length<1000||css.indexOf('}')<0)throw new Error('style chunks incomplete');

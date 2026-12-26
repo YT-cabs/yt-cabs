@@ -1512,13 +1512,6 @@ img{height:auto}
 .rech-primary{width:100%;min-height:58px;font-size:16.5px;border-radius:17px;
   background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111;border:1.5px solid var(--ink)}
 .rech-note{margin:8px 2px 0;font-size:13.5px}
-.rech-alt{margin-top:14px;border:1px solid var(--line);border-radius:16px;padding:4px 14px 14px;background:rgba(255,255,255,.6)}
-.rech-alt summary{font-weight:800;cursor:pointer}
-.rech-alt-body{padding-top:6px}
-.rech-apps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
-.payBtn{min-height:48px;border-radius:14px;background:var(--field);color:var(--ink);
-  border:1.5px solid var(--line);font-weight:800;box-shadow:none;padding:8px 2px}
-.rech-qr{width:150px;max-width:60%;margin:10px auto;display:block;border-radius:14px}
 .rech-submit{width:100%;min-height:54px;border-radius:16px;margin-top:12px}
 .rech-msg{min-height:20px;margin:10px 2px 0;font-weight:750;color:var(--red);font-size:14px}
 .rech-status-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -1527,17 +1520,15 @@ img{height:auto}
 button:disabled{opacity:.55;pointer-events:none}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid rgba(245,197,24,.75);outline-offset:2px}
 img{max-width:100%}
-@media(max-width:360px){.rech-chips{grid-template-columns:repeat(2,1fr)}.rech-apps{grid-template-columns:1fr}}
+@media(max-width:360px){.rech-chips{grid-template-columns:repeat(2,1fr)}}
 @media(prefers-color-scheme:dark){
   .wallet-hero{background:linear-gradient(150deg,rgba(58,48,8,.92),rgba(36,36,38,.94));border-color:rgba(245,197,24,.5)}
   .wallet-hero .wallet-balance{color:#fff}
   .wallet-hero-note{color:#c9c9ce}
-  .rechQuick,.payBtn{background:#242426;color:#fff;border-color:rgba(255,255,255,.14)}
-  .rechQuick.on{background:var(--yellow);color:#111;border-color:var(--yellow)}
+  .rechQuick,  .rechQuick.on{background:var(--yellow);color:#111;border-color:var(--yellow)}
   .rech-amt-wrap{background:#242426;border-color:rgba(255,255,255,.14)}
   .rech-amt-wrap input{color:#fff}
-  .rech-alt{background:rgba(36,36,38,.7);border-color:rgba(255,255,255,.12)}
-}
+  }
 
 /* final45 patterns (Rapido/Uber-style, own design): one primary CTA per
    screen, big tap targets, status pills, bottom-sheet cards, clear hierarchy */
@@ -1734,7 +1725,6 @@ nav button.on{background:#fff3c4;color:#111;box-shadow:none}
 .rech-amt-wrap{background:#f6f6f6;border:0;border-radius:16px}
 .rech-amt-wrap input{background:transparent;font-size:20px;font-weight:900}
 .rech-primary,.rech-submit{background:#111;color:#fff;border-radius:14px;min-height:58px;font-weight:900;width:100%}
-.rech-alt{background:#fff;border:1px solid var(--line);border-radius:16px}
 .txn,.rech-status-row{background:#fff;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
 /* admin: title + LIVE pill, grey stat tiles, plain live rows */
 .admin-tabs{background:#f6f6f6;border:0;border-radius:999px;padding:4px;box-shadow:none}
@@ -1841,3 +1831,33 @@ html[data-theme="dark"] .cat-card.on .cat-fare{color:var(--yellow)!important}
 
 /* final57 long unspaced lines (addresses/names/URLs) wrap, never overflow */
 .card p,.txn,.list-row,.trip-card,.admin-driver-row,.admin-map-row,.rech-status-row,.kv,.place-item{overflow-wrap:anywhere;word-break:break-word}
+
+/* ---------- final58 theme scope exclusions ----------
+   Generic final57 card/h3/muted rules must NOT flatten the intentionally
+   black wallet/commission/PIN heroes or the thanks gradient, in either
+   theme. Contrast checked both ways (yellow/white on #111, dark on
+   light gradients, white on dark gradients). */
+.wallet-hero{background:#111111!important;color:#ffffff!important;border-color:#111111!important}
+.wallet-hero h3{color:var(--yellow)!important}
+.wallet-hero .wallet-balance{color:#ffffff!important}
+.wallet-hero .wallet-hero-note,.wallet-hero .muted{color:#e8e8ea!important}
+.wallet-hero .wallet-status{background:#067a4f!important;color:#ffffff!important}
+.wallet-hero.low .wallet-status{background:#b00020!important;color:#ffffff!important}
+.card.comm-hero{background:#111111!important;color:#ffffff!important;border-color:#111111!important}
+.card.comm-hero h3,.card.comm-hero label,.card.comm-hero .comm-example{color:#ffffff!important}
+.card.comm-hero .muted{color:#e8e8ea!important}
+.card.comm-hero .comm-example b{color:var(--yellow)!important}
+.card.comm-hero input{background:#ffffff!important;color:#111111!important;border-color:var(--yellow)!important}
+.card.pin-card{background:#111111!important;color:#ffffff!important;border-color:var(--yellow)!important}
+.card.pin-card .pin-code{color:var(--yellow)!important}
+.card.pin-card .muted{color:#e8e8ea!important}
+.card.pin-card b{color:#ffffff!important}
+html[data-theme="dark"] .rechQuick.on{background:var(--yellow)!important;color:#111111!important;border-color:var(--yellow)!important;box-shadow:inset 0 0 0 2px #111111!important}
+@media(prefers-color-scheme:dark){.rechQuick.on{background:#f5c518!important;color:#111111!important;border-color:#f5c518!important}}
+.modal .card.thanks-card{color:#141416!important}
+.modal .card.thanks-card h3{color:#141416!important}
+.modal .card.thanks-card .muted{color:#3f3f46!important}
+.modal .card.thanks-card-star,.modal .card.thanks-card-moon,.modal .card.thanks-card-diya,.modal .card.thanks-card-crown,.modal .card.thanks-card-fireworks{color:#ffffff!important}
+.modal .card.thanks-card-star h3,.modal .card.thanks-card-moon h3,.modal .card.thanks-card-diya h3,.modal .card.thanks-card-crown h3,.modal .card.thanks-card-fireworks h3{color:#ffffff!important}
+.modal .card.thanks-card-star .muted,.modal .card.thanks-card-moon .muted,.modal .card.thanks-card-diya .muted,.modal .card.thanks-card-crown .muted,.modal .card.thanks-card-fireworks .muted{color:#e8e8ea!important}
+.modal .card.thanks-card-flower{background:linear-gradient(160deg,#fff7ed 0%,#ffe4e6 50%,#ffffff 100%)!important}

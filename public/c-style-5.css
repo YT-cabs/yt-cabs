@@ -79,13 +79,6 @@ img{height:auto}
 .rech-primary{width:100%;min-height:58px;font-size:16.5px;border-radius:17px;
   background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111;border:1.5px solid var(--ink)}
 .rech-note{margin:8px 2px 0;font-size:13.5px}
-.rech-alt{margin-top:14px;border:1px solid var(--line);border-radius:16px;padding:4px 14px 14px;background:rgba(255,255,255,.6)}
-.rech-alt summary{font-weight:800;cursor:pointer}
-.rech-alt-body{padding-top:6px}
-.rech-apps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
-.payBtn{min-height:48px;border-radius:14px;background:var(--field);color:var(--ink);
-  border:1.5px solid var(--line);font-weight:800;box-shadow:none;padding:8px 2px}
-.rech-qr{width:150px;max-width:60%;margin:10px auto;display:block;border-radius:14px}
 .rech-submit{width:100%;min-height:54px;border-radius:16px;margin-top:12px}
 .rech-msg{min-height:20px;margin:10px 2px 0;font-weight:750;color:var(--red);font-size:14px}
 .rech-status-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
@@ -94,17 +87,15 @@ img{height:auto}
 button:disabled{opacity:.55;pointer-events:none}
 button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid rgba(245,197,24,.75);outline-offset:2px}
 img{max-width:100%}
-@media(max-width:360px){.rech-chips{grid-template-columns:repeat(2,1fr)}.rech-apps{grid-template-columns:1fr}}
+@media(max-width:360px){.rech-chips{grid-template-columns:repeat(2,1fr)}}
 @media(prefers-color-scheme:dark){
   .wallet-hero{background:linear-gradient(150deg,rgba(58,48,8,.92),rgba(36,36,38,.94));border-color:rgba(245,197,24,.5)}
   .wallet-hero .wallet-balance{color:#fff}
   .wallet-hero-note{color:#c9c9ce}
-  .rechQuick,.payBtn{background:#242426;color:#fff;border-color:rgba(255,255,255,.14)}
-  .rechQuick.on{background:var(--yellow);color:#111;border-color:var(--yellow)}
+  .rechQuick,  .rechQuick.on{background:var(--yellow);color:#111;border-color:var(--yellow)}
   .rech-amt-wrap{background:#242426;border-color:rgba(255,255,255,.14)}
   .rech-amt-wrap input{color:#fff}
-  .rech-alt{background:rgba(36,36,38,.7);border-color:rgba(255,255,255,.12)}
-}
+  }
 
 /* final45 patterns (Rapido/Uber-style, own design): one primary CTA per
    screen, big tap targets, status pills, bottom-sheet cards, clear hierarchy */
@@ -277,4 +268,12 @@ nav{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:0;background
   border:0;border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.05);
   padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
 nav button{background:transparent;color:#8a8a8a;border-radius:999px;min-height:52px;font-weight:700;box-shadow:none}
-n
+nav button.on{background:#fff3c4;color:#111;box-shadow:none}
+@media(min-width:720px){nav{left:50%;right:auto;transform:translateX(-50%);width:min(560px,100%);border-radius:22px 22px 0 0}}
+/* driver: white ONLINE pill feel + earnings sheet */
+.online-hero{background:#fff;color:#111;border:0;border-radius:0;box-shadow:none;padding:6px 0 14px;text-align:left}
+.online-hero h2{color:#111;font-size:26px}
+.online-hero .muted{color:var(--muted)}
+.online-hero .state-ico{width:54px;height:54px;font-size:28px;background:#e9f7ee;border:0;box-shadow:none;margin:0}
+.online-hero.is-online .state-ico{background:#e9f7ee;border:0;box-shadow:0 0 0 8px rgba(10,138,92,.10)}
+.online-pill{background:#e9f7ee;color:#0a7a4c;border:0;border-radius:999

@@ -1,3 +1,80 @@
+   list.querySelectorAll('.place-item').forEach(btn => btn.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const r = results[+btn.dataset.i];
+      input.value = r.label;
+      if (kind === 'pickup') pickupPos = { lat: r.lat, lng: r.lng }; else dropPos = { lat: r.lat, lng: r.lng };
+      rememberPlace(r); invalidateEstimate(); estKm = null; // final58 place change
+      setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? t('pickup') : t('drop'));
+      if (pickupPos && dropPos) refreshMapSize(true); else if (map) map.setView([r.lat, r.lng], 13);
+      hide(); updateFare();
+    }));
+  };
+  input.addEventListener('focus', () => { // Google-style: recent places before typing
+    if (input.value.trim().length < 3 && recentPlaces().length) showResults(recentPlaces(), true);
+  });
+  input.addEventListener('input', () => {
+    if (kind === 'pickup') pickupPos = null; else dropPos = null; // typed text no longer matches old coords
+    fareSeq++; invalidateEstimate(); // final58 central stale-fare clear
+    removeMarker(kind); // old marker + route line must not stay for a changed place
+    estKm = null;
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { if (recentPlaces().length) showResults(recentPlaces(), true); else hide(); return; }
+    list.hidden = false;
+    list.innerHTML = `<div class="place-note">${L('இடம் தேடுகிறோம்…', 'Searching places…')}</div>`;
+    timer = setTimeout(async () => { // debounce: search only after typing pauses
+      const mySeq = ++seq;
+      if (ctl) ctl.abort(); ctl = new AbortController();
+      try {
+        const results = await searchPlaces(q, ctl.signal, anchorFor());
+        if (mySeq !== seq || input.value.trim() !== q) return; // stale response
+        if (!results.length) { list.innerHTML = `<div class="place-note">${L('இடம் கிடைக்கவில்லை — வேறு பெயரை முயலுங்கள்', 'No place found — try another name')}</div>`; return; }
+        showResults(results, false);
+      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq) list.innerHTML = `<div class="place-note">${L('தேடல் வேலை செய்யவில்லை — இணையத்தைச் சரிபாருங்கள்', 'Search failed — check connection')}</div>`; }
+    }, 350);
+  });
+  input.addEventListener('blur', () => setTimeout(hide, 200));
+}
+// ---- Pickup -> drop route line on the map ----
+// The road geometry comes from the same free OSRM call that measures the
+// fare distance (overview=full + geojson), so no extra service/key. A bold
+// straight line is drawn the moment both places are known, then replaced by
+// the real road shape; if OSRM fails the straight line stays visible.
+const routeKeyFor = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(n => (+n).toFixed(5)).join(',');
+function clearRouteLayers() {
+  if (map) routeLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  routeLayers = [];
+}
+function clearRouteLine() { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+function drawRouteLine() {
+  clearRouteLayers();
+  if (!map || !Leaf()) return;
+  if (markerView.pickup !== view || markerView.drop !== view) return; // final58 ownership
+  const a = markerPos.pickup, b = markerPos.drop;
+  if (!a || !b) return;
+  const pts = (routeKey === routeKeyFor(a, b) && routePts.length >= 2) ? routePts : [[a.lat, a.lng], [b.lat, b.lng]];
+  const casing = Leaf().polyline(pts, { color: '#111111', weight: 8, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  const core = Leaf().polyline(pts, { color: '#f5c518', weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  routeLayers = [casing, core];
+  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
+}
+function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
+  const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
+  if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
+  const promise = (async () => {
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
+      clearTimeout(to);
+      const j = await r.json(); const rt = j.routes && j.routes[0];
+      if (rt) {
+        const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
+        const steps = ((rt.legs && rt.legs[0] && rt.legs[0].steps) || []).map(st => ({
+          type: st.maneuver && st.maneuver.type || '', modifier: st.maneuver && st.maneuver.modifier || '',
+          name: st.name || '', dist: st.distance || 0, dur: st.duration || 0,
+          loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
+        return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
+      }
     } catch {}
     const R = 6371, rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
@@ -91,7 +168,7 @@ function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
     <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${distTxt} · ${esc(instr)}</div>
     <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${remainTxt}${dest ? ' · ' + esc(dest) : ''}</div></div>
     <button type="button" id="navFollowBtn" aria-label="Follow" style="flex:none;background:#f5c518;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
-    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none;flex:none"><button type="button" aria-label="Maps" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
+    <a href="geo:${Number(navState.dest.lat)},${Number(navState.dest.lng)}?q=${Number(navState.dest.lat)},${Number(navState.dest.lng)}" style="text-decoration:none;flex:none"><button type="button" aria-label="Maps" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
 }
 function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
   let b = document.getElementById('navBanner');
@@ -210,11 +287,20 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   })();
   return leafletLoading;
 }
+// final58: Leaflet popups/tooltips render strings as HTML, so labels are
+// ALWAYS passed as a textContent element — place/driver/vehicle text can
+// never inject markup, centrally for setMarker + restore.
+const popupTextEl = label => { const el = document.createElement('div'); el.style.whiteSpace = 'pre-line'; el.textContent = String(label ?? ''); return el; };
+function clearStaleMapOwnership() { // final58: route/nav/chips of another view never stay
+  if (markerView.pickup !== view || markerView.drop !== view) { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+  if (view !== 'driver') { const nb = document.getElementById('navBanner'); if (nb) nb.remove(); }
+  if (view !== 'book') { const cc = document.getElementById('custNavChip'); if (cc) cc.remove(); }
+}
 function fitMapMarkers() {
   if (!map || !Leaf()) return;
-  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && markerView[k] === view); // final57 only current view
+  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && markerView[k] === view); // only current view
   let pts = entries.map(([, x]) => [x.lat, x.lng]);
-  if (view !== 'admin' && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts);
+  if (markerView.pickup === view && markerView.drop === view && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts); // final58 route owned by this view only
   try {
     if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { paddingTopLeft: [38, 38], paddingBottomRight: [38, 72], maxZoom: 15 });
     else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
@@ -222,59 +308,4 @@ function fitMapMarkers() {
 }
 function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
   if (!map) return;
-  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
-}
-// Top-view car icons by category (owner request): Mini = small hatchback,
-// Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
-// up; rotated to heading when known. Pickup = green point dot, Drop = red
-// point dot (no flag).
-function carSvg(cat) {
-  const c = String(cat || 'Sedan').toLowerCase();
-  if (c === 'mini') return { w: 34, h: 46, svg: `<svg viewBox="0 0 34 46" width="34" height="46" aria-label="Mini"><rect x="4" y="3" width="26" height="40" rx="10" fill="#f5c518" stroke="#111" stroke-width="2.5"/><path d="M7 15 Q17 10 27 15 L26 21 L8 21 Z" fill="#111"/><rect x="8" y="22" width="18" height="9" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M8 33 L26 33 L25 39 Q17 42 9 39 Z" fill="#111"/><circle cx="9" cy="7" r="2.4" fill="#fff" stroke="#111"/><circle cx="25" cy="7" r="2.4" fill="#fff" stroke="#111"/><rect x="1" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="1" y="30" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="30" width="4" height="8" rx="2" fill="#111"/></svg>` };
-  if (c === 'suv') return { w: 44, h: 58, svg: `<svg viewBox="0 0 44 58" width="44" height="58" aria-label="SUV"><rect x="4" y="2" width="36" height="54" rx="8" fill="#f5c518" stroke="#111" stroke-width="3"/><path d="M8 15 L36 15 L34 22 L10 22 Z" fill="#111"/><rect x="9" y="23" width="26" height="20" rx="3" fill="#fff" stroke="#111" stroke-width="1.8"/><line x1="13" y1="24" x2="13" y2="42" stroke="#111" stroke-width="2.4"/><line x1="31" y1="24" x2="31" y2="42" stroke="#111" stroke-width="2.4"/><path d="M10 45 L34 45 L35 52 L9 52 Z" fill="#111"/><circle cx="11" cy="7" r="3" fill="#fff" stroke="#111"/><circle cx="33" cy="7" r="3" fill="#fff" stroke="#111"/><rect x="0" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="0" y="38" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="38" width="5" height="11" rx="2" fill="#111"/></svg>` };
-  return { w: 38, h: 56, svg: `<svg viewBox="0 0 38 56" width="38" height="56" aria-label="Sedan"><rect x="5" y="2" width="28" height="52" rx="11" fill="#f5c518" stroke="#111" stroke-width="2.7"/><path d="M9 19 Q19 14 29 19 L28 25 L10 25 Z" fill="#111"/><rect x="10" y="26" width="18" height="11" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M10 39 L28 39 L29 46 Q19 50 9 46 Z" fill="#111"/><circle cx="11" cy="7" r="2.7" fill="#fff" stroke="#111"/><circle cx="27" cy="7" r="2.7" fill="#fff" stroke="#111"/><rect x="1" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="1" y="36" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="36" width="4.5" height="9" rx="2" fill="#111"/></svg>` };
-}
-const markerCarState = {};
-function markerIcon(k, opts) {
-  opts = opts || {};
-  if (k === 'pickup' || k === 'drop') { // round point dots, distinct colours
-    const col = k === 'pickup' ? '#0a8a5c' : '#d92d20';
-    return Leaf().divIcon({ className: 'yt-marker yt-point', html: `<span class="yt-dot" style="background:${col}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-  }
-  if (k === 'cab' || k === 'me' || k.startsWith('drv')) {
-    const car = carSvg(opts.car || 'Sedan');
-    const rot = Number.isFinite(opts.heading) ? Math.round(opts.heading) : 0;
-    return Leaf().divIcon({ className: 'yt-marker yt-car', html: `<span class="yt-car-wrap" style="transform:rotate(${rot}deg)">${car.svg}</span>`, iconSize: [car.w, car.h], iconAnchor: [car.w / 2, car.h / 2] });
-  }
-  return Leaf().divIcon({ className: 'yt-marker', html: `<span>📍</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
-}
-function bearingDeg(a, b) {
-  const rad = x => x * Math.PI / 180;
-  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
-  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
-  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-}
-function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
-  const c = center || markerPos.cab || markerPos.pickup || { lat: 10.9601, lng: 78.0766 };
-  el.innerHTML = `<iframe class="gmap" title="map" loading="lazy" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>`;
-}
-function initMap(center) {
-  const el = $('#map'); if (!el) return;
-  if (!Leaf()) { // show loading, retry with fallback CDN, never blank grey box
-    el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
-    ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
-      else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
-    return;
-  }
-  // final57: remember what THIS map instance was showing so a re-init
-  // (re-render/theme/tab) restores markers+tooltips+nav chip. A fresh
-  // page load has markers={} so stale cab/driver markers never resurrect.
-  const prevMarkerKeys = Object.keys(markers);
-  const prevNavHtml = document.getElementById('navBanner')?.innerHTML || '';
-  try {
-    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; navLayers = []; }
-    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
-    el.innerHTML = '';
-    map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
-    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
-    map.createPane('labelsPane'); map.getPane('labelsPane').st
+  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try 

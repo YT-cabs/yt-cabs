@@ -42,6 +42,16 @@ fn curl_timeout_cap(timeout_s: u64) -> u64 {
     if timeout_s > 12 { 12 } else if timeout_s == 0 { 3 } else { timeout_s }
 }
 
+// final58 LOW (secrets/bank out of curl argv): Blood std.sys.Process
+// offers only run(std.sys.command) - no stdin, no env injection
+// (blood guide std: "Process: run(std.sys.command(str))->Output |
+// spawn_io doesn't wait", and spawn_io cannot capture the response).
+// curl -K - / --data @- therefore cannot be fed without writing the
+// secret to a file on disk, which is worse than brief argv exposure
+// inside this single-tenant container. Interim mitigations kept:
+// secrets only in headers/body (never URLs/logs), https-only, no
+// redirects, short timeouts, response caps. Revisit if Blood gains
+// stdin/env for Process.run.
 fn curl_call(method: str, url: str, headers: Vec<str>, body: str, timeout_s: u64, max_bytes: u64) -> str needs { std.sys.Process } {
     if body.len() > 2097152 { return "" }
     let capped = curl_timeout_cap(timeout_s)
@@ -140,10 +150,13 @@ fn gemini_text(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: boo
 }
 
 fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
+    groq_text_t(db, prompt, json_mode, 3)
+}
+fn groq_text_t(db: Db, prompt: str, json_mode: bool, timeout_s: u64) -> str needs { std.sys.Process } {
     if db.groq_key.len() == 0 { return "" }
     let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
     let body = "{\"model\":\"${esc(db.groq_model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(cap_str(prompt, 8000))}\"}],\"max_completion_tokens\":384$fmt}"
-    let resp = curl_call("POST", "https://api.groq.com/openai/v1/chat/completions", ["Authorization: Bearer ${db.groq_key}"], body, 3, 131072)
+    let resp = curl_call("POST", "https://api.groq.com/openai/v1/chat/completions", ["Authorization: Bearer ${db.groq_key}"], body, timeout_s, 131072)
     if resp.len() == 0 { return "" }
     jstr(resp, "content").trim()
 }
@@ -199,7 +212,7 @@ fn cohere_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Proc
     // WARNING: Cohere trial keys are evaluation/non-commercial only and
     // capped (1,000 calls/month, checked 25 Dec 2026) — a trial key must NOT
     // be used for live YT Cabs customer traffic; production use needs a
-    // Cohere production key/plan approved by Ponnuvel. JSON mode not sent.
+    // Cohere production key/plan approved by Owner. JSON mode not sent.
     let _ = json_mode
     openai_text("https://api.cohere.ai/compatibility/v1/chat/completions", db.cohere_key, db.cohere_model, prompt, false)
 }
@@ -209,7 +222,7 @@ fn together_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Pr
     // Default is the "-Free" Llama endpoint so no paid credits are spent if it
     // still exists; sources conflicted on 25 Dec 2026 (free endpoint/trial
     // credit vs no trial, prepaid from $15) — verify in the account first and
-    // never add credits without Ponnuvel's approval. Empty reply falls through.
+    // never add credits without Owner's approval. Empty reply falls through.
     openai_text("https://api.together.xyz/v1/chat/completions", db.together_key, db.together_model, prompt, json_mode)
 }
 
@@ -239,12 +252,18 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
     if ext.len() > 2097152 { return "" }
     let kind = jstr(ext, "kind")
     if kind == "ai_support" || kind == "ai_daily" {
-        // final57 unauthenticated AI: at most THREE sequential providers
-        // (Gemini 4s [+3s model fallback] -> Groq 3s -> ONE configured
-        // fallback 3s), worst case ~13s, then rule-based reply in api.
-        // Per-IP budget is enforced by the serve layer (ext_budget_ok).
         let json_mode = kind == "ai_daily"
         let prompt = jstr(ext, "prompt")
+        // final58 HIGH1: unauthenticated Help/daily-ad short chain - ONE
+        // Gemini call (3 s, no model fallback), then Groq (2 s), then
+        // the local rule-based fallback. Worst ~5 s blocking per
+        // admitted call, on top of the 3/min/IP + global budgets in
+        // main.blood. Authenticated Help keeps the full chain below.
+        if jnum(ext, "unauth") > 0 {
+            let text = gemini_call(db, prompt, [], db.gemini_text_model, json_mode, 3)
+            if text.len() > 0 { return strip_fences(text) }
+            return strip_fences(groq_text_t(db, prompt, json_mode, 2))
+        }
         let text = gemini_text(db, prompt, [], db.gemini_text_model, json_mode)
         if text.len() > 0 { return strip_fences(text) }
         let groq = groq_text(db, prompt, json_mode)

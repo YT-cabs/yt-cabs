@@ -12,7 +12,7 @@ let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? windo
 const ytAppMode = (() => { try {
   const q = new URLSearchParams(location.search);
   const ua = (navigator.userAgent.match(/YTCabsApp\/[\d.]+\s+(driver|customer|admin)/) || [])[1] || '';
-  const mode = q.get('mode') || ua;
+  const mode = ua || q.get('mode'); // final58: detectable APK role (UA) always wins over ?mode=
   if ((q.get('app') || ua) && ['driver','customer','admin'].includes(mode)) {
     localStorage.setItem('yt_app_mode', mode); return mode;
   }
@@ -60,7 +60,7 @@ function ytApplyAppTabs() {
   if (nav) nav.classList.add('app-single-tab');
 }
 const odoOn = () => settings.odometerEnabled === true;
-let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 70, dropMinKm: 50, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 70, dropMinKm: 50, emptyFreeKm: 2, customerOnlinePay: false, odometerEnabled: false, categories: null }; // final58 public whitelist only: no SOS/WhatsApp/offer/commission/rates
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
@@ -107,7 +107,7 @@ const ytAppUpdateCheck = async () => {
     // No trustworthy code (old APK hardcodes app=4.0): native banner in
     // the APK already checks BuildConfig correctly, so web stays silent
     // instead of repeating a false popup after a successful update.
-    const mode = q.get('mode') || ua[2] || localStorage.getItem('yt_app_mode') || '';
+    const mode = ua[2] || q.get('mode') || localStorage.getItem('yt_app_mode') || ''; // final58 APK role first
     if (!curCode || !['driver','customer','admin'].includes(mode)) return; // browser/PWA: no banner
     const r = await fetch('/api/app-version', { cache: 'no-store' });
     if (!r.ok) return;
@@ -120,11 +120,11 @@ const ytAppUpdateCheck = async () => {
     const bar = document.createElement('div');
     bar.id = 'yt-update-banner';
     bar.setAttribute('style','position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:9999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:15px');
-    bar.innerHTML = `<span style="flex:1">📱 ${L('புது update v'+info.versionName+' வந்திருக்கு','New update v'+info.versionName+' available')}</span>`;
+    bar.innerHTML = `<span style="flex:1">📱 ${esc(L('புது update v'+info.versionName+' வந்திருக்கு','New update v'+info.versionName+' available'))}</span>`;
     const btn = document.createElement('button');
     btn.type='button'; btn.textContent = L('Update செய்','Update');
     btn.setAttribute('style','background:#f5c518;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:800;font-size:16px;min-height:48px');
-    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); location.href = (info.apkUrl || ('/downloads/yt-cabs-'+mode+'.apk')) + '?v=' + (info.versionCode || info.versionName); };
+    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); const apk = /^\/downloads\/yt-cabs-(customer|driver|admin)\.apk$/.test(info.apkUrl || '') ? info.apkUrl : '/downloads/yt-cabs-' + mode + '.apk'; location.href = apk + '?v=' + encodeURIComponent(info.versionCode || info.versionName); }; // final58 same-origin APK only
     bar.appendChild(btn); document.body.appendChild(bar); // final37: no dismiss — update cannot be missed
   } catch {}
 };
@@ -179,40 +179,33 @@ function wireHistFilter(cls, set, redraw) {
   document.querySelectorAll('.' + cls).forEach(el => el.onchange = () => { set(el.value || ''); redraw(); });
   document.querySelectorAll('.' + cls + '-quick').forEach(b => b.onclick = () => { set(b.dataset.off === '' ? '' : istDay(Date.now() + Number(b.dataset.off) * 86400000)); redraw(); });
 }
-const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked') }[v] || v);
-const carTypeLabel = v => lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[v] || v) : v;
+const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: L('தோல்வி', 'Failed') }[v] || ''); // final58 whitelist
+const carTypeLabel = v => { const k = ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; return lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[k]) : k; }; // final58 whitelist
 const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || k);
 const commissionViaLabel = b => b?.commissionVia === 'online-split' ? L('ஆன்லைன் பிரிவில் எடுக்கப்பட்டது, பணப்பை தரகு திரும்ப வந்தது', 'taken in online split, wallet commission refunded') : b?.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : '';
 const walletNote = n => ({ 'Wallet recharge (AI auto-approved)': L('பணப்பை நிரப்பல் (தானியங்கி ஒப்புதல்)', 'Wallet recharge (AI auto-approved)'), 'Wallet recharge approved': L('பணப்பை நிரப்பல் ஒப்புதல்', 'Wallet recharge approved'), 'Trip commission': L('பயணத் தரகு', 'Trip commission'), 'Commission refund (booking deleted)': L('தரகு திரும்ப வந்தது (முன்பதிவு நீக்கப்பட்டது)', 'Commission refund (booking deleted)'), 'Commission refund (online payment)': L('தரகு திரும்ப வந்தது (ஆன்லைன் கட்டணம்)', 'Commission refund (online payment)'), 'Admin manual adjust': L('நிர்வாகி சரிசெய்தது', 'Admin manual adjust') }[n] || n || '');
 // final57: new/changed passwords: >=8 chars and not spaces-only (8 spaces passed length checks before)
 const newPasswordBad = (pw, min = 8) => { const p = String(pw ?? ''); return !p.trim() || p.length < min; };
 const newPasswordMsg = (min = 8) => L('கடவுச்சொல் குறைந்தது ' + min + ' எழுத்துகள், வெறும் இடைவெளி மட்டும் கூடாது.', 'Password must be at least ' + min + ' characters and not only spaces.');
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Remembered login: localStorage + cookie backup (iOS/private mode can drop
-// one of them). Safe wrappers — storage access itself can throw.
-const store = {
-  get(k) { try { return localStorage.getItem(k); } catch { return null; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
-  del(k) { try { localStorage.removeItem(k); } catch {} }
+// ESC-SAFE-START (extracted by offline tests; keep self-contained)
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); // final58: ' too
+// final58 image-src whitelist: raster data-URLs (uploaded photos), local
+// blob: previews, same-origin paths only. No javascript:/data:text/
+// data:image/svg+xml (scriptable), no protocol-relative/external URLs.
+const safeImgSrc = v => {
+  const u = String(v ?? '').trim();
+  if (!u) return '';
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=\s]+$/i.test(u)) return u;
+  if (/^blob:/i.test(u)) { try { return new URL(u).origin === location.origin ? u : ''; } catch { return ''; } }
+  if (u.startsWith('//') || u.includes('\\')) return '';
+  try { const url = new URL(u, location.origin); return url.origin === location.origin ? url.pathname + url.search : ''; } catch { return ''; }
 };
-const cookieGet = k => { const m = document.cookie.match(new RegExp('(?:^|;\\s*)' + k + '=([^;]+)')); return m ? decodeURIComponent(m[1]) : null; };
-const cookieSet = (k, v) => { document.cookie = k + '=' + encodeURIComponent(v) + '; Path=/; Max-Age=' + (180 * 86400) + '; SameSite=Lax' + (location.protocol === 'https:' ? '; Secure' : ''); };
-const cookieDel = k => { document.cookie = k + '=; Path=/; Max-Age=0; SameSite=Lax'; };
-function saveToken(role, tok) { if (!tok) return; store.set('yt_token_' + role, tok); cookieSet('yt_token_' + role, tok); }
-function clearToken(role) { store.del('yt_token_' + role); cookieDel('yt_token_' + role); }
-const token = role => {
-  let tok = store.get('yt_token_' + role);
-  if (!tok) { tok = cookieGet('yt_token_' + role); if (tok) store.set('yt_token_' + role, tok); } // restore from cookie
-  else if (!cookieGet('yt_token_' + role)) cookieSet('yt_token_' + role, tok); // keep backup fresh
-  return tok;
-};
-
-// ---- Device usage ping (Admin -> Devices chart) ----
-// APK: native ping on open (anonymous) + this web ping with the SAME install
-// id (JS bridge) links the device to the logged-in driver/customer.
-// Browser: anonymous web install id, linked the same way. Guests = unknown.
-let lastDevicePingSig = '';
-function deviceIdentity() {
-  if (view === 'driver' && token('driver') && driverState?.me)
-    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
-  if (view === 'admin' && token('adm
+const imgSrcAttr = v => esc(safeImgSrc(v));
+const telHref = v => { const d = String(v ?? '').replace(/[^\d+]/g, ''); return /^\+?\d{5,15}$/.test(d) ? 'tel:' + d : '#'; };
+const CAT_IDS = ['mini', 'sedan', 'suv'];
+const catId = v => CAT_IDS.includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : '';
+const sanitizeCategories = list => {
+  const seen = new Set(), out = [];
+  for (const c of (Array.isArray(list) ? list : [])) {
+    const id = catId(c && c.id); if (!id || seen.has(id)) continue; seen.add(id);
+    cons
