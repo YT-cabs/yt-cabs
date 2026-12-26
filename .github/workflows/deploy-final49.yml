@@ -26,11 +26,10 @@ jobs:
           test "$SIZE" = '1243002'
           echo 'a9ea3a7c2a43bd0d58fc66fda4db0089489948cb465df2fd84145c47bf2109a2  yt-cabs-live-blood-final49.tar.gz' | sha256sum -c -
           git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
-          echo '--- tar list ---'; tar -tzf "$TARBALL" | head -n 100
           rm -rf .deploy-tmp && mkdir .deploy-tmp
           tar -xzf "$TARBALL" -C .deploy-tmp --strip-components=1
-          echo '--- extracted ---'; find .deploy-tmp -maxdepth 3 | head -n 150; ls -la .deploy-tmp
-          SW=$(find .deploy-tmp -path '*/public/sw.js' | head -n1)
+          echo '--- extracted ---'; ls -la .deploy-tmp; find .deploy-tmp -maxdepth 3 -print || true
+          SW=$(find .deploy-tmp -path '*/public/sw.js' -print -quit)
           echo "sw: $SW"
           test -n "$SW"
           SRC=$(dirname "$(dirname "$SW")")
