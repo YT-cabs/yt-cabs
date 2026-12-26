@@ -1,4 +1,7 @@
-rd" autocomplete="new-password">
+)}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
+      <h4>🔑 ${L('கடவுச்சொல் மாற்று (விருப்பம்)', 'Change password (optional)')}</h4>
+      <label>${L('இப்போதைய கடவுச்சொல்', 'Current password')}</label><input id="custCurPass" type="password" autocomplete="current-password">
+      <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
       <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
       <p class="muted" id="custProfileMsg"></p>`;
     box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
@@ -181,7 +184,7 @@ function drawTrack() {
       if (!chip) { chip = document.createElement('div'); chip.id = 'custNavChip'; }
       const mm = document.getElementById('map');
       if (mm && chip.parentNode !== mm) mm.appendChild(chip);
-      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;font-size:13.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4)' : 'display:none');
+      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1100;pointer-events:none;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;font-size:13.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4)' : 'display:none');
       chip.textContent = '🚕 ' + (toDropC ? L('இறங்கும் இடம் மீதம் ', 'To drop ') : L('வாகனம் மீதம் ', 'Cab remaining ')) + ckm.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + cmin + ' ' + L('நிமிடம்', 'min');
     } else if (chip) chip.remove();
   }
@@ -216,13 +219,4 @@ function drawTrack() {
   const ptb = $('#payOnlineBtnTrack'); if (ptb) ptb.onclick = () => payTripOnline(b, $('#payOnlineMsgTrack'));
   const cb = $('#cancelBtn'); if (cb) cb.onclick = () => cancelBooking(b);
   document.querySelectorAll('#stars button').forEach(s => s.onclick = async () => {
-    await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +s.dataset.n } }, 'customer');
-    b.rating = +s.dataset.n; drawTrack(); alert(L('⭐ நன்றி!', '⭐ Thanks!'));
-  });
-  const sos = $('#sosBtn'); if (sos) sos.onclick = () => sosTap(b, 'customer'); // final31 immediate, no password
-}
-// Professional invoice (final14): A4-ratio PNG, yellow/black/white.
-// Customer copy never shows commission/driver net; driver/Admin copy has a
-// clearly separated commission section. Owner personal name never shown.
-// final14 live GPS odometer + waiting timer (server accuracy engine)
-function gpsTripHtml(b)
+    await api('/api/rate', { body: { bookingId: b

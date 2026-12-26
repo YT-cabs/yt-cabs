@@ -1,4 +1,7 @@
-);
+cos(rad(s.me.lat)) * Math.cos(rad(active.pickupLat)) * Math.sin(rad(active.pickupLng - s.me.lng) / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+    etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
+  } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
   updateNav(active, s.me); // final37 turn-by-turn to pickup/drop
   const scrollMap = () => { const m = $('#map'); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true); } };
   if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
@@ -32,14 +35,6 @@ function walletHtml(s, only) {
   const low = w.balance <= 0;
   const draft = window.__rechAmtDraft || '';
   const chips = [200, 500, 1000, 2000].map(a => `<button type="button" class="rechQuick${String(draft) === String(a) ? ' on' : ''}" data-amt="${a}" aria-pressed="${String(draft) === String(a)}">₹${a}</button>`).join('');
-  const upiAlt = `<div class="rech-alt-body">
-    <p class="muted">${L('UPI-யில் செலுத்தி, கட்டணப் படம் அல்லது பரிவர்த்தனை எண் கொடுங்கள். சரியாக இருந்தால் உடனே இருப்பு ஏறும்; இல்லையெனில் நிர்வாகி ஒப்புதல் கொடுத்ததும் ஏறும்.', 'Pay by UPI, then give the screenshot or transaction ID. Verified payments credit instantly; otherwise Admin approval is needed.')}</p>
-    <div class="rech-apps">${['Google Pay', 'PhonePe', 'Paytm'].map(a => `<button type="button" class="payBtn">${a}</button>`).join('')}</div>
-    <img class="doc rech-qr" id="rechQr" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}" hidden>
-    <label for="rechProof">${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
-    <label for="rechTxn">${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn" autocomplete="off">
-    <button type="button" class="big rech-submit" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
-  </div>`;
   return sec('wallet', `<div class="wallet-hero${low ? ' low' : ''}">
     <div class="wallet-hero-top"><h3>${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><span class="wallet-status">${low ? L('இருப்பு இல்லை', 'No balance') : L('பயணம் வரும்', 'Orders on')}</span></div>
     <p class="wallet-balance">₹${w.balance}</p>
@@ -54,9 +49,8 @@ function walletHtml(s, only) {
   <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
     <p class="rech-step-title">${L('செலுத்துங்கள்', 'Pay')}</p>
     ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn">${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
-    <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும், படம் அனுப்பத் தேவையில்லை.', 'UPI / card · credits automatically, no screenshot needed.')}</p>
-    <details class="rech-alt"><summary>${L('வேறு முறை: UPI + படம்', 'Other way: UPI + screenshot')}</summary>${upiAlt}</details>`
-    : upiAlt}
+    <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும்.', 'UPI / card · credits automatically.')}</p>`
+    : `<p class="muted rech-note">${L('ஆன்லைன் கட்டணம் இப்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.', 'Online payment is not available right now. Please try again shortly.')}</p>`}
     <p class="rech-msg" id="rechMsg" role="status" aria-live="polite"></p>
   </div></div>
   ${rechF.length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + rechF.map(r => `<div class="rech-status-row"><b>₹${r.amount}</b><span class="pill">${esc(stateLabel(r.status))}</span><span class="muted">${histDate('தேதி', 'Date', r.createdAt)}${r.aiVerdict ? ' · ' + aiBadge(r.aiVerdict) : ''}</span></div>`).join('') : ''}`)
@@ -68,18 +62,11 @@ function walletHtml(s, only) {
 function wireWallet(s) {
   const msg = t => { const m = $('#rechMsg'); if (m) m.textContent = t || ''; };
   const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
-  const updQr = () => { const q = $('#rechQr'); if (!q) return; if (!s.upiId) { q.hidden = true; return; } q.hidden = false; q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs' + (amt() > 0 ? '&am=' + amt() : '') + '&cu=INR'); };
   const syncChips = () => document.querySelectorAll('.rechQuick').forEach(b => { const on = String(amt()) === b.dataset.amt; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  if (!s.upiId) api('/api/driver/wallet-info', { timeoutMs: 6000 }, 'driver').then(r => { if (r && r.upiId) { s.upiId = r.upiId; updQr(); } }).catch(() => {});
-  updQr(); syncChips();
-  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); updQr(); });
-  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); updQr(); };
+  syncChips();
+  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); });
+  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
   const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
-  document.querySelectorAll('.payBtn').forEach(btn => btn.onclick = () => {
-    if (!needAmt()) return;
-    if (!s.upiId) return msg(L('UPI விவரம் இன்னும் வரவில்லை — ஆன்லைன் முறையைப் பயன்படுத்துங்கள்.', 'UPI details not loaded yet — use Pay online.'));
-    location.href = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=YT%20Cabs&am=${amt()}&cu=INR`;
-  });
   if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
     if (!needAmt()) return;
     const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
@@ -101,20 +88,8 @@ function wireWallet(s) {
         },
         modal: { ondismiss: () => { btn.disabled = false; msg(''); refreshDriver(); } },
       });
-      rz.on('payment.failed', () => { btn.disabled = false; msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது வேறு முறையைப் பயன்படுத்துங்கள்.', 'Payment failed — retry or use the other way.')); });
+      rz.on('payment.failed', () => { btn.disabled = false; msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள்.', 'Payment failed — please retry.')); });
       rz.open();
-    } catch (e) { btn.disabled = false; msg(e.message); }
-  };
-  if ($('#rechBtn')) $('#rechBtn').onclick = async ev => {
-    if (!needAmt()) return;
-    const btn = ev.currentTarget; btn.disabled = true; msg(L('அனுப்புகிறது…', 'Submitting…'));
-    try {
-      const r = await api('/api/driver/wallet-recharge', { body: { amount: amt(), proofImg: await fileToDataUrl($('#rechProof')), txnId: $('#rechTxn').value.trim() } }, 'driver');
-      window.__rechAmtDraft = '';
-      alert(r.recharge.status === 'approved'
-        ? L('✅ சரிபார்க்கப்பட்டது — பணப்பையில் ₹' + r.recharge.amount + ' சேர்ந்தது!', '✅ AI verified — ₹' + r.recharge.amount + ' credited to wallet!')
-        : L('✅ நிரப்பல் அனுப்பப்பட்டது. உறுதி செய்ய முடியவில்லை — நிர்வாகி ஒப்புதல் கொடுத்ததும் இருப்பு ஏறும்.', '✅ Recharge submitted. AI could not confirm — balance updates after Admin approval.'));
-      refreshDriver();
     } catch (e) { btn.disabled = false; msg(e.message); }
   };
 }
@@ -252,4 +227,34 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
 });
-// Every A
+// Every Admin action: Tamil error in a modal (form stays open behind it,
+// nothing is wiped), Tamil success notice, refresh only on success.
+async function adminAction(btn, fn, successMsg, clearKeys) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fn();
+    if (clearKeys) clearAdminFields(clearKeys);
+    adminNotice = successMsg || '';
+    await refreshAdmin();
+    return r;
+  } catch (e) {
+    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
+      clearToken('admin'); adminState = null;
+      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
+      if (view === 'admin') renderAdmin();
+      return null;
+    }
+    showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${esc(e.message || e)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
+    return null;
+  } finally { if (btn && btn.isConnected) btn.disabled = false; }
+}
+function adminDriverPopup(d) {
+  return `<b>🚕 ${esc(d.name)}</b><br>${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})<br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>${d.locAt ? '<br>📍 ' + fmtTime(d.locAt) : ''}${onlineDurLine(d) ? '<br>' + onlineDurLine(d) : ''}<br><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a>`;
+}
+function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
+  const d = (adminState?.drivers || []).find(x => String(x.id) === String(id));
+  if (!d) return;
+  if (!driverFreshOnMap(d)) { removeMarker('drv' + d.id); showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver is ONLINE with location allowed.')}</p>`); return; }
+  adminFocusDriverId = id;
+  drawAdmin(); // refresh list highlight / show-all button first (focus kept, map not refit)
+  const mapEl = $('#map'); if (mapEl) { mapEl.style.display = '

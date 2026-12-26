@@ -1,4 +1,8 @@
-.bindPopup(pos.label || k); });
+ach(l => l.addTo(map));
+    // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
+    // restored from cache - they reappear only from a fresh server poll,
+    // so an offline cab can never resurrect after refresh/re-render.
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k), zIndexOffset: 1000 }).addTo(map).bindPopup(pos.label || k); });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
@@ -23,7 +27,7 @@ function setMarker(key, pos, label, opts) {
   if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
     if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
     if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
-  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }) }).addTo(map).bindPopup(label || key);
+  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }), zIndexOffset: (key === 'pickup' || key === 'drop') ? 1000 : (key === 'cab' || key === 'me') ? 900 : 500 }).addTo(map).bindPopup(label || key);
     const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
     if (short && markers[key].bindTooltip) markers[key].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
   markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
@@ -245,16 +249,4 @@ function mountTurnstile() {
       el.dataset.rendered = '1';
       try {
         el.dataset.widgetId = window.turnstile.render(el, {
-          sitekey: key, theme: 'auto', size: 'flexible',
-          callback: tok => { el.dataset.token = tok; },
-          'expired-callback': () => { el.dataset.token = ''; },
-          'error-callback': () => { el.dataset.token = ''; },
-        });
-      } catch { el.dataset.rendered = ''; }
-    });
-  };
-  if (window.turnstile) { renderAll(); return; }
-  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
-  turnstileScriptLoading = true;
-  const sc = document.createElement('script');
-  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?
+          sitekey: key, theme:

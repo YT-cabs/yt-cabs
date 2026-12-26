@@ -1,4 +1,6 @@
-e="date">`).join('')}
+  <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
+    <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
+    ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
     ${turnstileSlot('ts-dreg')}
     <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>` + driverApkCard();
     mountTurnstile();
@@ -37,7 +39,7 @@ async function refreshDriver(force) {
     driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
     driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final24
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
-      store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
+      store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] } })); } catch {}
     if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
     else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
     if (driverNotifs && driverState.notifUnread != null) driverNotifs.unread = driverState.notifUnread;
@@ -101,7 +103,7 @@ function assignedChime() { // short two-tone: driver assigned (customer)
 }
 let driverFormCache = {};
 const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
+const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
@@ -253,10 +255,4 @@ function drawDriver() {
   if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
   const inPeriod = v => { if (tripPeriod === 'all') return true; const day = istDay(v); if (!day) return false;
     if (tripPeriod === 'today') return day === istDay(Date.now());
-    if (tripPeriod === 'yesterday') return day === istDay(Date.now() - 86400000);
-    return day >= istDay(Date.now() - 6 * 86400000) && day <= istDay(Date.now()); };
-  const tripMatch = b => { const q = tripSearch.trim().toLowerCase();
-    return !q || [b.pickup, b.drop, b.name, b.code].join(' ').toLowerCase().includes(q); };
-  const doneAll = [...(s.done || [])].sort((a, b) => (b.completedAt || 0) - (a.completedAt || 0));
-  const cancAll = [...(s.cancelled || [])].sort((a, b) => (b.cancelledAt || b.createdAt || 0) - (a.cancelledAt || a.createdAt || 0));
-  const doneF = tripStatus ===
+    if (tripPeriod === 'yesterday') return day === istDay(Date.now()

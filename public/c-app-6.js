@@ -1,4 +1,13 @@
- {
+.id, code: b.code, stars: +s.dataset.n } }, 'customer');
+    b.rating = +s.dataset.n; drawTrack(); alert(L('⭐ நன்றி!', '⭐ Thanks!'));
+  });
+  const sos = $('#sosBtn'); if (sos) sos.onclick = () => sosTap(b, 'customer'); // final31 immediate, no password
+}
+// Professional invoice (final14): A4-ratio PNG, yellow/black/white.
+// Customer copy never shows commission/driver net; driver/Admin copy has a
+// clearly separated commission section. Owner personal name never shown.
+// final14 live GPS odometer + waiting timer (server accuracy engine)
+function gpsTripHtml(b) {
   if (!b || b.status !== 'started') return '';
   const still = Math.floor((b.gpsStillSec || 0) / 60);
   return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.startedAt || ''}">--:--</b> · ${L('காத்திருப்பு', 'Waiting')} <b>${b.gpsWaitMin || 0} ${L('நிமிடம்', 'min')}</b>${still >= 1 ? ` · ${L('இப்போது நிற்கிறது', 'stopped now')} ${still} ${L('நிமிடம்', 'min')}` : ''}</p>`;
@@ -236,6 +245,4 @@ function renderDriver() {
     <label>${t('password')}</label><input id="rpass" type="password">
     <label>${docLabel('profile')}</label>${photoField('rphoto')}
     <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')}</label>${photoField('rvehPhoto')}
-    <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
-    <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
-    ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" typ
+  

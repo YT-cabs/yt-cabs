@@ -562,8 +562,8 @@ function drawNavLine() {
   if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
   navLayers = [];
   if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
-  const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
-  const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
+  const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
   navLayers = [casing, core];
   Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
 }
@@ -581,7 +581,7 @@ function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached afte
   if (!b) { b = document.createElement('div'); b.id = 'navBanner'; }
   const m = document.getElementById('map');
   if (m) { if (b.parentNode !== m) m.appendChild(b);
-    b.setAttribute('style', 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
+    b.setAttribute('style', 'position:absolute;left:8px;right:8px;top:8px;z-index:1100;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
   } else { if (b.parentNode !== document.body) document.body.appendChild(b);
     b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(70px + env(safe-area-inset-top));z-index:1350;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4)');
   }
@@ -754,14 +754,17 @@ function initMap(center) {
     if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
     el.innerHTML = '';
     map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
+    // final54 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
+    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
+    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
     let tileErrors = 0, fellBack = false;
     // Full satellite view (Esri World Imagery) + place/road labels overlay.
     // Route polyline (black casing + yellow core) and markers draw above.
     const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
     // Labels: Esri reference layers (keyless). CARTO keyless basemap
     // tiles now return an "API KEY REQUIRED" watermark image (final11).
-    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' }),
-      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'shadowPane' })];
+    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' }),
+      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' })];
     let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
     tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
       if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); labels.forEach(l => map.removeLayer(l)); } catch {}
@@ -775,7 +778,7 @@ function initMap(center) {
     // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
     // restored from cache - they reappear only from a fresh server poll,
     // so an offline cab can never resurrect after refresh/re-render.
-    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k), zIndexOffset: 1000 }).addTo(map).bindPopup(pos.label || k); });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
@@ -800,7 +803,7 @@ function setMarker(key, pos, label, opts) {
   if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
     if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
     if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
-  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }) }).addTo(map).bindPopup(label || key);
+  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }), zIndexOffset: (key === 'pickup' || key === 'drop') ? 1000 : (key === 'cab' || key === 'me') ? 900 : 500 }).addTo(map).bindPopup(label || key);
     const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
     if (short && markers[key].bindTooltip) markers[key].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
   markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
@@ -1433,7 +1436,7 @@ function drawTrack() {
       if (!chip) { chip = document.createElement('div'); chip.id = 'custNavChip'; }
       const mm = document.getElementById('map');
       if (mm && chip.parentNode !== mm) mm.appendChild(chip);
-      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;font-size:13.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4)' : 'display:none');
+      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1100;pointer-events:none;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;font-size:13.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4)' : 'display:none');
       chip.textContent = '🚕 ' + (toDropC ? L('இறங்கும் இடம் மீதம் ', 'To drop ') : L('வாகனம் மீதம் ', 'Cab remaining ')) + ckm.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + cmin + ' ' + L('நிமிடம்', 'min');
     } else if (chip) chip.remove();
   }
@@ -1756,7 +1759,7 @@ async function refreshDriver(force) {
     driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
     driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final24
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
-      store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
+      store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] } })); } catch {}
     if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
     else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
     if (driverNotifs && driverState.notifUnread != null) driverNotifs.unread = driverState.notifUnread;
@@ -1820,7 +1823,7 @@ function assignedChime() { // short two-tone: driver assigned (customer)
 }
 let driverFormCache = {};
 const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
+const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
@@ -2320,14 +2323,6 @@ function walletHtml(s, only) {
   const low = w.balance <= 0;
   const draft = window.__rechAmtDraft || '';
   const chips = [200, 500, 1000, 2000].map(a => `<button type="button" class="rechQuick${String(draft) === String(a) ? ' on' : ''}" data-amt="${a}" aria-pressed="${String(draft) === String(a)}">₹${a}</button>`).join('');
-  const upiAlt = `<div class="rech-alt-body">
-    <p class="muted">${L('UPI-யில் செலுத்தி, கட்டணப் படம் அல்லது பரிவர்த்தனை எண் கொடுங்கள். சரியாக இருந்தால் உடனே இருப்பு ஏறும்; இல்லையெனில் நிர்வாகி ஒப்புதல் கொடுத்ததும் ஏறும்.', 'Pay by UPI, then give the screenshot or transaction ID. Verified payments credit instantly; otherwise Admin approval is needed.')}</p>
-    <div class="rech-apps">${['Google Pay', 'PhonePe', 'Paytm'].map(a => `<button type="button" class="payBtn">${a}</button>`).join('')}</div>
-    <img class="doc rech-qr" id="rechQr" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}" hidden>
-    <label for="rechProof">${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
-    <label for="rechTxn">${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn" autocomplete="off">
-    <button type="button" class="big rech-submit" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
-  </div>`;
   return sec('wallet', `<div class="wallet-hero${low ? ' low' : ''}">
     <div class="wallet-hero-top"><h3>${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><span class="wallet-status">${low ? L('இருப்பு இல்லை', 'No balance') : L('பயணம் வரும்', 'Orders on')}</span></div>
     <p class="wallet-balance">₹${w.balance}</p>
@@ -2342,9 +2337,8 @@ function walletHtml(s, only) {
   <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
     <p class="rech-step-title">${L('செலுத்துங்கள்', 'Pay')}</p>
     ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn">${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
-    <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும், படம் அனுப்பத் தேவையில்லை.', 'UPI / card · credits automatically, no screenshot needed.')}</p>
-    <details class="rech-alt"><summary>${L('வேறு முறை: UPI + படம்', 'Other way: UPI + screenshot')}</summary>${upiAlt}</details>`
-    : upiAlt}
+    <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும்.', 'UPI / card · credits automatically.')}</p>`
+    : `<p class="muted rech-note">${L('ஆன்லைன் கட்டணம் இப்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.', 'Online payment is not available right now. Please try again shortly.')}</p>`}
     <p class="rech-msg" id="rechMsg" role="status" aria-live="polite"></p>
   </div></div>
   ${rechF.length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + rechF.map(r => `<div class="rech-status-row"><b>₹${r.amount}</b><span class="pill">${esc(stateLabel(r.status))}</span><span class="muted">${histDate('தேதி', 'Date', r.createdAt)}${r.aiVerdict ? ' · ' + aiBadge(r.aiVerdict) : ''}</span></div>`).join('') : ''}`)
@@ -2356,18 +2350,11 @@ function walletHtml(s, only) {
 function wireWallet(s) {
   const msg = t => { const m = $('#rechMsg'); if (m) m.textContent = t || ''; };
   const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
-  const updQr = () => { const q = $('#rechQr'); if (!q) return; if (!s.upiId) { q.hidden = true; return; } q.hidden = false; q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs' + (amt() > 0 ? '&am=' + amt() : '') + '&cu=INR'); };
   const syncChips = () => document.querySelectorAll('.rechQuick').forEach(b => { const on = String(amt()) === b.dataset.amt; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  if (!s.upiId) api('/api/driver/wallet-info', { timeoutMs: 6000 }, 'driver').then(r => { if (r && r.upiId) { s.upiId = r.upiId; updQr(); } }).catch(() => {});
-  updQr(); syncChips();
-  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); updQr(); });
-  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); updQr(); };
+  syncChips();
+  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); });
+  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
   const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
-  document.querySelectorAll('.payBtn').forEach(btn => btn.onclick = () => {
-    if (!needAmt()) return;
-    if (!s.upiId) return msg(L('UPI விவரம் இன்னும் வரவில்லை — ஆன்லைன் முறையைப் பயன்படுத்துங்கள்.', 'UPI details not loaded yet — use Pay online.'));
-    location.href = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=YT%20Cabs&am=${amt()}&cu=INR`;
-  });
   if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
     if (!needAmt()) return;
     const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
@@ -2389,20 +2376,8 @@ function wireWallet(s) {
         },
         modal: { ondismiss: () => { btn.disabled = false; msg(''); refreshDriver(); } },
       });
-      rz.on('payment.failed', () => { btn.disabled = false; msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது வேறு முறையைப் பயன்படுத்துங்கள்.', 'Payment failed — retry or use the other way.')); });
+      rz.on('payment.failed', () => { btn.disabled = false; msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள்.', 'Payment failed — please retry.')); });
       rz.open();
-    } catch (e) { btn.disabled = false; msg(e.message); }
-  };
-  if ($('#rechBtn')) $('#rechBtn').onclick = async ev => {
-    if (!needAmt()) return;
-    const btn = ev.currentTarget; btn.disabled = true; msg(L('அனுப்புகிறது…', 'Submitting…'));
-    try {
-      const r = await api('/api/driver/wallet-recharge', { body: { amount: amt(), proofImg: await fileToDataUrl($('#rechProof')), txnId: $('#rechTxn').value.trim() } }, 'driver');
-      window.__rechAmtDraft = '';
-      alert(r.recharge.status === 'approved'
-        ? L('✅ சரிபார்க்கப்பட்டது — பணப்பையில் ₹' + r.recharge.amount + ' சேர்ந்தது!', '✅ AI verified — ₹' + r.recharge.amount + ' credited to wallet!')
-        : L('✅ நிரப்பல் அனுப்பப்பட்டது. உறுதி செய்ய முடியவில்லை — நிர்வாகி ஒப்புதல் கொடுத்ததும் இருப்பு ஏறும்.', '✅ Recharge submitted. AI could not confirm — balance updates after Admin approval.'));
-      refreshDriver();
     } catch (e) { btn.disabled = false; msg(e.message); }
   };
 }

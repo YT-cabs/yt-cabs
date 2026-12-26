@@ -1774,3 +1774,56 @@ nav button.on{background:#fff3c4;color:#111;box-shadow:none}
   .driver-menu-item,.cust-menu-item,.menu-actions button{background:#17171a!important;color:#f5f5f2}
   .hero-title,.sheet h1,.sheet h2{color:#fff}
 }
+
+/* ---------- final54 authoritative system theme (auto dark/light) ----------
+   Earlier layered rules conflicted (white cards/buttons leaking into dark,
+   dark text on dark). This block is last and wins. Theme follows the
+   phone: inline script sets data-theme from prefers-color-scheme and
+   updates it live on system change (no reload); CSS media query is the
+   no-JS fallback. Uber white/black/yellow kept. */
+:root[data-theme="light"]{color-scheme:light;--bg:#f4f4f2;--card:#ffffff;--ink:#0b0b0c;--ink2:#2b2b2e;--muted:#55575e;--faint:#6f7178;--field:#f1f1ee;--line:#dcdcd4;--yellow:#f5c518;--yellow-soft:#fff6d6;--green:#067a4f;--green-soft:#e3f5ec;--red:#c0271a;--red-soft:#fdecea;--glass:#ffffff;--glass-line:rgba(11,11,12,.1)}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0b0b0c;--card:#1c1c1e;--ink:#ffffff;--ink2:#e8e8ea;--muted:#c7c7cc;--faint:#aeaeb2;--field:#242426;--line:rgba(255,255,255,.16);--yellow:#f5c518;--yellow-soft:#2a250f;--green:#5ee0b3;--green-soft:#0f2f23;--red:#ff9d92;--red-soft:#3a1713;--glass:#1c1c1e;--glass-line:rgba(255,255,255,.14)}
+html,body{background:var(--bg)!important;color:var(--ink)!important}
+body::before{background:none!important}
+header,nav,#tabs,.admin-tabs{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.brand h1,.hero-title,.card-title,.section-title,h1,h2,h3,h4{color:var(--ink)!important}
+.sub,.muted,.footer-note{color:var(--muted)!important}
+.card,.sheet,.modal .card,.drawer,.support-panel,.place-suggest,.route-box,.profile-chip,.stat,.offer-card,.pin-card{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.card .card,.place-item,.driver-menu-item,.menu-actions button,.wallet-tab,.cust-menu-item{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+input,select,textarea{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+input:focus,select:focus,textarea:focus{background:var(--card)!important;border-color:var(--yellow)!important}
+::placeholder{color:var(--muted)!important;opacity:1}
+button{background:#111111;color:#ffffff}
+:root[data-theme="dark"] button{background:#ffffff;color:#111111}
+button.ghost,.burger,.drawer-close,.photo-ghost{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+button.danger{background:var(--card)!important;color:var(--red)!important;border:1.5px solid var(--red)!important}
+button.green{background:#067a4f!important;color:#ffffff!important}
+nav button{color:var(--muted)!important;background:transparent!important}
+nav button.on{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] nav button.on{background:var(--yellow)!important;color:#111111!important}
+.lang-btn{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .lang-btn{background:var(--yellow)!important;color:#111111!important}
+.logo{background:#111111!important;color:var(--yellow)!important}
+.pill{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.pill.dark{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .pill.dark{background:var(--yellow)!important;color:#111111!important}
+.pill.on{color:var(--green)!important}.pill.off{color:var(--red)!important}
+.segmented{background:var(--field)!important}
+.segmented button:not(.ghost){background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .segmented button:not(.ghost){background:var(--yellow)!important;color:#111111!important}
+.wallet-tab.on,.driver-menu-item.on{background:var(--yellow)!important;color:#111111!important}
+.fare-bar,.sup-msg.bot,.hero-chips span{background:var(--yellow-soft)!important;color:var(--ink)!important}
+.sup-msg.user{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .sup-msg.user{background:var(--yellow)!important;color:#111111!important}
+.support-msgs{background:var(--bg)!important}
+footer{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.footer-links a,.business-contact a{background:transparent!important;color:var(--muted)!important}
+#map{background:var(--field)!important}
+.leaflet-bar a,.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card)!important;color:var(--ink)!important}
+.leaflet-control-attribution{background:var(--card)!important;color:var(--muted)!important}
+.leaflet-control-attribution a{color:var(--muted)!important}
+.nav-chip,.map-chip,.loc-btn{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#0b0b0c;--card:#1c1c1e;--ink:#ffffff;--muted:#c7c7cc;--field:#242426;--line:rgba(255,255,255,.16);--yellow-soft:#2a250f}}
+/* final54 map layers: labels/nav panes never block marker clicks */
+.leaflet-labels-pane,.leaflet-nav-pane{pointer-events:none!important}
+#map{position:relative;isolation:isolate}

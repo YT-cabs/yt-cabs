@@ -2096,7 +2096,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             reply = "Driver joining: register in Driver section with licence, RC, permit, insurance, pollution documents. No joining fees. Admin approves after document check."
         }
         if low.contains("wallet") || low.contains("recharge") {
-            reply = "Driver wallet: recharge any amount in Wallet section with UPI screenshot and transaction ID. Duplicate transaction IDs are rejected."
+            reply = "Driver wallet: recharge any amount in the Wallet section by paying online (UPI/card); it credits automatically."
         }
         if ai_configured(db) {
             let prompt = support_prompt(db, msg, offer, now_epoch)
@@ -2251,7 +2251,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let di = drv_by_id(db, did)
         if did == 0 || di == 0 { return err(401, "login required") }
         if !db.drivers[di - 1].approved { return err(403, "driver not approved yet") }
-        return ok_json("{\"ok\":true,\"upiId\":\"${esc(jstr(db.settings_extra, "upiId"))}\",\"wallet\":${db.drivers[di - 1].wallet}}")
+        return ok_json("{\"ok\":true,\"wallet\":${db.drivers[di - 1].wallet}}") // final54 no UPI ID to driver
     }
     if route == "/api/sos-contact" {
         // final37: SOS/WhatsApp phone only to logged-in customer/driver/Admin.
@@ -2430,7 +2430,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             k = k + 1
         }
         hist.push("]")
-        let upi = if d.approved { esc(jstr(db.settings_extra, "upiId")) } else { "" }
+        let upi = "" // final54: manual UPI removed from driver UI
         let out = "{\"ok\":true,\"me\":$me,\"online\":${d.online},\"approved\":${d.approved},\"wallet\":{\"balance\":${d.wallet},\"history\":$hist,\"recharges\":$hist},\"offer\":$offer_j,\"active\":$active_j,\"done\":$done_j,\"cancelled\":$canc_j,\"notifUnread\":${notif_unread(d)},\"upiId\":\"$upi\",\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"payout\":{\"linked\":${d.rzp_account.len() > 0},\"bankLast4\":\"${esc(d.bank_last4)}\",\"ifsc\":\"${esc(d.bank_ifsc)}\"},\"bookings\":["
         let first = true
         let j: u64 = 0
@@ -3732,7 +3732,7 @@ fn support_prompt(db: Db, msg: str, offer: u64, now_epoch: u64) -> str {
         if d.approved && d.online && d.wallet > 0 && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30 { online = online + 1 }
         i = i + 1
     }
-    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
+    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount by online payment (UPI/card) in Wallet section, credits automatically, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
 }
 
 fn daily_ad_fallback(offer: u64) -> str {
@@ -5869,7 +5869,7 @@ test "final37 public settings no commission upi phone rates" {
     assert handle(mut db, "GET", "/api/driver/wallet-info", "", dtok, now).status == 403
     assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
     let dw = handle(mut db, "GET", "/api/driver/wallet-info", "", dtok, now)
-    assert dw.status == 200 && dw.json.contains("ownername@oksbi") && !dw.json.contains("commissionPct")
+    assert dw.status == 200 && !dw.json.contains("ownername@oksbi") && !dw.json.contains("commissionPct") // final54 driver gets no UPI ID
     assert handle(mut db, "GET", "/api/driver/wallet-info", "", atok, now).json.contains("ownername@oksbi")
     // sos-contact auth only
     assert handle(mut db, "GET", "/api/sos-contact", "", "", now).status == 401
