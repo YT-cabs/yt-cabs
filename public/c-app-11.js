@@ -1,4 +1,29 @@
-e); // error message + retry, not infinite Loading
+rop || '')} · ${x.sosAt || x.at ? fmtTime(x.sosAt || x.at) : ''}</p>
+    ${x.lat ? `<p><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.lat},${x.lng}"><button class="danger big">📍 ${L('இருப்பிடம் வரைபடம்', 'Location map')}</button></a></p>` : ''}
+    ${x.phone ? `<p><a href="tel:${esc(x.phone)}"><button class="big green">📞 ${L('அழை', 'Call')} ${esc(x.phone)}</button></a></p>` : ''}`);
+  const ok = m.querySelector('button.big:last-child') || m.querySelector('.card > button');
+  m.querySelectorAll('button').forEach(btn => { if (btn.textContent.trim() === L('சரி', 'OK')) btn.onclick = () => { stopAlert(); m.remove(); }; });
+}
+let adminRefreshBusy = false;
+async function refreshAdmin() {
+  if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
+  adminRefreshBusy = true;
+  try {
+    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
+    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final24
+    checkAdminSosAlert(); // final31 loud alert for new SOS
+    if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
+    if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
+  } catch (e) {
+    // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
+    // "Loading…" forever because this catch was empty. Go back to login.
+    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
+      clearToken('admin'); adminState = null;
+      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
+      if (view === 'admin') renderAdmin();
+      return;
+    }
+    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
   } finally { adminRefreshBusy = false; }
 }
 function drawAdmin() {
@@ -148,11 +173,4 @@ function drawAdminInner(s, box) {
   }
   if (adminTab === 'bookings' && !adminBookingDetailId) { const bkF = s.bookings.filter(b => onHistDay(adminHistDate, b.completedAt || b.cancelledAt || b.createdAt));
     const bkDone = bkF.filter(b => b.status === 'completed');
-    box.innerHTML = `<div class="card"><h3>📋 ${L('முன்பதிவுகள்', 'Bookings')}</h3>${histFilterHtml(adminHistDate, 'admin-hist-input')}
-    <div class="stat-grid"><div class="stat"><b>${bkDone.length}</b><span>${adminHistDate ? L('அன்றைய பயணங்கள்', "That day's trips") : L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
-    <div class="stat"><b>₹${bkDone.reduce((a, b) => a + (b.bill?.total || 0), 0)}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
-    <div class="stat"><b>₹${bkDone.reduce((a, b) => a + (b.bill?.commission || 0), 0)}</b><span>${L('மொத்த தரகு', 'Total commission')}</span></div></div></div>` +
-    (bkF.map(b => `<div class="card booking-card" data-booking-open="${b.id}" role="button" tabindex="0">
-    <p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span></p><p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
-    <p class="muted">${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.cancelledAt || b.createdAt)}${b.driver?.name ? ' · 🧑‍✈️ ' + esc(b.driver.name) : ''}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)} · ${L('குறியீடு', 'code')} ${esc(b.code)}
-    ${b.status === 'cancelled' ? `<br>❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}` : ''}${b.bill ? `<br>₹${b.bill.total} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('கூடுதல் தூரம்', 'empty')} ₹${b.bill.emptyCharge || 0} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${b.bill.discount > 0 ? ` · <span class="offer-line">🎉 ${b.bill.offerPct}% −₹${b.bill.discount}</span>` : ''} (${L('தரகு', 'commission')} ₹${b.bill.commission} ${b.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : b.commissionPaid ? L('செ
+ 

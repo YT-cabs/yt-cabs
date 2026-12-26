@@ -1,4 +1,25 @@
-ls[b.dataset.view] || el.textContent; });
+rMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
+  syncTabs();
+  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+  catch (e) { // visible error + retry, never a silent loading screen
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
+      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
+      <p class="muted">${esc(e && e.message || e)}</p>
+      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+  }
+  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
+$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = L('YT Cabs', 'YT Cabs');
+  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
+  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
+  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
+  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
+  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
+  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
   drawFestivalGreeting(); // festival banner follows interface language
 }
 async function loadSettings() { // background only — first render never waits for this
@@ -19,7 +40,8 @@ function driverPollNow() { // final36: ring FIRST, refresh second
     if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
     else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
-    if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
+    const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
+    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final39: poll active != shown active -> force redraw
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
   }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
 }

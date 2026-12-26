@@ -1031,10 +1031,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.8</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.9</h3>
   <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.8)</button></a>
-  <p class="muted">Android · v3.8 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.9)</button></a>
+  <p class="muted">Android · v3.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -1624,13 +1624,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.8</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.8)</button></a>
-  <p class="muted">Android · v3.8 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.8</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.9</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.9)</button></a>
+  <p class="muted">Android · v3.9 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.9</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.8)</button></a>
-  <p class="muted">Android · v3.8</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.9)</button></a>
+  <p class="muted">Android · v3.9</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1672,11 +1672,15 @@ function renderDriver() {
   } else drawDriver();
   refreshDriver();
 }
-let driverRefreshBusy = false;
-async function refreshDriver() {
-  if (!token('driver') || driverRefreshBusy) return; // final36: state/alert even if another tab is open
+let driverRefreshBusy = false, driverRefreshQueuedForce = false, lastActiveKey = '';
+async function refreshDriver(force) {
+  if (force) driverRefreshQueuedForce = true;
+  if (!token('driver')) return;
+  if (driverRefreshBusy) return; // queued force runs in finally
+  const forceDraw = driverRefreshQueuedForce; driverRefreshQueuedForce = false;
   driverRefreshBusy = true;
-  try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+  try { const prevActiveKey = driverState?.active ? driverState.active.id + ':' + driverState.active.status : '';
+    driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
     driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final24
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
@@ -1685,11 +1689,17 @@ async function refreshDriver() {
     if (driverNotifs && driverState.notifUnread != null) driverNotifs.unread = driverState.notifUnread;
     if (driverState.offer) { startAlert(driverState.offer.id); nativeOfferAlert(driverState.offer.id); renderOfferOverlay(driverState.offer); } // final38: Accept overlay even if form busy / other view / nav
     else { if (offerOverlayId) showToast(L('பயணம் முடிந்தது / ரத்தானது', 'Trip closed / cancelled')); stopAllAlert(); renderOfferOverlay(null); } // final37/38
-    if (view === 'driver' && !driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
+    const activeKey = driverState.active ? driverState.active.id + ':' + driverState.active.status : '';
+    const activeChanged = activeKey !== prevActiveKey;
+    // final39: active-trip transition ALWAYS redraws (form values are
+    // captured/restored by drawDriver). Before, driverFormBusy() could
+    // stay true forever (#pType <select> has no defaultValue), so after
+    // Accept the sheet never redrew and the trip "disappeared".
+    if (view === 'driver' && (forceDraw || activeChanged || !driverFormBusy())) { drawDriver(); if (activeChanged && driverState.active) scrollActiveTrip(); }
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); syncBubbleOnline(false); if (view === 'driver') renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
-  } finally { driverRefreshBusy = false; }
+  } finally { driverRefreshBusy = false; if (driverRefreshQueuedForce) refreshDriver(); }
 }
 let audioCtx = null, alertTimer = null, alertOfferId = null;
 function ensureAudio() {
@@ -1744,7 +1754,12 @@ function driverFormBusy() {
   // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
   // so any-value = busy forever -> refresh never redrew -> Accept modal
   // never appeared while notification rang. Only CHANGED values are busy.
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false; if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false;
+    // final39: <select> has no defaultValue (undefined) -> #pType value
+    // "Sedan" counted busy FOREVER, blocking every redraw incl. active
+    // trip after Accept. Compare against the default-selected option.
+    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
+    else if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
   return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
 }
 function syncBubbleOnline(on) { // final36: native foreground service
@@ -1770,6 +1785,24 @@ function driverServiceDiag() {
 function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
   t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
+function scrollActiveTrip() { // final39: bring active trip card into view
+  setTimeout(() => { const el = document.querySelector('.active-trip');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
+}
+async function acceptOffer(offer) { // final39: show active trip IMMEDIATELY
+  stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
+  driverMenuOpen = false; driverMenuSection = '';
+  const dr = document.getElementById('drvDrawer'); if (dr) dr.classList.remove('open');
+  try {
+    const r = await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver');
+    if (r && r.booking && driverState) { // optimistic: don't wait for state poll
+      driverState.offer = null; driverState.active = r.booking;
+      if (view === 'driver') { drawDriver(); scrollActiveTrip(); }
+      showToast(L('✅ பயணம் ஏற்றுக்கொள்ளப்பட்டது — வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள்', '✅ Trip accepted — go to the customer'));
+    }
+  } catch (e) { alert(e.message); }
+  refreshDriver(true);
+}
 // final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
 // It renders from poll/state regardless of sub-view, form, map or nav.
 let offerOverlayId = null, offerCountdownTimer = null;
@@ -1793,9 +1826,7 @@ function renderOfferOverlay(offer) {
     <div class="row"><button class="green big" id="acceptBtn2" style="min-height:64px;font-size:20px">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2" style="min-height:64px;font-size:20px">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
     ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
     </div>`;
-  const doAccept = async () => { stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
-    try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); }
-    catch (e) { alert(e.message); } refreshDriver(); };
+  const doAccept = () => acceptOffer(offer);
   const doReject = async () => { stopAllAlert(); renderOfferOverlay(null);
     try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
     catch (e) { alert(e.message); } refreshDriver(); };
@@ -1847,8 +1878,8 @@ function wireNotifItems() {
     // open related trip/offer if still active
     if (bid && driverState?.offer && String(driverState.offer.id) === String(bid)) { renderOfferOverlay(driverState.offer); return; }
     if (bid && driverState?.active && String(driverState.active.id) === String(bid)) {
-      driverMenuOpen = false; const d = document.getElementById('drvDrawer'); if (d) d.classList.remove('open');
-      drawDriver(); return;
+      driverMenuOpen = false; driverMenuSection = ''; const d = document.getElementById('drvDrawer'); if (d) d.classList.remove('open');
+      drawDriver(); scrollActiveTrip(); return;
     }
     refreshDriver();
   });
@@ -1893,7 +1924,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.8)', '🔔 Alert service: update APK to v3.8'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.9)', '🔔 Alert service: update APK to v3.9'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
@@ -2041,7 +2072,7 @@ function drawDriver() {
     try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); drawDriver(); }
     catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); }
   };
-  const doAccept = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  const doAccept = () => acceptOffer(offer);
   const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
   if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
   if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
@@ -2050,7 +2081,7 @@ function drawDriver() {
   const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
   if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
     e.currentTarget.disabled = true;
-    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(); }
+    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#saveOdoBtn')) $('#saveOdoBtn').onclick = async e => {
@@ -2060,7 +2091,7 @@ function drawDriver() {
     if (!photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
     e.currentTarget.disabled = true;
     const m0 = $('#odoMsg'); if (m0) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
-    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odo, photo } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odo, photo } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#startBtn')) $('#startBtn').onclick = async e => {
@@ -2069,7 +2100,7 @@ function drawDriver() {
     e.currentTarget.disabled = true;
     const pin = String($('#startPin')?.value || '').trim();
     if (!/^\d{4}$/.test(pin)) { const m = $('#odoMsg'); if (m) m.textContent = L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it"); $('#startPin')?.focus(); return; }
-    const odoStartOpt = Number($('#odoStartOpt')?.value || 0); try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin, ...(odoStartOpt > 0 ? { odoStart: odoStartOpt } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    const odoStartOpt = Number($('#odoStartOpt')?.value || 0); try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin, ...(odoStartOpt > 0 ? { odoStart: odoStartOpt } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#endBtn')) $('#endBtn').onclick = async e => {
@@ -3676,7 +3707,8 @@ function driverPollNow() { // final36: ring FIRST, refresh second
     if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
     else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
-    if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
+    const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
+    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final39: poll active != shown active -> force redraw
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
   }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
 }

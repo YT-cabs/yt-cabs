@@ -1,4 +1,16 @@
-Each((f, i) => {
+erSource();
+    src.buffer = buf; src.connect(audioCtx.destination); src.start(0);
+  } catch {}
+  return audioCtx;
+}
+document.addEventListener('pointerdown', () => { if (token('driver') || token('customer') || token('admin')) ensureAudio(); }, { passive: true });
+function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
+  if (!alertSoundOn) { if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
+  const ctx = ensureAudio(); if (!ctx) return;
+  if (ctx.state === 'suspended') { ctx.resume().then(() => ringOnce()).catch(() => {}); if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
+  try {
+    const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
+    [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
       o.type = 'square'; o.frequency.value = f;
       g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
@@ -33,7 +45,12 @@ function driverFormBusy() {
   // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
   // so any-value = busy forever -> refresh never redrew -> Accept modal
   // never appeared while notification rang. Only CHANGED values are busy.
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false; if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false;
+    // final39: <select> has no defaultValue (undefined) -> #pType value
+    // "Sedan" counted busy FOREVER, blocking every redraw incl. active
+    // trip after Accept. Compare against the default-selected option.
+    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
+    else if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
   return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
 }
 function syncBubbleOnline(on) { // final36: native foreground service
@@ -59,6 +76,24 @@ function driverServiceDiag() {
 function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
   t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
+function scrollActiveTrip() { // final39: bring active trip card into view
+  setTimeout(() => { const el = document.querySelector('.active-trip');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
+}
+async function acceptOffer(offer) { // final39: show active trip IMMEDIATELY
+  stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
+  driverMenuOpen = false; driverMenuSection = '';
+  const dr = document.getElementById('drvDrawer'); if (dr) dr.classList.remove('open');
+  try {
+    const r = await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver');
+    if (r && r.booking && driverState) { // optimistic: don't wait for state poll
+      driverState.offer = null; driverState.active = r.booking;
+      if (view === 'driver') { drawDriver(); scrollActiveTrip(); }
+      showToast(L('✅ பயணம் ஏற்றுக்கொள்ளப்பட்டது — வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள்', '✅ Trip accepted — go to the customer'));
+    }
+  } catch (e) { alert(e.message); }
+  refreshDriver(true);
+}
 // final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
 // It renders from poll/state regardless of sub-view, form, map or nav.
 let offerOverlayId = null, offerCountdownTimer = null;
@@ -82,9 +117,7 @@ function renderOfferOverlay(offer) {
     <div class="row"><button class="green big" id="acceptBtn2" style="min-height:64px;font-size:20px">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2" style="min-height:64px;font-size:20px">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
     ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
     </div>`;
-  const doAccept = async () => { stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
-    try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); }
-    catch (e) { alert(e.message); } refreshDriver(); };
+  const doAccept = () => acceptOffer(offer);
   const doReject = async () => { stopAllAlert(); renderOfferOverlay(null);
     try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
     catch (e) { alert(e.message); } refreshDriver(); };
@@ -136,8 +169,8 @@ function wireNotifItems() {
     // open related trip/offer if still active
     if (bid && driverState?.offer && String(driverState.offer.id) === String(bid)) { renderOfferOverlay(driverState.offer); return; }
     if (bid && driverState?.active && String(driverState.active.id) === String(bid)) {
-      driverMenuOpen = false; const d = document.getElementById('drvDrawer'); if (d) d.classList.remove('open');
-      drawDriver(); return;
+      driverMenuOpen = false; driverMenuSection = ''; const d = document.getElementById('drvDrawer'); if (d) d.classList.remove('open');
+      drawDriver(); scrollActiveTrip(); return;
     }
     refreshDriver();
   });
@@ -182,7 +215,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.8)', '🔔 Alert service: update APK to v3.8'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.9)', '🔔 Alert service: update APK to v3.9'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
@@ -195,5 +228,4 @@ function drawDriver() {
     <div class="row"><button class="ghost" id="drvMapBtn">🗺 ${L('வரைபடத்தில் பார்', 'View on map')}</button>${active.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.pickupLat},${active.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="green">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}${active.dropLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${active.dropLat},${active.dropLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('இறங்கும் இடத்திற்கு வழி', 'Navigate to drop')}</button></a>` : ''}</div>
     ${emptyLine(active) ? `<p>${emptyLine(active)}</p>` : ''}
     ${active.status === 'accepted' ? `<p><b>${L('வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள். அடைந்ததும் கீழே அழுத்துங்கள்.', 'Go to the customer location. Tap below when you reach.')}</b></p><button class="big green" id="reachedBtn">📍 ${L('வந்துவிட்டேன்', 'Reached')}</button><p class="muted" id="odoMsg"></p>`
-    : active.status === 'reached' ? (odoOn() ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். படி 2: தொடக்கத் தூரமானியைப் போடுங்கள். பயணம் இன்னும் தொடங்கவில்லை.', 'You have reached. Step 2: Enter the starting odometer. Trip has NOT started yet.')}</b></p><label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>📸 ${L('தூரமானிப் படம் (கட்டாயம் — AI எண்ணைச் சரிபார்க்கும்)', 'Odometer photo (required — AI verifies the reading)')}</label>${photoField('odoPhoto')}<button class="big" id="saveOdoBtn">💾 ${L('தூரமானியைச் சேமி', 'Save odometer')}</button><p class="muted" id="odoMsg"></p>` : `<p><b>✅ ${L('வந்துவிட்டீர்கள். வாடிக்கையாளர் ஏறியதும் அவரது 4 இலக்கக் குறியீட்டைப் போட்டு பயணத்தைத் தொடங்குங்கள்.', 'You have reached. When the customer boards, enter their 4-digit code and start the trip.')}</b></p><label>${L('கார் தூரமானி தொடக்க எண் (வேண்டுமெனில் மட்டும் — GPS வேலை செய்யாவிட்டால் backup, படம் வேண்டாம்)', 'Car odometer start (optional backup if GPS fails — no photo)')}</label><input id="odoStartOpt" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startOdo ?? ''}"><label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" class="pin-input" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"><p class="muted" id="odoMsg"></p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`)
-    : active.status === 'odo_saved' ? (odoOn() ? `<p><b>${L('தொடக்கத் தூரமானி சேமிக்கப்பட்டது', 'Starting odometer saved')}: ${active.startOdo ?? '-'} km</b></p><p>${L('பயணம் இன்னும் தொடங்கவில்லை. வாடிக்கையாளர் ஏறியதும் கீழே உள்ள பொத்தானை அழுத்துங்கள்.', 'Trip has NOT started yet. When the customer boards, tap the button below.')}</p><label>${L('தொடக்கத் தூரமானி km (மாற்ற வேண்டுமெனில் திருத்துங்கள்)', 'Starting odometer km (edit if wrong)')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" value="${active.startOdo ?? ''}">${active.startOdoAi ? `<p class="muted">${active.startOdoAi.verdict === 'match' ? '✅ ' + L('AI படத்துடன் எண்ணைச் சரிபார்த்தது', 'AI verified the reading against the photo') : '⚠️ ' + L('AI கிடைக்கவில்லை — நிர்வாகி சரிபார்ப்பார்', 'AI unavailable — Admin will check')}</p>` : ''}<label>📸 ${L('எண்ணை மாற்றினால் புது படம் போட்டு மீண்டும் சேமியுங்கள்', 'To change the reading, add a new photo and save again')}</label>${photoField('odoPhoto')}<button class="ghost" id="saveOdoBtn">💾 ${L('மீண்டும் சேமி (AI சரிபார்க்கும்)', 'Save again (AI verifies)')}</button><label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" class="pin-input" type="tel" inputmode="n
+    : active.status === 'reached' ? (odoOn() ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். படி 2: தொடக்கத் தூரமானியைப் போடுங்கள். பயணம் இன்னும் தொடங்கவில்லை.', 'You have reached. Step 2: Enter the starting odometer. Trip has NOT started yet.')}</b></p><label>${L('தொடக்கத் தூரமானி km', 'Starting odometer km')}</label><input id="odo" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230"><label>📸 ${L('தூரமானிப் படம் (கட்டாயம் — AI எண்ணைச் சரிபார்க்கும்)', 'Odometer photo (required — AI verifies the reading)')}</label>${photoField('odoPhoto')}<button class="big" id="saveOdoBtn">💾 ${L('தூரமானியைச் சேமி', 'Save odometer')}</button><p class="muted" id="odoMsg"></p>` : `<p><b>✅ ${L('வந்துவிட்டீர்கள். வாடிக்கையாளர் ஏறியதும் அவரது 4 இலக்கக் குறியீட்டைப் போட்டு பயணத்தைத் தொடங்குங்கள்.', 'You have reached. When the cus

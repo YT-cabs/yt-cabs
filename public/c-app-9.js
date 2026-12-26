@@ -1,4 +1,24 @@
-t = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+ach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
+  document.querySelectorAll('.drv-back').forEach(b => b.onclick = () => setMenuSection(''));
+  $('#drvBurger').onclick = () => { setMenuSection(''); setDrvMenu(true); };
+  $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
+  $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
+  if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
+  $('#dlogout').onclick = async () => { driverMenuOpen = false; syncBubbleOnline(false); stopWatch(); removeMarker('me'); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} clearToken('driver'); store.del('yt_driver_cache'); driverState = null; renderDriver(); };
+  if ($('#goOnline')) $('#goOnline').onclick = async e => { ensureAudio(); e.currentTarget.disabled=true; if(driverState?.me)driverState.me.online=true; syncBubbleOnline(true); drawDriver(); try{await api('/api/driver/online',{body:{}},'driver');}catch(err){alert(err.message);} startWatch(); refreshDriver(); };
+  if ($('#goOffline')) $('#goOffline').onclick = async () => { syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} refreshDriver(); };
+  $('#soundBtn').onclick = () => {
+    alertSoundOn = !alertSoundOn;
+    try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
+    if (alertSoundOn) beep(); // turning on also tests/unlocks audio
+    drawDriver();
+  };
+  $('#wakeBtn').onclick = async () => {
+    if (wakeLock) { try { await wakeLock.release(); } catch {} wakeLock = null; drawDriver(); return; }
+    try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); drawDriver(); }
+    catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); }
+  };
+  const doAccept = () => acceptOffer(offer);
   const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
   if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
   if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
@@ -7,7 +27,7 @@ t = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/d
   const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
   if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
     e.currentTarget.disabled = true;
-    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(); }
+    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#saveOdoBtn')) $('#saveOdoBtn').onclick = async e => {
@@ -17,7 +37,7 @@ t = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/d
     if (!photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
     e.currentTarget.disabled = true;
     const m0 = $('#odoMsg'); if (m0) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
-    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odo, photo } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odo, photo } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#startBtn')) $('#startBtn').onclick = async e => {
@@ -26,7 +46,7 @@ t = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/d
     e.currentTarget.disabled = true;
     const pin = String($('#startPin')?.value || '').trim();
     if (!/^\d{4}$/.test(pin)) { const m = $('#odoMsg'); if (m) m.textContent = L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it"); $('#startPin')?.focus(); return; }
-    const odoStartOpt = Number($('#odoStartOpt')?.value || 0); try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin, ...(odoStartOpt > 0 ? { odoStart: odoStartOpt } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    const odoStartOpt = Number($('#odoStartOpt')?.value || 0); try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin, ...(odoStartOpt > 0 ? { odoStart: odoStartOpt } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#endBtn')) $('#endBtn').onclick = async e => {
@@ -166,24 +186,4 @@ function walletHtml(s, only) {
   + sec('history', `<h3>🧾 ${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</h3>
   ${histFilterHtml(histFilterDate, 'hist-date-input')}
   ${histFilterDate ? `<p><b>${L('அன்றைய மொத்தம்', "That day's total")}:</b> ${L('தரகு குறைந்தது', 'commission deducted')} <b>₹${commDay}</b> · ${L('சேர்ந்தது', 'credited')} <b>₹${credDay}</b> · ${histF.length} ${L('பதிவுகள்', 'entries')}</p>` : ''}
-  ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
-}
-function wireWallet(s) {
-  if (!s.upiId) api('/api/driver/wallet-info', { timeoutMs: 6000 }, 'driver').then(r => { if (r && r.upiId) { s.upiId = r.upiId; const q = $('#rechQr'); if (q) q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs&cu=INR'); } }).catch(() => {});
-  const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
-  const updQr = () => { const q = $('#rechQr'); if (q) q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs' + (amt() > 0 ? '&am=' + amt() : '') + '&cu=INR'); };
-  updQr();
-  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; updQr(); });
-  if ($('#rechAmt')) $('#rechAmt').oninput = updQr;
-  document.querySelectorAll('.payBtn').forEach(btn => btn.onclick = () => {
-    if (!(amt() > 0)) return alert(L('முதலில் தொகையைப் போடுங்கள்', 'Enter amount first'));
-    location.href = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=YT%20Cabs&am=${amt()}&cu=INR`;
-  });
-  if ($('#rzpBtn')) $('#rzpBtn').onclick = async () => {
-    if (!(amt() > 0)) return alert(L('முதலில் தொகையைப் போடுங்கள்', 'Enter amount first'));
-    try {
-      const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
-      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
-      const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact
+  ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L

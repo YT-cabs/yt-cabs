@@ -3188,11 +3188,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v3.8/code42, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v3.9/code43, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "3.8" }
-pub fn app_version_code() -> u64 { 42 }
+pub fn app_version_name() -> str { "3.9" }
+pub fn app_version_code() -> u64 { 43 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -5100,9 +5100,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"3.8\",\"versionCode\":42")
-    assert r.json.contains("\"driver\":{\"versionName\":\"3.8\",\"versionCode\":42")
-    assert r.json.contains("\"admin\":{\"versionName\":\"3.8\",\"versionCode\":42")
+    assert r.json.contains("\"customer\":{\"versionName\":\"3.9\",\"versionCode\":43")
+    assert r.json.contains("\"driver\":{\"versionName\":\"3.9\",\"versionCode\":43")
+    assert r.json.contains("\"admin\":{\"versionName\":\"3.9\",\"versionCode\":43")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5110,7 +5110,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "3.8" && app_version_code() == 42
+    assert app_version_name() == "3.9" && app_version_code() == 43
 }
 
 test "final23 offline driver off every map instantly" {
@@ -5294,6 +5294,57 @@ test "final38 20s escalation then exhaustion auto-cancel" {
     // other driver cannot read B's notifications (own token only)
     let na2 = handle(mut db, "GET", "/api/driver/notifications", "", dtok_a, now + 45)
     assert jnum(na2.json, "unread") >= 1
+}
+
+test "final39 accept keeps active trip visible driver state poll restore" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000301\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000302\",\"password\":\"demo123\",\"vehicleNo\":\"TN47CD5678\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token"); let did = jnum(rd.json, "id")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, now).status == 200
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.34,\"dropLng\":77.72,\"estKm\":65,\"tripType\":\"round\"}", ctok, now)
+    assert bk.status == 200
+    let bid = jnum(bk.json, "id"); let pin = jnum(bk.json, "startPin")
+    assert handle(mut db, "GET", "/api/driver/poll", "", dtok, now + 1).json.contains("\"offer\":{\"id\":$bid")
+    // Accept response itself carries the active booking (client shows it at once)
+    let acc = handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now + 2)
+    assert acc.status == 200
+    assert acc.json.contains("\"booking\":{\"id\":$bid") && acc.json.contains("\"status\":\"accepted\"")
+    assert acc.json.contains("\"pickup\":\"Karur\"") && acc.json.contains("\"phone\":\"9000000301\"")
+    // driver state: active present, offer gone (trip must NOT disappear)
+    let st = handle(mut db, "GET", "/api/driver/state", "", dtok, now + 3)
+    assert st.json.contains("\"offer\":null")
+    assert st.json.contains("\"active\":{\"id\":$bid") && st.json.contains("\"status\":\"accepted\"")
+    // poll: active identity + ring false (ring stop must not clear active)
+    let pl = handle(mut db, "GET", "/api/driver/poll", "", dtok, now + 4)
+    assert pl.json.contains("\"active\":{\"id\":$bid,\"status\":\"accepted\"}")
+    assert pl.json.contains("\"ring\":false")
+    // notifications read does not clear active trip
+    assert handle(mut db, "POST", "/api/driver/notifications/read", "{\"all\":true}", dtok, now + 5).status == 200
+    assert handle(mut db, "GET", "/api/driver/state", "", dtok, now + 6).json.contains("\"active\":{\"id\":$bid")
+    // reload / login restore: fresh login token still sees active trip
+    let dtok2 = jstr(handle(mut db, "POST", "/api/login-driver", "{\"phone\":\"9000000302\",\"password\":\"demo123\"}", "", now + 7).json, "token")
+    assert dtok2.len() > 0
+    let st2 = handle(mut db, "GET", "/api/driver/state", "", dtok2, now + 8)
+    assert st2.json.contains("\"active\":{\"id\":$bid") && st2.json.contains("\"status\":\"accepted\"")
+    // reached -> start code -> started -> end, active visible each step
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok2, now + 9).status == 200
+    assert handle(mut db, "GET", "/api/driver/state", "", dtok2, now + 10).json.contains("\"status\":\"reached\"")
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\"}", dtok2, now + 11).status == 200
+    let st3 = handle(mut db, "GET", "/api/driver/state", "", dtok2, now + 12)
+    assert st3.json.contains("\"active\":{\"id\":$bid") && st3.json.contains("\"status\":\"started\"")
+    assert handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok2, now + 3600).status == 200
+    let st4 = handle(mut db, "GET", "/api/driver/state", "", dtok2, now + 3601)
+    assert st4.json.contains("\"active\":null")
+    // customer side saw accepted throughout (lookup after end = completed)
+    let lk = handle(mut db, "POST", "/api/lookup", "{\"phone\":\"9000000301\",\"code\":\"YT$bid\"}", ctok, now + 3602)
+    assert lk.json.contains("\"status\":\"completed\"") || lk.json.contains("\"status\":\"ended\"")
 }
 
 test "final36 booking reaches driver poll and odometer fallback" {

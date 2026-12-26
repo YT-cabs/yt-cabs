@@ -1,4 +1,24 @@
-: s.me?.phone || '' }, theme: { color: '#111111' },
+('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
+}
+function wireWallet(s) {
+  if (!s.upiId) api('/api/driver/wallet-info', { timeoutMs: 6000 }, 'driver').then(r => { if (r && r.upiId) { s.upiId = r.upiId; const q = $('#rechQr'); if (q) q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs&cu=INR'); } }).catch(() => {});
+  const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
+  const updQr = () => { const q = $('#rechQr'); if (q) q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs' + (amt() > 0 ? '&am=' + amt() : '') + '&cu=INR'); };
+  updQr();
+  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; updQr(); });
+  if ($('#rechAmt')) $('#rechAmt').oninput = updQr;
+  document.querySelectorAll('.payBtn').forEach(btn => btn.onclick = () => {
+    if (!(amt() > 0)) return alert(L('முதலில் தொகையைப் போடுங்கள்', 'Enter amount first'));
+    location.href = `upi://pay?pa=${encodeURIComponent(s.upiId)}&pn=YT%20Cabs&am=${amt()}&cu=INR`;
+  });
+  if ($('#rzpBtn')) $('#rzpBtn').onclick = async () => {
+    if (!(amt() > 0)) return alert(L('முதலில் தொகையைப் போடுங்கள்', 'Enter amount first'));
+    try {
+      const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
+      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+      const rz = new window.Razorpay({
+        key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
         handler: async resp => {
           try {
             const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
@@ -255,29 +275,4 @@ function checkAdminSosAlert() {
   ensureAudio(); startAlert('sos-' + x.id + '-' + (x.sosAt || ''));
   const m = showModal(`<h3>🆘 ${L('அவசர SOS!', 'Emergency SOS!')}</h3>
     <p><b>${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))}</b> · ${esc(x.name || '')} · ${esc(x.phone || '')}</p>
-    <p>${esc(x.pickup || '')} → ${esc(x.drop || '')} · ${x.sosAt || x.at ? fmtTime(x.sosAt || x.at) : ''}</p>
-    ${x.lat ? `<p><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.lat},${x.lng}"><button class="danger big">📍 ${L('இருப்பிடம் வரைபடம்', 'Location map')}</button></a></p>` : ''}
-    ${x.phone ? `<p><a href="tel:${esc(x.phone)}"><button class="big green">📞 ${L('அழை', 'Call')} ${esc(x.phone)}</button></a></p>` : ''}`);
-  const ok = m.querySelector('button.big:last-child') || m.querySelector('.card > button');
-  m.querySelectorAll('button').forEach(btn => { if (btn.textContent.trim() === L('சரி', 'OK')) btn.onclick = () => { stopAlert(); m.remove(); }; });
-}
-let adminRefreshBusy = false;
-async function refreshAdmin() {
-  if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
-  adminRefreshBusy = true;
-  try {
-    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
-    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final24
-    checkAdminSosAlert(); // final31 loud alert for new SOS
-    if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
-    if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
-  } catch (e) {
-    // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
-    // "Loading…" forever because this catch was empty. Go back to login.
-    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      clearToken('admin'); adminState = null;
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return;
-    }
-    if (!adminState) adminErrorBox(
+    <p>${esc(x.pickup || '')} → ${esc(x.d

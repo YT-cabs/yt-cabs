@@ -1,4 +1,17 @@
-
+ustomerId = ''; return r; },
+      L('🗑 வாடிக்கையாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
+  document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
+  const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
+  const adpSave = $('#adpSaveBtn'); if (adpSave) adpSave.onclick = async () => {
+    const body = { driverId: adminEditDriverId, name: $('#adpName').value.trim(), phone: $('#adpPhone').value.trim(), password: $('#adpPass').value,
+      vehicleNo: $('#adpVeh').value.trim(), carModel: $('#adpModel').value.trim(), carType: $('#adpType').value, status: $('#adpStatus').value,
+      walletAdjust: $('#adpWalletAmt').value.trim(), walletNote: $('#adpWalletNote').value.trim() };
+    const bad = !body.name || !body.vehicleNo ? L('பெயர், வாகன எண் வேண்டும்.', 'Name and vehicle number required.')
+      : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).')
+      : body.password && body.password.length < 4 ? L('கடவுச்சொல் குறைந்தது 4 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 4 characters.')
+      : body.walletAdjust && !Number(body.walletAdjust) ? L('பணப்பை சரிசெய்யும் தொகை சரியில்லை (+500 / -100 போல).', 'Wallet adjust must be a number (like +500 / -100).') : '';
+    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை','Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.','The form is kept as-is — fix it and save again.')}</p>`); return; }
     try {
       body.photo = await fileToDataUrl($('#adpPhoto'));
       body.vehiclePhoto = await fileToDataUrl($('#adpVehPhoto'));
@@ -176,34 +189,4 @@ function dailyAdCacheSave() {
 }
 function dailyAdCacheLoad() {
   try { const c = JSON.parse(store.get('yt_daily_ad_cache') || 'null');
-    if (c && c.date === istToday() && c.ad) dailyAdData = c.ad; } catch {} // yesterday's offer/ad never reused
-}
-// Saved help answers (this phone only). Never cache questions carrying a
-// phone-like number, password or OTP — personal details stay out.
-const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200);
-function helpCacheSave(q, reply) {
-  try { if (!q || !reply || /\d{7,}/.test(q) || /password|otp|கடவுச்சொல்/i.test(q)) return;
-    const all = JSON.parse(store.get('yt_help_cache') || '[]').filter(x => x.q !== helpCacheKey(q));
-    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: Date.now() });
-    store.set('yt_help_cache', JSON.stringify(all.slice(-20))); } catch {}
-}
-function helpCacheFind(q) {
-  try { const k = helpCacheKey(q); if (!k) return '';
-    const all = JSON.parse(store.get('yt_help_cache') || '[]');
-    const hit = all.find(x => x.q === k) || all.find(x => x.q.length > 8 && (k.includes(x.q) || x.q.includes(k)));
-    return hit ? hit.a : ''; } catch { return ''; }
-}
-// OFFLINE-HELP-START (extracted by offline tests; keep self-contained)
-function offlineHelpReply(q) {
-  const ta = supportChatLang() === 'ta';
-  const m = ' ' + String(q || '').toLowerCase() + ' ';
-  const has = (...ws) => ws.some(w => m.includes(w));
-  const first5 = settings.first5Fare || 100;
-  const phone = PUBLIC_PHONE; // final37: SOS/WhatsApp phone never cached/public
-  const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
-                  : 'No internet — AI help needs internet. Saved answer: ';
-  let a = '';
-  if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி'))
-    a = (settings.offerPct && settings.offerDate === istToday())
-      ? (ta ? `இன்றைய சலுகை ${settings.offerPct}% தள்ளுபடி (5 km-க்கு மேல் பயணங்களுக்கு).` : `Today's offer is ${settings.offerPct}% off (trips above 5 km).`)
-      
+    if (c &

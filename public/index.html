@@ -127,13 +127,13 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
   +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final38"></script>
+<script src="bug-ai.js?v=final39"></script>
 <script>
-// final38 chunk loader: retry each chunk, cap parallelism (17 parallel
+// final39 chunk loader: retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final38',S=6,A=18;
+var V='final39',S=6,A=18;
 function get(u,tries){
   return new Promise(function(res,rej){
     var attempt=0;
