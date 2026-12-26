@@ -21,35 +21,22 @@ jobs:
         run: |
           set -x
           mkdir -p /tmp/final25
-          tar -tzf yt-cabs-live-blood-final25.tar.gz > /tmp/list.txt; head -n 100 /tmp/list.txt
           tar -xzf yt-cabs-live-blood-final25.tar.gz -C /tmp/final25
-          find /tmp/final25 -maxdepth 4 -print > /tmp/find.txt; head -n 200 /tmp/find.txt
-          ROOT=/tmp/final25
-          if [ ! -f "$ROOT/package.json" ]; then
-            found=$(find /tmp/final25 -maxdepth 5 -name package.json -not -path '*/node_modules/*' -print -quit)
-            if [ -n "$found" ]; then ROOT=$(dirname "$found"); fi
-          fi
-          if [ ! -f "$ROOT/yt-cabs-server" ] && [ ! -f "$ROOT/package.json" ]; then
-            bin=$(find /tmp/final25 -name yt-cabs-server -type f -print -quit)
-            if [ -n "$bin" ]; then ROOT=$(dirname "$bin"); fi
-          fi
-          echo "Deploy root: $ROOT"
+          ROOT=/tmp/final25/yt-cabs-live-blood-final25
+          test -f "$ROOT/Dockerfile"
+          test -f "$ROOT/ytcabs-blood"
           ls -la "$ROOT"
           rsync -a --exclude='.git/' --exclude='.env' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='node_modules/' "$ROOT"/ ./
-          if [ ! -f yt-cabs-server ]; then
-            bin=$(find /tmp/final25 -name yt-cabs-server -type f -print -quit)
-            test -n "$bin"
-            cp "$bin" ./yt-cabs-server
-          fi
-          test -f yt-cabs-server
-          chmod +x yt-cabs-server
-          ls -l yt-cabs-server
+          test -f ytcabs-blood
+          chmod +x ytcabs-blood
+          ls -l ytcabs-blood Dockerfile railway.json
           rm -f yt-cabs-live-blood-final25.tar.gz .github/workflows/deploy-final25.yml
       - name: Commit final25
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
+          git status --short
           git diff --cached --quiet && exit 1
           git commit -m "Deploy final25 blood donation blood request"
           git push origin main
