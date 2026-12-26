@@ -113,6 +113,8 @@ async function payTripOnline(b, msgEl) {
     const rz = new window.Razorpay({
       key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
       prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
+      method: { upi: true, card: true, netbanking: true, wallet: true },
+      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
       handler: async resp => {
         try {
           const v = await api('/api/customer/razorpay-verify', { body: resp }, 'customer');
@@ -130,7 +132,7 @@ async function payTripOnline(b, msgEl) {
 const onlinePayHtml = b => b.onlinePayment?.status === 'paid'
   ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
   : b.onlinePayment?.onlinePayAvailable
-    ? `<button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் செலுத்து', 'Pay online')} ₹${b.bill.total}</button><p class="muted" id="payOnlineMsg"></p>` : '';
+    ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('Pay Online UPI', 'Pay Online UPI')} ₹${b.bill.total}</button><p class="muted">${L('அல்லது Cash-ஆ ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
 
 // Trip-end thank-you popup (customer side only): shown ONCE per trip when
 // the trip completes (live poll transition, or next app open within 24h).
@@ -261,17 +263,4 @@ function turnstileToken(id) {
   if (!el) return '';
   if (el.dataset.token) return el.dataset.token;
   const hidden = el.querySelector('input[name="cf-turnstile-response"]');
-  return hidden ? hidden.value : '';
-}
-function resetTurnstile(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.dataset.token = '';
-  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
-}
-
-// ---------- customer booking ----------
-function custAuthForm() {
-  return `<div class="card sheet"><div class="grab"></div>
-    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
-    <p class="hero-sub">${L('
+  return

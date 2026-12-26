@@ -243,7 +243,7 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
         let amount_paise = jnum(ext, "amount") * 100
         let receipt = jstr(ext, "receipt")
         let transfers = ""
-        if kind == "razp_order_customer" {
+        if kind == "razp_order_customer" && jstr(ext, "transferAccount").len() > 0 {
             let tamount = jnum(ext, "transferAmount") * 100
             transfers = ",\"transfers\":[{\"account\":\"${esc(jstr(ext, "transferAccount"))}\",\"amount\":$tamount,\"currency\":\"INR\",\"on_hold\":false}]"
         }

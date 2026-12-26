@@ -1,4 +1,11 @@
-#custName').value.trim(), email: $('#custEmail').value.trim(),
+'#custProfileSave').onclick = async e => {
+      const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
+      try {
+        const savedPlaces = [];
+        if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
+        if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
+        const r = await api('/api/customer/profile-update', { body: {
+          name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
           photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
           currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
         custProfile = r.profile || custProfile;
@@ -217,13 +224,4 @@ function gpsTripHtml(b) {
   const still = Math.floor((b.gpsStillSec || 0) / 60);
   return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.startedAt || ''}">--:--</b> · ${L('காத்திருப்பு', 'Waiting')} <b>${b.gpsWaitMin || 0} ${L('நிமிடம்', 'min')}</b>${still >= 1 ? ` · ${L('இப்போது நிற்கிறது', 'stopped now')} ${still} ${L('நிமிடம்', 'min')}` : ''}</p>`;
 }
-setInterval(() => {
-  document.querySelectorAll('[data-trip-start]').forEach(el => {
-    const t0 = +el.dataset.tripStart; if (!t0) return;
-    const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
-    el.textContent = String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
-  });
-}, 1000);
-function amountInWordsTa(n) {
-  n = Math.round(Number(n) || 0);
-  if (!n) return 'பூஜ்ஜியம் ரூபாய் மட்டும்';
+setInterval(

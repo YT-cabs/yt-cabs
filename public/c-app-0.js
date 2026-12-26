@@ -82,7 +82,7 @@ const ytAppUpdateCheck = async () => {
   try {
     const q = new URLSearchParams(location.search);
     const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer|admin)/) || []);
-    // final48: installed version from native bridge / code param is truth.
+    // final49: installed version from native bridge / code param is truth.
     // Old APKs hardcoded app=4.0 in URL+UA, so banner repeated after update.
     let bridgeCode = 0, bridgeName = '';
     try { bridgeCode = Number(window.YTCabsApp?.getAppVersionCode?.() || 0); bridgeName = String(window.YTCabsApp?.getAppVersionName?.() || ''); } catch {}
@@ -121,7 +121,7 @@ const emptyLine = b => { // empty/pickup distance breakup (bill first, else acce
   return L(`ஏறும் இடத்திற்கு வாகனம் வந்த தூரம் ${Number(km).toFixed(1)} km (முதல் ${settings.emptyFreeKm ?? 2} km இலவசம்) · கூடுதல் கட்டணம் ₹${ch}`,
            `Pickup empty ${Number(km).toFixed(1)} km (first ${settings.emptyFreeKm ?? 2} km free) · empty charge ₹${ch}`);
 };
-const discountLine = b => ''; // final48: daily offer removed, never displayed
+const discountLine = b => ''; // final49: daily offer removed, never displayed
 const fmtDate = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleString(lang === 'ta' ? 'ta-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }); };
 const fmtTime = v => { const d = new Date(v); return isNaN(d) ? '' : d.toLocaleTimeString(lang === 'ta' ? 'ta-IN' : 'en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true }); };
 // Driver online duration — Admin + driver's own home/profile (server sends own stats only to that driver).

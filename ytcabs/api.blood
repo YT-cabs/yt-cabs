@@ -254,7 +254,7 @@ fn err(status: u64, msg: str) -> Resp {
 fn ok_json(j: str) -> Resp { Resp { status: 200, json: j.clone(), ext: "" } }
 fn ext_resp(ext: str) -> Resp { Resp { status: 200, json: "{}", ext: ext.clone() } }
 pub fn razorpay_enabled(db: Db) -> bool { db.rzp_key_id.len() > 0 && db.rzp_key_secret.len() > 0 }
-pub fn customer_pay_enabled(db: Db) -> bool { razorpay_enabled(db) && db.route_enabled }
+pub fn customer_pay_enabled(db: Db) -> bool { razorpay_enabled(db) } // final49: no Route needed; paid to YT Cabs, driver net payout pending
 
 pub fn parse_v2_token(db: Db, token: str, role: str, now_epoch: u64) -> u64 {
     // Live/Rust format: v2.<b64url payload>.<b64url HMAC-SHA256(secret,payload)>
@@ -605,9 +605,10 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
         if db.payments[op_i].booking_id == b.id && db.payments[op_i].status == "paid" { op_paid = true }
         op_i = op_i + 1
     }
-    let op_avail = !op_paid && customer_pay_enabled(db) && b.status == "ended" && di > 0 && db.drivers[di - 1].rzp_account.len() > 0 && b.total > 0
+    let op_avail = !op_paid && customer_pay_enabled(db) && b.status == "ended" && b.total > 0
+    let op_admin = if viewer == "admin" && op_paid { ",\"driverNet\":${b.driver_net},\"payoutPending\":${b.driver_net},\"payoutStatus\":\"pending\"" } else { "" }
     let op_status = if op_paid { "paid" } else { "unpaid" }
-    let online_pay = "{\"status\":\"$op_status\",\"method\":\"${if op_paid { "online" } else { "" }}\",\"amount\":${b.total},\"onlinePayAvailable\":$op_avail}"
+    let online_pay = "{\"status\":\"$op_status\",\"method\":\"${if op_paid { "online" } else { "" }}\",\"amount\":${b.total},\"onlinePayAvailable\":$op_avail$op_admin}"
     "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"endOdo\":${if end_odo_r.len() > 0 { end_odo_r } else { "null" }},\"fareKmSource\":\"${esc(extra_str(b.extra, "fareKmSource"))}\",\"odoKm\":${km_str(gps_u(b, "odoKmX10"))},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"offeredAt\":$offered_at,\"offerExpiresAt\":${if offered_at > 0 { offered_at + 20000 } else { 0 }},\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"cancelReason\":\"${esc(extra_str(b.extra, "cancelReason"))}\",\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"onlinePayment\":$online_pay,\"bill\":$bill}"
 }
 // final23: map-safe driver JSON. Offline or stale (>30 s) drivers carry
@@ -2618,9 +2619,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if i == 0 || db.bookings[i - 1].customer_id != cid { return err(404, "booking not found") }
         let b = db.bookings[i - 1].clone()
         if b.status != "ended" { return err(409, "trip not ended") }
+        let pi2: u64 = 0
+        while pi2 < db.payments.len() {
+            if db.payments[pi2].booking_id == b.id && db.payments[pi2].status == "paid" { return err(409, "already paid online") }
+            pi2 = pi2 + 1
+        }
         let di = drv_by_id(db, b.driver_id)
-        if di == 0 || db.drivers[di - 1].rzp_account.len() == 0 { return err(409, "driver bank not linked - pay cash") }
-        let account = db.drivers[di - 1].rzp_account.clone()
+        let account = if db.route_enabled && di > 0 { db.drivers[di - 1].rzp_account.clone() } else { "" }
         let pid = "pay-${b.id}-$now_epoch"
         db.payments.push(Pay { id: pid.clone(), booking_id: b.id, driver_id: b.driver_id, amount: b.total, commission: b.commission, status: "pending", order_id: "", txn: "", gateway: "razorpay", extra: "" })
         let driver_amount = b.total - b.commission
@@ -3306,11 +3311,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v4.8/code52, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v4.9/code53, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "4.8" }
-pub fn app_version_code() -> u64 { 52 }
+pub fn app_version_name() -> str { "4.9" }
+pub fn app_version_code() -> u64 { 53 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -3797,19 +3802,11 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str) -> bool {
             pay.status = "paid"
             pay.txn = payment_id.clone()
             db.payments[i] = pay.clone()
-            // commission already split by gateway: return wallet deduction once
-            let bi = book_idx(db, pay.booking_id)
-            if bi > 0 && !db.bookings[bi - 1].wallet_refunded && db.bookings[bi - 1].commission > 0 {
-                let b = db.bookings[bi - 1].clone()
-                b.wallet_refunded = true
-                db.bookings[bi - 1] = b.clone()
-                let di = drv_by_id(db, b.driver_id)
-                if di > 0 {
-                    let d = db.drivers[di - 1].clone()
-                    d.wallet = wallet_refund(d.wallet, b.commission, false)
-                    db.drivers[di - 1] = d
-                }
-            }
+            // final49: commission stays deducted from wallet as usual;
+            // driver net is payout pending in Admin (no bank split yet)
+            let pay2 = db.payments[i].clone()
+            pay2.extra = "\"payoutPending\":${pay.amount - pay.commission},\"payoutStatus\":\"pending\""
+            db.payments[i] = pay2
             return true
         }
         i = i + 1
@@ -4167,6 +4164,32 @@ test "razorpay disabled then verify webhook idempotent" {
     assert wh.status == 200
     let st2 = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
     assert st2.json.contains("\"balance\":500")
+}
+
+test "final49 customer online pay without route payout pending no double" {
+    let db = empty_db()
+    let now: u64 = 1798214400
+    db.rzp_key_id = "rzp_test_x"
+    db.rzp_key_secret = "secret_x"
+    db.route_enabled = false
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"C\",\"phone\":\"9000000021\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let cid = jnum(rc.json, "id").to_u64()
+    if cid == 0 { cid = db.customers[0].id }
+    db.bookings.push(Book { id: 9002, customer_id: cid, driver_id: 0, status: "ended", pickup: "Karur", drop: "Erode", km_x10: 1000, offer: 0, total: 1500, commission: 75, driver_net: 1425, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":1798214400000" })
+    let ord = handle(mut db, "POST", "/api/customer/razorpay-order", "{\"bookingId\":9002}", ctok, now)
+    assert ord.ext.contains("razp_order_customer")
+    assert !ord.ext.contains("acc_")
+    let done = handle_ext_result(mut db, ord.ext, "{\"id\":\"order_c1\"}", now)
+    assert done.json.contains("order_c1")
+    let sig = hmac_hex("secret_x", "order_c1|pay_c1")
+    let ver = handle(mut db, "POST", "/api/razorpay-verify", "{\"razorpay_order_id\":\"order_c1\",\"razorpay_payment_id\":\"pay_c1\",\"razorpay_signature\":\"$sig\"}", ctok, now)
+    assert ver.json.contains("\"paid\":true")
+    let ver2 = handle(mut db, "POST", "/api/razorpay-verify", "{\"razorpay_order_id\":\"order_c1\",\"razorpay_payment_id\":\"pay_c1\",\"razorpay_signature\":\"$sig\"}", ctok, now)
+    assert ver2.json.contains("\"paid\":false")
+    assert handle(mut db, "POST", "/api/customer/razorpay-order", "{\"bookingId\":9002}", ctok, now).status == 409
+    assert db.payments[0].extra.contains("payoutPending")
+    assert db.payments[0].extra.contains("1425")
 }
 
 test "ext ai leak fallback odo places route verdicts" {
@@ -5230,9 +5253,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"4.8\",\"versionCode\":52")
-    assert r.json.contains("\"driver\":{\"versionName\":\"4.8\",\"versionCode\":52")
-    assert r.json.contains("\"admin\":{\"versionName\":\"4.8\",\"versionCode\":52")
+    assert r.json.contains("\"customer\":{\"versionName\":\"4.9\",\"versionCode\":53")
+    assert r.json.contains("\"driver\":{\"versionName\":\"4.9\",\"versionCode\":53")
+    assert r.json.contains("\"admin\":{\"versionName\":\"4.9\",\"versionCode\":53")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5240,7 +5263,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "4.8" && app_version_code() == 52
+    assert app_version_name() == "4.9" && app_version_code() == 53
 }
 
 test "final23 offline driver off every map instantly" {
