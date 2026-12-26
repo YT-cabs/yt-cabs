@@ -1050,7 +1050,7 @@ main{padding-bottom:24px}
 body{padding-bottom:calc(124px + env(safe-area-inset-bottom))}
 
 /* ---------- Bright Muse-like UI bright1 (2026-12-25) ----------
-   Ponnuvel: old type -> bright like Muse UI. Single colour only
+   Owner: old type -> bright like Muse UI. Single colour only
    yellow/black/white, Liquid Glass mostly solid, readable.
    VISUAL ONLY: no feature/flow/fare/data/privacy change. Contact-only footer. */
 :root{--yellow:#ffd60a;--gold:#f5c518;--ink:#111113;--ink2:#3a3a3c;--muted:#6e6e73;--faint:#aeaeb2;
@@ -1142,7 +1142,7 @@ footer{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-web
 .thanks-rainbow .thanks-center{background:linear-gradient(160deg,#ffe95c,var(--yellow))}
 
 /* ---------- Bright2: Muse-like separate clean screens (2026-12-25) ----------
-   Ponnuvel: not only menu/settings — everything like Muse UI, each click
+   Owner: not only menu/settings — everything like Muse UI, each click
    opens a separate clean screen/page, attractive menu/settings options.
    VISUAL ONLY: flows already separate per tab/driver-section/admin-tab;
    this layer makes every screen feel like its own clean page. Single
@@ -1259,7 +1259,7 @@ footer{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 #tabs button{touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}
 
 /* ---------- final12: black-and-white both modes (2026-12-26) ----------
-   Ponnuvel: at night interface turns black and some words are not
+   Owner: at night interface turns black and some words are not
    visible; bring EVERYTHING into black-and-white properly.
    Light: white background, black words. Dark: black background,
    white words. Yellow accent stays. No white patches in dark,
