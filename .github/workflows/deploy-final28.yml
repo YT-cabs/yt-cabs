@@ -1,0 +1,42 @@
+name: Deploy final28
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final28.yml'
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final28
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack final28
+        run: |
+          set -euo pipefail
+          archive=yt-cabs-live-blood-final28.tar.gz
+          test "$(stat -c%s "$archive")" = "1094536"
+          echo "f91904b447380e4467a9d62448c9e2eb0014b3b9aac604551318ece95cca2d45  $archive" | sha256sum -c -
+          rm -rf /tmp/unpacked
+          mkdir -p /tmp/unpacked
+          tar -xzf "$archive" -C /tmp/unpacked
+          test -f /tmp/unpacked/package.json
+          test -f /tmp/unpacked/public/index.html
+          test ! -d /tmp/unpacked/.github
+          test ! -d /tmp/unpacked/node_modules
+          test ! -d /tmp/unpacked/data
+          if find /tmp/unpacked -type f -print0 | xargs -0 grep -IL . | grep -q .; then
+            echo "Binary or empty files found in archive"
+            find /tmp/unpacked -type f -print0 | xargs -0 grep -IL .
+            exit 1
+          fi
+          test "$(find /tmp/unpacked -mindepth 1 -maxdepth 1 | wc -l)" -gt 1
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='node_modules/' --exclude='data/' --exclude='*.tar.gz' /tmp/unpacked/ ./
+          rm -f "$archive" .github/workflows/deploy-final28.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy live blood final28"
+          git push
