@@ -42,7 +42,7 @@ let driverMenuOpen = false, custMenuOpen = false;
 let custMenuSection = ''; // '' = menu options only; 'trips' = My Trips panel; 'profile' = profile edit
 let custProfile = null;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
-let driverMenuSection = ''; // separate view: '' = options list only; else that section alone with Back // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
+let driverMenuSection = ''; let driverNotifs = null; // final38 notifications list+unread // separate view: '' = options list only; else that section alone with Back // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -1031,10 +1031,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.7</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.8</h3>
   <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.7)</button></a>
-  <p class="muted">Android · v3.7 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.8)</button></a>
+  <p class="muted">Android · v3.8 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -1381,7 +1381,7 @@ function drawTrack() {
     ${onlinePayHtml(b).replace('id="payOnlineBtn"', 'id="payOnlineBtnTrack"').replace('id="payOnlineMsg"', 'id="payOnlineMsgTrack"')}
     <button id="billBtn">${t('bill')}</button>
     <div class="stars" id="stars">${[1, 2, 3, 4, 5].map(n => `<button data-n="${n}" class="${b.rating >= n ? 'on' : ''}">★</button>`).join('')}</div>` : ''}
-  ${b.status === 'cancelled' ? `<p><b>${L('இந்த முன்பதிவு ரத்து செய்யப்பட்டது. வாகனம் வராது.', 'This booking is cancelled. The cab will not come.')}</b></p>` : ''}
+  ${b.status === 'cancelled' ? `<p><b>${b.cancelReason === 'noDriver' ? L('🚕 இந்த இடத்தில் வாகனம் இல்லை — முன்பதிவு ரத்தானது. மீண்டும் முயலுங்கள்.', '🚕 Cab not available at this location — booking cancelled. Please try again.') : L('இந்த முன்பதிவு ரத்து செய்யப்பட்டது. வாகனம் வராது.', 'This booking is cancelled. The cab will not come.')}</b></p>` : ''}
   ${cancellable(b) ? `<button class="danger big" id="cancelBtn">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}
   ${['accepted', 'reached', 'odo_saved', 'started'].includes(b.status) ? `<button class="sos" id="sosBtn">🆘 ${L('அவசரம்', 'SOS')}</button>` : ''}`;
   if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, '🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point') + ': ' + b.pickup);
@@ -1624,13 +1624,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.7</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.7)</button></a>
-  <p class="muted">Android · v3.7 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.7</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.8</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.8)</button></a>
+  <p class="muted">Android · v3.8 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.8</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.7)</button></a>
-  <p class="muted">Android · v3.7</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.8)</button></a>
+  <p class="muted">Android · v3.8</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1682,8 +1682,9 @@ async function refreshDriver() {
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
     if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
     else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
-    if (driverState.offer) { startAlert(driverState.offer.id); nativeOfferAlert(driverState.offer.id); } // final36 ring even if form busy / other view
-    else stopAllAlert(); // final37: cancelled/expired/accepted-elsewhere — stop even if form busy/other view
+    if (driverNotifs && driverState.notifUnread != null) driverNotifs.unread = driverState.notifUnread;
+    if (driverState.offer) { startAlert(driverState.offer.id); nativeOfferAlert(driverState.offer.id); renderOfferOverlay(driverState.offer); } // final38: Accept overlay even if form busy / other view / nav
+    else { if (offerOverlayId) showToast(L('பயணம் முடிந்தது / ரத்தானது', 'Trip closed / cancelled')); stopAllAlert(); renderOfferOverlay(null); } // final37/38
     if (view === 'driver' && !driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); syncBubbleOnline(false); if (view === 'driver') renderDriver(); }
@@ -1740,7 +1741,10 @@ function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel);
 function driverFormBusy() {
   const a = document.activeElement;
   if (a && a.closest && a.closest('#driverBox,#drvDrawer') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
+  // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
+  // so any-value = busy forever -> refresh never redrew -> Accept modal
+  // never appeared while notification rang. Only CHANGED values are busy.
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false; if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
   return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
 }
 function syncBubbleOnline(on) { // final36: native foreground service
@@ -1762,6 +1766,96 @@ function driverServiceDiag() {
   try { if (window.YTCabsApp && YTCabsApp.getDriverServiceState) return String(YTCabsApp.getDriverServiceState() || ''); } catch {}
   return '';
 }
+
+function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
+  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
+  document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
+// final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
+// It renders from poll/state regardless of sub-view, form, map or nav.
+let offerOverlayId = null, offerCountdownTimer = null;
+function renderOfferOverlay(offer) {
+  let el = document.getElementById('offerOverlay');
+  if (!offer) {
+    if (el) el.remove(); offerOverlayId = null;
+    if (offerCountdownTimer) { clearInterval(offerCountdownTimer); offerCountdownTimer = null; }
+    return;
+  }
+  if (el && offerOverlayId === offer.id && el.querySelector('#acceptBtn2')) return; // already shown
+  offerOverlayId = offer.id;
+  if (!el) { el = document.createElement('div'); el.id = 'offerOverlay'; document.body.appendChild(el); }
+  el.className = 'offer-modal'; el.setAttribute('role', 'alertdialog');
+  const exp = Number(offer.offerExpiresAt || 0);
+  el.innerHTML = `<div class="offer-card"><h2>🔔 ${L('புதிய பயணம்!', 'New order!')}</h2>
+    <p><span class="pill">${tripLabel(offer)}</span> <b>${esc(offer.pickup || '')} → ${esc(offer.drop || '')}</b></p>
+    <p>${esc(offer.name || '')}${offer.phone ? ' · ' + esc(offer.phone) : ''}${offer.km ? ' · ' + offer.km + ' km' : ''}${offer.offerDistKm != null ? ' · ' + L('ஏறும் இடம்', 'pickup') + ' ' + offer.offerDistKm + ' km' : ''}${offer.etaMin ? ' · ' + L('வரும் நேரம் சுமார்', 'ETA ~') + offer.etaMin + ' ' + L('நிமிடம்', 'min') : ''}${offer.estFare ? ' · ~₹' + offer.estFare : ''}</p>
+    ${offer.offerEmptyKm != null ? `<p>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${Number(offer.offerEmptyKm).toFixed(1)} km · ₹${offer.offerEmptyCharge || 0}</p>` : ''}
+    ${exp ? `<p class="offer-countdown">⏳ <b id="offerCountdown"></b> ${L('வினாடிகளில் ஏற்றுக்கொள்ளுங்கள்', 'seconds to accept')}</p>` : ''}
+    <div class="row"><button class="green big" id="acceptBtn2" style="min-height:64px;font-size:20px">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2" style="min-height:64px;font-size:20px">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
+    ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
+    </div>`;
+  const doAccept = async () => { stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
+    try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); }
+    catch (e) { alert(e.message); } refreshDriver(); };
+  const doReject = async () => { stopAllAlert(); renderOfferOverlay(null);
+    try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
+    catch (e) { alert(e.message); } refreshDriver(); };
+  el.querySelector('#acceptBtn2').onclick = doAccept;
+  el.querySelector('#rejectBtn2').onclick = doReject;
+  if (offerCountdownTimer) clearInterval(offerCountdownTimer);
+  if (exp) { const tick = () => { const n = document.getElementById('offerCountdown');
+      if (n) n.textContent = Math.max(0, Math.ceil((exp - Date.now()) / 1000)); };
+    tick(); offerCountdownTimer = setInterval(tick, 500); }
+}
+window.ytOpenOffer = function (id) { // final38: notification tap deep-link
+  if (ytLockedView && ytLockedView !== 'driver') return;
+  view = 'driver'; try { syncTabs(); } catch {}
+  if (driverState && driverState.offer && (!id || String(driverState.offer.id) === String(id))) renderOfferOverlay(driverState.offer);
+  refreshDriver(); driverPollNow();
+};
+
+
+// final38 driver notifications (server-persisted, own only)
+function notifUnread() { return driverNotifs ? (driverNotifs.unread || 0) : (driverState?.notifUnread || 0); }
+function notifListHtml() {
+  if (!driverNotifs) return `<p class="muted">${L('வருகிறது…','Loading…')}</p>`;
+  const list = driverNotifs.notifications || [];
+  if (!list.length) return `<p class="muted">${L('அறிவிப்புகள் இல்லை','No notifications yet')}</p>`;
+  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${n.id}" data-booking-id="${n.bookingId || ''}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
+    <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
+    <div class="muted">${esc(n.body || '')}</div>
+    <div class="muted">${fmtDate(n.at)} IST</div></button>`).join('');
+}
+async function loadDriverNotifs() {
+  if (!token('driver')) return;
+  try { driverNotifs = await api('/api/driver/notifications', { timeoutMs: 6000 }, 'driver');
+    const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
+  } catch {}
+}
+async function markNotifRead(id) { // tap/read: badge down, Android notif closes, ring stops for that offer
+  try { const r = await api('/api/driver/notifications/read', { body: id ? { id } : { all: true } }, 'driver');
+    if (driverNotifs) { driverNotifs.unread = r.unread;
+      (driverNotifs.notifications || []).forEach(n => { if (!id || String(n.id) === String(id)) n.read = true; }); }
+    if (driverState) driverState.notifUnread = r.unread;
+  } catch {}
+  nativeCancelOffer(); // close Android notification for it
+  const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
+}
+function wireNotifItems() {
+  document.querySelectorAll('.notif-item').forEach(el => el.onclick = async () => {
+    const bid = el.dataset.bookingId;
+    await markNotifRead(Number(el.dataset.notifId));
+    // open related trip/offer if still active
+    if (bid && driverState?.offer && String(driverState.offer.id) === String(bid)) { renderOfferOverlay(driverState.offer); return; }
+    if (bid && driverState?.active && String(driverState.active.id) === String(bid)) {
+      driverMenuOpen = false; const d = document.getElementById('drvDrawer'); if (d) d.classList.remove('open');
+      drawDriver(); return;
+    }
+    refreshDriver();
+  });
+  const all = document.getElementById('notifReadAll');
+  if (all) all.onclick = async () => { await markNotifRead(0); stopAllAlert(); drawDriver(); };
+}
+
 function drawDriver() {
   captureDriverForm();
   const prevDrawer = document.querySelector('#drvDrawer .drawer');
@@ -1799,7 +1893,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.7)', '🔔 Alert service: update APK to v3.7'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.8)', '🔔 Alert service: update APK to v3.8'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
@@ -1823,20 +1917,13 @@ function drawDriver() {
     <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="toll" type="number" value="0"></div><div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="park" type="number" value="0"></div></div>
     <button class="big" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button>`}
     <button class="sos" id="dSos">🆘 ${L('அவசரம்', 'SOS')}</button></div>` : ''}
-  ${offer ? `<div class="offer-modal" role="alertdialog"><div class="offer-card"><h2>🔔 ${L('புதிய பயணம்!', 'New order!')}</h2>
-    <p><span class="pill">${tripLabel(offer)}</span> <b>${esc(offer.pickup)} → ${esc(offer.drop)}</b></p>
-    <p>${esc(offer.name)} · ${esc(offer.phone)}${offer.offerDistKm != null ? ` · ${offer.offerDistKm} km` : ''}${offer.etaMin != null ? ` · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${offer.etaMin} ${L('நிமிடம்', 'min')}` : ''}${offer.estFare ? ' · ~₹' + offer.estFare : ''}</p>
-    ${offer.offerEmptyKm != null ? `<p>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${Number(offer.offerEmptyKm).toFixed(1)} km · ₹${offer.offerEmptyCharge || 0}</p>` : ''}
-    <div class="row"><button class="green big" id="acceptBtn2">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
-    ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
-    </div></div>` : ''}
   <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
   <aside class="drawer driver-drawer" aria-label="Menu">
     <div class="drawer-head">${s.me.photo ? `<img class="avatar" src="${s.me.photo}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
     <nav class="driver-menu" id="drvMenuList" aria-label="Driver menu"${driverMenuSection?' hidden':''}>
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
     </nav>
     <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
       <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
@@ -1904,6 +1991,10 @@ function drawDriver() {
     <div class="row"><button type="button" class="ghost tripOpenBtn" data-id="${b.id}">👁 ${L('விவரம் பார்','View detail')}</button><button type="button" class="ghost billBtn" data-id="${b.id}">⬇️ ${t('bill')}</button></div></div>`).join('')}
     ${!doneF.length && !cancF.length ? `<p class="muted">${L('இந்தத் தேர்வில் பயணம் இல்லை.','No trips in this selection.')}</p>` : ''}`}
     </section>
+    <section class="driver-section" data-menu-panel="notifications"${driverMenuSection==='notifications'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
+    <div class="card"><h3>🔔 ${L('அறிவிப்புகள்','Notifications')}${notifUnread()>0?` <span class="notif-badge">${notifUnread()}</span>`:''}</h3>
+    ${notifUnread()>0?`<button class="ghost" id="notifReadAll">✓ ${L('எல்லாம் படித்ததாக குறி','Mark all read')}</button>`:''}
+    <div id="notifList">${notifListHtml()}</div></div></section>
     <section class="driver-section" data-menu-panel="settings"${driverMenuSection==='settings'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
     <div class="menu-actions">
       <button class="ghost" id="soundBtn">${alertSoundOn ? '🔔' : '🔕'} ${L('பயண ஒலி', 'Trip alert sound')}: <b>${alertSoundOn ? L('இயங்குகிறது', 'ON') : L('நிறுத்தம்', 'OFF')}</b></button>
@@ -1916,6 +2007,7 @@ function drawDriver() {
   // sticky YT Cabs header (z-index:900) covered the profile at the top.
   document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove());
   const drvDrawerEl = $('#drvDrawer'); if (drvDrawerEl) document.body.appendChild(drvDrawerEl);
+  wireNotifItems(); if (driverMenuSection === 'notifications' && !driverNotifs) loadDriverNotifs();
   // Separate view: options list OR one section (with Back), never both.
   DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el && driverFormCache[sel] != null && driverFormCache[sel] !== '') el.value = driverFormCache[sel]; });
   const newDrawer = document.querySelector('#drvDrawer .drawer');
@@ -1923,7 +2015,7 @@ function drawDriver() {
   const setDrvMenu = open => { driverMenuOpen = open; const d = $('#drvDrawer'); if (d) d.classList.toggle('open', open); };
   const setWalletTab = () => { driverWalletTab = 'wallet'; setMenuSection('wallet'); };
   const setMenuSection = sec => {
-    driverMenuSection = sec;
+    driverMenuSection = sec; if (sec === 'notifications') loadDriverNotifs();
     if (sec === 'wallet') driverWalletTab = 'wallet';
     const list = $('#drvMenuList'); if (list) list.hidden = !!sec;
     document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
@@ -3581,14 +3673,15 @@ let pollTick = 0, lastPollKey = '';
 function driverPollNow() { // final36: ring FIRST, refresh second
   if (!token('driver')) return;
   api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
-    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); }
-    else stopAllAlert(); // final37 explicit ring=false / no offer
+    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
+    else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
     if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
   }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
+try { const _offerParam = new URLSearchParams(location.search).get('offer'); if (_offerParam) setTimeout(() => window.ytOpenOffer(_offerParam), 600); } catch {}
 window.addEventListener('focus', () => driverPollNow());
 window.addEventListener('pageshow', () => driverPollNow());
 setInterval(() => {

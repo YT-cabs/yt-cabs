@@ -230,7 +230,7 @@ a:has(>button){display:block}
 @keyframes fadein{from{opacity:0}}
 @keyframes slideup{from{transform:translateY(60px);opacity:.4}}
 @media(min-width:640px){.modal{align-items:center}.modal .card{border-radius:28px}}
-.offer-modal{position:fixed;inset:0;z-index:2000;background:rgba(11,11,12,.74);display:flex;align-items:flex-start;
+.offer-modal{position:fixed;inset:0;z-index:9999;background:rgba(11,11,12,.74);display:flex;align-items:flex-start;
   justify-content:center;padding:calc(18px + env(safe-area-inset-top)) 14px 14px;animation:fadein .2s}
 .offer-card{background:#fff;border:3px solid var(--yellow);border-radius:28px;padding:22px;width:100%;
   max-width:560px;box-shadow:0 24px 60px rgba(0,0,0,.42);animation:offerPulse 1s ease-in-out infinite alternate}

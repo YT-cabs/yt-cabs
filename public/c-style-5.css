@@ -5,3 +5,5 @@ flex;align-items:center;gap:13px;background:rgba(17,17,17,.97);color:#fff;border
 
 .sup-confirm{display:flex;flex-direction:column;gap:8px;padding:10px;margin:8px;border:2px solid #f5c518;border-radius:14px;font-size:15px;line-height:1.5}
 .sup-confirm-btns{display:flex;gap:8px}.sup-confirm-btns button{flex:1;min-height:48px;font-size:16px;border-radius:12px}
+
+.notif-badge{background:#e11;color:#fff;border-radius:999px;padding:2px 9px;font-size:13px;font-weight:900}

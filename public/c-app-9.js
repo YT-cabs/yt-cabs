@@ -1,4 +1,67 @@
- = '';
+t = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
+  if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
+  if ($('#acceptBtn2')) $('#acceptBtn2').onclick = doAccept;
+  if ($('#rejectBtn2')) $('#rejectBtn2').onclick = doReject;
+  const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
+  if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#saveOdoBtn')) $('#saveOdoBtn').onclick = async e => {
+    const odo = odoVal();
+    if (!(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('தொடக்கத் தூரமானி km-ஐச் சரியாகப் போடுங்கள் (எ.கா. 45230)', 'Enter the starting odometer km correctly (e.g. 45230)'); $('#odo')?.focus(); return; }
+    const photo = await fileToDataUrl($('#odoPhoto'));
+    if (!photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
+    e.currentTarget.disabled = true;
+    const m0 = $('#odoMsg'); if (m0) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
+    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odo, photo } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#startBtn')) $('#startBtn').onclick = async e => {
+    const odo = odoOn() ? (odoVal() || active.startOdo) : 0;
+    if (odoOn() && !(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('முதலில் தொடக்கத் தூரமானி km-ஐச் சேமியுங்கள்', 'Save the starting odometer km first'); $('#odo')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    const pin = String($('#startPin')?.value || '').trim();
+    if (!/^\d{4}$/.test(pin)) { const m = $('#odoMsg'); if (m) m.textContent = L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it"); $('#startPin')?.focus(); return; }
+    const odoStartOpt = Number($('#odoStartOpt')?.value || 0); try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin, ...(odoStartOpt > 0 ? { odoStart: odoStartOpt } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#endBtn')) $('#endBtn').onclick = async e => {
+    const odo = odoOn() ? odoVal() : 0;
+    if (odoOn() && (!(odo > 0) || (active.startOdo != null && odo <= active.startOdo))) { const m = $('#odoMsg'); if (m) m.textContent = L('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') + ' (' + (active.startOdo ?? '-') + ')'; $('#odo')?.focus(); return; }
+    const photo = odoOn() ? await fileToDataUrl($('#odoPhoto')) : null;
+    if (odoOn() && !photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
+    e.currentTarget.disabled = true;
+    const m0 = $('#odoMsg'); if (m0 && odoOn()) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
+    const odoStartOpt = Number($('#odoStartOpt')?.value || 0), odoEndOpt = Number($('#odoEndOpt')?.value || 0); try { const r = await api('/api/driver/end', { body: odoOn() ? { bookingId: active.id, odo, photo, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } : { bookingId: active.id, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value, ...(odoStartOpt > 0 ? { odoStart: odoStartOpt } : {}), ...(odoEndOpt > 0 ? { odoEnd: odoEndOpt } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver();
+      const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">₹${done.bill.total}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${done.bill.km} km</p>`); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#dSos')) $('#dSos').onclick = () => sosTap(active, 'driver'); // final31 immediate, no password
+  wireWallet(s);
+  wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
+  if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
+    e.currentTarget.disabled = true;
+    const msg = $('#profileMsg');
+    try {
+      const docs = {};
+      for (const k of ['licence','rc','permit','insurance','pollution']) docs[k] = { img: await fileToDataUrl($('#pdoc_' + k)), expiry: $('#pexp_' + k).value };
+      const r = await api('/api/driver/profile-update', { body: { name: $('#pName').value.trim(), phone: $('#pPhone').value.trim(), password: $('#pPass').value, photo: await fileToDataUrl($('#pphoto')), vehiclePhoto: await fileToDataUrl($('#pvehPhoto')), vehicleNo: $('#pVeh').value.trim(), carModel: $('#pModel').value.trim(), carType: $('#pType').value, docs } }, 'driver');
+      PROFILE_FIELDS.forEach(sel => delete driverFormCache[sel]);
+      alert(r.reverified ? L('✅ சுயவிவரம் சேமிக்கப்பட்டது. ஆவணங்கள் மீண்டும் சரிபார்க்கப்பட்டது.', '✅ Profile saved. Documents re-checked.') : L('✅ சுயவிவரம் சேமிக்கப்பட்டது.', '✅ Profile saved.'));
+      await refreshDriver();
+    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
+  };
+  if ($('#payoutSaveBtn')) $('#payoutSaveBtn').onclick = async e => {
+    const msg = $('#payoutMsg');
+    if ($('#payAcct').value.trim() !== $('#payAcct2').value.trim()) { if (msg) msg.textContent = L('இரண்டு கணக்கு எண்ணும் ஒன்றாக இல்லை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api('/api/driver/payout-account', { body: { beneficiaryName: $('#payName').value.trim(), accountNumber: $('#payAcct').value.trim(), ifsc: $('#payIfsc').value.trim(), email: $('#payEmail').value.trim(), tncAccepted: $('#payTnc').checked } }, 'driver');
+      $('#payAcct').value = ''; $('#payAcct2').value = '';
       alert(L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது', '✅ Bank account linked') + ' ****' + (r.payout?.bankLast4 || ''));
       await refreshDriver();
     } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
@@ -123,110 +186,4 @@ function wireWallet(s) {
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
       const rz = new window.Razorpay({
         key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
-        handler: async resp => {
-          try {
-            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
-            alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
-          } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
-          refreshDriver();
-        },
-        modal: { ondismiss: () => refreshDriver() },
-      });
-      rz.on('payment.failed', () => alert(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது கீழே உள்ள முறையைப் பயன்படுத்துங்கள்.', 'Payment failed — retry or use the UPI method below.')));
-      rz.open();
-    } catch (e) { alert(e.message); }
-  };
-  if ($('#rechBtn')) $('#rechBtn').onclick = async () => {
-    try {
-      const r = await api('/api/driver/wallet-recharge', { body: { amount: amt(), proofImg: await fileToDataUrl($('#rechProof')), txnId: $('#rechTxn').value.trim() } }, 'driver');
-      alert(r.recharge.status === 'approved'
-        ? L('✅ சரிபார்க்கப்பட்டது — பணப்பையில் ₹' + r.recharge.amount + ' சேர்ந்தது!', '✅ AI verified — ₹' + r.recharge.amount + ' credited to wallet!')
-        : L('✅ நிரப்பல் அனுப்பப்பட்டது. உறுதி செய்ய முடியவில்லை — நிர்வாகி ஒப்புதல் கொடுத்ததும் இருப்பு ஏறும்.', '✅ Recharge submitted. AI could not confirm — balance updates after Admin approval.'));
-      $('#rechAmt').value = ''; $('#rechTxn').value = ''; $('#rechProof').value = ''; const rc = $('#rechProofCam'); if (rc) rc.value = '';
-      refreshDriver();
-    } catch (e) { alert(e.message); }
-  };
-}
-let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
-let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
-let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
-async function sendDriverGps(pos, force) {
-  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
-  const now = Date.now();
-  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
-  if (!force && !moved && now - gpsLastSentAt < 4000) return;
-  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
-  gpsErrorShown = false; gpsRetryCount = 0;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
-    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
-  } catch {}
-  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
-  navOnGps(pos); // final37 follow + banner + off-route re-route
-}
-function gpsError(e) {
-  const m = $('#gpsMsg');
-  // final35: code 1 right after tapping ONLINE / granting permission in
-  // the APK is usually the permission race, not permission really being
-  // off. Retry quietly a few times (native also fires
-  // 'yt-location-granted' on grant / return from Settings); only after
-  // the retries still fail do we say permission is off.
-  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
-    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
-    if (!gpsRetryTimer) {
-      const delays = [1500, 3000, 5000, 8000, 12000];
-      gpsRetryTimer = setTimeout(() => {
-        gpsRetryTimer = null; gpsRetryCount++;
-        if (driverOnlineIntent) startWatch();
-      }, delays[gpsRetryCount]);
-    }
-    return;
-  }
-  const txt = e && e.code === 1
-    ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
-    : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
-  if (m) m.textContent = txt;
-  if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
-}
-function startWatch() { if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
-  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
-  // immediate high-accuracy fix first: online + visible on map at once,
-  // before any booking (watchPosition first fix can be slow)
-  navigator.geolocation.getCurrentPosition(
-    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, true),
-    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
-  watchId = navigator.geolocation.watchPosition(
-    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false),
-    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
-  gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
-  setTimeout(refreshDriver, 1500);
-}
-function stopWatch() {
-  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
-  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
-  if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  gpsRetryCount = 0; gpsErrorShown = false;
-}
-// final35: native APK tells the page when Android location permission is
-// granted / the driver returns from Settings with it ON -> retry at once
-// instead of staying stuck on "permission is off".
-window.addEventListener('yt-location-granted', () => {
-  gpsErrorShown = false; gpsRetryCount = 0;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  if (driverOnlineIntent && token('driver')) startWatch();
-});
-try {
-  if (navigator.permissions && navigator.permissions.query) {
-    navigator.permissions.query({ name: 'geolocation' }).then(st => {
-      st.onchange = () => {
-        if (st.state === 'granted') window.dispatchEvent(new Event('yt-location-granted'));
-      };
-    }).catch(() => {});
-  }
-} catch {}
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0;
+        prefill: { contact

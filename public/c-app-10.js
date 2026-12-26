@@ -1,4 +1,110 @@
- startWatch(); }
+: s.me?.phone || '' }, theme: { color: '#111111' },
+        handler: async resp => {
+          try {
+            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
+            alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
+          } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
+          refreshDriver();
+        },
+        modal: { ondismiss: () => refreshDriver() },
+      });
+      rz.on('payment.failed', () => alert(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது கீழே உள்ள முறையைப் பயன்படுத்துங்கள்.', 'Payment failed — retry or use the UPI method below.')));
+      rz.open();
+    } catch (e) { alert(e.message); }
+  };
+  if ($('#rechBtn')) $('#rechBtn').onclick = async () => {
+    try {
+      const r = await api('/api/driver/wallet-recharge', { body: { amount: amt(), proofImg: await fileToDataUrl($('#rechProof')), txnId: $('#rechTxn').value.trim() } }, 'driver');
+      alert(r.recharge.status === 'approved'
+        ? L('✅ சரிபார்க்கப்பட்டது — பணப்பையில் ₹' + r.recharge.amount + ' சேர்ந்தது!', '✅ AI verified — ₹' + r.recharge.amount + ' credited to wallet!')
+        : L('✅ நிரப்பல் அனுப்பப்பட்டது. உறுதி செய்ய முடியவில்லை — நிர்வாகி ஒப்புதல் கொடுத்ததும் இருப்பு ஏறும்.', '✅ Recharge submitted. AI could not confirm — balance updates after Admin approval.'));
+      $('#rechAmt').value = ''; $('#rechTxn').value = ''; $('#rechProof').value = ''; const rc = $('#rechProofCam'); if (rc) rc.value = '';
+      refreshDriver();
+    } catch (e) { alert(e.message); }
+  };
+}
+let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
+let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
+async function sendDriverGps(pos, force) {
+  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
+  const now = Date.now();
+  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
+  if (!force && !moved && now - gpsLastSentAt < 4000) return;
+  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
+    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
+  } catch {}
+  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
+  navOnGps(pos); // final37 follow + banner + off-route re-route
+}
+function gpsError(e) {
+  const m = $('#gpsMsg');
+  // final35: code 1 right after tapping ONLINE / granting permission in
+  // the APK is usually the permission race, not permission really being
+  // off. Retry quietly a few times (native also fires
+  // 'yt-location-granted' on grant / return from Settings); only after
+  // the retries still fail do we say permission is off.
+  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
+    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
+    if (!gpsRetryTimer) {
+      const delays = [1500, 3000, 5000, 8000, 12000];
+      gpsRetryTimer = setTimeout(() => {
+        gpsRetryTimer = null; gpsRetryCount++;
+        if (driverOnlineIntent) startWatch();
+      }, delays[gpsRetryCount]);
+    }
+    return;
+  }
+  const txt = e && e.code === 1
+    ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
+    : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
+  if (m) m.textContent = txt;
+  if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
+}
+function startWatch() { if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
+  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+  // immediate high-accuracy fix first: online + visible on map at once,
+  // before any booking (watchPosition first fix can be slow)
+  navigator.geolocation.getCurrentPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, true),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  watchId = navigator.geolocation.watchPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
+  gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
+  setTimeout(refreshDriver, 1500);
+}
+function stopWatch() {
+  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  gpsRetryCount = 0; gpsErrorShown = false;
+}
+// final35: native APK tells the page when Android location permission is
+// granted / the driver returns from Settings with it ON -> retry at once
+// instead of staying stuck on "permission is off".
+window.addEventListener('yt-location-granted', () => {
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  if (driverOnlineIntent && token('driver')) startWatch();
+});
+try {
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then(st => {
+      st.onchange = () => {
+        if (st.state === 'granted') window.dispatchEvent(new Event('yt-location-granted'));
+      };
+    }).catch(() => {});
+  }
+} catch {}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0; startWatch(); }
 });
 
 // ---------- admin ----------
@@ -174,77 +280,4 @@ async function refreshAdmin() {
       if (view === 'admin') renderAdmin();
       return;
     }
-    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
-  } finally { adminRefreshBusy = false; }
-}
-function drawAdmin() {
-  const box = $('#adminBox'); if (!box) return;
-  // Defensive defaults: render even if server returns empty/partial/old-shape data
-  const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final24
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
-  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
-  captureAdminForm();
-  const a = document.activeElement;
-  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
-  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
-  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
-  if (adminNotice) {
-    box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
-    const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
-  }
-  restoreAdminForm(focusKey, selStart, selEnd);
-  window.scrollTo(0, scrollY);
-}
-function drawAdminInner(s, box) {
-  if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
-  if (adminTab === 'today') { const dayDone = s.bookings.filter(b => b.status === 'completed' && onHistDay(adminHistDate, b.completedAt || b.createdAt));
-    const dayStats = adminHistDate ? { trips: dayDone.length, revenue: dayDone.reduce((a, b) => a + (b.bill?.total || 0), 0), commission: dayDone.reduce((a, b) => a + (b.bill?.commission || 0), 0) } : s.today;
-    box.innerHTML = `<div class="card"><h3>${adminHistDate ? '📅 ' + adminHistDate : L('இன்று', 'Today')}</h3>
-    ${histFilterHtml(adminHistDate, 'admin-hist-input')}
-    <div class="stat-grid">
-      <div class="stat"><b>${dayStats.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
-      <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
-      <div class="stat"><b>₹${dayStats.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
-    <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
-    ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
-    <button class="ghost" id="alogout">${t('logout')}</button></div>`; }
-  if (adminTab === 'customers') {
-    const editC = adminEditCustomerId ? s.customers.find(c => String(c.id) === String(adminEditCustomerId)) : null;
-    if (adminEditCustomerId && !editC) adminEditCustomerId = '';
-    if (editC) { const c = editC;
-      box.innerHTML = `<button type="button" class="ghost" id="acpBack">← ${L('பின்','Back')}</button>
-      <div class="card admin-edit-card"><h3>👤 ${L('வாடிக்கையாளர் சுயவிவரம்','Customer profile')} · ${L('திருத்து','Edit')}</h3>
-      <div class="row" style="align-items:center"><span class="avatar avatar-initial" style="width:56px;height:56px">${esc((c.name||'C').trim().charAt(0).toUpperCase())}</span>
-      <div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div>
-      <a href="tel:${esc(c.phone)}"><button class="ghost">📞 ${esc(c.phone)}</button></a></div>
-      <label>${t('name')}</label><input id="acpName" value="${esc(c.name)}">
-      <label>${t('phone')}</label><input id="acpPhone" inputmode="tel" value="${esc(c.phone || '')}">
-      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="acpPass" type="password" autocomplete="new-password">
-      ${c.blocked ? `<p><span class="pill off">⛔ ${L('தடுக்கப்பட்டுள்ளார்','Blocked')}</span></p>` : ''}
-      <button class="big" id="acpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
-      <div class="row" style="gap:8px;margin-top:10px">
-      ${c.blocked
-        ? `<button class="big ghost" id="acpUnblockBtn" style="flex:1">✅ ${L('தடை நீக்கு','Unblock customer')}</button>`
-        : `<button class="big ghost" id="acpBlockBtn" style="flex:1">⛔ ${L('தடு','Block customer')}</button>`}
-      <button class="big danger" id="acpRemoveBtn" style="flex:1">🗑 ${L('நீக்கு','Remove customer')}</button></div>
-      <p class="muted">${L('தடுத்தால் இவர் login செய்ய முடியாது, பழைய login-ம் நின்றுவிடும். நீக்கினால் கணக்கு போய்விடும்; பழைய பயண வரலாறு நிர்வாகியிடம் அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் தடுக்கவும் நீக்கவும் முடியாது.','Blocked: cannot login and old sessions stop. Removed: account is deleted; past trip history stays with Admin. Neither works while a trip is active.')}</p>
-      <p class="muted">${L('காலியாக விட்ட கடவுச்சொல் பழையதே இருக்கும். எண் மாறினால் புதிய எண்ணில் தான் login செய்ய முடியும்.','Blank password keeps the old one. If the number changes, login works only with the new number.')}</p></div>`;
-    } else {
-      box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>
-      <p class="muted">${L('சுயவிவரத்தைத் திருத்த வாடிக்கையாளரைத் தட்டுங்கள்.','Tap a customer to edit their profile.')}</p>
-      ${s.customers.map(c => `<div class="admin-driver-row"><button type="button" class="admin-driver-main" data-edit-customer="${c.id}">
-        <span class="avatar avatar-initial">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span>
-        <span class="grow"><b>${esc(c.name)}</b>${c.blocked ? ` <span class="pill off">⛔ ${L('தடை','Blocked')}</span>` : ''}<span class="muted">${esc(c.phone)}</span></span>
-        <span class="admin-edit-ico">✏️<i>›</i></span></button>
-        <a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
-    }
-  }
-  if (adminTab === 'drivers') {
-    const editD = adminEditDriverId ? s.drivers.find(d => String(d.id) === String(adminEditDriverId)) : null;
-    const mapEl = $('#map'); if (mapEl) mapEl.style.display = editD ? 'none' : 'block'; // edit view separate: no map above the form
-    if (adminEditDriverId && !editD) adminEditDriverId = ''; // driver gone: back to list
-    if (editD) { const d = editD;
-      box.innerHTML = `<button type="button" class="ghost" id="adpBack">← ${L('பின்','Back')}</button>
-      <div class="card admin-edit-card"><h3>👤 ${L('ஓட்டுநர் சுயவிவரம்','Driver profile')} · ${L('திருத்து','Edit')}</h3>
- 
+    if (!adminState) adminErrorBox(

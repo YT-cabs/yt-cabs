@@ -1,4 +1,5 @@
-r fail on size
+dAsDataURL(f); };
+    // Compress phone photos so uploads never fail on size
     if (f.size < 150000) return done();
     const url = URL.createObjectURL(f), img = new Image();
     img.onload = () => { try {
@@ -303,4 +304,4 @@ function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
 }
 function clearNav() {
   navState = null;
-  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } c
+  i

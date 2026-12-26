@@ -1,4 +1,5 @@
-t booking form
+customer');
+  if (!logged) { // login/register first — no guest booking form
     app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm() + customerApkCard();
     initMap(myPos); wireCustAuth(); return;
   }
@@ -200,5 +201,4 @@ async function loadMyTrips() {
     box.querySelectorAll('.myBill').forEach(btn => btn.onclick = () => downloadBill(r.bookings.find(x => String(x.id) === String(btn.dataset.id))));
     box.querySelectorAll('.myCancel').forEach(btn => btn.onclick = () => cancelBooking(r.bookings.find(x => String(x.id) === String(btn.dataset.id))));
     box.querySelectorAll('.myDetail').forEach(btn => btn.onclick = () => { const b = r.bookings.find(x => String(x.id) === String(btn.dataset.id)); if (b) custTripDetail(b); });
-    box.querySelectorAll('.myRebook').forEach(btn => btn.onclick = () => { const b = r.bookings.find(x => String(x.id) === String(btn.dataset.id)); if (!b) return;
-   
+    box.querySelectorAll('.myRebook').forEach(btn => btn.onclick = () => { const b = r.bookings.find(x =>

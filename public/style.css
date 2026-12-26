@@ -230,7 +230,7 @@ a:has(>button){display:block}
 @keyframes fadein{from{opacity:0}}
 @keyframes slideup{from{transform:translateY(60px);opacity:.4}}
 @media(min-width:640px){.modal{align-items:center}.modal .card{border-radius:28px}}
-.offer-modal{position:fixed;inset:0;z-index:2000;background:rgba(11,11,12,.74);display:flex;align-items:flex-start;
+.offer-modal{position:fixed;inset:0;z-index:9999;background:rgba(11,11,12,.74);display:flex;align-items:flex-start;
   justify-content:center;padding:calc(18px + env(safe-area-inset-top)) 14px 14px;animation:fadein .2s}
 .offer-card{background:#fff;border:3px solid var(--yellow);border-radius:28px;padding:22px;width:100%;
   max-width:560px;box-shadow:0 24px 60px rgba(0,0,0,.42);animation:offerPulse 1s ease-in-out infinite alternate}
@@ -1438,3 +1438,5 @@ button{min-height:44px}
 
 .sup-confirm{display:flex;flex-direction:column;gap:8px;padding:10px;margin:8px;border:2px solid #f5c518;border-radius:14px;font-size:15px;line-height:1.5}
 .sup-confirm-btns{display:flex;gap:8px}.sup-confirm-btns button{flex:1;min-height:48px;font-size:16px;border-radius:12px}
+
+.notif-badge{background:#e11;color:#fff;border-radius:999px;padding:2px 9px;font-size:13px;font-weight:900}
