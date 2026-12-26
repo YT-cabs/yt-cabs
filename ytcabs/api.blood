@@ -553,8 +553,11 @@ fn bill_json_v(db: Db, b: Book, viewer: str) -> str {
     let gps_km = km_str(gps_u(b, "gpsKmX10"))
     let map_km = km_str(gps_u(b, "mapKmX10"))
     let gps_src = extra_str(b.extra, "fareKmSource")
+    let odo_km = km_str(gps_u(b, "odoKmX10"))
+    let s_odo = extra_raw(b.extra, "startOdo")
+    let e_odo = extra_raw(b.extra, "endOdo")
     let comm_part = if viewer == "customer" { "" } else { ",\"commission\":${b.commission},\"driverNet\":${b.driver_net}" }
-    "{\"km\":$km,\"gpsKm\":$gps_km,\"mapKm\":$map_km,\"fareKmSource\":\"${esc(gps_src)}\",\"gpsWaitMin\":${gps_u(b, "gpsWaitMin")},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"waitingMin\":$wait_min,\"total\":${b.total}$comm_part}"
+    "{\"km\":$km,\"gpsKm\":$gps_km,\"mapKm\":$map_km,\"fareKmSource\":\"${esc(gps_src)}\",\"odoKm\":$odo_km,\"startOdo\":${if s_odo.len() > 0 { s_odo } else { "null" }},\"endOdo\":${if e_odo.len() > 0 { e_odo } else { "null" }},\"gpsWaitMin\":${gps_u(b, "gpsWaitMin")},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"waitingMin\":$wait_min,\"total\":${b.total}$comm_part}"
 }
 fn book_json(db: Db, now_epoch: u64, b: Book, show_code: bool) -> str { book_json_v(db, now_epoch, b, show_code, "customer") }
 fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) -> str {
@@ -589,10 +592,11 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     let completed = extra_num(b.extra, "completedAt")
     let cancelled = extra_num(b.extra, "cancelledAt")
     let start_odo = extra_raw(b.extra, "startOdo")
+    let end_odo_r = extra_raw(b.extra, "endOdo")
     let empty_km = extra_raw(b.extra, "emptyKm")
     let empty_ch = extra_raw(b.extra, "emptyCharge")
     let pin = if show_code { "$code" } else { "null" }
-    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"bill\":$bill}"
+    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"endOdo\":${if end_odo_r.len() > 0 { end_odo_r } else { "null" }},\"fareKmSource\":\"${esc(extra_str(b.extra, "fareKmSource"))}\",\"odoKm\":${km_str(gps_u(b, "odoKmX10"))},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"bill\":$bill}"
 }
 // final23: map-safe driver JSON. Offline or stale (>30 s) drivers carry
 // NO lat/lng/locAt, so no customer/Admin/driver map can show their cab.
@@ -1396,7 +1400,7 @@ fn merge_docs(old_extra: str, docs_raw: str) -> str {
 // Booking assigns the nearest eligible driver in the SAME request
 // (radius stages 2 -> 5 -> 10 -> 50 km are evaluated instantly; the
 // nearest eligible driver wins). If the offered driver does not accept
-// within 20 seconds, or rejects, the trip escalates to the next
+// within 60 seconds, or rejects, the trip escalates to the next
 // eligible driver automatically (tried drivers are not re-offered).
 // If nobody is eligible the booking waits and is assigned the moment a
 // driver comes online / sends GPS. Radius is never shown to customers.
@@ -1462,8 +1466,8 @@ fn dispatch_tick(mut db: Db, now_epoch: u64) {
             db.bookings[i] = dispatch_assign(db, b, now_epoch)
         } else if b.status == "offered" {
             let offered_at = extra_num(b.extra, "offeredAt")
-            if offered_at > 0 && now_epoch * 1000 >= offered_at.to_u64() + 20000 {
-                // 20 s no accept: escalate to next eligible driver
+            if offered_at > 0 && now_epoch * 1000 >= offered_at.to_u64() + 60000 { // final36: 60 s (was 20 s — backgrounded APK timers pause, offer expired before driver ever saw/heard it)
+                // 60 s no accept: escalate to next eligible driver
                 let tried = extra_str(b.extra, "triedDrivers")
                 let tried2 = if tried.len() > 0 { "$tried,${b.driver_id}" } else { "${b.driver_id}" }
                 b.extra = extra_set_str(b.extra, "triedDrivers", tried2)
@@ -2207,7 +2211,11 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 db.bookings[i - 1] = b
                 return err(403, "wrong start code")
             }
-            if odometer_enabled(db) && jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
+            // final36: OPTIONAL car-odometer start reading (manual, NO
+            // photo) always accepted as GPS/phone-off backup; skipping
+            // it never blocks trip start.
+            let so_in = if jdec(body, "odoStart", 1) > 0 { jdec(body, "odoStart", 1) } else { jdec(body, "odo", 1) }
+            if so_in > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(so_in.to_u64())) }
             b.status = "started"
             let sdi = drv_by_id(db, did)
             let slat = if sdi > 0 { db.drivers[sdi - 1].lat_e6 } else { 0 }
@@ -2215,13 +2223,33 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             b = gps_start(b, slat, slng, now_epoch)
         } else {
             if b.status != "started" { return err(409, "trip not started") }
-            let end_odo = jdec(body, "odo", 1)
+            // final36 GPS/phone-off fallback: GPS km stays primary.
+            // Driver may enter car odometer start/end at End Trip
+            // (manual, NO photo). Odometer km is used ONLY when GPS
+            // is unreliable/missing/too-low vs route (gps_finalize
+            // fell back to map km) and the reading is sane vs map km.
+            let end_odo = if jdec(body, "odoEnd", 1) > 0 { jdec(body, "odoEnd", 1) } else { jdec(body, "odo", 1) }
+            let start_odo_in = jdec(body, "odoStart", 1)
+            if start_odo_in > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(start_odo_in.to_u64())) }
             let start_odo = jdec("{${b.extra}}", "startOdo", 1)
+            let odo_km_x10 = if end_odo > start_odo && start_odo > 0 { (end_odo - start_odo).to_u64() } else { 0 }
+            if odo_km_x10 > 0 { b = gps_set(b, "odoKmX10", odo_km_x10) }
             if odometer_enabled(db) && jnum(body, "km_x10") > 0 { b.km_x10 = jnum(body, "km_x10").to_u64() }
-            else if odometer_enabled(db) && end_odo > start_odo && start_odo > 0 { b.km_x10 = (end_odo - start_odo).to_u64() }
+            else if odometer_enabled(db) && odo_km_x10 > 0 { b.km_x10 = odo_km_x10 }
             let keep_km = b.km_x10
             b = gps_finalize(b)
             if odometer_enabled(db) { b.km_x10 = keep_km }
+            else if extra_str(b.extra, "fareKmSource") != "gps" && odo_km_x10 > 0 {
+                let map_x10 = if gps_u(b, "mapKmX10") > 0 { gps_u(b, "mapKmX10") } else { b.km_x10 }
+                let sane = map_x10 == 0 || (odo_km_x10 * 10 >= map_x10 * 4 && odo_km_x10 * 10 <= map_x10 * 16 + 500)
+                if sane {
+                    b.km_x10 = odo_km_x10
+                    b.extra = extra_set_str(b.extra, "fareKmSource", "odometer")
+                    b = gps_set(b, "gpsFlag", 1)
+                } else {
+                    b = gps_set(b, "odoFlag", 1)
+                }
+            }
             let entered_wait = (jdec(body, "waitingHrs", 2) * 60 / 100).to_u64()
             let wait_min = if gps_wait_min(b) > entered_wait { gps_wait_min(b) } else { entered_wait }
             let toll = jnum(body, "toll").to_u64()
@@ -2234,7 +2262,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             b.extra = extra_set(b.extra, "waitingMin", "$wait_min")
             b.extra = extra_set(b.extra, "toll", "$toll")
             b.extra = extra_set(b.extra, "parking", "$parking")
-            if odometer_enabled(db) && end_odo > 0 { b.extra = extra_set(b.extra, "endOdo", km_str(end_odo.to_u64())) }
+            if end_odo > 0 { b.extra = extra_set(b.extra, "endOdo", km_str(end_odo.to_u64())) }
             b.extra = extra_set(b.extra, "completedAt", "${now_epoch * 1000}")
             b.status = "ended"
             let di = drv_by_id(db, did)
@@ -2313,8 +2341,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
         if db.bookings[i - 1].status != "reached" && db.bookings[i - 1].status != "accepted" && db.bookings[i - 1].status != "odo_saved" { return err(409, "tap Reached first") }
         if !odometer_enabled(db) {
-            let bj0 = book_json_v(db, now_epoch, db.bookings[i - 1], false, "driver")
-            return ok_json("{\"ok\":true,\"status\":\"${db.bookings[i - 1].status}\",\"odometerEnabled\":false,\"booking\":$bj0}")
+            // final36: optional manual start-odometer backup save
+            // (no photo, status unchanged, never blocks start).
+            let bb = db.bookings[i - 1].clone()
+            let so2 = if jdec(body, "odoStart", 1) > 0 { jdec(body, "odoStart", 1) } else { jdec(body, "odo", 1) }
+            if so2 > 0 { bb.extra = extra_set(bb.extra, "startOdo", km_str(so2.to_u64())); db.bookings[i - 1] = bb.clone() }
+            let bj0 = book_json_v(db, now_epoch, bb, false, "driver")
+            return ok_json("{\"ok\":true,\"status\":\"${bb.status}\",\"odometerEnabled\":false,\"booking\":$bj0}")
         }
         let b = db.bookings[i - 1].clone()
         if jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
@@ -3052,11 +3085,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v3.5/code39, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v3.6/code40, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "3.5" }
-pub fn app_version_code() -> u64 { 39 }
+pub fn app_version_name() -> str { "3.6" }
+pub fn app_version_code() -> u64 { 40 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -4772,18 +4805,18 @@ test "final14 fast dispatch assign reject timeout escalate" {
     assert handle(mut db, "POST", "/api/driver/reject", "{\"bookingId\":$bid}", dtok_a, now + 5).status == 200
     let poll_b = handle(mut db, "GET", "/api/driver/poll", "", dtok_b, now + 5)
     assert poll_b.json.contains("\"offer\":{\"id\":$bid")
-    // 20 s no accept: both tried -> waiting (searching), not stuck
-    let poll2 = handle(mut db, "GET", "/api/driver/poll", "", dtok_b, now + 30)
+    // final36: 60 s no accept: both tried -> waiting, not stuck
+    let poll2 = handle(mut db, "GET", "/api/driver/poll", "", dtok_b, now + 70)
     assert poll2.json.contains("\"offer\":null")
     assert db.bookings[0].status == "waiting"
     // driver A sends GPS again but was tried: stays waiting; new driver C gets it
-    let rc2 = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"New\",\"phone\":\"9000000094\",\"password\":\"demo123\",\"vehicleNo\":\"TN47CC3333\",\"carType\":\"Sedan\"}", "", now + 31)
+    let rc2 = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"New\",\"phone\":\"9000000094\",\"password\":\"demo123\",\"vehicleNo\":\"TN47CC3333\",\"carType\":\"Sedan\"}", "", now + 71)
     let dtok_c = jstr(rc2.json, "token")
     let did_c = jnum(rc2.json, "id")
-    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did_c\",\"status\":\"approved\"}", atok, now + 31).status == 200
-    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did_c\",\"amount\":\"500\"}", atok, now + 31).status == 200
-    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9600,\"lng\":78.076,\"accuracy\":10}", dtok_c, now + 32).status == 200
-    let poll_c = handle(mut db, "GET", "/api/driver/poll", "", dtok_c, now + 32)
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did_c\",\"status\":\"approved\"}", atok, now + 71).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did_c\",\"amount\":\"500\"}", atok, now + 71).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9600,\"lng\":78.076,\"accuracy\":10}", dtok_c, now + 72).status == 200
+    let poll_c = handle(mut db, "GET", "/api/driver/poll", "", dtok_c, now + 72)
     assert poll_c.json.contains("\"offer\":{\"id\":$bid")
     assert db.bookings[0].driver_id == did_c.to_u64()
 }
@@ -4963,9 +4996,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"3.5\",\"versionCode\":39")
-    assert r.json.contains("\"driver\":{\"versionName\":\"3.5\",\"versionCode\":39")
-    assert r.json.contains("\"admin\":{\"versionName\":\"3.5\",\"versionCode\":39")
+    assert r.json.contains("\"customer\":{\"versionName\":\"3.6\",\"versionCode\":40")
+    assert r.json.contains("\"driver\":{\"versionName\":\"3.6\",\"versionCode\":40")
+    assert r.json.contains("\"admin\":{\"versionName\":\"3.6\",\"versionCode\":40")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -4973,7 +5006,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "3.5" && app_version_code() == 39
+    assert app_version_name() == "3.6" && app_version_code() == 40
 }
 
 test "final23 offline driver off every map instantly" {
@@ -5106,4 +5139,66 @@ test "final31 sos records by location time for admin" {
     let db2 = db_decode(db_encode(db))
     assert db2.bookings[0].sos
     assert extra_str(db2.bookings[0].extra, "sosBy") == "customer"
+}
+
+test "final36 booking reaches driver poll and odometer fallback" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000101\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000102\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, now).status == 200
+    // customer books -> assigned driver poll MUST see the offer instantly
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.14,\"dropLng\":78.076,\"estKm\":20,\"tripType\":\"round\"}", ctok, now)
+    assert bk.status == 200
+    let bid = jnum(bk.json, "id")
+    let pin = jnum(bk.json, "startPin")
+    let poll = handle(mut db, "GET", "/api/driver/poll", "", dtok, now + 2)
+    assert poll.status == 200
+    assert poll.json.contains("\"offer\":{\"id\":$bid,\"status\":\"offered\"}")
+    // backgrounded APK: offer must NOT expire at 20 s any more
+    let poll30 = handle(mut db, "GET", "/api/driver/poll", "", dtok, now + 30)
+    assert poll30.json.contains("\"offer\":{\"id\":$bid,\"status\":\"offered\"}")
+    let dst = handle(mut db, "GET", "/api/driver/state", "", dtok, now + 31)
+    assert dst.json.contains("\"status\":\"offered\"")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now + 32).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok, now + 33).status == 200
+    // optional start odometer, no photo, does not block start
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\",\"odoStart\":\"10000.0\"}", dtok, now + 34).status == 200
+    // phone off / GPS lost: NO gps points. End with odometer end only.
+    let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"odoEnd\":\"10019.0\",\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now + 900)
+    assert end.status == 200
+    assert end.json.contains("\"fareKmSource\":\"odometer\"")
+    assert end.json.contains("\"odoKm\":19.0")
+    assert end.json.contains("\"km\":19.0")
+    assert jnum(end.json, "distanceFare") == 570
+    assert jnum(end.json, "commission") == 29
+    // GPS reliable -> GPS km primary, odometer entry ignored for fare
+    let t2 = now + 1000
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, t2).status == 200
+    let bk2 = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":10.9775,\"dropLng\":78.076,\"estKm\":2,\"tripType\":\"round\"}", ctok, t2)
+    assert bk2.status == 200
+    let bid2 = jnum(bk2.json, "id")
+    let pin2 = jnum(bk2.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/poll", "", dtok, t2 + 1).json.contains("\"offer\":{\"id\":$bid2")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid2}", dtok, t2).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid2}", dtok, t2).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid2,\"pin\":\"$pin2\",\"odoStart\":\"10019.0\"}", dtok, t2).status == 200
+    let step: u64 = 1
+    while step <= 10 {
+        let lat_e6 = 10959500 + step * 1800
+        assert handle(mut db, "POST", "/api/driver/location", "{\"latE6\":$lat_e6,\"lngE6\":78076000,\"accuracy\":10}", dtok, t2 + step * 30).status == 200
+        step = step + 1
+    }
+    let end2 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid2,\"odoEnd\":\"10038.0\",\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, t2 + 400)
+    assert end2.status == 200
+    assert end2.json.contains("\"fareKmSource\":\"gps\"")
+    assert end2.json.contains("\"km\":2.0")
+    assert jnum(end2.json, "total") == 100
 }

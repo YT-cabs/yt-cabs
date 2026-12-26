@@ -1,4 +1,42 @@
-ையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
+Today()) { rest.offerPct = null; rest.offerDate = ''; } // stale offer never shown
+    settings = { ...settings, ...rest }; } catch {}
+}
+function dailyAdCacheSave() {
+  try { if (dailyAdData) store.set('yt_daily_ad_cache', JSON.stringify({ date: istToday(), ad: dailyAdData })); } catch {}
+}
+function dailyAdCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_daily_ad_cache') || 'null');
+    if (c && c.date === istToday() && c.ad) dailyAdData = c.ad; } catch {} // yesterday's offer/ad never reused
+}
+// Saved help answers (this phone only). Never cache questions carrying a
+// phone-like number, password or OTP — personal details stay out.
+const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200);
+function helpCacheSave(q, reply) {
+  try { if (!q || !reply || /\d{7,}/.test(q) || /password|otp|கடவுச்சொல்/i.test(q)) return;
+    const all = JSON.parse(store.get('yt_help_cache') || '[]').filter(x => x.q !== helpCacheKey(q));
+    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: Date.now() });
+    store.set('yt_help_cache', JSON.stringify(all.slice(-20))); } catch {}
+}
+function helpCacheFind(q) {
+  try { const k = helpCacheKey(q); if (!k) return '';
+    const all = JSON.parse(store.get('yt_help_cache') || '[]');
+    const hit = all.find(x => x.q === k) || all.find(x => x.q.length > 8 && (k.includes(x.q) || x.q.includes(k)));
+    return hit ? hit.a : ''; } catch { return ''; }
+}
+// OFFLINE-HELP-START (extracted by offline tests; keep self-contained)
+function offlineHelpReply(q) {
+  const ta = supportChatLang() === 'ta';
+  const m = ' ' + String(q || '').toLowerCase() + ' ';
+  const has = (...ws) => ws.some(w => m.includes(w));
+  const first5 = settings.first5Fare || 100;
+  const phone = String(settings.whatsappPhone || settings.sosPhone || PUBLIC_PHONE).replace(/\D/g, '') || PUBLIC_PHONE;
+  const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
+                  : 'No internet — AI help needs internet. Saved answer: ';
+  let a = '';
+  if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி'))
+    a = (settings.offerPct && settings.offerDate === istToday())
+      ? (ta ? `இன்றைய சலுகை ${settings.offerPct}% தள்ளுபடி (5 km-க்கு மேல் பயணங்களுக்கு).` : `Today's offer is ${settings.offerPct}% off (trips above 5 km).`)
+      : (ta ? 'இன்றைய சலுகையை இணையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
   else if (has('fare', 'price', 'charge', 'cost', 'கட்டணம்', 'விலை', 'எவ்வளவு', 'rate'))
     a = ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${first5} மட்டும். அதற்கு மேல் தூரத்தைப் பொறுத்து கட்டணம் — இணையம் வந்ததும் முன்பதிவு பக்கத்தில் தோராயக் கட்டணம் தெரியும். டோல், பார்க்கிங் தனி.`
            : `City limits: first 5 km is ₹${first5} only. Above that the fare depends on distance — the approx fare shows on the booking page when online. Toll and parking are extra.`;
@@ -170,45 +208,4 @@ function stopSupportSpeech() {
 function speakSupport(text, onDone, force, langOverride, slow) {
   const gen = ++supportSpeechGen;
   let finished = false;
-  const done = () => {
-    if (finished || gen !== supportSpeechGen) return;
-    finished = true; supportSpeaking = false; syncRobotSpeaking();
-    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-    supportUtterances = [];
-    if (onDone) onDone();
-  };
-  try {
-    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
-    const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
-    const chunks = supportSpeechChunks(text, langCode0);
-    if (!chunks.length) { done(); return; }
-    const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
-    if (wasSpeaking) speechSynthesis.cancel();
-    supportSpeaking = true; syncRobotSpeaking();
-    // Chrome keepalive: long speech silently pauses; resume() revives it.
-    clearInterval(supportSpeechKeepalive);
-    supportSpeechKeepalive = setInterval(() => {
-      if (gen !== supportSpeechGen) return;
-      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
-    }, 4000);
-    const langCode = (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' && !langOverride) ? 'ta-IN' : langCode0;
-    const pickVoice = () => { // best clear voice for this language
-      const voices = speechSynthesis.getVoices() || [];
-      const score = v => { if (!v.lang) return -1; const l = v.lang.toLowerCase().replace('_','-');
-        let n = l === langCode.toLowerCase() ? 100 : l.startsWith(langCode.slice(0,2).toLowerCase()) ? 60 : -1;
-        if (n < 0) return -1;
-        if (v.localService) n += 10;
-        if (/google|microsoft|natural|neural|premium|enhanced/i.test(v.name||'')) n += 15;
-        if (/compact|eloquence|espeak/i.test(v.name||'')) n -= 30;
-        return n; };
-      return voices.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1] || null;
-    };
-    let idx = 0, retried = false;
-    const speakNext = () => {
-      if (gen !== supportSpeechGen || finished) return;
-      if (idx >= chunks.length) { done(); return; }
-      const chunk = chunks[idx];
-      const u = new SpeechSynthesisUtterance(chunk);
-      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
-      u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
-      const v = pickVoice(); if (v) u.voice = v;
+  const do

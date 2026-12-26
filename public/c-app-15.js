@@ -1,3 +1,45 @@
+ne = () => {
+    if (finished || gen !== supportSpeechGen) return;
+    finished = true; supportSpeaking = false; syncRobotSpeaking();
+    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+    supportUtterances = [];
+    if (onDone) onDone();
+  };
+  try {
+    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
+    const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
+    const chunks = supportSpeechChunks(text, langCode0);
+    if (!chunks.length) { done(); return; }
+    const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
+    if (wasSpeaking) speechSynthesis.cancel();
+    supportSpeaking = true; syncRobotSpeaking();
+    // Chrome keepalive: long speech silently pauses; resume() revives it.
+    clearInterval(supportSpeechKeepalive);
+    supportSpeechKeepalive = setInterval(() => {
+      if (gen !== supportSpeechGen) return;
+      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
+    }, 4000);
+    const langCode = (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' && !langOverride) ? 'ta-IN' : langCode0;
+    const pickVoice = () => { // best clear voice for this language
+      const voices = speechSynthesis.getVoices() || [];
+      const score = v => { if (!v.lang) return -1; const l = v.lang.toLowerCase().replace('_','-');
+        let n = l === langCode.toLowerCase() ? 100 : l.startsWith(langCode.slice(0,2).toLowerCase()) ? 60 : -1;
+        if (n < 0) return -1;
+        if (v.localService) n += 10;
+        if (/google|microsoft|natural|neural|premium|enhanced/i.test(v.name||'')) n += 15;
+        if (/compact|eloquence|espeak/i.test(v.name||'')) n -= 30;
+        return n; };
+      return voices.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1] || null;
+    };
+    let idx = 0, retried = false;
+    const speakNext = () => {
+      if (gen !== supportSpeechGen || finished) return;
+      if (idx >= chunks.length) { done(); return; }
+      const chunk = chunks[idx];
+      const u = new SpeechSynthesisUtterance(chunk);
+      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
+      u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
+      const v = pickVoice(); if (v) u.voice = v;
       let advanced = false;
       const advance = retry => {
         if (advanced || gen !== supportSpeechGen) return;
@@ -253,33 +295,4 @@ function drawSupport() {
 function syncPromoVisibility() {
   const show = view === 'book';
   const banner = $('#banner'); if (banner) banner.hidden = !show;
-  if (show) drawDailyAd();
-  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
-}
-
-function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
-function render() {
-  if (ytLockedView) view = ytLockedView; // app: never leave own view
-  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
-  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
-  syncTabs();
-  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
-  catch (e) { // visible error + retry, never a silent loading screen
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
-      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
-      <p class="muted">${esc(e && e.message || e)}</p>
-      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
-  }
-  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
-}
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
-$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
-function applyLang() {
-  document.documentElement.lang = lang;
-  document.title = L('YT Cabs', 'YT Cabs');
-  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
-  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
-  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
-  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
-  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
-  document.querySelectorAll('#tabs button').
+  

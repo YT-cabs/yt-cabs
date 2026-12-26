@@ -1,4 +1,33 @@
-forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
+if (show) drawDailyAd();
+  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
+}
+
+function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
+function render() {
+  if (ytLockedView) view = ytLockedView; // app: never leave own view
+  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
+  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
+  syncTabs();
+  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+  catch (e) { // visible error + retry, never a silent loading screen
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
+      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
+      <p class="muted">${esc(e && e.message || e)}</p>
+      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+  }
+  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
+$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = L('YT Cabs', 'YT Cabs');
+  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
+  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
+  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
+  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
+  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
+  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
   drawFestivalGreeting(); // festival banner follows interface language
 }
 async function loadSettings() { // background only — first render never waits for this
@@ -13,16 +42,22 @@ setInterval(() => { // online duration ticks live every second (Admin + driver h
 // (full state refresh only when offer/active changes, plus 5 s safety),
 // customer every 2 s while searching/assigned, Admin 5 s.
 let pollTick = 0, lastPollKey = '';
+function driverPollNow() { // final36: ring FIRST, refresh second
+  if (!token('driver')) return;
+  api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
+    if (r.offer?.id) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); }
+    const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
+    if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
+    else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
+  }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
+window.addEventListener('focus', () => driverPollNow());
+window.addEventListener('pageshow', () => driverPollNow());
 setInterval(() => {
   pollTick++;
   if (pollTick % 3 === 0) pingDevice();
-  if (view === 'driver' && token('driver')) {
-    api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
-      const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
-      if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
-      else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
-    }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
-  }
+  if (token('driver') && (view === 'driver' || ytAppMode === 'driver' || driverOnlineIntent || driverState?.me?.online || driverState?.active)) driverPollNow();
   if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
   if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
     // final23: lookup every 1.5 s tick in every active status, so an
