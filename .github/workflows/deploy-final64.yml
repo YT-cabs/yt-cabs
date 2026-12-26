@@ -15,13 +15,15 @@ jobs:
           fetch-depth: 0
       - name: Verify extract and sync final64 preserving data
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           test "$(stat -c%s yt-cabs-live-blood-final64.tar.gz)" = "1667520"
           echo "45f20194394445eb7a9e0dc780e8dae097c64abdf39e782672be04662d26257c  yt-cabs-live-blood-final64.tar.gz" | sha256sum -c -
           mkdir -p /tmp/final64
           tar -xzf yt-cabs-live-blood-final64.tar.gz -C /tmp/final64
-          SRC=$(find /tmp/final64 -maxdepth 2 -name server.py -printf '%h\n' | head -1)
+          find /tmp/final64 -maxdepth 3 -print | head -100 || true
+          SRC=$(find /tmp/final64 -name server.py -printf '%d %h\n' | sort -n | head -1 | cut -d' ' -f2-)
           test -n "$SRC"
+          echo "SRC=$SRC"
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='data.json' "$SRC"/ ./
           chmod +x run.sh start.sh 2>/dev/null || true
           rm -f yt-cabs-live-blood-final64.tar.gz .github/workflows/deploy-final64.yml
