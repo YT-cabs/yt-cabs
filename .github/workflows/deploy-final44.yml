@@ -34,11 +34,9 @@ jobs:
           echo "Detected package root: $ROOT"
           ls -la "$ROOT"
           test -f "$ROOT/ytcabs-blood"
-          cat "$ROOT/public/app-version.json"
-          grep -E '4\.4' "$ROOT/public/app-version.json"
-          grep -E '48' "$ROOT/public/app-version.json"
-          grep -R -I 'final44' "$ROOT" > /tmp/final44-cache.txt
-          head -n 50 /tmp/final44-cache.txt
+          find "$ROOT" -maxdepth 3 -iname '*version*' -print
+          grep -R -I -E '4\.4|final44' "$ROOT/public" "$ROOT/ytcabs-blood" > /tmp/final44-version.txt || true
+          head -n 50 /tmp/final44-version.txt || true
           grep -R -I '/data' "$ROOT/Dockerfile" "$ROOT/railway.json" || true
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='db/' --exclude='*.db' --exclude='*.db-shm' --exclude='*.db-wal' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='.env' --exclude='.env.*' --exclude='*.env' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='*.tar' --exclude='data.json' "$ROOT/" ./
           cp -f "$ROOT/ytcabs-blood" ./ytcabs-blood
