@@ -19,7 +19,7 @@ jobs:
           test "$(stat -c%s yt-cabs-live-blood-final42.tar.gz)" = "1214277"
           echo "99720f87ef8a62eac734b916aa9b09d096f0d7f54af11ee73719ad5007795fea  yt-cabs-live-blood-final42.tar.gz" | sha256sum -c -
           rm -rf /tmp/final42 && mkdir -p /tmp/final42
-          tar -xzf yt-cabs-live-blood-final42.tar.gz -C /tmp/final42
+          tar --strip-components=1 -xzf yt-cabs-live-blood-final42.tar.gz -C /tmp/final42
           echo "Archive contents:"
           find /tmp/final42 -maxdepth 2 -type f | sort | head -100
           test -f /tmp/final42/ytcabs
