@@ -1,9 +1,9 @@
 <script>
-// final23 chunk loader: retry each chunk, cap parallelism (17 parallel
+// final24 chunk loader: retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final23',S=__S__,A=__A__;
+var V='final24',S=__S__,A=__A__;
 function get(u,tries){
   return new Promise(function(res,rej){
     var attempt=0;

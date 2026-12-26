@@ -1,7 +1,7 @@
 async function loadMyTrips() {
   const box = $('#myTrips'); if (!box) return;
   try {
-    const r = await api('/api/my-bookings', {}, 'customer');
+    const r = await api('/api/my-bookings', {}, 'customer'); r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); // final24
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
@@ -101,6 +101,14 @@ function hideActiveBooking() {
   const box = $('#activeBooking');
   if (box) box.hidden = true;
 }
+// final24: Admin-deleted trip must vanish everywhere at once and never
+// resurrect from cache/poll/localStorage.
+function purgeDeletedBooking(id) {
+  if (adminState) { adminState.bookings = (adminState.bookings || []).filter(b => String(b.id) !== String(id)); adminState.sos = (adminState.sos || []).filter(b => String(b.id) !== String(id)); }
+  if (driverState) { driverState.done = (driverState.done || []).filter(b => String(b.id) !== String(id)); driverState.cancelled = (driverState.cancelled || []).filter(b => String(b.id) !== String(id)); driverState.bookings = (driverState.bookings || []).filter(b => String(b.id) !== String(id)); if (String(driverState.active?.id) === String(id)) driverState.active = null; if (String(driverState.offer?.id) === String(id)) driverState.offer = null; }
+  if (trackBooking && String(trackBooking.id) === String(id)) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
+  if (String(adminBookingDetailId) === String(id)) adminBookingDetailId = '';
+}
 async function showTrackedBooking(phone, code, scroll = false) {
   const box = $('#activeBooking'), out = $('#trackOut');
   if (!box || !out || !phone || !code) return;
@@ -117,7 +125,8 @@ async function showTrackedBooking(phone, code, scroll = false) {
     drawTrack();
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
-    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
+    if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } // final24 deleted
+    else if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
     else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
@@ -212,25 +221,4 @@ function amountInWordsTa(n) {
   if (lakh) out += two(lakh) + ' லட்சம் ';
   if (thou) out += two(thou) + ' ஆயிரம் ';
   if (rest) out += three(rest);
-  return out.trim() + ' ரூபாய் மட்டும்';
-}
-function amountInWords(n) {
-  if (lang === 'ta') return amountInWordsTa(n);
-  n = Math.round(Number(n) || 0);
-  if (!n) return 'Zero rupees only';
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
-  const three = x => (x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
-  let out = '';
-  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
-  if (crore) out += two(crore) + ' Crore ';
-  if (lakh) out += two(lakh) + ' Lakh ';
-  if (thou) out += two(thou) + ' Thousand ';
-  if (rest) out += three(rest);
-  return out.trim() + ' rupees only';
-}
-async function downloadBill(b) {
-  if (!b || !b.bill) return;
-  let bill = b.bill; const d = b.driver || {};
-  // final22 Bill Check AI (own server): verify +
+  return out.t

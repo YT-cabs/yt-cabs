@@ -970,7 +970,7 @@ async function loadCustProfile() {
 async function loadMyTrips() {
   const box = $('#myTrips'); if (!box) return;
   try {
-    const r = await api('/api/my-bookings', {}, 'customer');
+    const r = await api('/api/my-bookings', {}, 'customer'); r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); // final24
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
@@ -1070,6 +1070,14 @@ function hideActiveBooking() {
   const box = $('#activeBooking');
   if (box) box.hidden = true;
 }
+// final24: Admin-deleted trip must vanish everywhere at once and never
+// resurrect from cache/poll/localStorage.
+function purgeDeletedBooking(id) {
+  if (adminState) { adminState.bookings = (adminState.bookings || []).filter(b => String(b.id) !== String(id)); adminState.sos = (adminState.sos || []).filter(b => String(b.id) !== String(id)); }
+  if (driverState) { driverState.done = (driverState.done || []).filter(b => String(b.id) !== String(id)); driverState.cancelled = (driverState.cancelled || []).filter(b => String(b.id) !== String(id)); driverState.bookings = (driverState.bookings || []).filter(b => String(b.id) !== String(id)); if (String(driverState.active?.id) === String(id)) driverState.active = null; if (String(driverState.offer?.id) === String(id)) driverState.offer = null; }
+  if (trackBooking && String(trackBooking.id) === String(id)) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
+  if (String(adminBookingDetailId) === String(id)) adminBookingDetailId = '';
+}
 async function showTrackedBooking(phone, code, scroll = false) {
   const box = $('#activeBooking'), out = $('#trackOut');
   if (!box || !out || !phone || !code) return;
@@ -1086,7 +1094,8 @@ async function showTrackedBooking(phone, code, scroll = false) {
     drawTrack();
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
-    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
+    if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } // final24 deleted
+    else if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
     else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
@@ -1209,7 +1218,15 @@ async function downloadBill(b) {
     const r = await api('/api/bill', { body: { bookingId: b.id, template: { lang, logo: true, car: 'small', footer: L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs') } } }, role);
     if (r && r.bill) bill = { ...bill, ...r.bill };
     if (r && r.billCheck && !r.billCheck.ok && view === 'admin') console.warn('Bill Check AI', r.billCheck);
-  } catch {}
+  } catch (e) {
+    if (e.status === 404) { // final24: deleted trip — bill is gone, never render from cache
+      purgeDeletedBooking(b.id);
+      alert(L('இந்தப் பயணம் நீக்கப்பட்டது — பில் இல்லை.', 'This trip was deleted — no bill.'));
+      if (view === 'admin') drawAdmin(); else if (view === 'driver') refreshDriver(); else loadMyTrips();
+      return;
+    }
+    // other failures (offline etc.) never block the download
+  }
   const W = 1240, M = 80, CW = W - M * 2;
   // fare rows first so page height grows instead of overlapping footer
   const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bill.km} km)`, bill.distanceFare]];
@@ -1241,7 +1258,7 @@ async function downloadBill(b) {
   // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final22'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final24'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -1414,6 +1431,7 @@ async function refreshDriver() {
   if (view !== 'driver' || !token('driver') || driverRefreshBusy) return;
   driverRefreshBusy = true;
   try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+    driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final24
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
     if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
@@ -2063,6 +2081,8 @@ async function refreshAdmin() {
   adminRefreshBusy = true;
   try {
     adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
+    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final24
+    if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
     if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
   } catch (e) {
     // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
@@ -2080,7 +2100,7 @@ function drawAdmin() {
   const box = $('#adminBox'); if (!box) return;
   // Defensive defaults: render even if server returns empty/partial/old-shape data
   const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = s.bookings || [];
+  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final24
   s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
   s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
   captureAdminForm();
@@ -2567,14 +2587,14 @@ function drawAdminInner(s, box) {
   };
   const bkDelete = $('#bkDelete'); if (bkDelete) bkDelete.onclick = () => {
     if (!confirm(L('இந்த முன்பதிவை நீக்கவா? தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும். நீக்கினால் திரும்ப வராது.', 'Delete this booking? Any deducted commission will be refunded to the driver wallet. This cannot be undone.'))) return;
-    adminAction(bkDelete, async () => { await api('/api/admin/delete-booking', { body: { bookingId: adminBookingDetailId } }, 'admin'); adminBookingDetailId = ''; }, L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+    adminAction(bkDelete, async () => { const delId = adminBookingDetailId; await api('/api/admin/delete-booking', { body: { bookingId: delId } }, 'admin'); purgeDeletedBooking(delId); drawAdmin(); }, L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
   };
   document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
     const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
     const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
       `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
     if (!confirm(msg)) return;
-    adminAction(b, () => api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'),
+    adminAction(b, async () => { await api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'); purgeDeletedBooking(b.dataset.id); drawAdmin(); },
       L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
   });
   const add = $('#adAdd'); if (add) add.onclick = () => {
@@ -3139,7 +3159,7 @@ setInterval(() => {
         loadMyTrips(); return;
       }
       drawTrack();
-    }).catch(() => {});
+    }).catch(e => { if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final24 deleted trip off map
   }
 }, 1500);
 async function verifyRememberedLogin() { // background, all roles in parallel;

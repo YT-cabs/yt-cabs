@@ -1,4 +1,24 @@
-dr) dr.classList.remove('open');
+ை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api('/api/driver/payout-account', { body: { beneficiaryName: $('#payName').value.trim(), accountNumber: $('#payAcct').value.trim(), ifsc: $('#payIfsc').value.trim(), email: $('#payEmail').value.trim(), tncAccepted: $('#payTnc').checked } }, 'driver');
+      $('#payAcct').value = ''; $('#payAcct2').value = '';
+      alert(L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது', '✅ Bank account linked') + ' ****' + (r.payout?.bankLast4 || ''));
+      await refreshDriver();
+    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
+  };
+  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = e => { e.stopPropagation(); downloadBill(s.done.find(x => String(x.id) === String(btn.dataset.id))); });
+  document.querySelectorAll('.tripPeriodBtn').forEach(btn => btn.onclick = () => { tripPeriod = btn.dataset.period; tripDetailId = ''; drawDriver(); });
+  const tsEl = $('#tripSearch');
+  if (tsEl) tsEl.oninput = () => { tripSearch = tsEl.value; const pos = tsEl.selectionStart; drawDriver(); const n = $('#tripSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
+  const tstEl = $('#tripStatus');
+  if (tstEl) tstEl.onchange = () => { tripStatus = tstEl.value; drawDriver(); };
+  document.querySelectorAll('.trip-card,.tripOpenBtn').forEach(el => el.onclick = () => { tripDetailId = el.dataset.tripId || el.dataset.id; drawDriver(); });
+  if ($('#tripDetailBack')) $('#tripDetailBack').onclick = () => { tripDetailId = ''; drawDriver(); };
+  if ($('#tripMapBtn')) $('#tripMapBtn').onclick = () => {
+    const b = [...(s.done || []), ...(s.cancelled || [])].find(x => String(x.id) === String(tripDetailId));
+    if (!b) return;
+    driverMenuOpen = false; const dr = $('#drvDrawer'); if (dr) dr.classList.remove('open');
     if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, '🟢 ' + L('ஏறும் இடம் (Pickup)','Pickup point') + ': ' + b.pickup);
     if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, '🔴 ' + L('இறங்கும் இடம் (Drop)','Drop / end point') + ': ' + b.drop);
     refreshMapSize(true);
@@ -210,32 +230,4 @@ function restoreAdminForm(focusKey, selStart, selEnd) {
 }
 function adminFormBusy() {
   if (document.querySelector('.modal')) return true; // never redraw under an open modal
-  const a = document.activeElement;
-  if (a && a.closest && a.closest('#adminBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  if ([...document.querySelectorAll('#adminBox input[type=file]')].some(el => el.files && el.files.length)) return true; // photo/doc picked, not saved yet
-  return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
-}
-function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
-// Edit-form fields share ids across drivers: drop cached values when opening/
-// leaving an edit so one driver's typed values never prefill another's form.
-function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
-document.addEventListener('input', e => {
-  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
-});
-document.addEventListener('change', e => {
-  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
-});
-// Every Admin action: Tamil error in a modal (form stays open behind it,
-// nothing is wiped), Tamil success notice, refresh only on success.
-async function adminAction(btn, fn, successMsg, clearKeys) {
-  if (btn) btn.disabled = true;
-  try {
-    const r = await fn();
-    if (clearKeys) clearAdminFields(clearKeys);
-    adminNotice = successMsg || '';
-    await refreshAdmin();
-    return r;
-  } catch (e) {
-    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      clearToken('admin'); adminState = null;
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழை
+  const a = 

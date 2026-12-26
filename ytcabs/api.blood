@@ -1503,14 +1503,16 @@ fn commission_history_json(db: Db) -> str {
             e_at.push(at)
             e_amt.push(0 - bb.commission.to_i64())
             e_drv.push(bb.driver_id)
-            e_json.push("{\"id\":\"comm-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${0 - bb.commission.to_i64()},\"discount\":${q.discount},\"offerPct\":${bb.offer},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"")
+            if bb.status == "deleted" { e_json.push("{\"id\":\"comm-del-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":0,\"code\":\"\",\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"distanceFare\":0,\"waitingCharge\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${0 - bb.commission.to_i64()},\"discount\":0,\"offerPct\":0,\"edited\":$edited,\"originalAmount\":$original,\"status\":\"deleted\"") }
+            else { e_json.push("{\"id\":\"comm-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${0 - bb.commission.to_i64()},\"discount\":${q.discount},\"offerPct\":${bb.offer},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"") }
             if bb.refunded || bb.wallet_refunded {
                 let rat = extra_num(bb.extra, "refundedAt")
                 let rat = if rat > 0 { rat } else { at + 1 }
                 e_at.push(rat)
                 e_amt.push(bb.commission.to_i64())
                 e_drv.push(bb.driver_id)
-                e_json.push("{\"id\":\"commref-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"")
+                if bb.status == "deleted" { e_json.push("{\"id\":\"commref-del-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":0,\"code\":\"\",\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"deleted\"") }
+                else { e_json.push("{\"id\":\"commref-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"") }
             }
         }
         k = k + 1
@@ -1836,7 +1838,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 if db.customers[ci].id == b.customer_id { cphone = db.customers[ci].phone.clone() }
                 ci = ci + 1
             }
-            if phone10(cphone) == phone10(phone) && phone10(phone).len() == 10 && (code == "YT${b.id}" || code == "yt${b.id}" || code == "${b.start_code}") {
+            if b.status != "deleted" && phone10(cphone) == phone10(phone) && phone10(phone).len() == 10 && (code == "YT${b.id}" || code == "yt${b.id}" || code == "${b.start_code}") {
                 let bj = book_json(db, now_epoch, b, b.status == "accepted" || b.status == "reached" || b.status == "odo_saved")
                 return ok_json("{\"ok\":true,\"booking\":$bj}")
             }
@@ -1852,6 +1854,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let did = sess_user(db, token, "driver", now_epoch)
         let adm = sess_user(db, token, "admin", now_epoch)
         if cid != b.customer_id && did != b.driver_id && adm == 0 { return err(401, "login required") }
+        if b.status == "deleted" { return err(404, "booking not found") }
         if b.status != "ended" && b.status != "completed" { return err(409, "bill after trip end") }
         // final21 Bill Check AI before bill generation/download; a
         // non-critical issue never blocks the customer bill.
@@ -1950,7 +1953,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let first = true
         let i: u64 = 0
         while i < db.bookings.len() {
-            if db.bookings[i].customer_id == cid {
+            if db.bookings[i].customer_id == cid && db.bookings[i].status != "deleted" {
                 if !first { out.push(",") }
                 first = false
                 let show = db.bookings[i].status == "accepted" || db.bookings[i].status == "reached" || db.bookings[i].status == "odo_saved"
@@ -1990,6 +1993,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if i == 0 { return err(404, "booking not found") }
         if sess_user(db, token, "customer", now_epoch) == 0 && sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
         let b = db.bookings[i - 1].clone()
+        if b.status == "deleted" { return err(404, "booking not found") }
         b.sos = true
         db.bookings[i - 1] = b
         return ok_json("{\"ok\":true,\"sos\":true}")
@@ -2094,11 +2098,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 let cpct = if bb.extra.contains("\"catCommissionPctX10\"") { pct_x10_str(extra_num(bb.extra, "catCommissionPctX10").to_u64()) } else { pct_x10_str(commission_pct_x10(db)) }
                 e_at.push(at)
                 e_amt.push(0 - bb.commission.to_i64())
-                e_json.push("{\"id\":\"comm-${bb.id}\",\"amount\":-${bb.commission},\"type\":\"commission\",\"note\":\"Trip commission\",\"at\":$at,\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":${q.discount},\"offerPct\":${bb.offer}")
+                if bb.status == "deleted" { e_json.push("{\"id\":\"comm-del-${bb.id}\",\"amount\":-${bb.commission},\"type\":\"commission\",\"note\":\"Trip commission\",\"at\":$at,\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":0,\"offerPct\":0") }
+                else { e_json.push("{\"id\":\"comm-${bb.id}\",\"amount\":-${bb.commission},\"type\":\"commission\",\"note\":\"Trip commission\",\"at\":$at,\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":${q.discount},\"offerPct\":${bb.offer}") }
                 if bb.refunded || bb.wallet_refunded {
                     e_at.push(at + 1)
                     e_amt.push(bb.commission.to_i64())
-                    e_json.push("{\"id\":\"commref-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"at\":${at + 1},\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"commission\":${bb.commission}")
+                    if bb.status == "deleted" { e_json.push("{\"id\":\"commref-del-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"at\":${at + 1},\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"commission\":${bb.commission}") }
+                    else { e_json.push("{\"id\":\"commref-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"at\":${at + 1},\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"commission\":${bb.commission}") }
                 }
             }
             k = k + 1
@@ -2136,7 +2142,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let first = true
         let j: u64 = 0
         while j < db.bookings.len() {
-            if db.bookings[j].driver_id == did {
+            if db.bookings[j].driver_id == did && db.bookings[j].status != "deleted" {
                 if !first { out.push(",") }
                 first = false
                 out.push(book_json_v(db, now_epoch, db.bookings[j], false, "driver"))
@@ -2149,7 +2155,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     if route == "/api/driver/accept" || route == "/api/driver/reject" || route == "/api/driver/reached" || route == "/api/driver/start" || route == "/api/driver/end" {
         let did = sess_user(db, token, "driver", now_epoch)
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
-        if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
+        if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did || db.bookings[i - 1].status == "deleted" { return err(404, "booking not found") }
         let b = db.bookings[i - 1].clone()
         if odometer_enabled(db) && (route == "/api/driver/start" || route == "/api/driver/end") && extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
             let typed = if jnum(body, "odoKm_x10") > 0 { jnum(body, "odoKm_x10") } else { jdec(body, "odo", 1) }
@@ -2485,11 +2491,15 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let books = "["
             let sos_list = "["
             let sf = true
+            let bf = true
             i = 0
             while i < db.bookings.len() {
-                if i > 0 { books.push(",") }
-                books.push(book_json_v(db, now_epoch, db.bookings[i], false, "admin"))
-                if db.bookings[i].sos { if !sf { sos_list.push(",") }; sf = false; sos_list.push(book_json_v(db, now_epoch, db.bookings[i], false, "admin")) }
+                if db.bookings[i].status != "deleted" {
+                    if !bf { books.push(",") }
+                    bf = false
+                    books.push(book_json_v(db, now_epoch, db.bookings[i], false, "admin"))
+                    if db.bookings[i].sos { if !sf { sos_list.push(",") }; sf = false; sos_list.push(book_json_v(db, now_epoch, db.bookings[i], false, "admin")) }
+                }
                 i = i + 1
             }
             books.push("]")
@@ -2690,6 +2700,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let i = book_idx(db, jnum(body, "bookingId").to_u64())
             if i == 0 { return err(404, "booking not found") }
             let b = db.bookings[i - 1].clone()
+            if b.status == "deleted" { return err(404, "booking not found") }
             if b.status == "started" || b.status == "ended" { return err(409, "trip already started") }
             if b.driver_id == 0 { return err(409, "no driver to re-offer; assign a driver") }
             b.status = "offered"
@@ -2919,6 +2930,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let di = drv_by_id(db, jnum(body, "driverId").to_u64())
             if i == 0 || di == 0 { return err(404, "booking or driver not found") }
             let b = db.bookings[i - 1].clone()
+            if b.status == "deleted" { return err(404, "booking not found") }
             b.driver_id = db.drivers[di - 1].id
             b.status = "offered"
             db.bookings[i - 1] = b
@@ -4989,4 +5001,63 @@ test "final23 offline driver off every map instantly" {
     // explicit Go ONLINE again -> back on map
     assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"online\":true}", dtok, now + 36).status == 200
     assert handle(mut db, "GET", "/api/admin/map-drivers", "", atok, now + 36).json.contains("\"id\":$did")
+}
+
+test "final24 admin delete trip gone everywhere refund once" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000091\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000092\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10,\"online\":true}", dtok, now).status == 200
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"DelPickup\",\"drop\":\"DelDrop\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.13,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", ctok, now)
+    assert bk.status == 200
+    let bid = jnum(bk.json, "id")
+    let pin = jnum(bk.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\"}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now).status == 200
+    assert db.drivers[0].wallet == 471
+    // visible everywhere before delete
+    assert handle(mut db, "GET", "/api/my-bookings", "", ctok, now).json.contains("DelPickup")
+    assert handle(mut db, "GET", "/api/admin/state", "", atok, now).json.contains("DelPickup")
+    assert handle(mut db, "GET", "/api/driver/state", "", dtok, now).json.contains("DelPickup")
+    assert handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", ctok, now).status == 200
+    // Admin deletes the completed trip/bill
+    assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":$bid}", atok, now).status == 200
+    assert db.drivers[0].wallet == 500
+    // gone everywhere immediately
+    let mine = handle(mut db, "GET", "/api/my-bookings", "", ctok, now)
+    assert mine.json == "{\"ok\":true,\"bookings\":[]}"
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("\"bookings\":[]")
+    assert adm.json.contains("\"revenue\":0")
+    assert adm.json.contains("\"trips\":0")
+    assert !adm.json.contains("DelPickup") && !adm.json.contains("DelDrop")
+    assert adm.json.contains("\"type\":\"commission_refund\"")
+    let dst = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
+    assert dst.json.contains("\"done\":[]") && dst.json.contains("\"bookings\":[]")
+    assert !dst.json.contains("DelPickup") && !dst.json.contains("DelDrop")
+    assert dst.json.contains("commission_refund")
+    // bill/lookup 404 for customer, driver and Admin
+    assert handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", ctok, now).status == 404
+    assert handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", dtok, now).status == 404
+    assert handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", atok, now).status == 404
+    assert handle(mut db, "POST", "/api/lookup", "{\"phone\":\"9000000091\",\"code\":\"YT$bid\"}", ctok, now).status == 404
+    // no resurrection via assign/restart/edit/driver action
+    assert handle(mut db, "POST", "/api/admin/assign", "{\"bookingId\":$bid,\"driverId\":$did}", atok, now).status == 404
+    assert handle(mut db, "POST", "/api/admin/restart-dispatch", "{\"bookingId\":$bid}", atok, now).status == 404
+    assert handle(mut db, "POST", "/api/admin/booking-update", "{\"bookingId\":$bid,\"km\":20}", atok, now).status == 404
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now).status == 404
+    // second delete: refund exactly once, wallet unchanged
+    assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":$bid}", atok, now).status == 200
+    assert db.drivers[0].wallet == 500
+    assert handle(mut db, "GET", "/api/my-bookings", "", ctok, now).json == "{\"ok\":true,\"bookings\":[]}"
 }
