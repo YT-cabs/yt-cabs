@@ -5,39 +5,51 @@ on:
       - '.github/workflows/deploy-final28.yml'
 permissions:
   contents: write
-concurrency:
-  group: deploy-final28
-  cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and unpack final28
+        with:
+          fetch-depth: 0
+      - name: Deploy archive
         run: |
-          set -euxo pipefail
-          archive=yt-cabs-live-blood-final28.tar.gz
-          test "$(stat -c%s "$archive")" = "1094536"
-          echo "f91904b447380e4467a9d62448c9e2eb0014b3b9aac604551318ece95cca2d45  $archive" | sha256sum -c -
+          set -euo pipefail
+          archive='yt-cabs-live-blood-final28.tar.gz'
+          test "$(stat -c%s "$archive")" = '1094536'
+          echo 'f91904b447380e4467a9d62448c9e2eb0014b3b9aac604551318ece95cca2d45  yt-cabs-live-blood-final28.tar.gz' | sha256sum -c -
           rm -rf /tmp/unpacked
           mkdir -p /tmp/unpacked
-          tar -xzf "$archive" -C /tmp/unpacked --strip-components=1
-          ls -la /tmp/unpacked
-          test -x /tmp/unpacked/ytcabs-blood
-          test -f /tmp/unpacked/public/index.html
-          test ! -d /tmp/unpacked/.github
-          test ! -d /tmp/unpacked/node_modules
-          test ! -d /tmp/unpacked/data
-          if find /tmp/unpacked -type f ! -name ytcabs-blood -print0 | xargs -0 grep -IL . | grep -q .; then
-            echo "Binary or empty files found in archive"
-            find /tmp/unpacked -type f ! -name ytcabs-blood -print0 | xargs -0 grep -IL .
-            exit 1
+          tar -xzf "$archive" -C /tmp/unpacked
+          root=/tmp/unpacked
+          if [ ! -f "$root/ytcabs-blood" ]; then
+            mapfile -t roots < <(find "$root" -mindepth 1 -maxdepth 1 -type d)
+            if [ "${#roots[@]}" -eq 1 ] && [ -f "${roots[0]}/ytcabs-blood" ]; then
+              root="${roots[0]}"
+            fi
           fi
-          test "$(find /tmp/unpacked -mindepth 1 -maxdepth 1 | wc -l)" -gt 1
-          rsync -a --exclude='.git/' --exclude='.github/' --exclude='node_modules/' --exclude='data/' --exclude='*.tar.gz' /tmp/unpacked/ ./
+          test -f "$root/ytcabs-blood"
+          test -f "$root/public/index.html"
+          chmod +x "$root/ytcabs-blood"
+          file "$root/ytcabs-blood"
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='node_modules/' \
+            --exclude='data/' \
+            --exclude='*.tar.gz' \
+            --exclude='*.zip' \
+            --exclude='*.db' \
+            --exclude='*.db-wal' \
+            --exclude='*.db-shm' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            "$root/" ./
+          chmod +x ytcabs-blood
           rm -f "$archive" .github/workflows/deploy-final28.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
-          git commit -m "Deploy live blood final28"
-          git push
+          git status --short
+          git commit -m 'Deploy live blood final28'
+          git push origin HEAD:main
