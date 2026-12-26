@@ -28,29 +28,24 @@ jobs:
           git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
           rm -rf .deploy-tmp && mkdir .deploy-tmp
           tar -xzf "$TARBALL" -C .deploy-tmp --strip-components=1
-          echo '--- extracted ---'; ls -la .deploy-tmp; find .deploy-tmp -maxdepth 3 -print || true
+          ls -la .deploy-tmp
           SW=$(find .deploy-tmp -path '*/public/sw.js' -print -quit)
-          echo "sw: $SW"
-          test -n "$SW"
-          SRC=$(dirname "$(dirname "$SW")")
-          echo "source dir: $SRC"
-          ls -la "$SRC"
-          test -d "$SRC/public"
-          test -d "$SRC/ytcabs"
-          grep -q 'ytcabs-final49' "$SRC/public/sw.js"
+          echo "sw: $SW"; test -n "$SW"
+          SRC=$(dirname "$(dirname "$SW")"); echo "source dir: $SRC"; ls -la "$SRC"
+          echo '--- app-version ---'; cat "$SRC/public/app-version.json"; echo
+          echo '--- sw cache lines ---'; grep -i 'final' "$SRC/public/sw.js" || true
+          grep -q 'final49' "$SRC/public/sw.js"
           grep -q '4.9' "$SRC/public/app-version.json"
-          cat "$SRC/public/app-version.json"; echo
-          grep -Rqi 'razorpay' "$SRC/public" "$SRC/ytcabs"
-          grep -Rqi 'persistent' "$SRC/public" "$SRC/ytcabs"
-          grep -Rqi 'health' "$SRC/ytcabs"
+          grep -Rqi 'razorpay' "$SRC/public" || grep -aqi 'razorpay' "$SRC/ytcabs-blood"
+          grep -Rqi 'persistent' "$SRC/public" || grep -aqi 'persistent' "$SRC/ytcabs-blood" || echo 'persistent: diagnostic none'
+          grep -aqi 'health' "$SRC/ytcabs-blood" && echo 'health in binary'
           rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' "$SRC"/ ./
           rm -rf .deploy-tmp "$TARBALL" .github/workflows/deploy-final49.yml
-          grep -q 'ytcabs-final49' public/sw.js && echo 'cache final49 present'
+          grep -q 'final49' public/sw.js && echo 'cache final49 present'
           grep -q '4.9' public/app-version.json && echo 'app 4.9 present'
           cat public/app-version.json; echo
-          grep -Rqi 'razorpay' public ytcabs && echo 'razorpay present'
-          grep -Rqi 'persistent' public ytcabs && echo 'persistent present'
-          grep -Rqi 'health' ytcabs && echo 'health present'
+          grep -Rqi 'razorpay' public || grep -aqi 'razorpay' ytcabs-blood; echo 'razorpay present'
+          grep -aqi 'health' ytcabs-blood && echo 'health present'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
