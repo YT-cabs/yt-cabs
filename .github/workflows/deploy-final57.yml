@@ -1,0 +1,56 @@
+name: Deploy final57
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify and deploy final57
+        shell: bash
+        run: |
+          set -euo pipefail
+          FILE="yt-cabs-live-blood-final57.tar.gz"
+          test -f "$FILE"
+          SIZE="$(stat -c%s "$FILE")"
+          echo "Tarball size: $SIZE"
+          test "$SIZE" = "1351111"
+          echo "cf8b8652dbe72ecccd3e96e9ce129f2b769b65b20e2402bf3b2a645cd5b75f62  $FILE" | sha256sum -c -
+          rm -rf /tmp/pkg
+          mkdir -p /tmp/pkg
+          tar -xzf "$FILE" -C /tmp/pkg
+          ROOT=""
+          while IFS= read -r -d '' d; do
+            if [ -f "$d/Dockerfile" ] && [ -f "$d/ytcabs-blood" ] && [ -f "$d/public/index.html" ]; then
+              if [ -z "$ROOT" ] || [ "${#d}" -lt "${#ROOT}" ]; then ROOT="$d"; fi
+            fi
+          done < <(find /tmp/pkg -type d -print0)
+          test -n "$ROOT"
+          echo "Package root: $ROOT"
+          rsync -a \
+            --include='.env.example' --include='.env.sample' --include='*.env.example' --include='*.env.sample' \
+            --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' \
+            --exclude='*.db' --exclude='*.db-journal' --exclude='*.db-wal' --exclude='*.db-shm' \
+            --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.sqlite-journal' \
+            --exclude='.env' --exclude='.env.*' --exclude='*.env' \
+            --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='*.tar' \
+            --exclude='data.json' \
+            "$ROOT/" ./
+          cp "$ROOT/ytcabs-blood" ./ytcabs-blood
+          chmod +x ./ytcabs-blood
+          rm -f "$FILE"
+          rm -f .github/workflows/deploy-final57.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git reset -q -- data uploads data.json || true
+          git status --short
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 1; fi
+          git commit -m "Deploy YT Cabs final57"
+          git push origin HEAD:main
+          echo "Deploy commit: $(git rev-parse HEAD)"
