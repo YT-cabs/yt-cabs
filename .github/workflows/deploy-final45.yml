@@ -25,9 +25,9 @@ jobs:
           mkdir -p /tmp/final45
           tar -xzf yt-cabs-live-blood-final45.tar.gz -C /tmp/final45 --strip-components=1
           find /tmp/final45 -maxdepth 2 -type f | sort | head -100
-          test -f /tmp/final45/package.json
-          test -f /tmp/final45/server/server.js
-          grep -RInE '4\.5|final45' /tmp/final45/public /tmp/final45/server/server.js | head -80
+          test -f /tmp/final45/public/index.html
+          test -f /tmp/final45/public/sw.js
+          grep -RInE '4\.5|final45' /tmp/final45/public | head -80
       - name: Apply final45 without deleting repository files
         run: |
           set -euo pipefail
