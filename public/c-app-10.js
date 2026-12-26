@@ -1,4 +1,31 @@
-'commission deducted')} <b>₹${commDay}</b> · ${L('சேர்ந்தது', 'credited')} <b>₹${credDay}</b> · ${histF.length} ${L('பதிவுகள்', 'entries')}</p>` : ''}
+s="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
+  }).join('');
+}
+function walletHtml(s, only) {
+  const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
+  const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
+  const rechF = (w.recharges || []).filter(r => onHistDay(histFilterDate, r.createdAt));
+  const commDay = Math.max(0, histF.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(h.amount || 0), 0) - histF.filter(h => h.type === 'commission_refund').reduce((a, h) => a + Math.abs(h.amount || 0), 0));
+  const credDay = histF.filter(h => h.amount > 0).reduce((a, h) => a + h.amount, 0);
+  const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
+  return sec('wallet', `<h3>👛 ${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><p class="wallet-balance">₹${w.balance}</p>
+  ${w.balance <= 0 ? `<p><b>${L('இருப்பு 0 — கீழே உள்ள நிரப்புப் பகுதியில் பணப்பையை நிரப்புங்கள். அதன் பிறகே புதிய பயணம் வரும்.', 'Balance is zero — use Recharge below to top up. New orders come only after that.')}</b></p>` : `<p class="muted">${L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து தானாகக் குறையும்.', 'Commission is auto-deducted from wallet at trip end.')}</p>`}`)
+  + sec('recharge', `<h3>🔋 ${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
+  <p class="muted">${L('கட்டணப் படம் சரியாக இருந்தால் உடனே இருப்பு ஏறும்; இல்லையெனில் நிர்வாகி ஒப்புதல் கொடுத்ததும் ஏறும்.', 'AI-verified screenshots credit instantly; otherwise Admin approval is needed.')}</p>
+  <label>${L('நிரப்பும் தொகை (எவ்வளவு வேண்டுமானாலும்)', 'Recharge amount (any amount)')}</label>
+  <div class="row">${[500, 1000, 2000].map(a => `<button class="ghost rechQuick" data-amt="${a}">₹${a}</button>`).join('')}</div>
+  <input id="rechAmt" type="number" min="1" placeholder="500">
+  ${s.razorpayEnabled ? `<button class="big" id="rzpBtn">⚡ ${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly (UPI / card)')}</button>
+  <p class="muted">${L('செலுத்தியதும் பணப்பையில் தானாகச் சேரும் — படம் அனுப்பத் தேவையில்லை. அல்லது கீழே பழைய முறையும் உள்ளது.', 'Credits to wallet automatically after payment — no screenshot needed. Or use the UPI method below.')}</p>` : ''}
+  <div class="row">${['Google Pay', 'PhonePe', 'Paytm'].map(a => `<button class="payBtn">${a}</button>`).join('')}</div>
+  <img class="doc" id="rechQr" style="width:130px;margin:8px auto" alt="${L('கட்டணக் குறியீடு', 'UPI QR')}">
+  <label>${L('கட்டணப் படம்', 'Payment screenshot')}</label>${photoField('rechProof')}
+  <label>${L('பரிவர்த்தனை எண்', 'UPI transaction ID')}</label><input id="rechTxn">
+  <button class="big" id="rechBtn">${L('நிரப்பலை அனுப்பு', 'Submit recharge')}</button>
+  ${rechF.length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + rechF.map(r => `<p>₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span><br>${histDate('தேதி', 'Date', r.createdAt)}${r.aiVerdict ? ' <span class="muted">· ' + aiBadge(r.aiVerdict) + '</span>' : ''}</p>`).join('') : ''}`)
+  + sec('history', `<h3>🧾 ${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</h3>
+  ${histFilterHtml(histFilterDate, 'hist-date-input')}
+  ${histFilterDate ? `<p><b>${L('அன்றைய மொத்தம்', "That day's total")}:</b> ${L('தரகு குறைந்தது', 'commission deducted')} <b>₹${commDay}</b> · ${L('சேர்ந்தது', 'credited')} <b>₹${credDay}</b> · ${histF.length} ${L('பதிவுகள்', 'entries')}</p>` : ''}
   ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
 }
 function wireWallet(s) {
@@ -233,44 +260,4 @@ async function syncAdminMapMarkers() { // final23: 1.5 s light poll, server excl
 }
 function renderAdmin() {
   if (!token('admin')) {
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 ${L('நிர்வாகி', 'Admin')} ${t('login')}</h3>
-    ${adminMsg ? `<p><b>${esc(adminMsg)}</b></p>` : ''}<label>${t('password')}</label><input id="apass" type="password" autocomplete="current-password">
-    ${turnstileSlot('ts-admin')}
-    <button class="big" id="alogin">${t('login')}</button></div>` + adminApkCard();
-    mountTurnstile();
-    $('#alogin').onclick = async () => {
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value.trim(), turnstileToken: turnstileToken('ts-admin') } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
-      catch (e) { resetTurnstile('ts-admin'); showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(e.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
-    };
-    return;
-  }
-  captureAdminForm(); // keep half-typed form across tab switches too
-  const tabLabels = { today: L('இன்று', 'Today'), customers: L('வாடிக்கையாளர்கள்', 'Customers'), drivers: L('ஓட்டுநர்கள்', 'Drivers'), bookings: L('முன்பதிவுகள்', 'Bookings'), commission: L('தரகு', 'Commission'), devices: L('📱 சாதனங்கள்', '📱 Devices'), security: L('🛡️ AI பாதுகாப்பு', '🛡️ AI Security'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
-  app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
-    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>` + adminApkCard();
-  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; if (!['map','drivers'].includes(adminTab)) adminFocusDriverId = ''; renderAdmin(); });
-  if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
-  initMap(); refreshAdmin();
-}
-function adminErrorBox(e) {
-  const box = $('#adminBox'); if (!box) return;
-  box.innerHTML = `<div class="card"><h3>⚠️ ${L('நிர்வாகிப் பக்கம் வரவில்லை', 'Admin could not load')}</h3>
-    <p>${esc(e.message || e)}</p>
-    <p class="muted">${L('இணையப் பிரச்சினையாக இருக்கலாம். மீண்டும் முயலுங்கள்.', 'It may be a connection problem. Please try again.')}</p>
-    <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
-    <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
-  const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; renderAdmin(); };
-}
-
-// final31: loud repeating Admin SOS alert (sound + vibration) until OK.
-let seenSosKeys = null;
-function checkAdminSosAlert() {
-  const list = (adminState && adminState.sos) || [];
-  const keys = list.map(x => x.id + ':' + (x.sosAt || x.at || 0));
-  if (seenSosKeys === null) { seenSosKeys = new Set(keys); return; } // seed: no blast for old SOS on open
-  const fresh = list.filter((x, i) => !seenSosKeys.has(keys[i]));
-  keys.forEach(k => seenSosKeys.add(k));
-  if (!fresh.length) return;
-  const x = fresh[0];
-  ensureAudio(
+    app.innerHTM

@@ -1,4 +1,25 @@
-button class="ghost myDetail" data-id="${esc(b.id)}">👁 ${L('விவரம் பார்', 'View detail')}</button>`}
+          currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
+        custProfile = r.profile || custProfile;
+        store.set('yt_cust_name', custProfile.name || ''); store.set('yt_cust_phone', custProfile.phone || '');
+        msg.textContent = L('✅ சுயவிவரம் சேமிக்கப்பட்டது', '✅ Profile saved');
+        loadCustProfile();
+      } catch (err) { msg.textContent = '⚠️ ' + err.message; }
+      finally { btn.disabled = false; }
+    };
+  } catch (e) {
+    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
+    else box.innerHTML = '<p class="muted">⚠️ ' + esc(e.message) + '</p>';
+  }
+}
+async function loadMyTrips() {
+  const box = $('#myTrips'); if (!box) return;
+  try {
+    const r = await api('/api/my-bookings', {}, 'customer'); r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); // final24
+    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
+    const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
+    box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
+      <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ' + b.bill.km + ' km · <b>₹' + b.bill.total + '</b>' : ''}${b.rating ? ' · ⭐' + b.rating : ''}${b.driver?.name && !ACTIVE.includes(b.status) ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
+      <div class="row">${ACTIVE.includes(b.status) ? `<button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">🚕 ${t('track')}</button>` : `<button class="ghost myDetail" data-id="${esc(b.id)}">👁 ${L('விவரம் பார்', 'View detail')}</button>`}
       ${b.bill ? `<button class="ghost myBill" data-id="${esc(b.id)}">⬇️ ${t('bill')}</button>` : ''}
       ${!ACTIVE.includes(b.status) ? `<button class="ghost myRebook" data-id="${esc(b.id)}">🔁 ${L('மீண்டும் முன்பதிவு', 'Rebook')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${esc(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
@@ -79,6 +100,7 @@ async function refreshEstimate() {
 
 // ---------- live cab on the Book page (no separate Track tab) ----------
 function hideActiveBooking() {
+  const cc = document.getElementById('custNavChip'); if (cc) cc.remove();
   trackBooking = null;
   const box = $('#activeBooking');
   if (box) box.hidden = true;
@@ -134,6 +156,20 @@ function drawTrack() {
     const h = Math.sin(rad(b.pickupLat - d.lat) / 2) ** 2 + Math.cos(rad(d.lat)) * Math.cos(rad(b.pickupLat)) * Math.sin(rad(b.pickupLng - d.lng) / 2) ** 2;
     etaMin = Math.max(1, Math.round((2 * 6371 * Math.asin(Math.sqrt(h))) / 30 * 60)); // ~30 km/h city average
   }
+  { // final42 customer compact chip INSIDE map top: cab remaining km + ETA
+    const toDropC = b.status === 'started';
+    const destC = toDropC ? (b.dropLat != null ? { lat: +b.dropLat, lng: +b.dropLng } : null) : (b.pickupLat != null ? { lat: +b.pickupLat, lng: +b.pickupLng } : null);
+    let chip = document.getElementById('custNavChip');
+    if (d && d.lat != null && destC && ['accepted','reached','odo_saved','started'].includes(b.status)) {
+      const ckm = havKm({ lat: d.lat, lng: d.lng }, destC) * 1.3;
+      const cmin = Math.max(1, Math.round(ckm / 30 * 60));
+      if (!chip) { chip = document.createElement('div'); chip.id = 'custNavChip'; }
+      const mm = document.getElementById('map');
+      if (mm && chip.parentNode !== mm) mm.appendChild(chip);
+      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;font-size:13.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4)' : 'display:none');
+      chip.textContent = '🚕 ' + (toDropC ? L('இறங்கும் இடம் மீதம் ', 'To drop ') : L('வாகனம் மீதம் ', 'Cab remaining ')) + ckm.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + cmin + ' ' + L('நிமிடம்', 'min');
+    } else if (chip) chip.remove();
+  }
   out.innerHTML = `<p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span></p>
   <p>🟢 <b>${L('ஏறும் இடம் (Pickup)', 'Pickup point')}:</b> ${esc(b.pickup)}<br>🔴 <b>${L('இறங்கும் இடம் (Drop)', 'Drop / end point')}:</b> ${esc(b.drop)}</p>
   <p class="muted" id="cabLiveNote"></p>${etaMin && ['offered', 'accepted', 'reached', 'odo_saved'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${etaMin} ${L('நிமிடம்', 'min')}</p>` : ''}
@@ -188,55 +224,4 @@ setInterval(() => {
 }, 1000);
 function amountInWordsTa(n) {
   n = Math.round(Number(n) || 0);
-  if (!n) return 'பூஜ்ஜியம் ரூபாய் மட்டும்';
-  const ones = ['', 'ஒன்று', 'இரண்டு', 'மூன்று', 'நான்கு', 'ஐந்து', 'ஆறு', 'ஏழு', 'எட்டு', 'ஒன்பது', 'பத்து', 'பதினொன்று', 'பன்னிரண்டு', 'பதின்மூன்று', 'பதினான்கு', 'பதினைந்து', 'பதினாறு', 'பதினேழு', 'பதினெட்டு', 'பத்தொன்பது'];
-  const tens = ['', '', 'இருபது', 'முப்பது', 'நாற்பது', 'ஐம்பது', 'அறுபது', 'எழுபது', 'எண்பது', 'தொண்ணூறு'];
-  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
-  const hundreds = ['', 'நூறு', 'இருநூறு', 'முந்நூறு', 'நானூறு', 'ஐந்நூறு', 'அறுநூறு', 'எழுநூறு', 'எண்ணூறு', 'தொள்ளாயிரம்'];
-  const three = x => (x >= 100 ? hundreds[Math.floor(x / 100)] + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
-  let out = '';
-  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
-  if (crore) out += two(crore) + ' கோடி ';
-  if (lakh) out += two(lakh) + ' லட்சம் ';
-  if (thou) out += two(thou) + ' ஆயிரம் ';
-  if (rest) out += three(rest);
-  return out.trim() + ' ரூபாய் மட்டும்';
-}
-function amountInWords(n) {
-  if (lang === 'ta') return amountInWordsTa(n);
-  n = Math.round(Number(n) || 0);
-  if (!n) return 'Zero rupees only';
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
-  const three = x => (x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
-  let out = '';
-  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
-  if (crore) out += two(crore) + ' Crore ';
-  if (lakh) out += two(lakh) + ' Lakh ';
-  if (thou) out += two(thou) + ' Thousand ';
-  if (rest) out += three(rest);
-  return out.trim() + ' rupees only';
-}
-async function downloadBill(b) {
-  if (!b || !b.bill) return;
-  let bill = b.bill; const d = b.driver || {};
-  // final22 Bill Check AI (own server): verify + auto-correct before the
-  // bill is generated. Any failure here never blocks the download.
-  try {
-    const role = view === 'admin' ? 'admin' : view === 'driver' ? 'driver' : 'customer';
-    const r = await api('/api/bill', { body: { bookingId: b.id, template: { lang, logo: true, car: 'small', footer: L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs') } } }, role);
-    if (r && r.bill) bill = { ...bill, ...r.bill };
-    if (r && r.billCheck && !r.billCheck.ok && view === 'admin') console.warn('Bill Check AI', r.billCheck);
-  } catch (e) {
-    if (e.status === 404) { // final24: deleted trip — bill is gone, never render from cache
-      purgeDeletedBooking(b.id);
-      alert(L('இந்தப் பயணம் நீக்கப்பட்டது — பில் இல்லை.', 'This trip was deleted — no bill.'));
-      if (view === 'admin') drawAdmin(); else if (view === 'driver') refreshDriver(); else loadMyTrips();
-      return;
-    }
-    // other failures (offline etc.) never block the download
-  }
-  const W = 1240, M = 80, CW = W - M * 2;
-  // fare rows first so page height grows instead of overlapping footer
-  const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bill.km} km)`, 
+  if (!n) return 'பூஜ்ஜியம் ரூபாய் மட்டு

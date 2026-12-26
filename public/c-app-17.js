@@ -1,4 +1,49 @@
-')}</button></div>
+.replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ').slice(0, 40);
+let welcomeTimer = null;
+function robotWelcome(role, name) {
+  const nm = speakName(name);
+  const ta = lang === 'ta';
+  const text = role === 'driver'
+    ? (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். நல்ல பயணம் கிடைக்கட்டும். Online போகலாமா?`
+          : `Hello ${nm}! Welcome to YT Cabs. Wishing you good trips. Ready to go online?`)
+    : (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். எங்கே போக வேண்டும்?`
+          : `Hello ${nm}! Welcome to YT Cabs. Where would you like to go?`);
+  document.querySelectorAll('#ytWelcome').forEach(el => el.remove());
+  const card = document.createElement('div');
+  card.id = 'ytWelcome'; card.className = 'yt-welcome'; card.setAttribute('role', 'status');
+  card.innerHTML = `${robotSvg('robot-big')}<div class="yt-welcome-text">${esc(text)}</div>`;
+  card.onclick = () => { stopSupportSpeech(); card.remove(); };
+  document.body.appendChild(card);
+  requestAnimationFrame(() => card.classList.add('show'));
+  clearTimeout(welcomeTimer);
+  const hide = () => { card.classList.remove('show'); setTimeout(() => card.remove(), 350); };
+  welcomeTimer = setTimeout(hide, 9000);
+  speakSupport(text, () => { clearTimeout(welcomeTimer); welcomeTimer = setTimeout(hide, 1200); }, true, ta ? 'ta' : 'en');
+}
+function robotHelpGreet() {
+  const nm = speakName(store.get('yt_cust_name') || (driverState && driverState.me && driverState.me.name) || '');
+  const c = supportChatLang();
+  const text = c === 'ta'
+    ? `வணக்கம்${nm ? ' ' + nm : ''}! நான் YT Cabs AI உதவி. கட்டணம், முன்பதிவு பற்றி கேளுங்கள்.`
+    : c === 'en'
+    ? `Hello${nm ? ' ' + nm : ''}! I am the YT Cabs AI help. Ask me about fares or booking.`
+    : supT('greet');
+  speakSupport(text);
+}
+
+function drawSupport() {
+  const root = $('#supportRoot'); if (!root) return;
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
+      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
+      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
     </section>` : ''}
     <button class="support-fab" id="supFab" aria-label="${L('AI உதவி', 'AI Help')}">${robotSvg('robot-fab')}<span>${L('உதவி', 'Help')}</span></button>`;
   const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };

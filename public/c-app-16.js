@@ -1,4 +1,55 @@
-gen !== supportSpeechGen) return;
+ ବୁକିଂ ବିଷୟରେ ପଚାରନ୍ତୁ। 🎤 ଥରେ ଦବାଇ କଥା ହେଉଥାନ୍ତୁ — ଅଟକାଇବାକୁ ⏹ ଦବାନ୍ତୁ।',ph:'ଆପଣଙ୍କ ପ୍ରଶ୍ନ…',send:'ପଠାନ୍ତୁ',listen:'ଶୁଣୁଛି… କୁହନ୍ତୁ · ଅଟକାଇବାକୁ ⏹',think:'ଭାବୁଛି…',speak:'ଉତ୍ତର ଦେଉଛି…',voice:'ସ୍ୱର ଉତ୍ତର',hear:'ଶୁଣନ୍ତୁ',ask:'ସ୍ୱରରେ ପଚାରନ୍ତୁ',stop:'ସ୍ୱର କଥାବାର୍ତ୍ତା ଅଟକାନ୍ତୁ',noVoice:'ଏହି ଫୋନରେ ସ୍ୱର ସୁବିଧା ନାହିଁ। ପ୍ରଶ୍ନ ଲେଖି ପଠାନ୍ତୁ, ଉତ୍ତର ଦେବି।',noMic:'ମାଇକ୍ ଅନୁମତି ଦେଇ 🎤 ଦବାଇ କୁହନ୍ତୁ। କିମ୍ବା ଲେଖି ପଚାରନ୍ତୁ।'},
+  ur:{title:'YT Cabs مدد',greet:'السلام علیکم! کرایہ یا بکنگ کے بارے میں پوچھیں۔ 🎤 ایک بار دبا کر بات کرتے رہیں — روکنے کے لیے ⏹ دبائیں۔',ph:'آپ کا سوال…',send:'بھیجیں',listen:'سن رہا ہوں… بولیں · روکنے کے لیے ⏹',think:'سوچ رہا ہوں…',speak:'جواب دے رہا ہوں…',voice:'آواز جواب',hear:'سنیں',ask:'آواز میں پوچھیں',stop:'آواز گفتگو روکیں',noVoice:'اس فون میں آواز سہولت نہیں ہے۔ سوال لکھ کر بھیجیں، جواب دوں گا۔',noMic:'مائیک اجازت دے کر 🎤 دبا کر بولیں۔ یا لکھ کر پوچھیں۔'},
+};
+const supT = k => (SUPPORT_UI[supportChatLang()] || SUPPORT_UI.en)[k] || SUPPORT_UI.en[k] || k;
+const supportSpeechLang = () => (SUPPORT_LANGS[supportChatLang()] || SUPPORT_LANGS.en).speech;
+// TTS must speak the FULL reply: one long utterance gets cut after a few
+// words on Chrome/Android (15s bug) and iOS. Fix: short sentence chunks
+// queued one-by-one, utterance refs kept (GC cut), resume() keepalive,
+// delayed start after cancel(), per-chunk watchdog + one retry, and a
+// generation token so stop/new reply kills the old queue cleanly.
+let supportSpeechGen = 0, supportSpeechKeepalive = null, supportUtterances = [];
+const SUPPORT_BRAND_SAY = {ta:'ஒய் டி கேப்ஸ்',hi:'वाई टी कैब्स',te:'వై టీ క్యాబ్స్',ml:'വൈ ടി ക്യാബ്സ്',kn:'ವೈ ಟಿ ಕ್ಯಾಬ್ಸ್',bn:'ওয়াই টি ক্যাবস',mr:'वाय टी कॅब्स',gu:'વાય ટી કેબ્સ',pa:'ਵਾਈ ਟੀ ਕੈਬਸ',or:'ୱାଇ ଟି କ୍ୟାବ୍ସ',ur:'وائی ٹی کیبز'};
+function supportSpeechChunks(text, langCode) {
+  const lc = String(langCode || supportChatLang()).slice(0,2);
+  let t = String(text || '')
+    .replace(/YT\s*Cabs/gi, SUPPORT_BRAND_SAY[lc] || 'Y T Cabs')
+    .replace(/\bOnline\b/gi, lc==='ta' ? 'ஆன்லைன்' : 'online')
+    .replace(/\bSOS\b/g, lc==='ta' ? 'எஸ் ஓ எஸ்' : 'S O S')
+    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
+    .replace(/[*_#`>]/g, ' ')
+    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
+    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
+    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
+    .replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
+  const chunks = [];
+  for (const sent of sentences) {
+    let rest = sent.trim();
+    const MAXC = 55; // short chunks = clear, slow speech in every Indian language
+    while (rest.length > MAXC) {
+      let cut = rest.lastIndexOf(' ', MAXC);
+      if (cut < 20) cut = rest.indexOf(' ', 35);
+      if (cut < 0) break;
+      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.filter(Boolean);
+}
+function stopSupportSpeech() {
+  supportSpeechGen++;
+  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+  supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+  try { const n = ytNative(); if (n && n.stopSpeak) n.stopSpeak(); } catch {}
+}
+function speakSupport(text, onDone, force, langOverride, slow) {
+  const gen = ++supportSpeechGen;
+  let finished = false;
+  const done = () => {
+    if (finished || gen !== supportSpeechGen) return;
     finished = true; supportSpeaking = false; syncRobotSpeaking();
     clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
     supportUtterances = [];
@@ -263,49 +314,4 @@ function robotSvg(cls) {
 function syncRobotSpeaking() {
   document.querySelectorAll('.yt-robot').forEach(el => el.classList.toggle('speaking', !!supportSpeaking));
 }
-const speakName = n => String(n || '').replace(/[^\p{L}\p{M}\s.'-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ').slice(0, 40);
-let welcomeTimer = null;
-function robotWelcome(role, name) {
-  const nm = speakName(name);
-  const ta = lang === 'ta';
-  const text = role === 'driver'
-    ? (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். நல்ல பயணம் கிடைக்கட்டும். Online போகலாமா?`
-          : `Hello ${nm}! Welcome to YT Cabs. Wishing you good trips. Ready to go online?`)
-    : (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். எங்கே போக வேண்டும்?`
-          : `Hello ${nm}! Welcome to YT Cabs. Where would you like to go?`);
-  document.querySelectorAll('#ytWelcome').forEach(el => el.remove());
-  const card = document.createElement('div');
-  card.id = 'ytWelcome'; card.className = 'yt-welcome'; card.setAttribute('role', 'status');
-  card.innerHTML = `${robotSvg('robot-big')}<div class="yt-welcome-text">${esc(text)}</div>`;
-  card.onclick = () => { stopSupportSpeech(); card.remove(); };
-  document.body.appendChild(card);
-  requestAnimationFrame(() => card.classList.add('show'));
-  clearTimeout(welcomeTimer);
-  const hide = () => { card.classList.remove('show'); setTimeout(() => card.remove(), 350); };
-  welcomeTimer = setTimeout(hide, 9000);
-  speakSupport(text, () => { clearTimeout(welcomeTimer); welcomeTimer = setTimeout(hide, 1200); }, true, ta ? 'ta' : 'en');
-}
-function robotHelpGreet() {
-  const nm = speakName(store.get('yt_cust_name') || (driverState && driverState.me && driverState.me.name) || '');
-  const c = supportChatLang();
-  const text = c === 'ta'
-    ? `வணக்கம்${nm ? ' ' + nm : ''}! நான் YT Cabs AI உதவி. கட்டணம், முன்பதிவு பற்றி கேளுங்கள்.`
-    : c === 'en'
-    ? `Hello${nm ? ' ' + nm : ''}! I am the YT Cabs AI help. Ask me about fares or booking.`
-    : supT('greet');
-  speakSupport(text);
-}
-
-function drawSupport() {
-  const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
-  root.innerHTML = `
-    ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
-      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
-      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
-      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
-      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
-      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send
+const speakName = n => String(n || '').replace(/[^\p{L}\p{M}\s.'-]/gu, ' ')

@@ -1,4 +1,5 @@
-கம் திரும்புங்கள்', 'Turn right') + road;
+rn left') + road;
+  if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
   if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
   if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
   if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
@@ -38,36 +39,51 @@ function drawNavLine() {
   Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
 }
 function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
-  return `<div style="display:flex;gap:12px;align-items:center">
-    <div style="font-size:42px;line-height:1">${arrow}</div>
-    <div style="flex:1;min-width:0"><div style="font-size:20px;font-weight:800">${distTxt}</div>
-    <div style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(instr)}</div>
-    <div style="font-size:13px;opacity:.85">${remainTxt} · ${esc(dest)}</div></div>
-    <button type="button" id="navFollowBtn" style="background:#f5c518;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">${navFollow ? '🧭 ' + L('பின்தொடர்','Follow') : '🧭 ' + L('தொடர்','Resume')}</button>
-    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none"><button type="button" style="background:#fff;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">🗺 Maps</button></a></div>`;
+  // final42: compact chip INSIDE map top, small arrow, km+ETA one line
+  return `<div style="display:flex;gap:8px;align-items:center">
+    <div style="font-size:26px;line-height:1;flex:none">${arrow}</div>
+    <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${distTxt} · ${esc(instr)}</div>
+    <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${remainTxt}${dest ? ' · ' + esc(dest) : ''}</div></div>
+    <button type="button" id="navFollowBtn" aria-label="Follow" style="flex:none;background:#f5c518;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
+    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none;flex:none"><button type="button" aria-label="Maps" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
+}
+function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
+  let b = document.getElementById('navBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'navBanner'; }
+  const m = document.getElementById('map');
+  if (m) { if (b.parentNode !== m) m.appendChild(b);
+    b.setAttribute('style', 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
+  } else { if (b.parentNode !== document.body) document.body.appendChild(b);
+    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(70px + env(safe-area-inset-top));z-index:1350;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4)');
+  }
+  return b;
 }
 function showNavBanner(html) {
-  let b = document.getElementById('navBanner');
-  if (!b) { b = document.createElement('div'); b.id = 'navBanner';
-    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(64px + env(safe-area-inset-top));z-index:960;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.45)');
-    document.body.appendChild(b); }
-  b.innerHTML = html;
+  const b = navChipEl(); b.innerHTML = html;
   const fb = document.getElementById('navFollowBtn');
   if (fb) fb.onclick = () => { navFollow = !navFollow; if (navState) updateNavBanner(myPos || navState.origin); };
+}
+function navStraightBanner(pos) { // immediate km/ETA before/without OSRM
+  if (!navState || !pos) return false;
+  const km = havKm(pos, navState.dest) * 1.3;
+  const min = Math.max(1, Math.round(km / 30 * 60));
+  showNavBanner(navBannerHtml('⬆️', navFmtDist(km * 1000), navState.destLabel,
+    L('மீதம் ', 'Remaining ') + km.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + min + ' ' + L('நிமிடம்', 'min'), ''));
+  return true;
 }
 function updateNavBanner(pos) {
   if (!navState || !pos) return;
   const snap = snapToPts(pos, navState.pts);
-  if (!snap) return;
+  if (!snap) { navStraightBanner(pos); return; } // final42 never blank
   navState.snap = snap;
   const remainM = Math.max(0, navState.totalDist - snap.cum);
-  const remainMin = navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : 1;
+  const remainMin = navState.totalDur > 0 && navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : Math.max(1, Math.round(remainM / 1000 / 30 * 60));
   let next = null;
   for (const st of navState.steps) { if (st.cum > snap.cum + 5) { next = st; break; } }
   const distToTurn = next ? Math.max(0, next.cum - snap.cum) : remainM;
   showNavBanner(navBannerHtml(navArrow(next), navFmtDist(distToTurn),
     navInstruction(next, navState.destLabel),
-    navFmtDist(remainM) + ' · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
+    L('மீதம் ', 'Remaining ') + (remainM / 1000).toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
     navState.destLabel));
   // snapped cab marker + heading, map follows
   try { setMarker('me', { lat: snap.lat, lng: snap.lng, heading: snap.heading }, '🧑‍✈️ ' + L('நீங்கள்', 'You'), { car: driverState?.me?.carType || 'Sedan', heading: snap.heading }); } catch {}
@@ -101,12 +117,18 @@ function updateNav(active, me) {
   if (!navState || navState.key !== key) {
     navState = { key, dest, destLabel, pts: [], steps: [], totalDist: 0, totalDur: 0, origin };
     navFollow = true;
-    showNavBanner(navBannerHtml('🧭', '…', L('வழி கணக்கிடுகிறது…', 'Finding route…'), '', destLabel));
+    if (!navStraightBanner(origin)) { // no GPS yet: server-known km/ETA
+      const kkm = toDrop ? (active.km || 0) : (active.offerDistKm || active.emptyKm || 0);
+      const kmin = active.etaMin || (kkm ? Math.max(1, Math.round(kkm / 30 * 60)) : 0);
+      showNavBanner(navBannerHtml('⬆️', kkm ? Number(kkm).toFixed(1) + ' km' : '…', destLabel,
+        (kkm ? L('மீதம் ', 'Remaining ') + Number(kkm).toFixed(1) + ' km · ' : '') + (kmin ? L('வரும் நேரம் சுமார் ', 'ETA ~') + kmin + ' ' + L('நிமிடம்', 'min') : L('GPS வருகிறது…', 'Waiting for GPS…')), ''));
+    }
     if (origin) fetchNavRoute(origin, true);
     if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); if (m) setTimeout(() => { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
   } else {
-    navState.destLabel = destLabel;
-    if (origin) updateNavBanner(origin);
+    navState.destLabel = destLabel; navState.dest = dest;
+    if (origin) { if (!navState.pts.length && Date.now() - navLastFetch > 8000) fetchNavRoute(origin, true); updateNavBanner(origin); }
+    else navChipEl(); // keep chip inside (possibly re-rendered) map
   }
 }
 function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
@@ -238,25 +260,4 @@ function setMarker(key, pos, label, opts) {
   // final37: customer cab marker snapped to road route, heading along road
   if (key === 'cab' && routePts.length >= 2) {
     const sn = snapToPts(pos, routePts);
-    if (sn && sn.off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
-  }
-  const prev = markerPos[key];
-  let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
-  if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
-  markerPos[key] = { lat: +pos.lat, lng: +pos.lng, label: label || key };
-  const carKey = (opts.car || markerCarState[key]?.car || 'Sedan') + ':' + Math.round(heading / 10) * 10;
-  if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading }; if ($('#map')) initMap(markerPos[key]); return; }
-  if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
-    if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
-    if (markers[key].setPopupContent) markers[key].setPopupContent(label || key); }
-  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }) }).addTo(map).bindPopup(label || key);
-    const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
-    if (short && markers[key].bindTooltip) markers[key].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
-  markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
-  if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
-  refreshMapSize(false);
-}
-function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
-function fareInfo() {
-  const km = estKm ? estKm.toFixed(1) : '?';
- 
+    if (sn && sn.

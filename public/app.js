@@ -478,7 +478,7 @@ function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps 
     } catch {}
     const R = 6371, rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, dur: 0, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] };
+    const fkm = 2 * R * Math.asin(Math.sqrt(h)) * 1.3; return { km: fkm, dur: fkm / 30 * 3600, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] }; // final42 fallback ETA ~30km/h
   })();
   routeFetch = { key, promise };
   return promise;
@@ -562,36 +562,51 @@ function drawNavLine() {
   Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
 }
 function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
-  return `<div style="display:flex;gap:12px;align-items:center">
-    <div style="font-size:42px;line-height:1">${arrow}</div>
-    <div style="flex:1;min-width:0"><div style="font-size:20px;font-weight:800">${distTxt}</div>
-    <div style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(instr)}</div>
-    <div style="font-size:13px;opacity:.85">${remainTxt} · ${esc(dest)}</div></div>
-    <button type="button" id="navFollowBtn" style="background:#f5c518;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">${navFollow ? '🧭 ' + L('பின்தொடர்','Follow') : '🧭 ' + L('தொடர்','Resume')}</button>
-    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none"><button type="button" style="background:#fff;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">🗺 Maps</button></a></div>`;
+  // final42: compact chip INSIDE map top, small arrow, km+ETA one line
+  return `<div style="display:flex;gap:8px;align-items:center">
+    <div style="font-size:26px;line-height:1;flex:none">${arrow}</div>
+    <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${distTxt} · ${esc(instr)}</div>
+    <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${remainTxt}${dest ? ' · ' + esc(dest) : ''}</div></div>
+    <button type="button" id="navFollowBtn" aria-label="Follow" style="flex:none;background:#f5c518;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
+    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none;flex:none"><button type="button" aria-label="Maps" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
+}
+function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
+  let b = document.getElementById('navBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'navBanner'; }
+  const m = document.getElementById('map');
+  if (m) { if (b.parentNode !== m) m.appendChild(b);
+    b.setAttribute('style', 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
+  } else { if (b.parentNode !== document.body) document.body.appendChild(b);
+    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(70px + env(safe-area-inset-top));z-index:1350;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4)');
+  }
+  return b;
 }
 function showNavBanner(html) {
-  let b = document.getElementById('navBanner');
-  if (!b) { b = document.createElement('div'); b.id = 'navBanner';
-    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(64px + env(safe-area-inset-top));z-index:960;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.45)');
-    document.body.appendChild(b); }
-  b.innerHTML = html;
+  const b = navChipEl(); b.innerHTML = html;
   const fb = document.getElementById('navFollowBtn');
   if (fb) fb.onclick = () => { navFollow = !navFollow; if (navState) updateNavBanner(myPos || navState.origin); };
+}
+function navStraightBanner(pos) { // immediate km/ETA before/without OSRM
+  if (!navState || !pos) return false;
+  const km = havKm(pos, navState.dest) * 1.3;
+  const min = Math.max(1, Math.round(km / 30 * 60));
+  showNavBanner(navBannerHtml('⬆️', navFmtDist(km * 1000), navState.destLabel,
+    L('மீதம் ', 'Remaining ') + km.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + min + ' ' + L('நிமிடம்', 'min'), ''));
+  return true;
 }
 function updateNavBanner(pos) {
   if (!navState || !pos) return;
   const snap = snapToPts(pos, navState.pts);
-  if (!snap) return;
+  if (!snap) { navStraightBanner(pos); return; } // final42 never blank
   navState.snap = snap;
   const remainM = Math.max(0, navState.totalDist - snap.cum);
-  const remainMin = navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : 1;
+  const remainMin = navState.totalDur > 0 && navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : Math.max(1, Math.round(remainM / 1000 / 30 * 60));
   let next = null;
   for (const st of navState.steps) { if (st.cum > snap.cum + 5) { next = st; break; } }
   const distToTurn = next ? Math.max(0, next.cum - snap.cum) : remainM;
   showNavBanner(navBannerHtml(navArrow(next), navFmtDist(distToTurn),
     navInstruction(next, navState.destLabel),
-    navFmtDist(remainM) + ' · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
+    L('மீதம் ', 'Remaining ') + (remainM / 1000).toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
     navState.destLabel));
   // snapped cab marker + heading, map follows
   try { setMarker('me', { lat: snap.lat, lng: snap.lng, heading: snap.heading }, '🧑‍✈️ ' + L('நீங்கள்', 'You'), { car: driverState?.me?.carType || 'Sedan', heading: snap.heading }); } catch {}
@@ -625,12 +640,18 @@ function updateNav(active, me) {
   if (!navState || navState.key !== key) {
     navState = { key, dest, destLabel, pts: [], steps: [], totalDist: 0, totalDur: 0, origin };
     navFollow = true;
-    showNavBanner(navBannerHtml('🧭', '…', L('வழி கணக்கிடுகிறது…', 'Finding route…'), '', destLabel));
+    if (!navStraightBanner(origin)) { // no GPS yet: server-known km/ETA
+      const kkm = toDrop ? (active.km || 0) : (active.offerDistKm || active.emptyKm || 0);
+      const kmin = active.etaMin || (kkm ? Math.max(1, Math.round(kkm / 30 * 60)) : 0);
+      showNavBanner(navBannerHtml('⬆️', kkm ? Number(kkm).toFixed(1) + ' km' : '…', destLabel,
+        (kkm ? L('மீதம் ', 'Remaining ') + Number(kkm).toFixed(1) + ' km · ' : '') + (kmin ? L('வரும் நேரம் சுமார் ', 'ETA ~') + kmin + ' ' + L('நிமிடம்', 'min') : L('GPS வருகிறது…', 'Waiting for GPS…')), ''));
+    }
     if (origin) fetchNavRoute(origin, true);
     if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); if (m) setTimeout(() => { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
   } else {
-    navState.destLabel = destLabel;
-    if (origin) updateNavBanner(origin);
+    navState.destLabel = destLabel; navState.dest = dest;
+    if (origin) { if (!navState.pts.length && Date.now() - navLastFetch > 8000) fetchNavRoute(origin, true); updateNavBanner(origin); }
+    else navChipEl(); // keep chip inside (possibly re-rendered) map
   }
 }
 function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
@@ -1334,6 +1355,7 @@ async function refreshEstimate() {
 
 // ---------- live cab on the Book page (no separate Track tab) ----------
 function hideActiveBooking() {
+  const cc = document.getElementById('custNavChip'); if (cc) cc.remove();
   trackBooking = null;
   const box = $('#activeBooking');
   if (box) box.hidden = true;
@@ -1388,6 +1410,20 @@ function drawTrack() {
     const rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.pickupLat - d.lat) / 2) ** 2 + Math.cos(rad(d.lat)) * Math.cos(rad(b.pickupLat)) * Math.sin(rad(b.pickupLng - d.lng) / 2) ** 2;
     etaMin = Math.max(1, Math.round((2 * 6371 * Math.asin(Math.sqrt(h))) / 30 * 60)); // ~30 km/h city average
+  }
+  { // final42 customer compact chip INSIDE map top: cab remaining km + ETA
+    const toDropC = b.status === 'started';
+    const destC = toDropC ? (b.dropLat != null ? { lat: +b.dropLat, lng: +b.dropLng } : null) : (b.pickupLat != null ? { lat: +b.pickupLat, lng: +b.pickupLng } : null);
+    let chip = document.getElementById('custNavChip');
+    if (d && d.lat != null && destC && ['accepted','reached','odo_saved','started'].includes(b.status)) {
+      const ckm = havKm({ lat: d.lat, lng: d.lng }, destC) * 1.3;
+      const cmin = Math.max(1, Math.round(ckm / 30 * 60));
+      if (!chip) { chip = document.createElement('div'); chip.id = 'custNavChip'; }
+      const mm = document.getElementById('map');
+      if (mm && chip.parentNode !== mm) mm.appendChild(chip);
+      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1000;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;font-size:13.5px;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.4)' : 'display:none');
+      chip.textContent = '🚕 ' + (toDropC ? L('இறங்கும் இடம் மீதம் ', 'To drop ') : L('வாகனம் மீதம் ', 'Cab remaining ')) + ckm.toFixed(1) + ' km · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + cmin + ' ' + L('நிமிடம்', 'min');
+    } else if (chip) chip.remove();
   }
   out.innerHTML = `<p><span class="pill">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span></p>
   <p>🟢 <b>${L('ஏறும் இடம் (Pickup)', 'Pickup point')}:</b> ${esc(b.pickup)}<br>🔴 <b>${L('இறங்கும் இடம் (Drop)', 'Drop / end point')}:</b> ${esc(b.drop)}</p>
@@ -1722,6 +1758,7 @@ async function refreshDriver(force) {
     // stay true forever (#pType <select> has no defaultValue), so after
     // Accept the sheet never redrew and the trip "disappeared".
     if (view === 'driver' && (forceDraw || activeChanged || !driverFormBusy())) { drawDriver(); if (activeChanged && driverState.active) scrollActiveTrip(); }
+    if (view === 'driver') updateNav(driverState.active, driverState.me); // final42 banner even if sheet redraw skipped
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); syncBubbleOnline(false); if (view === 'driver') renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
@@ -1950,7 +1987,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v4.1)', '🔔 Alert service: update APK to v4.1'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v4.2)', '🔔 Alert service: update APK to v4.2'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>

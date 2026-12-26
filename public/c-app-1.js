@@ -250,7 +250,7 @@ function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps 
     } catch {}
     const R = 6371, rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, dur: 0, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] };
+    const fkm = 2 * R * Math.asin(Math.sqrt(h)) * 1.3; return { km: fkm, dur: fkm / 30 * 3600, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] }; // final42 fallback ETA ~30km/h
   })();
   routeFetch = { key, promise };
   return promise;
@@ -293,5 +293,4 @@ function navInstruction(step, destLabel) {
   if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
   if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
   if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
-  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
-  if (m.includes('right')) return L('வலது பக்
+  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Tu

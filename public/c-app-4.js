@@ -1,4 +1,26 @@
-name')?.value || store.get('yt_cust_name'));
+Id !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+}
+
+// ---------- customer booking ----------
+function custAuthForm() {
+  return `<div class="card sheet"><div class="grab"></div>
+    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
+    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
+    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
+    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
+    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
+    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
+    ${turnstileSlot('ts-cust')}
+    <button class="big" id="clogin">${t('login')} →</button>
+    <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
+    <p class="muted msg" id="authMsg"></p></div>`;
+}
+function wireCustAuth() {
+  const custAuth = async path => {
+    try {
+      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value.trim(), turnstileToken: turnstileToken('ts-cust') } });
+      saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
+      view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || $('#cname')?.value || store.get('yt_cust_name'));
     } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
   };
   mountTurnstile();
@@ -188,25 +210,3 @@ async function loadCustProfile() {
         const r = await api('/api/customer/profile-update', { body: {
           name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
           photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
-          currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
-        custProfile = r.profile || custProfile;
-        store.set('yt_cust_name', custProfile.name || ''); store.set('yt_cust_phone', custProfile.phone || '');
-        msg.textContent = L('✅ சுயவிவரம் சேமிக்கப்பட்டது', '✅ Profile saved');
-        loadCustProfile();
-      } catch (err) { msg.textContent = '⚠️ ' + err.message; }
-      finally { btn.disabled = false; }
-    };
-  } catch (e) {
-    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
-    else box.innerHTML = '<p class="muted">⚠️ ' + esc(e.message) + '</p>';
-  }
-}
-async function loadMyTrips() {
-  const box = $('#myTrips'); if (!box) return;
-  try {
-    const r = await api('/api/my-bookings', {}, 'customer'); r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); // final24
-    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
-    const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
-    box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
-      <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ' + b.bill.km + ' km · <b>₹' + b.bill.total + '</b>' : ''}${b.rating ? ' · ⭐' + b.rating : ''}${b.driver?.name && !ACTIVE.includes(b.status) ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
-      <div class="row">${ACTIVE.includes(b.status) ? `<button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">🚕 ${t('track')}</button>` : `<

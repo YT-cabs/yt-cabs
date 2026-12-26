@@ -38,4 +38,5 @@ assert time.time() - t0 < 3, "slow client blocked server"
 slow.close()
 print("concurrency ok: slow client did not block")
 PYEOF
+node nav-test.js
 echo "ALL BLOOD CHECKS PASSED"
