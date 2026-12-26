@@ -30,7 +30,7 @@ function getLocation(cb, attempt) { // must be called from a tap
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
     e => {
-      // final34: in the APK the first call can race the Android permission
+      // final35: in the APK the first call can race the Android permission
       // dialog and fail code 1 even though permission was just turned ON.
       // Retry twice quietly before telling the customer it is blocked.
       if (e && e.code === 1 && (attempt || 0) < 2) {

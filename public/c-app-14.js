@@ -1,4 +1,4 @@
-(ta ? 'இன்றைய சலுகையை இணையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
+ையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
   else if (has('fare', 'price', 'charge', 'cost', 'கட்டணம்', 'விலை', 'எவ்வளவு', 'rate'))
     a = ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${first5} மட்டும். அதற்கு மேல் தூரத்தைப் பொறுத்து கட்டணம் — இணையம் வந்ததும் முன்பதிவு பக்கத்தில் தோராயக் கட்டணம் தெரியும். டோல், பார்க்கிங் தனி.`
            : `City limits: first 5 km is ₹${first5} only. Above that the fare depends on distance — the approx fare shows on the booking page when online. Toll and parking are extra.`;
@@ -211,4 +211,4 @@ function speakSupport(text, onDone, force, langOverride, slow) {
       const u = new SpeechSynthesisUtterance(chunk);
       supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
       u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
-      const v = pickVoice
+      const v = pickVoice(); if (v) u.voice = v;

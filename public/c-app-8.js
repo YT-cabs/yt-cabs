@@ -1,4 +1,4 @@
-async () => { syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} refreshDriver(); };
+Online(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} refreshDriver(); };
   $('#soundBtn').onclick = () => {
     alertSoundOn = !alertSoundOn;
     try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
@@ -195,4 +195,4 @@ function wireWallet(s) {
       const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
       const rz = new window.Razorpay({
-        key: o.k
+        key: o.keyId, amount: o.amount, 

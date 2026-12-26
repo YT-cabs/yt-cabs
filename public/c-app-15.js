@@ -1,4 +1,3 @@
-(); if (v) u.voice = v;
       let advanced = false;
       const advance = retry => {
         if (advanced || gen !== supportSpeechGen) return;
@@ -283,4 +282,4 @@ function applyLang() {
   const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
   const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
   const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
-  document.querySele
+  document.querySelectorAll('#tabs button').

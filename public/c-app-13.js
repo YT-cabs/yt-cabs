@@ -1,5 +1,4 @@
-$('#adpVehPhoto'));
-      body.docs = {};
+  body.docs = {};
       for (const k of ['licence','rc','permit','insurance','pollution']) body.docs[k] = { img: await fileToDataUrl($('#adDoc_' + k)), expiry: $('#adExp_' + k).value };
     } catch (e) { alert(e.message); return; }
     adminAction(adpSave, async () => {
@@ -204,4 +203,4 @@ function offlineHelpReply(q) {
   if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி'))
     a = (settings.offerPct && settings.offerDate === istToday())
       ? (ta ? `இன்றைய சலுகை ${settings.offerPct}% தள்ளுபடி (5 km-க்கு மேல் பயணங்களுக்கு).` : `Today's offer is ${settings.offerPct}% off (trips above 5 km).`)
-      : 
+      : (ta ? 'இன்றைய சலுகையை இண

@@ -1,4 +1,4 @@
-eyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
         prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
         handler: async resp => {
           try {
@@ -25,7 +25,7 @@ eyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.de
   };
 }
 let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
-let gpsRetryTimer = null, gpsRetryCount = 0; // final34 permission-race retry
+let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
 let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force) {
   if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
@@ -42,7 +42,7 @@ async function sendDriverGps(pos, force) {
 }
 function gpsError(e) {
   const m = $('#gpsMsg');
-  // final34: code 1 right after tapping ONLINE / granting permission in
+  // final35: code 1 right after tapping ONLINE / granting permission in
   // the APK is usually the permission race, not permission really being
   // off. Retry quietly a few times (native also fires
   // 'yt-location-granted' on grant / return from Settings); only after
@@ -86,7 +86,7 @@ function stopWatch() {
   if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
   gpsRetryCount = 0; gpsErrorShown = false;
 }
-// final34: native APK tells the page when Android location permission is
+// final35: native APK tells the page when Android location permission is
 // granted / the driver returns from Settings with it ON -> retry at once
 // instead of staying stuck on "permission is off".
 window.addEventListener('yt-location-granted', () => {
@@ -277,4 +277,5 @@ async function refreshAdmin() {
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
       clearToken('admin'); adminState = null;
       adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin
+      if (view === 'admin') renderAdmin();
+      
