@@ -1,14 +1,19 @@
-[casing, core];
+rEach(l => { try { map.removeLayer(l); } catch {} });
+  navLayers = [];
+  if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
+  const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
+  const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
+  navLayers = [casing, core];
   Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
 }
 function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
   // final42: compact chip INSIDE map top, small arrow, km+ETA one line
   return `<div style="display:flex;gap:8px;align-items:center">
-    <div style="font-size:26px;line-height:1;flex:none">${arrow}</div>
-    <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${distTxt} · ${esc(instr)}</div>
-    <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${remainTxt}${dest ? ' · ' + esc(dest) : ''}</div></div>
+    <div style="font-size:26px;line-height:1;flex:none">${esc(arrow)}</div>
+    <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(distTxt)} · ${esc(instr)}</div>
+    <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(remainTxt)}${dest ? ' · ' + esc(dest) : ''}</div></div>
     <button type="button" id="navFollowBtn" aria-label="${L('பின்தொடர்', 'Follow')}" style="flex:none;background:#f5c518;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
-    <a href="geo:${Number(navState.dest.lat)},${Number(navState.dest.lng)}?q=${Number(navState.dest.lat)},${Number(navState.dest.lng)}" style="text-decoration:none;flex:none"><button type="button" aria-label="${L('வரைபடம்', 'Maps')}" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
+    <a href="geo:${num(navState.dest.lat)},${num(navState.dest.lng)}?q=${num(navState.dest.lat)},${num(navState.dest.lng)}" style="text-decoration:none;flex:none"><button type="button" aria-label="${L('வரைபடம்', 'Maps')}" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
 }
 function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
   let b = document.getElementById('navBanner');
@@ -230,11 +235,4 @@ function initMap(center) {
     // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
     // restored from cache - they reappear only from a fresh server poll,
     // so an offline cab can never resurrect after refresh/re-render.
-    // final57: restore ONLY markers owned by the current view — drv*
-    // (Admin) must not resurrect in Book/Driver, cab (Book/Admin-trip)
-    // not in Driver, me (Driver) not in Book/Admin, and a pickup/drop
-    // from another view's trip must not appear here.
-    // final59 restore only FRESH markers: cab/me/drv <=30s, pickup/drop <=30min
-    const freshMarker = k => { const age = Date.now() - (markerAt[k] || 0);
-      return (k === 'pickup' || k === 'drop') ? age <= 30 * 60000 : age <= 30000; };
-    const restoreKeys = new Set([...prevMarkerKeys, 'p
+    // final57: restore ONLY markers owned by 

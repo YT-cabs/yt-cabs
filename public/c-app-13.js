@@ -1,4 +1,52 @@
- the map.');
+t released = false;
+    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; window.__ytBusyPaymentBooking = false; const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
+    try {
+      const idempotencyKey = rechargeIdemKey(rechAmt);
+      const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt, idempotencyKey } }, 'driver');
+      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
+      const rz = new window.Razorpay({
+        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
+        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
+        method: { upi: true, card: true, netbanking: true, wallet: true },
+        config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
+        handler: async resp => {
+          try {
+            const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId, idempotencyKey } }, 'driver');
+            if (!verifyPaidOk(v)) throw new Error('confirming'); // credited:false -> confirming, not credited
+            window.__rechAmtDraft = ''; rechargeConfirmingSet(null); window.__ytBusyPaymentBooking = false;
+            try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+            alert(L('✅ ₹' + rechAmt + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + rechAmt + ' credited! Balance ₹' + v.balance));
+            releaseRecharge(); refreshDriver();
+          } catch (e) { // confirming: persist + keep key, block second payment until SERVER confirms
+            rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now() });
+            window.__ytBusyPaymentBooking = false;
+            msg(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.'));
+            alert(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', '⏳ Payment done; confirming — do not pay again. Balance will update automatically.'));
+            rechargeInFlight = false; released = true;
+            const b3 = $('#rzpBtn'); if (b3) b3.disabled = true;
+            refreshDriver(); // final59 no timer unblock: rechargeConfirmingReconcile on server state only
+          }
+        },
+        modal: { ondismiss: () => { releaseRecharge(); msg(''); refreshDriver(); } },
+      });
+      rz.on('payment.failed', () => { releaseRecharge(); msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள்.', 'Payment failed — please retry.')); });
+      rz.open();
+    } catch (e) { releaseRecharge(); msg(e.message); }
+  };
+}
+let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
+let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
+async function sendDriverGps(pos, force) {
+  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
+  const now = Date.now();
+  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
+  if (!force && !moved && now - gpsLastSentAt < 4000) return;
+  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
+    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
   try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
   navOnGps(pos); // final37 follow + banner + off-route re-route
@@ -223,65 +271,4 @@ function renderAdmin() {
   const tabLabels = { today: L('இன்று', 'Today'), customers: L('வாடிக்கையாளர்கள்', 'Customers'), drivers: L('ஓட்டுநர்கள்', 'Drivers'), bookings: L('முன்பதிவுகள்', 'Bookings'), commission: L('தரகு', 'Commission'), devices: L('📱 சாதனங்கள்', '📱 Devices'), security: L('🛡️ AI பாதுகாப்பு', '🛡️ AI Security'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
   app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
     `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>` + adminApkCard();
-  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; if (!['map','drivers'].includes(adminTab)) adminFocusDriverId = ''; renderAdmin(); });
-  if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
-  initMap(); refreshAdmin();
-}
-function adminErrorBox(e) {
-  const box = $('#adminBox'); if (!box) return;
-  box.innerHTML = `<div class="card"><h3>⚠️ ${L('நிர்வாகிப் பக்கம் வரவில்லை', 'Admin could not load')}</h3>
-    <p>${esc(e.message || e)}</p>
-    <p class="muted">${L('இணையப் பிரச்சினையாக இருக்கலாம். மீண்டும் முயலுங்கள்.', 'It may be a connection problem. Please try again.')}</p>
-    <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
-    <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
-  const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => logoutRole('admin', renderAdmin); // final59
-}
-
-// final31: loud repeating Admin SOS alert (sound + vibration) until OK.
-let seenSosKeys = null;
-function checkAdminSosAlert() {
-  const list = (adminState && adminState.sos) || [];
-  const keys = list.map(x => x.id + ':' + (x.sosAt || x.at || 0));
-  if (seenSosKeys === null) { seenSosKeys = new Set(keys); return; } // seed: no blast for old SOS on open
-  const fresh = list.filter((x, i) => !seenSosKeys.has(keys[i]));
-  keys.forEach(k => seenSosKeys.add(k));
-  if (!fresh.length) return;
-  const x = fresh[0];
-  ensureAudio(); startAlert('sos-' + x.id + '-' + (x.sosAt || ''));
-  const m = showModal(`<h3>🆘 ${L('அவசர SOS!', 'Emergency SOS!')}</h3>
-    <p><b>${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))}</b> · ${esc(x.name || '')} · ${esc(x.phone || '')}</p>
-    <p>${esc(x.pickup || '')} → ${esc(x.drop || '')} · ${x.sosAt || x.at ? fmtTime(x.sosAt || x.at) : ''}</p>
-    ${x.lat ? `<p><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.lat},${x.lng}"><button class="danger big">📍 ${L('இருப்பிடம் வரைபடம்', 'Location map')}</button></a></p>` : ''}
-    ${x.phone ? `<p><a href="${telHref(x.phone)}"><button class="big green">📞 ${L('அழை', 'Call')} ${esc(x.phone)}</button></a></p>` : ''}`);
-  const ok = m.querySelector('button.big:last-child') || m.querySelector('.card > button');
-  m.querySelectorAll('button').forEach(btn => { if (btn.textContent.trim() === L('சரி', 'OK')) btn.onclick = () => { stopAlert(); m.remove(); }; });
-}
-let adminRefreshBusy = false;
-async function refreshAdmin() {
-  if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
-  adminRefreshBusy = true;
-  try {
-    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
-    adminDocsCacheMerge(); // full doc images survive the metadata-only refresh
-    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final57
-    checkAdminSosAlert(); // final31 loud alert for new SOS
-    if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
-    if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
-  } catch (e) {
-    // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
-    // "Loading…" forever because this catch was empty. Go back to login.
-    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      cleanupRole('admin');
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return;
-    }
-    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
-  } finally { adminRefreshBusy = false; }
-}
-function drawAdmin() {
-  const box = $('#adminBox'); if (!box) return;
-  // Defensive defaults: render even if server returns empty/partial/old-shape data
-  const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s
+  document.querySelectorAll('[data-

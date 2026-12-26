@@ -1,8 +1,8 @@
 // YT Cabs PWA cache (final59). Cached UI opens offline; booking, live
 // tracking and AI help still need internet. /api/ is NEVER cached.
-const CACHE = 'yt-cabs-final62';
-const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final62", "/contact.html", "/privacy.html", "/terms.html", "/refund.html", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png", "/c-style-0.css?v=final62", "/c-style-1.css?v=final62", "/c-style-2.css?v=final62", "/c-style-3.css?v=final62", "/c-style-4.css?v=final62", "/c-style-5.css?v=final62", "/c-style-6.css?v=final62", "/c-app-0.js?v=final62", "/c-app-1.js?v=final62", "/c-app-2.js?v=final62", "/c-app-3.js?v=final62", "/c-app-4.js?v=final62", "/c-app-5.js?v=final62", "/c-app-6.js?v=final62", "/c-app-7.js?v=final62", "/c-app-8.js?v=final62", "/c-app-9.js?v=final62", "/c-app-10.js?v=final62", "/c-app-11.js?v=final62", "/c-app-12.js?v=final62", "/c-app-13.js?v=final62", "/c-app-14.js?v=final62", "/c-app-15.js?v=final62", "/c-app-16.js?v=final62", "/c-app-17.js?v=final62", "/c-app-18.js?v=final62", "/c-app-19.js?v=final62", "/c-app-20.js?v=final62", "/c-app-21.js?v=final62"];
-const CHUNK_MANIFEST = {"/c-style-0.css":[20004,"c4a1cca85781661d424451e9436d489bce7bce8dc3bb8c1b7d559616e336fe96"],"/c-style-1.css":[20002,"d8ae668aea601854ca9d191997d78bfe98639dbc8ff831096e69e208a2625768"],"/c-style-2.css":[20006,"5ea2cdc8c9690f44226549adcf2dd351811e03b883d0d92258371cb3a946c816"],"/c-style-3.css":[20006,"a9e155acc2c9ab7a3b5277d0cbf9c0298a83497c12b17cefa0316bd747a759cc"],"/c-style-4.css":[20002,"9eb9987da8607e5d8d1d57d42f9219207cdf191e7b3406e1fe1d0e4d63405d8a"],"/c-style-5.css":[20000,"e5b2a5c8f26ae259fb987671e503c1ce55b196d864e5c4fd8110e7c1c3b62bb8"],"/c-style-6.css":[18564,"4194819ee6c91027de5c46499d7a870c9aa9c82b02026d1a3ea884ca8a54fb67"],"/c-app-0.js":[21977,"2a2d45bf8efdd735ab88a09a62f29193b9e41cf7240a42943a1c9a9a19cc5cd1"],"/c-app-1.js":[21391,"685cf07b19a19e831240f82237aa82ef0aa1a3580f472fa43f3ddbfee467ff7a"],"/c-app-2.js":[21079,"66277a0b5a8ee2b4d30c8f0b7af40e43d227b60cc5bfa52e4875ac5968655cfe"],"/c-app-3.js":[20521,"8f5718b7b19889d25c0da6958230dcf60ae850d0512e58b813468081bde5a763"],"/c-app-4.js":[21746,"b9bc669f72048c4dfa897f5f204a98f5e2c209d5c24b9753ae37a41fe532228e"],"/c-app-5.js":[22860,"4d684a5b23e54a87ff51414789d35addb87a3ecd4c250b837beba1d0e2c47e8a"],"/c-app-6.js":[22506,"9f814a9d84990d3de4c294d14319ef6dbc6c52ac8e80ae9627b4404f7b75b906"],"/c-app-7.js":[22892,"209443cd0d974c9d57eb60052670fe9dd766bec490b1ae721b455bce50e1606e"],"/c-app-8.js":[21641,"0b946f2378d14fe80a3fe49b88e34286b529bebd41d70220f0c9d88a74685ce1"],"/c-app-9.js":[21230,"dc353999efdaaeba7aced992bbd0475b349550c165673d0f7070ccd6ce7199c0"],"/c-app-10.js":[24446,"f49ae054a85fdddd742b010b53c02f203620858e13579ebb7d3eef7b181933b4"],"/c-app-11.js":[22483,"90c9d3ad57804f5bfd1ad49ec8170a3ebe25b5a1b3615d1d9b986d91632f1997"],"/c-app-12.js":[22615,"a5d01630a75727f9ce4c96f3d0b7cd4c86ddff09d8fddb44bc43c3d30655214c"],"/c-app-13.js":[21815,"a6887df52df0bf1f33e9fb70da5d7758ee37e0690b98150340cec8305ccca3ee"],"/c-app-14.js":[24352,"35775540c39dcaf6cb03edd3aa41676b5a40ce539644742d69d15b93ef3fe046"],"/c-app-15.js":[24656,"f21a1a71f47943f7958a656e43517090a1d42df153964990c8fc3cc4254e93f5"],"/c-app-16.js":[24064,"908490eced5b1d3d2207fdf35aa4bf802d521c921fc66fc6497cbbe981899650"],"/c-app-17.js":[26672,"a23e7f2b3d66d78060c2182383d5775c831706e0dc8b83e30ca4604ba4cb1af7"],"/c-app-18.js":[24234,"b603cc94d9071cdc2242cbfe4cc4662a41f8e128756f5d9ba5803f3621c9d165"],"/c-app-19.js":[28415,"48494973c88b8d566e1bfc682976708c04e791b864120fa6485d9ca13e8bd735"],"/c-app-20.js":[21400,"5ea70fdab437c7f4e311abf9b812f7bca6eb743dcc92b9323a12afcd3e07e50f"],"/c-app-21.js":[3959,"f285657e4397d7fc7e70d50c15308917179b62e9bf8c234998e1ef1dab16a8be"],"/app.js":[486954,"9de5f4d1fffffd381faf5acd4e16a093146ae62f81f998c0cfbc506249c1979f"],"/style.css":[138584,"a733b3082bc3440770657b62a7e94e291c724a85ab4495ff6a373c625a63da66"],"/bug-ai.js":[18123,"b82366be216d4a5ffeb6f38618e22cf349139d9597ea1c211a37821939063684"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"d241010f12e604042486ae5878240557f8d8dd7386316418e5338e2b0c8d49c9"],"/contact.html":[2911,"8731a9857a704b4fba656e4363212d3b88741717b421c78e43563746c384d77b"],"/privacy.html":[5189,"9fa888e8b45773ecb4899e9dbeb8c6b5db17735f331ca8fa03da9e0d7c3d28b6"],"/terms.html":[4985,"f5807aecaaf3dada23295c58185c84f720608b3168a51de70a1ca9e8835ce6c8"],"/refund.html":[4446,"62e0ce497e428d38d2b8d3b0bad19fe9898d7eef7e37277b16cc6671d595155c"],"/icons/icon-192.png":[5924,"2e00d9eb71c25dbb4ddaf5090aa5cecdd84a3d7df554c44856662d0bd4ec3ec5"],"/icons/icon-512.png":[16018,"a7d8a5a56f56ea86e989fbdcf23869f01e0e006e9960037402e06c385cae097a"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"]}; /* final59 placeholders: make-chunks fills [byteLength,sha256] for bug-ai/icons/policy */ /* final59 pathname->[byteLength,sha256], emitted by make-chunks.py */
+const CACHE = 'yt-cabs-final63';
+const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final63", "/contact.html", "/privacy.html", "/terms.html", "/refund.html", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png", "/c-style-0.css?v=final63", "/c-style-1.css?v=final63", "/c-style-2.css?v=final63", "/c-style-3.css?v=final63", "/c-style-4.css?v=final63", "/c-style-5.css?v=final63", "/c-style-6.css?v=final63", "/c-app-0.js?v=final63", "/c-app-1.js?v=final63", "/c-app-2.js?v=final63", "/c-app-3.js?v=final63", "/c-app-4.js?v=final63", "/c-app-5.js?v=final63", "/c-app-6.js?v=final63", "/c-app-7.js?v=final63", "/c-app-8.js?v=final63", "/c-app-9.js?v=final63", "/c-app-10.js?v=final63", "/c-app-11.js?v=final63", "/c-app-12.js?v=final63", "/c-app-13.js?v=final63", "/c-app-14.js?v=final63", "/c-app-15.js?v=final63", "/c-app-16.js?v=final63", "/c-app-17.js?v=final63", "/c-app-18.js?v=final63", "/c-app-19.js?v=final63", "/c-app-20.js?v=final63", "/c-app-21.js?v=final63"];
+const CHUNK_MANIFEST = {"/c-style-0.css":[20004,"c4a1cca85781661d424451e9436d489bce7bce8dc3bb8c1b7d559616e336fe96"],"/c-style-1.css":[20002,"d8ae668aea601854ca9d191997d78bfe98639dbc8ff831096e69e208a2625768"],"/c-style-2.css":[20006,"5ea2cdc8c9690f44226549adcf2dd351811e03b883d0d92258371cb3a946c816"],"/c-style-3.css":[20006,"a9e155acc2c9ab7a3b5277d0cbf9c0298a83497c12b17cefa0316bd747a759cc"],"/c-style-4.css":[20002,"9eb9987da8607e5d8d1d57d42f9219207cdf191e7b3406e1fe1d0e4d63405d8a"],"/c-style-5.css":[20000,"e5b2a5c8f26ae259fb987671e503c1ce55b196d864e5c4fd8110e7c1c3b62bb8"],"/c-style-6.css":[18564,"4194819ee6c91027de5c46499d7a870c9aa9c82b02026d1a3ea884ca8a54fb67"],"/c-app-0.js":[21943,"faf46882f45292e829bed1cb73b28838e9a3b448cfa18a9a40db52c897c0092b"],"/c-app-1.js":[21396,"7af250cb8b072cd436c5aaba204bb9ac35c4d17cb86f23aa008920d14d9ac58b"],"/c-app-2.js":[21108,"be320f916c8a41ad4a26fdd0d2cdcaac1fadeeb9839e00bf0ebf18bc050571ca"],"/c-app-3.js":[20519,"622888684c39293d13abcd7be8095225e2b04a54061376e7c2f1d3d298c58fcf"],"/c-app-4.js":[21692,"51c09836582a5b661211f18d201a2789ca816b162eb563b39dd009ba4cffba00"],"/c-app-5.js":[22708,"7c17d5929b743b1bee26963e73a639fd5ff8bb413f9b68d7d1f778813a6526cb"],"/c-app-6.js":[22877,"14996a18f72ef9b29cb1db98360f99921821e6120c46cafd52c2da2049e11c6d"],"/c-app-7.js":[22174,"0097223752b3c288cf27476636ac0e22920c478a5d5a559bd92ea5674e88758e"],"/c-app-8.js":[21803,"04edb91b637be4bc096bd30784a6f6ca45b28ebbf0403843c8ab3a336d4ebbcd"],"/c-app-9.js":[21728,"198e640953da3f5e4ce38faa9e209374de83be290064607e2544484462519e27"],"/c-app-10.js":[23376,"b7d2b2d9f47b3a2117670d7e9f9880a41b9146617d46a64eb352657acb9ccf2d"],"/c-app-11.js":[23530,"24a07ee8db1f7d70d7db3b6919926ada0064930262ba36a8e87dfde152a37667"],"/c-app-12.js":[22516,"ebde42ff9eedec8b9a5a805c0836d404a28f320f16a8dd0d3d54d24253cae286"],"/c-app-13.js":[21834,"e1afa37a947fde9e5bc4dcb46b4904cf4b3ef6805d3e58ae7edfad3c5ef658bb"],"/c-app-14.js":[23660,"fa92837e44450e3f04ff42766f9c5a86d008b8cc624601cf93baae3a64bdf9c9"],"/c-app-15.js":[24259,"23808a63ca9ff32f0546bfd35a4129d16dc18a583e2b5f25087e3357e06b6a41"],"/c-app-16.js":[24793,"7863d76fb72b84a693b98c22688e075747eb5a85ce84eb2ffafa7f533e5e37ed"],"/c-app-17.js":[25816,"1aa21dc2d76f386615f0f13c0ab540c74723b3cb88921c11bc54a0836c21e1e6"],"/c-app-18.js":[23404,"93c6947d73cfda5a80a4190b7be367cddd707bed665d02b516d7a22c1c4f4bf0"],"/c-app-19.js":[30511,"dc0f40c93357637b5e67b217616d5edd492eb8f3719936ff7d20ee43702dfe5a"],"/c-app-20.js":[22229,"1e031f1eb8c5facd1c05d41df9eb132563a24fcfed4c0db3b5c9cfccd9922937"],"/c-app-21.js":[12095,"4e1026121668f3508e6d6325d354c6b1c6f904b8f849daec669226b6cdc70be6"],"/app.js":[495971,"3387eff9ccb9beecaf5ae5600258f4fde41fcf3e8c7b5817bb9d37db88c91791"],"/style.css":[138584,"a733b3082bc3440770657b62a7e94e291c724a85ab4495ff6a373c625a63da66"],"/bug-ai.js":[18123,"2a554f2918bdcabd2689ef5d3ff529575976e27457303c74e6c8f004d370c639"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"d241010f12e604042486ae5878240557f8d8dd7386316418e5338e2b0c8d49c9"],"/contact.html":[2911,"8731a9857a704b4fba656e4363212d3b88741717b421c78e43563746c384d77b"],"/privacy.html":[5189,"9fa888e8b45773ecb4899e9dbeb8c6b5db17735f331ca8fa03da9e0d7c3d28b6"],"/terms.html":[4985,"f5807aecaaf3dada23295c58185c84f720608b3168a51de70a1ca9e8835ce6c8"],"/refund.html":[4446,"62e0ce497e428d38d2b8d3b0bad19fe9898d7eef7e37277b16cc6671d595155c"],"/icons/icon-192.png":[5924,"2e00d9eb71c25dbb4ddaf5090aa5cecdd84a3d7df554c44856662d0bd4ec3ec5"],"/icons/icon-512.png":[16018,"a7d8a5a56f56ea86e989fbdcf23869f01e0e006e9960037402e06c385cae097a"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"]}; /* final59 placeholders: make-chunks fills [byteLength,sha256] for bug-ai/icons/policy */ /* final59 pathname->[byteLength,sha256], emitted by make-chunks.py */
 // final59 truncation/integrity validation. make-chunks.py emits
 // CHUNK_MANIFEST (lengths+sha256 for chunks, app.js, style.css, logo)
 // on every regen; shellBodyOk validates against it before caching.
@@ -84,9 +84,56 @@ async function precacheComplete(cache) {
 // (never caches.match across versions/staging).
 const STAGING = CACHE + '-staging';
 const SHELL_PATHS = new Set(SHELL.map(u => u.split('?')[0]));
+// Offline fallback files: index.html loads c-app-*/c-style-* chunks first
+// and falls back to single-file /app.js + /style.css when chunks fail.
+// Those two are NOT in the all-or-nothing SHELL precache (that would
+// double install download and could fail the whole install); instead
+// they are runtime-cached after shellBodyOk validation, and offline
+// with no cached copy they are synthesized by concatenating the
+// precached chunks — so the fallback path works offline either way.
+const FALLBACK = { '/app.js': '/app.js?v=final63', '/style.css': '/style.css?v=final63' };
+async function chunkConcat(pathname) {
+  const prefix = pathname === '/app.js' ? '/c-app-' : pathname === '/style.css' ? '/c-style-' : null;
+  if (!prefix) return null;
+  const keys = SHELL.filter(u => u.startsWith(prefix))
+    .sort((a, b) => parseInt(a.slice(prefix.length), 10) - parseInt(b.slice(prefix.length), 10));
+  if (!keys.length) return null;
+  const c = await caches.open(CACHE);
+  let body = '';
+  for (const k of keys) {
+    const hit = await c.match(k);
+    if (!hit) return null; // incomplete chunk set: never serve partial code
+    body += await hit.text();
+  }
+  if (!body) return null;
+  return new Response(body, { headers: {
+    'content-type': pathname.endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+    'cache-control': 'no-cache' } });
+}
+// Leaflet CDN runtime cache: exact pinned-version allowlist only
+// (the three CDNs app.js tries), leaflet.js/leaflet.css only, HTTPS,
+// response must be ok with the expected content type before caching.
+// Version-pinned = immutable, so cache-first is safe. Map tiles and
+// every other cross-origin request are never cached.
+const LEAFLET_HOSTS = {
+  'cdn.jsdelivr.net': /^\/npm\/leaflet@1\.9\.4\/dist\/leaflet\.(js|css)$/,
+  'unpkg.com': /^\/leaflet@1\.9\.4\/dist\/leaflet\.(js|css)$/,
+  'cdnjs.cloudflare.com': /^\/ajax\/libs\/leaflet\/1\.9\.4\/leaflet\.(js|css)$/
+};
+function leafletCacheable(url) {
+  const re = LEAFLET_HOSTS[url.hostname];
+  return url.protocol === 'https:' && !!re && re.test(url.pathname);
+}
+function leafletTypeOk(url, r) {
+  if (!r || !r.ok) return false; // opaque/error responses never cached
+  const ct = (r.headers.get('content-type') || '').toLowerCase();
+  return url.pathname.endsWith('.css') ? ct.includes('text/css')
+    : ct.includes('javascript') || ct.includes('ecmascript');
+}
 // Normalize query variants to the canonical shell key: ?r= cache-busters,
 // ?app/?mode, stale ?v= all map to the one precached entry.
 function normalizeShellKey(url) {
+  if (FALLBACK[url.pathname]) return FALLBACK[url.pathname]; // any ?v=/?r= variant
   const p = url.pathname === '/' ? '/index.html' : url.pathname;
   if (!SHELL_PATHS.has(p) && !SHELL_PATHS.has(url.pathname)) return null;
   const canonical = SHELL.find(u => u.split('?')[0] === p) || SHELL.find(u => u.split('?')[0] === url.pathname);
@@ -150,7 +197,23 @@ self.addEventListener('activate', e => {
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (e.request.method !== 'GET') return;
+  if (url.origin !== self.location.origin) {
+    if (!leafletCacheable(url)) return; // other cross-origin: browser default
+    e.respondWith((async () => {
+      const c = await caches.open(CACHE);
+      const hit = await c.match(e.request);
+      if (hit) return hit; // pinned version: cache-first, no revalidation
+      try {
+        const r = await fetch(e.request);
+        if (leafletTypeOk(url, r)) { const copy = r.clone(); c.put(e.request, copy).catch(() => {}); }
+        return r;
+      } catch {
+        return hit || new Response('', { status: 504, statusText: 'Offline' });
+      }
+    })());
+    return;
+  }
   if (url.pathname.startsWith('/api/') || url.pathname.endsWith('.apk')) return;
   if (e.request.mode === 'navigate') {
     e.respondWith((async () => {
@@ -182,7 +245,9 @@ self.addEventListener('fetch', e => {
         caches.open(CACHE).then(c => c.put(key, copy)).catch(() => {});
       }
       return r;
-    }).catch(() => hit);
+    }).catch(async () => hit
+      || (FALLBACK[url.pathname] ? await chunkConcat(url.pathname) : null)
+      || new Response('', { status: 504, statusText: 'Offline' }));
     return hit || net;
   })());
 });

@@ -1,7 +1,29 @@
-nt')}:</b> ${esc(tripDetail.drop)}</p>
+bel>${L('வாகன மாதிரி','Car model')}</label><input id="pModel" value="${esc(s.me.carModel||'')}">
+      <label>${L('வாகன வகை','Car type')}</label><select id="pType">${['Mini','Sedan','SUV'].map(v=>`<option value="${v}"${v===s.me.carType?' selected':''}>${carTypeLabel(v)}</option>`).join('')}</select>
+      ${['licence','rc','permit','insurance','pollution'].map(k=>{const doc=(s.me.docs||{})[k]||{};const v=s.me.aiDocs?.docs?.[k]?.verdict;return `<label>${docLabel(k)} ${doc.hasImg?'✅':''}${v?' · '+(v==='correct'?'✅':v==='wrong'?'❌':'⚠️'):''}</label>${photoField('pdoc_'+k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="pexp_${k}" type="date" value="${esc(doc.expiry||'')}">`;}).join('')}
+      <button class="big" id="profileSaveBtn">💾 ${L('சேமி','Save profile')}</button>
+      ${s.customerOnlinePayEnabled ? `<hr><h3>🏦 ${L('வங்கிக் கணக்கு — ஆன்லைன் கட்டணம் உங்கள் கணக்கிற்கு வர','Bank account — online trip payment to your account')}</h3>
+      ${s.payout?.linked ? `<p><b>${L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது','✅ Bank account linked')}</b> · ****${esc(s.payout.bankLast4 || '')} · ${esc(s.payout.ifsc || '')}</p><p class="muted">${L('மாற்ற வேண்டுமெனில் புது விவரம் போட்டுச் சேமியுங்கள்.','To change it, enter new details and save.')}</p>` : `<p class="muted">${L('வாடிக்கையாளர் ஆன்லைனில் செலுத்தினால் தொகை நேரடியாக உங்கள் வங்கிக் கணக்கிற்கு வரும். பணப் பயணத்திற்குப் பணப்பை அப்படியே.','When a customer pays online, the amount goes straight to your bank account. Cash trips still use the wallet.')}</p>`}
+      <label>${L('வங்கிக் கணக்கில் உள்ள பெயர்','Name on bank account')}</label><input id="payName" autocomplete="name" value="${esc(s.payout?.beneficiaryName || s.me.name || '')}">
+      <label>${L('வங்கிக் கணக்கு எண்','Bank account number')}</label><input id="payAcct" inputmode="numeric" autocomplete="off">
+      <label>${L('வங்கிக் கணக்கு எண்ணை மீண்டும் போடுங்கள்','Re-enter bank account number')}</label><input id="payAcct2" inputmode="numeric" autocomplete="off">
+      <label>IFSC</label><input id="payIfsc" autocomplete="off" style="text-transform:uppercase" value="${esc(s.payout?.ifsc || '')}">
+      <label>${L('மின்னஞ்சல் (வேண்டுமெனில் மட்டும்)','Email (optional)')}</label><input id="payEmail" type="email" autocomplete="email">
+      <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="payTnc" style="width:auto;margin-top:4px"><span>${L('என் வங்கி விவரத்தைக் கட்டண நிறுவனத்திடம் கொடுக்கவும் விதிகளையும் ஏற்கிறேன்.','I agree to share my bank details with the payment company and accept its terms.')}</span></label>
+      <label>${L('இப்போதைய கடவுச்சொல்','Current password')}</label><input id="payCurPass" type="password" autocomplete="current-password"><button class="big" id="payoutSaveBtn">🏦 ${L('வங்கிக் கணக்கைச் சேமி','Save bank account')}</button>
+      <p class="muted" id="payoutMsg">${L('கணக்கு எண் இங்கே சேமிக்கப்படாது; கட்டண நிறுவனத்திற்கு மட்டும் அனுப்பப்படும். யாரிடமும் அரட்டையில் சொல்லாதீர்கள்.','Account number is not stored here; it is sent only to the payment company. Never share it in chat.')}</p>` : ''}
+      <p class="muted" id="profileMsg">${L('ஆவணம் மாறினால் மீண்டும் சரிபார்க்கப்படும்; நிர்வாகிக்கும் தெரியும்.','Changed documents are re-checked; Admin sees the update.')}</p></div>
+    </section>
+    <div class="driver-section" data-menu-panel="wallet"${driverMenuSection==='wallet'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>${walletHtml(s)}</div>
+    <section class="driver-section" data-menu-panel="trips"${driverMenuSection==='trips'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
+    <h3>🚖 ${L('பயண வரலாறு','Trip History')}</h3>
+    ${tripDetail ? `<div class="card">
+      <button type="button" class="ghost" id="tripDetailBack">← ${L('பயணப் பட்டியல்','Trip list')}</button>
+      <p><span class="pill">${tripLabel(tripDetail)}</span> <span class="pill">${tripDetail.bill ? L('முடிந்தது','Completed') : L('ரத்து','Cancelled')}</span>${tripDetail.rating ? ' ⭐' + num(tripDetail.rating) : ''}</p>
+      <p>🟢 <b>${L('ஏறும் இடம்','Pickup point')}:</b> ${esc(tripDetail.pickup)}<br>🔴 <b>${L('இறங்கும் இடம்','Drop / end point')}:</b> ${esc(tripDetail.drop)}</p>
       <p class="muted">${histDate('பயணத் தேதி','Trip date', tripDetail.completedAt || tripDetail.cancelledAt || tripDetail.createdAt)} IST<br>
       ${esc(tripDetail.name || '')}</p>
-      ${tripDetail.bill ? `<p>${num(tripDetail.bill.km)} km${tripDetail.bill.gpsKm ? ' · 🛰 GPS ' + Number(tripDetail.bill.gpsKm).toFixed(1) + ' km' : ''} · ${L('கட்டணம்','fare')} ${money(tripDetail.bill.distanceFare)} · ${L('காத்திருப்பு','waiting')} ${money(tripDetail.bill.waitingCharge)}${tripDetail.bill.waitingMin ? ' (' + tripDetail.bill.waitingMin + ' min)' : ''} · ${L('சுங்கம்','toll')} ${money(tripDetail.bill.toll)} · ${L('நிறுத்தம்','parking')} ${money(tripDetail.bill.parking)}${tripDetail.bill.discount > 0 ? '<br><span class="offer-line">' + discountLine(tripDetail) + '</span>' : ''}<br>
+      ${tripDetail.bill ? `<p>${num(tripDetail.bill.km)} km${tripDetail.bill.gpsKm ? ' · 🛰 GPS ' + Number(tripDetail.bill.gpsKm).toFixed(1) + ' km' : ''} · ${L('கட்டணம்','fare')} ${money(tripDetail.bill.distanceFare)} · ${L('காத்திருப்பு','waiting')} ${money(tripDetail.bill.waitingCharge)}${tripDetail.bill.waitingMin ? ' (' + num(tripDetail.bill.waitingMin) + ' min)' : ''} · ${L('சுங்கம்','toll')} ${money(tripDetail.bill.toll)} · ${L('நிறுத்தம்','parking')} ${money(tripDetail.bill.parking)}${tripDetail.bill.discount > 0 ? '<br><span class="offer-line">' + discountLine(tripDetail) + '</span>' : ''}<br>
       <b>${L('வாடிக்கையாளரிடம் வசூல்','Customer collection')} ${money(tripDetail.bill.total)}</b> · ${L('தரகு','commission')} ${money(tripDetail.bill.commission)} · <b>${L('உங்களுக்கு','Your net')} ${money(tripDetail.onlinePayment?.driverNet != null ? tripDetail.onlinePayment.driverNet : (tripDetail.bill.driverNet ?? (num(tripDetail.bill.total) - num(tripDetail.bill.commission))))}</b>${tripDetail.onlinePayment?.gatewayFee != null ? ' · Razorpay ' + L('கட்டணம்','fee') + ' ₹' + Number(tripDetail.onlinePayment.gatewayFee).toFixed(2) : ''}${commissionViaLabel(tripDetail) ? ' · ' + commissionViaLabel(tripDetail) : ''}</p>` : ''}
       <div class="row"><button type="button" class="ghost" id="tripMapBtn">🗺 ${L('வரைபடத்தில் பார்','View on map')}</button>
       ${tripDetail.bill ? `<button type="button" class="ghost billBtn" data-id="${idAttr(tripDetail.id)}">⬇️ ${t('bill')}</button>` : ''}</div>
@@ -124,51 +146,8 @@ nt')}:</b> ${esc(tripDetail.drop)}</p>
     }
     if (btn) btn.disabled = true;
     try { const r = await api('/api/driver/end', { body }, 'driver'); driverFormCache = {}; await refreshDriver(true);
-      const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">${money(done.bill.total)}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${num(done.bill.km)} km${done.startOdo != null && done.endOdo != null ? '<br>🚗 ' + L('தூரமானி', 'Odometer') + ' ' + done.startOdo + ' → ' + done.endOdo + ' = ' + Number(done.bill.odoKm || (done.endOdo - done.startOdo)).toFixed(1) + ' km' : ''}</p>`); }
+      const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">${money(done.bill.total)}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${num(done.bill.km)} km${done.startOdo != null && done.endOdo != null ? '<br>🚗 ' + L('தூரமானி', 'Odometer') + ' ' + num(done.startOdo) + ' → ' + num(done.endOdo) + ' = ' + Number(done.bill.odoKm || (done.endOdo - done.startOdo)).toFixed(1) + ' km' : ''}</p>`); }
     catch (err) { if (btn) btn.disabled = false; odoMsg(err.message); alert(err.message); }
   };
   if ($('#endBtn')) $('#endBtn').onclick = e => doEnd(false, e.currentTarget);
-  if ($('#skipEndOdoBtn')) $('#skipEndOdoBtn').onclick = e => doEnd(true, e.currentTarget);
-  if ($('#dSos')) $('#dSos').onclick = () => sosTap(active, 'driver'); // final31 immediate, no password
-  wireWallet(s);
-  wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
-  if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
-    const msg = $('#profileMsg');
-    if ($('#pPass').value && newPasswordBad($('#pPass').value)) { if (msg) msg.textContent = newPasswordMsg(); alert(newPasswordMsg()); return; } // final57
-    e.currentTarget.disabled = true;
-    try {
-      const docs = {};
-      for (const k of ['licence','rc','permit','insurance','pollution']) docs[k] = { img: await fileToDataUrl($('#pdoc_' + k)), expiry: $('#pexp_' + k).value };
-      const r = await api('/api/driver/profile-update', { body: { name: $('#pName').value.trim(), phone: $('#pPhone').value.trim(), password: $('#pPass').value, currentPassword: $('#pCurPass')?.value || '', photo: await fileToDataUrl($('#pphoto')), vehiclePhoto: await fileToDataUrl($('#pvehPhoto')), vehicleNo: $('#pVeh').value.trim(), carModel: $('#pModel').value.trim(), carType: $('#pType').value, docs } }, 'driver');
-      PROFILE_FIELDS.forEach(sel => delete driverFormCache[sel]);
-      alert(r.reverified ? L('✅ சுயவிவரம் சேமிக்கப்பட்டது. ஆவணங்கள் மீண்டும் சரிபார்க்கப்பட்டது.', '✅ Profile saved. Documents re-checked.') : L('✅ சுயவிவரம் சேமிக்கப்பட்டது.', '✅ Profile saved.'));
-      await refreshDriver();
-    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
-  };
-  if ($('#payoutSaveBtn')) $('#payoutSaveBtn').onclick = async e => {
-    const msg = $('#payoutMsg');
-    if ($('#payAcct').value.trim() !== $('#payAcct2').value.trim()) { if (msg) msg.textContent = L('இரண்டு கணக்கு எண்ணும் ஒன்றாக இல்லை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
-    e.currentTarget.disabled = true;
-    try {
-      const r = await api('/api/driver/payout-account', { body: { beneficiaryName: $('#payName').value.trim(), accountNumber: $('#payAcct').value.trim(), ifsc: $('#payIfsc').value.trim(), email: $('#payEmail').value.trim(), tncAccepted: $('#payTnc').checked, currentPassword: $('#payCurPass')?.value || '' } }, 'driver');
-      $('#payAcct').value = ''; $('#payAcct2').value = '';
-      alert(L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது', '✅ Bank account linked') + ' ****' + (r.payout?.bankLast4 || ''));
-      await refreshDriver();
-    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
-  };
-  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = e => { e.stopPropagation(); downloadBill(s.done.find(x => String(x.id) === String(btn.dataset.id)), 'driver'); });
-  document.querySelectorAll('.tripPeriodBtn').forEach(btn => btn.onclick = () => { tripPeriod = btn.dataset.period; tripDetailId = ''; drawDriver(); });
-  const tsEl = $('#tripSearch');
-  if (tsEl) tsEl.oninput = () => { tripSearch = tsEl.value; const pos = tsEl.selectionStart; drawDriver(); const n = $('#tripSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
-  const tstEl = $('#tripStatus');
-  if (tstEl) tstEl.onchange = () => { tripStatus = tstEl.value; drawDriver(); };
-  document.querySelectorAll('.trip-card,.tripOpenBtn').forEach(el => el.onclick = () => { tripDetailId = el.dataset.tripId || el.dataset.id; drawDriver(); });
-  if ($('#tripDetailBack')) $('#tripDetailBack').onclick = () => { tripDetailId = ''; drawDriver(); };
-  if ($('#tripMapBtn')) $('#tripMapBtn').onclick = () => {
-    const b = [...(s.done || []), ...(s.cancelled || [])].find(x => String(x.id) === String(tripDetailId));
-    if (!b) return;
-    driverMenuOpen = false; const dr = $('#drvDrawer'); if (dr) dr.classList.remove('open');
-    if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, '🟢 ' + L('ஏறும் இடம்','Pickup point') + ': ' + b.pickup);
-    if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, '🔴 ' + L('இறங்கும் இடம்','Drop / end point') + ': ' + b.drop);
-    refreshMapSize(true);
-    const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', 
+  if ($('#skipEndOdoBtn')) 

@@ -11,7 +11,7 @@ const origCreate=document.createElement;
 document.createElement=()=>{const e=mkEl('');Object.defineProperty(e,'id',{get(){return this._id;},set(v){this._id=v;els[v]=this;}});return e;};
 global.window={}; global.localStorage={getItem:()=>null,setItem:()=>{}};
 let code=`
-let lang='ta'; const L=(ta,en)=>ta; const esc=s=>String(s??'');
+let lang='ta'; const L=(ta,en)=>ta; const esc=s=>String(s??''); const num=(v,d=0)=>{const n=Number(v);return Number.isFinite(n)?n:d;}; const money=v=>'₹'+num(v).toLocaleString('en-IN'); const idAttr=v=>String(v??'').replace(/[^A-Za-z0-9_-]/g,'');
 let view='driver', myPos={lat:10.96,lng:78.07}, map=null, markers={}, routeLayers=[], routePts=[], routeKey='', routeSeq=0, routeFetch={};
 let driverState={me:{carType:'Sedan'}};
 const $=s=>null; const Leaf=()=>null;

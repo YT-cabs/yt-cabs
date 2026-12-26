@@ -11,9 +11,13 @@
 #   5. offline-test.js + watchdog-test.js + nav-test.js
 #   6. secret / owner-name / owner-plate scan of the whole package
 #      (patterns built dynamically; no owner name/plate literal in
-#      this script, and matches are reported by file+label only)
+#      this script, and matches are reported by file+label only).
+#      final63 breadth: shipped data.json/*.db/*.sqlite and keystore
+#      files (*.keystore/*.jks) fail by name; JWTs, bearer tokens and
+#      Mistral-type / generic api-key assignments fail by content.
+#      APKs stay excluded here (pinned by SHA-256 in step 8 instead).
 #   7. serve-boot smoke: the freshly built binary must answer
-#      /api/health (version final62, persistent:true) within 10 s,
+#      /api/health (version final63, persistent:true) within 10 s,
 #      single attempt, no retries -- a boot hang (e.g. blocking on
 #      /dev/urandom entropy) fails here instead of at deploy
 #   8. APK verification: present, zip magic, pairwise-distinct AND
@@ -63,7 +67,7 @@ if [ -z "${YT_TEST_ISOLATED:-}" ]; then
     YT_TEST_TMP="$YT_TEST_TMP" \
     PATH="/usr/local/bin:/usr/bin:/bin" \
     BLOOD_BIN="${BLOOD_BIN:-}" \
-    YT_VERSION="${YT_VERSION:-final62}" \
+    YT_VERSION="${YT_VERSION:-final63}" \
     LINT_STRICT="${LINT_STRICT:-}" \
     PACKAGING="${PACKAGING:-}" \
     /bin/sh "$ROOT/test.sh" "$@"
@@ -89,7 +93,7 @@ unset ADMIN_PASSWORD SESSION_SECRET DATA_ENCRYPTION_KEY \
   TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY \
   CF_TURNSTILE_SITE_KEY CF_TURNSTILE_SECRET_KEY PUBLIC_DIR PORT DATA_FILE
 
-VERSION=${YT_VERSION:-final62}
+VERSION=${YT_VERSION:-final63}
 SERVER_PID=""
 BUILD_TMP=""
 cleanup() {
@@ -207,32 +211,119 @@ patterns = {
     "aws-key-id": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "private-key": re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
     "slack-token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
+    # final63: a JWT is three base64url segments whose header segment
+    # starts eyJ (base64url of a JSON object opening). Segment floors
+    # keep hashes/version strings from matching.
+    "jwt-token": re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
+    # final63: Bearer followed by a real token (>=16 token chars).
+    # Code that builds the header from a variable, and prose about
+    # bearer auth, never match: the next chars there are a quote,
+    # a dollar/template marker, or a short English word.
+    "bearer-token": re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}"),
 }
+# final63: Mistral-type / generic api-key ASSIGNMENTS. Mistral keys
+# have no distinctive prefix (bare alphanumeric), so they are caught
+# by assignment context, never by bare value shape (hashes would
+# false-positive). A quoted literal of >=16 token chars assigned to
+# an api-key/provider-key name, an env-style NAME=value line for a
+# key/token/secret/password variable, or a literal env fallback
+# default is fatal -- unless the value is an obvious placeholder
+# (test/example/dummy/... fixture, template, angle-bracket stub).
+# Public site keys and cache-key names are not secrets and are
+# skipped. Values are never printed, only file+label.
+PLACEHOLDER_RE = re.compile(
+    r"(?i)(^|[-_./])(test|example|dummy|fake|sample|placeholder|"
+    r"redacted|changeme|change-me|your[-_]|xxx+)([-_./0-9]|$)"
+    r"|<[^>]*>|\$\{|\.\.\.")
+ASSIGN_RE = re.compile(
+    r"""(?i)["']?([A-Za-z0-9_.-]*(?:api[_-]?key|apikey|"""
+    r"""(?:mistral|gemini|groq|openrouter|cerebras|cohere|together|"""
+    r"""huggingface|cloudflare|razorpay)[_-]?key|"""
+    r"""rzp[_-]?key[_-]?secret)[A-Za-z0-9_.-]*)["']?\s*[:=]\s*"""
+    r"""["'`]([A-Za-z0-9._~+/=-]{16,})["'`]""")
+MISTRAL_BARE_RE = re.compile(
+    r"""(?i)["']?mistral["']?\s*[:=]\s*["'`]([A-Za-z0-9]{32})["'`]""")
+ENV_ASSIGN_RE = re.compile(
+    r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*_"
+    r"(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD))"
+    r"\s*=\s*[\"']?([A-Za-z0-9._~+/=-]{16,})")
+ENV_FALLBACK_RE = re.compile(
+    r"""(?i)(?:env_or|getenv|environ\.get|env\.get)\(\s*["']"""
+    r"""[A-Z0-9_]*(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD)["']"""
+    r"""\s*,\s*["'`]([A-Za-z0-9._~+/=-]{16,})["'`]"""
+    r"""|process\.env\.[A-Z0-9_]*"""
+    r"""(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD)"""
+    r"""\s*(?:\|\||\?\?)\s*["'`]([A-Za-z0-9._~+/=-]{16,})["'`]""")
+
+def assignment_labels(text):
+    labels = set()
+    def real(value):
+        return len(value) >= 16 and len(set(value)) > 3 \
+            and not PLACEHOLDER_RE.search(value)
+    for m in ASSIGN_RE.finditer(text):
+        name, value = m.group(1), m.group(2)
+        if re.search(r"(?i)cache|site|public", name):
+            continue
+        if real(value):
+            labels.add("mistral-api-key-assignment"
+                       if "mistral" in name.lower()
+                       else "generic-api-key-assignment")
+    for m in MISTRAL_BARE_RE.finditer(text):
+        if real(m.group(1)):
+            labels.add("mistral-api-key-assignment")
+    env_matches = [(m.group(2), m.group(0))
+                   for m in ENV_ASSIGN_RE.finditer(text)]
+    env_matches += [(m.group(1) or m.group(2), m.group(0))
+                    for m in ENV_FALLBACK_RE.finditer(text)]
+    for value, whole in env_matches:
+        if real(value):
+            labels.add("mistral-api-key-assignment"
+                       if "mistral" in whole.lower()
+                       else "generic-api-key-assignment")
+    return labels
+
 hits = []
 # final62: secret-NAMED files anywhere in the package are fatal, even
 # with innocuous contents (final61 shipped admin-password/session-secret).
+# final63: shipped runtime data (data.json, *.db, *.sqlite) and
+# keystore files (*.keystore, *.jks) are likewise fatal by name --
+# the live data file belongs on the persistent volume, never in the
+# package, and a signing keystore must never ship.
 SECRET_NAMES = {"admin-password", "session-secret"}
+DATA_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm",
+                 ".db-journal", ".sqlite-wal", ".sqlite-shm",
+                 ".sqlite-journal")
 for root, dirs, files in os.walk("."):
     dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
     for f in files:
-        if f in SECRET_NAMES or f.endswith((".pem", ".key")) or (f.startswith(".env") and f != ".env.example"):
+        low = f.lower()
+        if low == "data.json" or low.startswith("data.json.") \
+                or low.endswith(DATA_SUFFIXES):
+            hits.append(f"{pathlib.Path(root, f)}: shipped-data-file")
+        elif low == "keystore" or low.endswith((".keystore", ".jks")):
+            hits.append(f"{pathlib.Path(root, f)}: keystore-file")
+        elif f in SECRET_NAMES or low.endswith((".pem", ".key")) \
+                or (f.startswith(".env") and f != ".env.example"):
             hits.append(f"{pathlib.Path(root, f)}: secret-file-name")
 for root, dirs, files in os.walk("."):
     dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
     for f in files:
         p = pathlib.Path(root, f)
         if p.suffix == ".apk":
-            continue
+            continue  # pinned by SHA-256 in the APK step instead
         text = p.read_bytes().decode("utf-8", "ignore")
         for label, rx in patterns.items():
             if rx.search(text):
                 hits.append(f"{p}: {label}")
+        for label in sorted(assignment_labels(text)):
+            hits.append(f"{p}: {label}")
 if hits:
     print("secret/name/plate scan FAILED:", file=sys.stderr)
     for h in hits:
         print("  " + h, file=sys.stderr)
     sys.exit(1)
-print("secret/name/plate scan ok (no owner name/plate, no live-key formats)")
+print("secret/name/plate scan ok (no owner name/plate, no live-key/JWT/"
+      "bearer/api-key-assignment formats, no shipped data/keystore files)")
 PYEOF
 
 # Per-run test secrets, generated once and reused by the smoke server
@@ -273,8 +364,8 @@ if [ -z "$smoke_health" ]; then
   fail "serve-boot smoke: no /api/health within 10s (boot hang? e.g. /dev/urandom)"
 fi
 case "$smoke_health" in
-  *'"version":"final62"'*) ;;
-  *) fail "serve-boot smoke health version is not final62: $smoke_health" ;;
+  *'"version":"final63"'*) ;;
+  *) fail "serve-boot smoke health version is not final63: $smoke_health" ;;
 esac
 case "$smoke_health" in
   *'"persistent":true'*) ;;
@@ -421,8 +512,8 @@ case "$health" in
   *) fail "health missing engine blood: $health" ;;
 esac
 case "$health" in
-  *'"version":"final62"'*) ;;
-  *) fail "health version is not final62: $health" ;;
+  *'"version":"final63"'*) ;;
+  *) fail "health version is not final63: $health" ;;
 esac
 case "$health" in
   *'"persistent":true'*) ;;

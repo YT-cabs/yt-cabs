@@ -1,4 +1,47 @@
-block: 'center' });
+$('#skipEndOdoBtn').onclick = e => doEnd(true, e.currentTarget);
+  if ($('#dSos')) $('#dSos').onclick = () => sosTap(active, 'driver'); // final31 immediate, no password
+  wireWallet(s);
+  wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
+  if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
+    const msg = $('#profileMsg');
+    if ($('#pPass').value && newPasswordBad($('#pPass').value)) { if (msg) msg.textContent = newPasswordMsg(); alert(newPasswordMsg()); return; } // final57
+    e.currentTarget.disabled = true;
+    try {
+      const docs = {};
+      for (const k of ['licence','rc','permit','insurance','pollution']) docs[k] = { img: await fileToDataUrl($('#pdoc_' + k)), expiry: $('#pexp_' + k).value };
+      const r = await api('/api/driver/profile-update', { body: { name: $('#pName').value.trim(), phone: $('#pPhone').value.trim(), password: $('#pPass').value, currentPassword: $('#pCurPass')?.value || '', photo: await fileToDataUrl($('#pphoto')), vehiclePhoto: await fileToDataUrl($('#pvehPhoto')), vehicleNo: $('#pVeh').value.trim(), carModel: $('#pModel').value.trim(), carType: $('#pType').value, docs } }, 'driver');
+      PROFILE_FIELDS.forEach(sel => delete driverFormCache[sel]);
+      alert(r.reverified ? L('✅ சுயவிவரம் சேமிக்கப்பட்டது. ஆவணங்கள் மீண்டும் சரிபார்க்கப்பட்டது.', '✅ Profile saved. Documents re-checked.') : L('✅ சுயவிவரம் சேமிக்கப்பட்டது.', '✅ Profile saved.'));
+      await refreshDriver();
+    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
+  };
+  if ($('#payoutSaveBtn')) $('#payoutSaveBtn').onclick = async e => {
+    const msg = $('#payoutMsg');
+    if ($('#payAcct').value.trim() !== $('#payAcct2').value.trim()) { if (msg) msg.textContent = L('இரண்டு கணக்கு எண்ணும் ஒன்றாக இல்லை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api('/api/driver/payout-account', { body: { beneficiaryName: $('#payName').value.trim(), accountNumber: $('#payAcct').value.trim(), ifsc: $('#payIfsc').value.trim(), email: $('#payEmail').value.trim(), tncAccepted: $('#payTnc').checked, currentPassword: $('#payCurPass')?.value || '' } }, 'driver');
+      $('#payAcct').value = ''; $('#payAcct2').value = '';
+      alert(L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது', '✅ Bank account linked') + ' ****' + (r.payout?.bankLast4 || ''));
+      await refreshDriver();
+    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
+  };
+  document.querySelectorAll('.billBtn').forEach(btn => btn.onclick = e => { e.stopPropagation(); downloadBill(s.done.find(x => String(x.id) === String(btn.dataset.id)), 'driver'); });
+  document.querySelectorAll('.tripPeriodBtn').forEach(btn => btn.onclick = () => { tripPeriod = btn.dataset.period; tripDetailId = ''; drawDriver(); });
+  const tsEl = $('#tripSearch');
+  if (tsEl) tsEl.oninput = () => { tripSearch = tsEl.value; const pos = tsEl.selectionStart; drawDriver(); const n = $('#tripSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
+  const tstEl = $('#tripStatus');
+  if (tstEl) tstEl.onchange = () => { tripStatus = tstEl.value; drawDriver(); };
+  document.querySelectorAll('.trip-card,.tripOpenBtn').forEach(el => el.onclick = () => { tripDetailId = el.dataset.tripId || el.dataset.id; drawDriver(); });
+  if ($('#tripDetailBack')) $('#tripDetailBack').onclick = () => { tripDetailId = ''; drawDriver(); };
+  if ($('#tripMapBtn')) $('#tripMapBtn').onclick = () => {
+    const b = [...(s.done || []), ...(s.cancelled || [])].find(x => String(x.id) === String(tripDetailId));
+    if (!b) return;
+    driverMenuOpen = false; const dr = $('#drvDrawer'); if (dr) dr.classList.remove('open');
+    if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, '🟢 ' + L('ஏறும் இடம்','Pickup point') + ': ' + b.pickup);
+    if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, '🔴 ' + L('இறங்கும் இடம்','Drop / end point') + ': ' + b.drop);
+    refreshMapSize(true);
+    const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
   const stmtRows = () => doneF.map(b => [fmtDate(b.completedAt || b.createdAt), b.code || ('YT' + b.id), b.pickup, b.drop, b.bill.km, b.bill.gpsKm || '', b.bill.distanceFare, b.bill.waitingCharge, b.bill.emptyKm ?? '', b.bill.emptyCharge || 0, b.bill.toll, b.bill.parking, b.bill.total, b.bill.commission, b.onlinePayment?.gatewayFee != null ? Number(b.onlinePayment.gatewayFee).toFixed(2) : '', driverNetOf(b).toFixed(2), b.rating || '']);
   if ($('#stmtCsvBtn')) $('#stmtCsvBtn').onclick = () => {
@@ -19,11 +62,11 @@ block: 'center' });
   };
   if ($('#stmtPrintBtn')) $('#stmtPrintBtn').onclick = () => {
     const stmtHtml = ('<html><head><title>YT Cabs Statement</title><style>body{font-family:sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px;font-size:12px}th{background:#111;color:#f5c518}</style></head><body>'
-      + '<h2>YT Cabs — ' + L('பயண அறிக்கை','Trip Statement') + ' (' + tripPeriod + ')</h2>'
+      + '<h2>YT Cabs — ' + L('பயண அறிக்கை','Trip Statement') + ' (' + esc(tripPeriod) + ')</h2>'
       + '<p>' + esc(s.me.name) + ' · ' + esc(s.me.vehicleNo || '') + '</p>'
       + '<table><tr><th>Date IST</th><th>Booking</th><th>Pickup</th><th>Drop</th><th>Km</th><th>Total</th><th>Commission</th><th>Net</th></tr>'
-      + doneF.map(b => '<tr><td>' + esc(fmtDate(b.completedAt || b.createdAt)) + '</td><td>' + esc(b.code || '') + '</td><td>' + esc(b.pickup) + '</td><td>' + esc(b.drop) + '</td><td>' + b.bill.km + '</td><td>₹' + b.bill.total + '</td><td>₹' + b.bill.commission + '</td><td>₹' + driverNetOf(b).toFixed(2) + '</td></tr>').join('')
-      + '</table><p><b>Total ₹' + earnedTotal + ' · Commission ₹' + commissionTotal + ' · Net ₹' + netTotal + '</b></p></body></html>');
+      + doneF.map(b => '<tr><td>' + esc(fmtDate(b.completedAt || b.createdAt)) + '</td><td>' + esc(b.code || '') + '</td><td>' + esc(b.pickup) + '</td><td>' + esc(b.drop) + '</td><td>' + num(b.bill.km) + '</td><td>' + money(b.bill.total) + '</td><td>' + money(b.bill.commission) + '</td><td>' + money(driverNetOf(b)) + '</td></tr>').join('')
+      + '</table><p><b>Total ' + money(earnedTotal) + ' · Commission ' + money(commissionTotal) + ' · Net ' + money(netTotal) + '</b></p></body></html>');
     const pn = ytNative();
     if (pn && pn.printHtml) { try { pn.printHtml(stmtHtml); return; } catch {} }
     const w = window.open('', '_blank');
@@ -56,8 +99,8 @@ function walletHistoryHtml(history) {
     const amt = Math.abs(h.amount);
     let detail = '';
     if (h.type === 'commission') {
-      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
-        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ${h.fare != null ? money(h.fare) : '—'} · ${L('தரகு கணக்கு', 'commission on')} ${h.commissionBase != null ? money(h.commissionBase) : '—'} × ${h.commissionPct ?? '—'}% = <b>${money(h.commission ?? amt)} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ${h.fare != null ? money(h.fare) : '—'} · ${L('தரகு கணக்கு', 'commission on')} ${h.commissionBase != null ? money(h.commissionBase) : '—'} × ${h.commissionPct != null ? num(h.commissionPct) : '—'}% = <b>${money(h.commission ?? amt)} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
     } else if (h.type === 'commission_refund') {
       detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
         `<br>${h.commissionVia === 'online-split' ? L('பணப்பைத் தரகு (ஆன்லைன் பிரிவில் எடுக்கப்பட்டது)', 'Wallet commission (taken in online split)') : L('தரகு', 'Commission')} <b>${money(h.commission ?? amt)} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
@@ -112,7 +155,7 @@ function walletHtml(s, only) {
   const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
   const rechF = (w.recharges || []).filter(r => (!r.type || r.type === 'recharge') && onHistDay(histFilterDate, r.createdAt)); // recharge entries only, never commission/adjust rows
   const commDay = Math.max(0, histF.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(num(h.amount)), 0) - histF.filter(h => h.type === 'commission_refund' && h.commissionVia !== 'online-split').reduce((a, h) => a + Math.abs(num(h.amount)), 0)); // final59 match Admin: online-split commission still earned
-  const credDay = histF.filter(h => h.amount > 0).reduce((a, h) => a + h.amount, 0);
+  const credDay = histF.filter(h => num(h.amount) > 0).reduce((a, h) => a + num(h.amount), 0);
   const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
   const low = w.balance != null && w.balance <= 0; const balKnown = w.balance != null;
   const draft = window.__rechAmtDraft || '';
@@ -157,52 +200,4 @@ function wireWallet(s) {
     rechargeInFlight = true; window.__ytBusyPaymentBooking = true;
     const rechAmt = amt(); // captured: later edits/re-renders cannot change it
     const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
-    let released = false;
-    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; window.__ytBusyPaymentBooking = false; const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
-    try {
-      const idempotencyKey = rechargeIdemKey(rechAmt);
-      const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt, idempotencyKey } }, 'driver');
-      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
-      const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
-        method: { upi: true, card: true, netbanking: true, wallet: true },
-        config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
-        handler: async resp => {
-          try {
-            const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId, idempotencyKey } }, 'driver');
-            if (!verifyPaidOk(v)) throw new Error('confirming'); // credited:false -> confirming, not credited
-            window.__rechAmtDraft = ''; rechargeConfirmingSet(null); window.__ytBusyPaymentBooking = false;
-            try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
-            alert(L('✅ ₹' + rechAmt + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + rechAmt + ' credited! Balance ₹' + v.balance));
-            releaseRecharge(); refreshDriver();
-          } catch (e) { // confirming: persist + keep key, block second payment until SERVER confirms
-            rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now() });
-            window.__ytBusyPaymentBooking = false;
-            msg(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.'));
-            alert(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', '⏳ Payment done; confirming — do not pay again. Balance will update automatically.'));
-            rechargeInFlight = false; released = true;
-            const b3 = $('#rzpBtn'); if (b3) b3.disabled = true;
-            refreshDriver(); // final59 no timer unblock: rechargeConfirmingReconcile on server state only
-          }
-        },
-        modal: { ondismiss: () => { releaseRecharge(); msg(''); refreshDriver(); } },
-      });
-      rz.on('payment.failed', () => { releaseRecharge(); msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள்.', 'Payment failed — please retry.')); });
-      rz.open();
-    } catch (e) { releaseRecharge(); msg(e.message); }
-  };
-}
-let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
-let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
-let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
-async function sendDriverGps(pos, force) {
-  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
-  const now = Date.now();
-  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
-  if (!force && !moved && now - gpsLastSentAt < 4000) return;
-  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
-  gpsErrorShown = false; gpsRetryCount = 0;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
-    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on
+    le

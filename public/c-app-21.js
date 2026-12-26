@@ -1,4 +1,93 @@
-geshow', () => driverPollNow());
+portVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
+    </section>` : ''}
+    <button class="support-fab" id="supFab" aria-label="${L('AI உதவி', 'AI Help')}">${robotSvg('robot-fab')}<span>${L('உதவி', 'Help')}</span></button>`;
+  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };
+  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
+  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
+  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true, null, true));
+  const cy = $('#supConfirmYes'); if (cy) cy.onclick = () => resolveVoiceConfirm(true);
+  const cn = $('#supConfirmNo'); if (cn) cn.onclick = () => resolveVoiceConfirm(false);
+  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
+  const input = $('#supInput');
+  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
+  const mic = $('#supMic');
+  if (mic) mic.onclick = () => {
+    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
+    supportVoiceMode = true; supportVoiceReply = true;
+    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
+    startSupportListening();
+  };
+}
+
+// ---------- shell ----------
+// City-limits banner + today's-offer ad: customer booking view only.
+// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
+function syncPromoVisibility() {
+  const show = view === 'book';
+  const banner = $('#banner'); if (banner) banner.hidden = !show;
+  if (show) drawDailyAd();
+  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
+}
+
+function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
+function render() {
+  if (ytLockedView) view = ytLockedView; // app: never leave own view
+  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
+  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
+  syncTabs(); try { clearStaleMapOwnership(); } catch {}
+  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
+  catch (e) { // visible error + retry, never a silent loading screen
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
+      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
+      <p class="muted">${esc(e && e.message || e)}</p>
+      <button class="big" onclick="location.replace(location.pathname+(function(){var q=new URLSearchParams(location.search),p=new URLSearchParams();['app','mode'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});p.set('r',Date.now());return '?'+p.toString();})())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
+  }
+  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
+$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = L('YT Cabs — கரூர் கேப் புக்கிங், முதல் 5 km ₹100', 'YT Cabs — Cab Booking in Karur | First 5 km ₹100'); // final57 keep descriptive title, not bare brand
+  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
+  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
+  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
+  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="' + L('தொடர்பு','Contact') + '"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
+  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
+  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; b.setAttribute('aria-label', tabLabels[b.dataset.view] || 'YT Cabs'); });
+  const tabsNav = $('#tabs'); if (tabsNav) tabsNav.setAttribute('aria-label', 'YT Cabs');
+  drawFestivalGreeting(); // festival banner follows interface language
+}
+async function loadSettings() { // background only — first render never waits for this
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); safeSettingsCacheSave(); } } catch {}
+  applyLang(); drawDailyAd(); mountTurnstile();
+  // final59 M3 settings arrival: stale fare out, fresh estimate + cards
+  try { invalidateEstimate(); if (estKm) refreshEstimate(); else renderCatCards(); } catch {}
+}
+setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
+  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
+  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
+}, 1000);
+// Fast dispatch poll: driver lightweight poll every 1.5 s while online
+// (full state refresh only when offer/active changes, plus 5 s safety),
+// customer every 2 s while searching/assigned, Admin 5 s.
+let pollTick = 0, lastPollKey = '';
+function driverPollNow() { // final36: ring FIRST, refresh second
+  if (!token('driver')) return;
+  api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
+    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
+    else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
+    const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
+    const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
+    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
+    else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
+  }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
+try { const _offerParam = new URLSearchParams(location.search).get('offer'); if (_offerParam) setTimeout(() => window.ytOpenOffer(_offerParam), 600); } catch {}
+window.addEventListener('focus', () => driverPollNow());
+window.addEventListener('pageshow', () => driverPollNow());
 setInterval(() => {
   pollTick++;
   if (pollTick % 3 === 0) pingDevice();

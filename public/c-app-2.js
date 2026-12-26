@@ -1,4 +1,6 @@
-mage/*" capture="environment"><label class="photo-btn photo-ghost" for="${id}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${id}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${id}Name"></span></div>`;
+unction photoField(id) {
+  const safeId = idAttr(id); // internal ids only; never raw into attributes
+  return `<div class="photo-field"><label class="photo-btn" for="${safeId}Cam">📷 ${L('புகைப்படம் எடு', 'Take Photo')}</label><input id="${safeId}Cam" class="photo-input" type="file" accept="image/*" capture="environment"><label class="photo-btn photo-ghost" for="${safeId}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${safeId}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${safeId}Name"></span></div>`;
 }
 document.addEventListener('change', e => {
   if (!e.target.classList || !e.target.classList.contains('photo-input')) return;
@@ -138,12 +140,12 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
   const showResults = (results, recent) => {
     list.hidden = false;
     list.innerHTML = (recent ? `<div class="place-note">🕘 ${L('சமீபத்திய இடங்கள்', 'Recent places')}</div>` : '')
-      + results.map((r, i) => `<button type="button" class="place-item" data-i="${i}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (r.distKm < 1 ? Math.round(r.distKm * 1000) + ' m' : r.distKm.toFixed(r.distKm < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
+      + results.map((r, i) => `<button type="button" class="place-item" data-i="${num(i)}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (num(r.distKm) < 1 ? Math.round(num(r.distKm) * 1000) + ' m' : num(r.distKm).toFixed(num(r.distKm) < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
     list.querySelectorAll('.place-item').forEach(btn => btn.addEventListener('pointerdown', e => {
       e.preventDefault();
       const r = results[+btn.dataset.i];
       input.value = r.label;
-      if (kind === 'pickup') pickupPos = { lat: r.lat, lng: r.lng }; else dropPos = { lat: r.lat, lng: r.lng };
+      if (kind === 'pickup') { pickupPos = { lat: num(r.lat), lng: num(r.lng) }; pickupPosText = String(r.label || '').trim(); } else { dropPos = { lat: num(r.lat), lng: num(r.lng) }; dropPosText = String(r.label || '').trim(); }
       rememberPlace(r); invalidateEstimate(); estKm = null; bookingDraftSave(); // place-select: draft with coords
       setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? t('pickup') : t('drop'));
       if (pickupPos && dropPos) refreshMapSize(true); else if (map) map.setView([r.lat, r.lng], 13);
@@ -154,7 +156,7 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
     if (input.value.trim().length < 3 && recentPlaces().length) showResults(recentPlaces(), true);
   });
   input.addEventListener('input', () => {
-    if (kind === 'pickup') pickupPos = null; else dropPos = null; // typed text no longer matches old coords
+    if (kind === 'pickup') { pickupPos = null; pickupPosText = ''; } else { dropPos = null; dropPosText = ''; } // typed text no longer matches old coords
     fareSeq++; invalidateEstimate(); // final59 central stale-fare clear
     removeMarker(kind); // old marker + route line must not stay for a changed place
     estKm = null;
@@ -205,7 +207,7 @@ function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps 
   const promise = (async () => {
     try {
       const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${num(a.lng)},${num(a.lat)};${num(b.lng)},${num(b.lat)}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
       clearTimeout(to);
       const j = await r.json(); const rt = j.routes && j.routes[0];
       if (rt) {
@@ -294,9 +296,4 @@ function clearNav() {
   const b = document.getElementById('navBanner'); if (b) b.remove();
 }
 function drawNavLine() {
-  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
-  navLayers = [];
-  if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
-  const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
-  const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
-  navLayers = 
+  if (map) navLayers.fo

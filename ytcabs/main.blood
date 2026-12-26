@@ -1387,25 +1387,24 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         return false
     }
     let exists = try { std.sys.Fs.exists(data_file)? } catch { std.sys.IoError => false }
+    let rotated = false
     if exists {
         // rotate to .bak ONLY if current main is openable+valid; a
-        // corrupt main must never overwrite a good .bak
+        // corrupt main must never overwrite a good .bak. A valid main
+        // is authoritative even when poorer than .bak (deletions are
+        // real), so it always becomes the new .bak.
         let cur = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
         let cur_opened = open_data_text(db, cur)
         if cur_opened.ok && db_text_valid(cur_opened.text) {
-            // final62: never rotate a poorer/empty main over a richer
-            // .bak (valid-but-empty main destroying the good backup).
-            let bak_cur = try { std.sys.Fs.read_text("$data_file.bak")? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
-            let bak_opened2 = open_data_text(db, bak_cur)
-            let cur_count = db_record_count(db_decode(cur_opened.text))
-            let bak_count = if bak_opened2.ok && bak_opened2.text.len() > 2 { db_record_count(db_decode(bak_opened2.text)) } else { 0 }
-            if cur_count >= bak_count {
-                if !run_mv(data_file, "$data_file.bak") { return false }
-            }
+            if !run_mv(data_file, "$data_file.bak") { return false }
+            rotated = true
         }
     }
     if !run_mv(tmp, data_file) {
-        if exists { let _ = run_mv("$data_file.bak", data_file) }
+        // deep-check: restore .bak ONLY if main was actually rotated
+        // away. If rotation was skipped (corrupt main still in place),
+        // moving .bak over it would destroy main AND consume .bak.
+        if rotated { let _ = run_mv("$data_file.bak", data_file) }
         return false
     }
     db.data_at_rest = encrypted
@@ -1769,11 +1768,10 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     let opened = open_data_text(db, existing)
     let bak_opened = open_data_text(db, bak_text)
     let choice = boot_choice(existing.trim().len() > 2, opened.ok && opened.text.len() > 2, bak_text.trim().len() > 2, bak_opened.ok && bak_opened.text.len() > 2)
-    // final62: valid-but-empty/poorer main must not destroy a richer
-    // .bak: go through recovery merge (rescue both, newest wins).
-    let main_count = if opened.ok && opened.text.len() > 2 { db_record_count(db_decode(opened.text)) } else { 0 }
-    let bak_count = if bak_opened.ok && bak_opened.text.len() > 2 { db_record_count(db_decode(bak_opened.text)) } else { 0 }
-    if choice == "main" && bak_count > main_count { choice = "refuse" }
+    // deep-check High2: recovery ONLY when main is corrupt/unparseable
+    // (or missing/short). A valid main with fewer records than .bak is
+    // authoritative - deletions must never be resurrected by merging
+    // .bak, however rich .bak looks.
     if choice == "refuse" {
         // final61 RECOVERY: never overwrite originals. Byte-copy both
         // to timestamped rescue files (cp, works even if unreadable
@@ -1869,17 +1867,33 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     }
     // final60: boot write probe (cached; health persistent reads it)
     db.data_writable = boot_write_probe(data_file)
-    // final62: a stale salvaged persistError must not pin health
-    // persistent:false when the data dir is writable now.
-    if db.data_writable { set_persist_error(mut db, false, 0) }
     if db_record_count(db) > 0 { set_recovered_empty(mut db, false) }
-    if !db.data_writable {
-        std.sys.Stdio.write_out("WARN data directory is not writable (probe failed for $data_file); health will report persistent:false\n")?
-    }
     // final57: restore persisted WAF counters/lockouts (see sync_waf_state)
     let boot_dummy: [u8; 8] = [0; 8]
     let boot_now_i = Net.time_now(mut boot_dummy)
-    restore_waf_state(mut db, if boot_now_i > 0 { boot_now_i.to_u64() } else { 0 })
+    let boot_now = if boot_now_i > 0 { boot_now_i.to_u64() } else { 0 }
+    restore_waf_state(mut db, boot_now)
+    // deep-check High2: a salvaged/recovered DB is persisted at boot,
+    // before serving, so health persistent:true is only ever reported
+    // once the recovered records are actually on disk as main. On
+    // failure persistError pins health persistent:false and the serve
+    // loop retry (persist_failed_flag) keeps trying.
+    if choice == "bak" || choice == "refuse" {
+        set_persist_error(mut db, false, 0)
+        if persist_db(mut db, data_file) {
+            std.sys.Stdio.write_out("RECOVERY salvaged DB persisted to $data_file at boot\n")?
+        } else {
+            set_persist_error(mut db, true, boot_now)
+            std.sys.Stdio.write_out("WARN recovery persist failed data=$data_file; health persistent:false until a save succeeds\n")?
+        }
+    } else if db.data_writable {
+        // stale persistError must not pin health persistent:false when
+        // the data dir is writable now (valid main already on disk)
+        set_persist_error(mut db, false, 0)
+    }
+    if !db.data_writable {
+        std.sys.Stdio.write_out("WARN data directory is not writable (probe failed for $data_file); health will report persistent:false\n")?
+    }
     db.admin_pass = env_or("ADMIN_PASSWORD", db.admin_pass)
     // boot entropy for password salts (never encoded/logged).
     // final60 CRITICAL: bounded od -N32 only - Fs.read("/dev/urandom")

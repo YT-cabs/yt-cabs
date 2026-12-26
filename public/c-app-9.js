@@ -1,4 +1,48 @@
-.')}</p>
+x.lineTo(W - M, y + rowH); x.stroke();
+    y += rowH;
+  });
+  // Grand total
+  y += 22; rr(M, y, CW, 104, 16, BLK);
+  text(L('மொத்தம்', 'GRAND TOTAL'), M + 34, y + 68, { w: 800, s: 36, c: '#ffffff' });
+  text('₹' + Number(bill.total).toLocaleString('en-IN'), W - M - 34, y + 72, { w: 900, s: 56, c: YEL, a: 'right' });
+  y += 140;
+  y = wrapped(L('எழுத்தில்: ', 'Amount in words: ') + amountInWords(bill.total), M, y, CW, { s: 27, c: GRY }) + 18;
+  const paidOnline = isTripPaid(b); // final59 M8 same paid truth as every surface
+  const payConfirming = !paidOnline && payConfirmingIds.has(String(b.id));
+  // Only a server-offered online payment is "Online · Unpaid". A cash
+  // trip (online pay not available, whatever stale status rides along)
+  // bills as Cash — never Online Unpaid.
+  const onlinePending = !paidOnline && !payConfirming && b.onlinePayment?.onlinePayAvailable === true;
+  y = wrapped(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : payConfirming ? L('ஆன்லைன் · உறுதியாகிறது (மீண்டும் செலுத்தாதீர்கள்)', 'Online · Confirming (do not pay again)') : onlinePending ? L('ஆன்லைன் · செலுத்த வேண்டும் (நிலுவை)', 'Online · Unpaid (pending)') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, CW, { w: 600, s: 29, lh: 42 }) + 16;
+  // Commission section: driver/Admin copy only, never customer copy
+  if (billShowsCommission(audience) && bill.commission != null) { // final59 explicit audience
+    // final59 M8 combined collection: customer total + commission + net together
+    const commLine = L('வாடிக்கையாளரிடம் வசூல்', 'Customer collection') + ': ' + money(bill.total) + '   ·   ' +
+      L('தரகு குறைக்கப்பட்டது', 'Commission deducted') + ': ' + money(bill.commission) + '   ·   ' + L('ஓட்டுநருக்கு', 'Driver net') + ': ' + (b.onlinePayment?.driverNet != null ? money(b.onlinePayment.driverNet) : (bill.driverNet != null ? money(bill.driverNet) : '-')) + (b.onlinePayment?.gatewayFee != null ? '   ·   Razorpay ' + L('கட்டணம்', 'fee') + ': ' + money(b.onlinePayment.gatewayFee) : '');
+    font(400, 29); const commH = 76 + wrap(commLine, CW - 60).length * 42;
+    rr(M, y, CW, commH, 16, '#ffffff', BLK);
+    text(L('ஓட்டுநர் / நிர்வாகி பகுதி', 'Driver / Admin section'), M + 30, y + 46, { w: 800, s: 27 });
+    wrapped(commLine, M + 30, y + 96, CW - 60, { s: 29, lh: 42 });
+    y += commH + 34;
+  }
+  // Small footer only (final19/20): no website link, no long thank-you line
+  x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(M, y + 6); x.lineTo(W - M, y + 6); x.stroke();
+  text(L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs'), W / 2, y + 58, { w: 700, s: 30, c: GRY, a: 'center' });
+  const billName = 'yt-cabs-bill-' + billNo + '.png';
+  const outC = document.createElement('canvas'); outC.width = W; outC.height = y + 96; // final59 crop to actual footer (H measured from actual wrap)
+  outC.getContext('2d').drawImage(c, 0, 0);
+  const dataUrl = outC.toDataURL('image/png');
+  if (!ytSaveFile(billName, 'image/png', dataUrl.split(',')[1] || '')) {
+    const a = document.createElement('a'); a.download = billName; a.href = dataUrl; a.click();
+  }
+}
+
+// ---------- driver ----------
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி செயலி','Admin App')} v4.9</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('நிர்வாகி செயலியைப் பதிவிறக்கு','Download Admin App')} (v4.9)</button></a>
+  <p class="muted">Android · v4.9 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் செயலி','Driver App')} v4.9</h3>
+  <p class="muted">${L('புதிய ஓட்டுநர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். பழைய செயலி இருந்தால் இது அதன் மேலேயே புதுப்பிக்கும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
   <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v4.9)</button></a>
   <p class="muted">Android · v4.9</p></div>`;
 function renderDriver() {
@@ -190,53 +234,4 @@ async function acceptOffer(offer) { // final40: show active trip IMMEDIATELY
 }
 // final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
 // It renders from poll/state regardless of sub-view, form, map or nav.
-let offerOverlayId = null, offerCountdownTimer = null;
-function renderOfferOverlay(offer) {
-  let el = document.getElementById('offerOverlay');
-  if (!offer) {
-    if (el) el.remove(); offerOverlayId = null;
-    if (offerCountdownTimer) { clearInterval(offerCountdownTimer); offerCountdownTimer = null; }
-    return;
-  }
-  if (el && offerOverlayId === offer.id && el.querySelector('#acceptBtn2')) return; // already shown
-  offerOverlayId = offer.id;
-  if (!el) { el = document.createElement('div'); el.id = 'offerOverlay'; document.body.appendChild(el); }
-  el.className = 'offer-modal'; el.setAttribute('role', 'alertdialog');
-  const exp = Number(offer.offerExpiresAt || 0);
-  el.innerHTML = `<div class="offer-card"><h2>🔔 ${L('புதிய பயணம்!', 'New order!')}</h2>
-    <p><span class="pill">${tripLabel(offer)}</span> <b>${esc(offer.pickup || '')} → ${esc(offer.drop || '')}</b></p>
-    <p>${esc(offer.name || '')}${offer.phone ? ' · ' + esc(offer.phone) : ''}${offer.km ? ' · ' + num(offer.km) + ' km' : ''}${offer.offerDistKm != null ? ' · ' + L('ஏறும் இடம்', 'pickup') + ' ' + num(offer.offerDistKm) + ' km' : ''}${offer.etaMin ? ' · ' + L('வரும் நேரம் சுமார்', 'ETA ~') + num(offer.etaMin) + ' ' + L('நிமிடம்', 'min') : ''}${offer.estFare ? ' · ~' + money(offer.estFare) : ''}</p>
-    ${offerEmpty(offer) ? `<p>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${offerEmpty(offer).km.toFixed(1)} km · ${money(offerEmpty(offer).charge)}</p>` : ''}
-    ${exp ? `<p class="offer-countdown">⏳ <b id="offerCountdown"></b> ${L('வினாடிகளில் ஏற்றுக்கொள்ளுங்கள்', 'seconds to accept')}</p>` : ''}
-    <div class="row"><button class="green big" id="acceptBtn2" style="min-height:64px;font-size:20px">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2" style="min-height:64px;font-size:20px">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
-    ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${Number(offer.pickupLat)},${Number(offer.pickupLng)}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
-    </div>`;
-  const doAccept = () => acceptOffer(offer);
-  const doReject = async () => { stopAllAlert(); renderOfferOverlay(null);
-    try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
-    catch (e) { alert(e.message); } refreshDriver(); };
-  el.querySelector('#acceptBtn2').onclick = doAccept;
-  el.querySelector('#rejectBtn2').onclick = doReject;
-  if (offerCountdownTimer) clearInterval(offerCountdownTimer);
-  if (exp) { const tick = () => { const n = document.getElementById('offerCountdown');
-      if (n) n.textContent = Math.max(0, Math.ceil((exp - Date.now()) / 1000)); };
-    tick(); offerCountdownTimer = setInterval(tick, 500); }
-}
-window.ytOpenOffer = function (id) { // final38: notification tap deep-link
-  if (ytLockedView && ytLockedView !== 'driver') return;
-  view = 'driver'; try { syncTabs(); } catch {}
-  if (driverState && driverState.offer && (!id || String(driverState.offer.id) === String(id))) renderOfferOverlay(driverState.offer);
-  refreshDriver(); driverPollNow();
-};
-
-
-// final38 driver notifications (server-persisted, own only)
-function notifUnread() { return driverNotifs ? (driverNotifs.unread || 0) : (driverState?.notifUnread || 0); }
-function notifListHtml() {
-  if (!driverNotifs) return `<p class="muted">${L('வருகிறது…','Loading…')}</p>`;
-  const list = driverNotifs.notifications || [];
-  if (!list.length) return `<p class="muted">${L('அறிவிப்புகள் இல்லை','No notifications yet')}</p>`;
-  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${n.bookingId || ''}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
-    <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
-    <div class="muted">${esc(n.body || '')}</div>
-    <div class="muted">${fmtDa
+let offerOverlayId = null, offerCountd

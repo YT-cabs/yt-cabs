@@ -54,3 +54,15 @@ session-secret
 *.key
 **/*.pem
 **/*.key
+
+# final63: shipped runtime data / signing keystores never enter image
+*.db
+**/*.db
+*.sqlite
+**/*.sqlite
+*.sqlite3
+**/*.sqlite3
+*.keystore
+**/*.keystore
+*.jks
+**/*.jks

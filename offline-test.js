@@ -90,7 +90,7 @@ t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-orig
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && bugAi.includes('final62') && !idxHtml.includes("?v=final59") && !sw.includes('?v=final59') && bugAi.includes("VERSION = 'final62'"), 'cache/assets bumped final62');
+t58(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && bugAi.includes('final63') && !idxHtml.includes("?v=final62") && !sw.includes('?v=final62') && bugAi.includes("VERSION = 'final63'"), 'cache/assets bumped final63');
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -238,7 +238,7 @@ t59(app.includes('payConfirmingIds.has(String(b.id))') && app.includes('Payment 
 t59(app.includes("'yt_rech_confirming'") && app.includes('rechargeConfirmingReconcile') && !/setTimeout\(\(\) => \{ rechargeConfirming = false/.test(app), 'M1 recharge unblock server-only, no timer');
 // M2/M3 draft/settings
 t59(app.includes('validDraftPos') && app.includes('estKm never restored') && app.includes('invalidateEstimate(); bookingDraftSave();'), 'M2 draft validate + text-edit invalidate');
-t59(app.includes('waitingPerHour: 70') && app.includes('first5Fare: 100, // final62') && app.includes("CAT_IDS.map"), 'L3 settings invariants waiting70/first5/Sedan fallback');
+t59(app.includes('waitingPerHour: 70') && app.includes('first5Fare: 100,') && app.includes("CAT_IDS.map"), 'L3 settings invariants waiting70/first5/Sedan fallback');
 t59(app.includes('First 5 km') && app.includes('Price not available'), 'M3 Sedan First 5 km; Mini/SUV price not available');
 // M4 SW + index
 t59(sw.includes('-staging') && sw.includes('atomic promote') && sw.includes('matchCurrent') && !sw.includes('caches.match('), 'M4 SW staging/promote/scoped match');
@@ -272,7 +272,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
 }
 // preserved
 t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
-t59(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && !sw.includes('?v=final59'), 'version refs final62');
+t59(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && !sw.includes('?v=final62'), 'version refs final63');
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
 const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };
@@ -433,7 +433,7 @@ const t62 = (cond, msg) => { final62Count++; assert(cond, 'final62: ' + msg); };
   t62(priced[0].enabled && priced[0].first5Fare === 80, 'priced Mini keeps first5Fare pre-estimate');
 }
 t62(app.includes("body[k] = 100; continue;") && app.includes("body[k] = 70; continue;") && app.includes('disabled aria-readonly="true"'), 'Admin first5/waiting locked inputs + forced save');
-t62(app.includes('first5Fare: 100, // final62') && app.includes('waitingPerHour: 70'), 'public settings first5/waiting locked');
+t62(app.includes('first5Fare: 100,') && app.includes('waitingPerHour: 70'), 'public settings first5/waiting locked');
 {
   const body = sliceFn('function cleanupRole(role)', 'async function logoutRole');
   t62(body.includes('drawSupport();') && body.includes("store.del('yt_help_cache_v2')") && body.includes("querySelectorAll('#ytWelcome')")
@@ -442,7 +442,7 @@ t62(app.includes('first5Fare: 100, // final62') && app.includes('waitingPerHour:
 t62(sw.includes('Math.min(6, SHELL.length)') && sw.includes('attempt < 2'), 'SW precache capped parallelism + retry');
 t62(!shell.some(u => u.startsWith('/app.js')) && !shell.some(u => u.startsWith('/style.css'))
   && shell.some(u => u.includes('c-app-')) && shell.some(u => u.includes('c-style-')), 'SW precaches chunks only, no duplicates');
-t62(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && bugAi.includes("VERSION = 'final62'"), 'cache/assets final62');
+t62(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && bugAi.includes("VERSION = 'final63'"), 'cache/assets final63');
 {
   const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   t62(docker.includes('grep -q \'"persistent":true\'') && docker.includes('grep -q \'"ok":true\'')
@@ -455,4 +455,80 @@ t62(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && bugAi.i
   t62(tsh.includes('SECRET_NAMES') && tsh.includes('secret-file-name'), 'test scan catches secret-named files');
 }
 
-console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ')');
+// ================= final63 regressions =================
+let final63Count = 0;
+const t63 = (cond, msg) => { final63Count++; assert(cond, 'final63: ' + msg); };
+// cache final63 across app/sw/index/bug-ai (parent bumps the sources;
+// these assertions pin the bumped strings so a stale cache cannot ship)
+t63(idxHtml.includes("V='final63'") && idxHtml.includes('bug-ai.js?v=final63'), 'index loader + bug-ai final63');
+t63(sw.includes("const CACHE = 'yt-cabs-final63'") && sw.includes('/bug-ai.js?v=final63')
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=final63')), 'SW cache + every shell ?v= final63');
+t63(bugAi.includes("VERSION = 'final63'"), 'bug-ai VERSION final63');
+t63(app.includes('/icons/logo.png?v=final63'), 'app logo cache-buster final63');
+t63(!idxHtml.includes('?v=final62') && !sw.includes('?v=final62') && !sw.includes('yt-cabs-final62')
+  && !app.includes('?v=final62'), 'no stale final62 cache refs');
+// gateway base: 2.5% on fare+waiting only (total minus toll/parking/
+// empty), stored as gatewayBase, fee never on the raw total
+const apiBlood = fs.readFileSync(path.join(root, 'ytcabs', 'api.blood'), 'utf8');
+t63(apiBlood.includes('pub fn booking_gateway_base(b: Book) -> u64'), 'booking_gateway_base present');
+t63(apiBlood.includes('extra_u_cap(b.extra, "toll"') && apiBlood.includes('extra_u_cap(b.extra, "parking"')
+  && apiBlood.includes('extra_u_cap(b.extra, "emptyCharge"')
+  && apiBlood.includes('sat_sub_u(total, cap_u(extras, total))'), 'gateway base = total minus toll/parking/empty');
+t63(apiBlood.includes('let flat = gateway_fee_est_paise(gbase)')
+  && apiBlood.includes('gateway_fee_est_paise(gw_base)'), 'gateway fee computed on gateway base');
+t63(apiBlood.includes('\\"gatewayBase\\":$gbase') && apiBlood.includes('\\"gatewayBase\\":$gw_base'),
+  'gatewayBase stored on payout + payment at order creation');
+t63(apiBlood.includes('has_extra(old_extra, "gatewayBase")') && apiBlood.includes('booking_gateway_base(b)'),
+  'stored gatewayBase preferred, booking base fallback');
+t63(!apiBlood.includes('gateway_fee_est_paise(b.total)')
+  && !apiBlood.includes('gateway_fee_est_paise(pay.amount)'), 'gateway fee never on raw total/paid amount');
+// Help filter terms: internal-rule vocabulary stays inside the filter
+const helpFilter = extract('// HELP-FILTER-START', '// HELP-FILTER-END');
+for (const term of ['commission', 'gateway', 'share', 'keeps', 'retains', 'payout',
+                    'slab', 'percent', 'சதவீதம்', 'discount', 'api[_ -]?key']) {
+  t63(helpFilter.includes(term), 'help filter term: ' + term);
+}
+for (const bad of ['gateway fee is deducted from the driver', 'company share of the fare',
+                   'rate slab for longer trips', 'driver net payout amount']) {
+  t63(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+}
+t63(helpReplyUnsafe('First 5 km is ₹100 fixed.') === false
+  && helpReplyUnsafe('Waiting charge is ₹70 per hour after the first hour.') === false,
+  'help still allows first5/waiting public facts');
+// draft restore: saved once, validated, clearly not a booking
+t63(app.includes('function bookingDraftSave()') && app.includes('function bookingDraftLoad()')
+  && app.includes("'yt_booking_draft'"), 'booking draft save/load present');
+t63(app.includes('const draft = bookingDraftLoad();') && app.includes('syncTripTypeBtns()')
+  && app.includes('draftRestored = true'), 'draft restored every render + toggle sync');
+t63(app.includes('validDraftPos(draft.pickupPos)') && app.includes('validDraftPos(draft.dropPos)')
+  && app.includes('estKm never restored'), 'draft coords validated, fare never restored');
+t63(app.includes('Saved draft restored — this is not booked yet'), 'draft restore not-a-booking wording');
+t63(app.includes('Date.now() - Number(d.at) > 86400000'), 'draft expires after 24h');
+// SW offline fallback: api never cached, navigation/asset fallbacks
+t63(sw.includes("url.pathname.startsWith('/api/')"), 'SW api never cached');
+t63(sw.includes("matchCurrent('/offline.html')") && sw.includes("matchCurrent('/index.html')"),
+  'SW navigation offline fallback to shell/offline page');
+t63(sw.includes('normalizeShellKey(url)') && sw.includes('invalid navigation response'),
+  'SW normalized shell key + invalid navigation fallback');
+t63(sw.includes('leafletCacheable') && sw.includes('status: 504'), 'SW asset offline fallback to cache');
+t63(shell.includes('/offline.html') && sw.includes("CACHE + '-staging'") && sw.includes('atomic promote'),
+  'offline page precached, staging/atomic promote preserved');
+// secret scan breadth (test.sh + ignore files; labels only, no examples)
+{
+  const tsh63 = fs.readFileSync(path.join(root, 'test.sh'), 'utf8');
+  const gi63 = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  const di63 = fs.readFileSync(path.join(root, '.dockerignore'), 'utf8');
+  for (const label of ['shipped-data-file', 'keystore-file', 'jwt-token', 'bearer-token',
+                       'mistral-api-key-assignment', 'generic-api-key-assignment']) {
+    t63(tsh63.includes(label), 'secret scan label: ' + label);
+  }
+  t63(tsh63.includes('"data.json"') && tsh63.includes('".db"') && tsh63.includes('".sqlite"')
+    && tsh63.includes('".keystore"') && tsh63.includes('".jks"'), 'secret scan shipped-data/keystore filenames');
+  t63(tsh63.includes('p.suffix == ".apk"'), 'APKs excluded from content scan (pinned instead)');
+  t63(gi63.includes('*.db') && gi63.includes('*.sqlite') && gi63.includes('*.keystore') && gi63.includes('*.jks')
+    && di63.includes('**/*.db') && di63.includes('**/*.sqlite')
+    && di63.includes('**/*.keystore') && di63.includes('**/*.jks'), 'git/docker ignore shipped data + keystores');
+  t63(!fs.existsSync(path.join(root, 'data.json')), 'no shipped data.json in package');
+}
+
+console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ', final63 regressions: ' + final63Count + ')');
