@@ -32,14 +32,14 @@ jobs:
           test -f /tmp/final47/public/index.html
           test -f /tmp/final47/public/sw.js
           grep -n "final47" /tmp/final47/public/sw.js
-          grep -RInIs --exclude='*.apk' -E '4\.7' /tmp/final47 > /tmp/app47.txt
+          grep -RInIs --exclude='*.apk' -E '4\.7' /tmp/final47 > /tmp/app47.txt || test -s /tmp/app47.txt
           head -40 /tmp/app47.txt
-          grep -RInIs --exclude='*.apk' -E 'versionCode[^0-9]{0,4}51' /tmp/final47 > /tmp/code51.txt
+          grep -RInIs --exclude='*.apk' -E 'versionCode[^0-9]{0,4}51' /tmp/final47 > /tmp/code51.txt || test -s /tmp/code51.txt
           head -40 /tmp/code51.txt
-          grep -RInIs --exclude='*.apk' -i 'razorpay' /tmp/final47 > /tmp/razorpay.txt
+          grep -RInIs --exclude='*.apk' -i 'razorpay' /tmp/final47 > /tmp/razorpay.txt || test -s /tmp/razorpay.txt
           wc -l /tmp/razorpay.txt
           head -20 /tmp/razorpay.txt
-          grep -RInIs --exclude='*.apk' 'persistent' /tmp/final47 > /tmp/persistent.txt
+          grep -RInIs --exclude='*.apk' 'persistent' /tmp/final47 > /tmp/persistent.txt || test -s /tmp/persistent.txt
           head -20 /tmp/persistent.txt
           rsync -a --exclude 'data/' --exclude 'data' /tmp/final47/ ./
           rm -f yt-cabs-live-blood-final47.tar.gz .github/workflows/deploy-final47.yml
