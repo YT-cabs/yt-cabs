@@ -1,0 +1,35 @@
+name: Deploy final13
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final13.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Unpack final13 package
+        run: |
+          set -euo pipefail
+          echo "fd1d80dd924476f41b5909fd078c57ed5cb30ccdc39c7388c91c5ba20d75ed61  yt-cabs-live-blood-final13.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/pkg
+          tar -xzf yt-cabs-live-blood-final13.tar.gz -C /tmp/pkg
+          find /tmp/pkg -maxdepth 3 -print
+          SRC=$(find /tmp/pkg -maxdepth 4 \( -name server.js -o -name Cargo.toml -o -name package.json \) -not -path '*/node_modules/*' -printf '%h\n' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2- || true)
+          if [ -z "$SRC" ]; then
+            TOP=$(find /tmp/pkg -mindepth 1 -maxdepth 1)
+            if [ "$(printf '%s\n' "$TOP" | wc -l)" = "1" ] && [ -d "$TOP" ]; then SRC="$TOP"; else SRC=/tmp/pkg; fi
+          fi
+          test -n "$SRC"
+          echo "Package root: $SRC"
+          rsync -a --exclude='.git/' --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' --exclude='node_modules/' --exclude='yt-cabs-live-blood-final12.tar.gz' --exclude='yt-cabs-live-blood-final13.tar.gz' "$SRC"/ ./
+          rm -f yt-cabs-live-blood-final12.tar.gz yt-cabs-live-blood-final13.tar.gz .github/workflows/deploy-final12.yml .github/workflows/deploy-final13.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy final13: unpack yt-cabs-live-blood-final13"
+          git push
