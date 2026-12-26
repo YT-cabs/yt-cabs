@@ -25,8 +25,10 @@
     });
     setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
     tiles.addTo(map); labels.forEach(l => l.addTo(map));
-    // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
-    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv'))) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
+    // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
+    // restored from cache - they reappear only from a fresh server poll,
+    // so an offline cab can never resurrect after refresh/re-render.
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
@@ -53,7 +55,7 @@ function setMarker(key, pos, label, opts) {
   if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
   refreshMapSize(false);
 }
-function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
+function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
 function fareInfo() {
   const km = estKm ? estKm.toFixed(1) : '?';
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
@@ -236,9 +238,4 @@ function mountTurnstile() {
   sc.onerror = () => { turnstileScriptLoading = false; };
   document.head.appendChild(sc);
 }
-function turnstileToken(id) {
-  if (!settings.turnstileSiteKey) return '';
-  const el = document.getElementById(id);
-  if (!el) return '';
-  if (el.dataset.token) return el.dataset.token;
-  const
+function turn

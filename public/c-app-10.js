@@ -1,4 +1,27 @@
-ல் தூரம்', 'Empty'), '₹' + (b.bill.emptyCharge || 0)) + kv(L('சுங்கம் / நிறுத்தம்', 'Toll / parking'), '₹' + b.bill.toll + ' / ₹' + b.bill.parking) + (b.bill.discount > 0 ? kv(L('சலுகை', 'Offer'), b.bill.offerPct + '% −₹' + b.bill.discount) : '') + kv(L('மொத்தம்', 'TOTAL'), '₹' + b.bill.total) + kv(L('தரகு', 'Commission'), '₹' + b.bill.commission + (b.commissionVia === 'wallet' ? ' · ' + L('பணப்பையிலிருந்து', 'wallet') : '')) + kv(L('ஓட்டுநருக்கு', 'Driver net'), '₹' + (b.bill.driverNet ?? '-')) : kv(L('மதிப்பீட்டுக் கட்டணம்', 'Estimated fare'), '₹' + (b.estFare ?? b.total ?? '-'))}
+{L('வரைபடத்தில் காட்டு','Show on map')}">📍</button>` : ''}</div>`).join('') || '<p class="muted">—</p>'}</div>` +
+      `<div class="card"><h3>${L('ஓட்டுநரைச் சேர்','Add driver')}</h3><label>${t('name')}</label><input id="adName"><label>${t('phone')}</label><input id="adPhone">
+       <label>${t('password')}</label><input id="adPass"><label>${L('வாகன எண்','Vehicle')}</label><input id="adVeh">
+       <button class="big" id="adAdd">${L('சேர்','Add')}</button></div>`;
+    }
+  }
+  if (adminTab === 'bookings' && adminBookingDetailId) {
+    const b = s.bookings.find(x => String(x.id) === String(adminBookingDetailId));
+    if (!b) adminBookingDetailId = '';
+    else {
+      const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+      box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
+      <div class="card"><p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
+      <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
+      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.phone))}
+      ${kv(L('ஓட்டுநர்', 'Driver'), b.driver?.name ? esc(b.driver.name) + ' · ' + esc(b.driver.phone || '') + (b.driver.vehicleNo ? ' · ' + esc(b.driver.vehicleNo) : '') : '—')}
+      ${kv('🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point'), esc(b.pickup))}
+      ${kv('🔴 ' + L('இறங்கும் இடம் (Drop)', 'Drop / end point'), esc(b.drop))}
+      ${kv(L('தூரம்', 'Distance'), (b.km ?? '-') + ' km')}
+      ${kv(L('முன்பதிவு நேரம்', 'Booked at'), b.createdAt ? fmtDate(b.createdAt) + ' IST' : '—')}
+      ${b.completedAt ? kv(L('முடிந்த நேரம்', 'Completed at'), fmtDate(b.completedAt) + ' IST') : ''}
+      ${b.cancelledAt ? kv(L('ரத்து நேரம்', 'Cancelled at'), fmtDate(b.cancelledAt) + ' IST') : ''}
+      ${b.rating ? kv(L('மதிப்பீடு', 'Rating'), '⭐' + b.rating) : ''}
+      ${b.bill ? kv(L('கட்டணம்', 'Fare'), '₹' + b.bill.distanceFare) + kv(L('காத்திருப்பு', 'Waiting'), '₹' + b.bill.waitingCharge) + kv(L('கூடுதல் தூரம்', 'Empty'), '₹' + (b.bill.emptyCharge || 0)) + kv(L('சுங்கம் / நிறுத்தம்', 'Toll / parking'), '₹' + b.bill.toll + ' / ₹' + b.bill.parking) + (b.bill.discount > 0 ? kv(L('சலுகை', 'Offer'), b.bill.offerPct + '% −₹' + b.bill.discount) : '') + kv(L('மொத்தம்', 'TOTAL'), '₹' + b.bill.total) + kv(L('தரகு', 'Commission'), '₹' + b.bill.commission + (b.commissionVia === 'wallet' ? ' · ' + L('பணப்பையிலிருந்து', 'wallet') : '')) + kv(L('ஓட்டுநருக்கு', 'Driver net'), '₹' + (b.bill.driverNet ?? '-')) : kv(L('மதிப்பீட்டுக் கட்டணம்', 'Estimated fare'), '₹' + (b.estFare ?? b.total ?? '-'))}
       ${b.gpsKm || b.mapKm ? kv('🛰 ' + L('AI துல்லியச் சரிபார்ப்பு (server-உள்ளேயே)', 'AI accuracy check (on-server)'), 'GPS ' + Number(b.gpsKm || 0).toFixed(1) + ' km · ' + L('வரைபடம்', 'map') + ' ' + Number(b.mapKm || 0).toFixed(1) + ' km · ' + L('வேறுபாடு', 'deviation') + ' ' + (b.gpsDeviationPct || 0) + '% · ' + L('காத்திருப்பு', 'waiting') + ' ' + (b.gpsWaitMin || 0) + ' min' + (b.gpsFlag ? ' · ⚠️ ' + L('பெரிய வேறுபாடு — வரைபட km-ல் கட்டணம், சரிபாருங்கள்', 'large deviation — fare on map km, please check') : b.gpsReliable ? ' · ✅ GPS km' : ' · ' + L('GPS நம்பகமில்லை — வரைபட km', 'GPS unreliable — map km'))) : ''}
       ${gpsTripHtml(b)}
       ${odoAiLine(b, 'start')}${odoAiLine(b, 'end')}
@@ -106,21 +129,4 @@
       ${walletHistoryHtml(allHist.filter(h => String(h.driverId) === String(d.id) && onHistDay(adminHistDate, h.at)).slice(0, 50).map(h => ({ ...h, note: h.type === 'commission' ? 'Trip commission' : h.type === 'commission_refund' ? 'Commission refund (booking deleted)' : h.type === 'adjust' ? 'Admin manual adjust' : 'Wallet recharge approved' }))) || (adminHistDate ? `<p class="muted">${L('அந்தத் தேதியில் பதிவு இல்லை', 'No entries on that date')}</p>` : '')}`).join('') || '—'}</div>` +
     (!adminHistDate && s.commissionDue.length ? `<div class="card"><h3>${L('பழைய தரகு நிலுவை (பணப்பைக்கு முன்)', 'Old commission due (before wallet)')}</h3>${s.commissionDue.map(b => `<p>${esc(b.driver?.name || '')} · ₹${b.bill?.commission ?? 0} ${L('நிலுவை', 'due')} · ${esc(b.pickup)} → ${esc(b.drop)}<br>${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.createdAt)}</p>`).join('')}</div>` : ''); }
 
-  if (adminTab === 'devices') { const dv = s.devices || { total: 0, driver: 0, customer: 0, web: 0, known: 0, unknown: 0, todayActive: 0, todayDriver: 0, todayCustomer: 0, todayWeb: 0, totalOpens: 0, versions: [], last7: [], devices: [] };
-    const bar = (label, n, max) => `<div class="dev-bar-row"><span>${label}</span><div class="dev-bar"><i style="width:${max ? Math.max(3, Math.round(n * 100 / max)) : 0}%"></i></div><b>${n}</b></div>`;
-    const flavorLabel = f => ({ driver: '🧑‍✈️ ' + L('ஓட்டுநர் செயலி', 'Driver app'), customer: '👤 ' + L('வாடிக்கையாளர் செயலி', 'Customer app'), web: '🌐 ' + L('இணையதளம்', 'Website') }[f] || f);
-    const roleLabel = r => ({ driver: L('ஓட்டுநர்', 'Driver'), customer: L('வாடிக்கையாளர்', 'Customer'), admin: L('நிர்வாகி', 'Admin') }[r] || '');
-    const maxFlavor = Math.max(dv.driver, dv.customer, dv.web, 1);
-    const maxVer = Math.max(...dv.versions.map(v => v.count), 1);
-    const max7 = Math.max(...dv.last7.map(x => x.active), 1);
-    box.innerHTML = `<div class="card"><h3>📱 ${L('சாதனப் பயன்பாடு', 'Device usage')}</h3>
-    <div class="stat-grid">
-      <div class="stat"><b>${dv.total}</b><span>${L('மொத்த சாதனங்கள்', 'Total devices')}</span></div>
-      <div class="stat"><b>${dv.todayActive}</b><span>${L('இன்று பயன்படுத்தியவை', 'Active today')}</span></div>
-      <div class="stat"><b>${dv.totalOpens}</b><span>${L('மொத்த திறப்புகள்', 'Total opens')}</span></div>
-      <div class="stat"><b>${dv.driver}</b><span>🧑‍✈️ ${L('ஓட்டுநர் செயலி', 'Driver app')}</span></div>
-      <div class="stat"><b>${dv.customer}</b><span>👤 ${L('வாடிக்கையாளர் செயலி', 'Customer app')}</span></div>
-      <div class="stat"><b>${dv.web}</b><span>🌐 ${L('இணையதளம்', 'Website')}</span></div></div>
-    <p class="muted">${L('இன்று', 'Today')}: 🧑‍✈️ ${dv.todayDriver} · 👤 ${dv.todayCustomer} · 🌐 ${dv.todayWeb} · ${L('யார் எனத் தெரிந்தவை', 'Known users')} ${dv.known} · ${L('தெரியாத விருந்தினர்', 'Unknown guests')} ${dv.unknown}</p>
-    ${bar(flavorLabel('driver'), dv.driver, maxFlavor)}${bar(flavorLabel('customer'), dv.customer, maxFlavor)}${bar(flavorLabel('web'), dv.web, maxFlavor)}
-    <h4>${L('பதிப்பு வாரியாக', '
+  if (adminTab === 'devices') { const dv = s.devices || { to

@@ -1,4 +1,21 @@
-By version')}</h4>
+tal: 0, driver: 0, customer: 0, web: 0, known: 0, unknown: 0, todayActive: 0, todayDriver: 0, todayCustomer: 0, todayWeb: 0, totalOpens: 0, versions: [], last7: [], devices: [] };
+    const bar = (label, n, max) => `<div class="dev-bar-row"><span>${label}</span><div class="dev-bar"><i style="width:${max ? Math.max(3, Math.round(n * 100 / max)) : 0}%"></i></div><b>${n}</b></div>`;
+    const flavorLabel = f => ({ driver: '🧑‍✈️ ' + L('ஓட்டுநர் செயலி', 'Driver app'), customer: '👤 ' + L('வாடிக்கையாளர் செயலி', 'Customer app'), web: '🌐 ' + L('இணையதளம்', 'Website') }[f] || f);
+    const roleLabel = r => ({ driver: L('ஓட்டுநர்', 'Driver'), customer: L('வாடிக்கையாளர்', 'Customer'), admin: L('நிர்வாகி', 'Admin') }[r] || '');
+    const maxFlavor = Math.max(dv.driver, dv.customer, dv.web, 1);
+    const maxVer = Math.max(...dv.versions.map(v => v.count), 1);
+    const max7 = Math.max(...dv.last7.map(x => x.active), 1);
+    box.innerHTML = `<div class="card"><h3>📱 ${L('சாதனப் பயன்பாடு', 'Device usage')}</h3>
+    <div class="stat-grid">
+      <div class="stat"><b>${dv.total}</b><span>${L('மொத்த சாதனங்கள்', 'Total devices')}</span></div>
+      <div class="stat"><b>${dv.todayActive}</b><span>${L('இன்று பயன்படுத்தியவை', 'Active today')}</span></div>
+      <div class="stat"><b>${dv.totalOpens}</b><span>${L('மொத்த திறப்புகள்', 'Total opens')}</span></div>
+      <div class="stat"><b>${dv.driver}</b><span>🧑‍✈️ ${L('ஓட்டுநர் செயலி', 'Driver app')}</span></div>
+      <div class="stat"><b>${dv.customer}</b><span>👤 ${L('வாடிக்கையாளர் செயலி', 'Customer app')}</span></div>
+      <div class="stat"><b>${dv.web}</b><span>🌐 ${L('இணையதளம்', 'Website')}</span></div></div>
+    <p class="muted">${L('இன்று', 'Today')}: 🧑‍✈️ ${dv.todayDriver} · 👤 ${dv.todayCustomer} · 🌐 ${dv.todayWeb} · ${L('யார் எனத் தெரிந்தவை', 'Known users')} ${dv.known} · ${L('தெரியாத விருந்தினர்', 'Unknown guests')} ${dv.unknown}</p>
+    ${bar(flavorLabel('driver'), dv.driver, maxFlavor)}${bar(flavorLabel('customer'), dv.customer, maxFlavor)}${bar(flavorLabel('web'), dv.web, maxFlavor)}
+    <h4>${L('பதிப்பு வாரியாக', 'By version')}</h4>
     ${dv.versions.map(v => bar(`${flavorLabel(v.flavor)} v${esc(v.versionName || '?')}`, v.count, maxVer)).join('') || '<p class="muted">—</p>'}
     <h4>${L('கடைசி 7 நாட்கள் — தினசரி பயன்படுத்திய சாதனங்கள்', 'Last 7 days — devices active per day')}</h4>
     ${dv.last7.map(x => bar(esc(x.day), x.active, max7)).join('')}
@@ -106,7 +123,7 @@ By version')}</h4>
     ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}${onlineDurLine(d)}</p>`).join('')}` : ''}</div>`;
   }
   if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
-    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤120 s) only
+    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤30 s) only
     pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }));
     s.drivers.filter(d => !driverFreshOnMap(d)).forEach(d => removeMarker('drv' + d.id)); // offline/stale: marker gone immediately on refresh
     const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
@@ -129,22 +146,4 @@ By version')}</h4>
   if (cps) cps.onclick = () => { const v = Number($('#commPctInput').value);
     if (!isFinite(v) || v < 0 || v > 50) return alert(L('0 முதல் 50 வரை சரியான % போடுங்கள்', 'Enter a valid % between 0 and 50'));
     if (!confirm(L('தரகு ' + v + '% ஆக சேமிக்கவா? அடுத்த பயணங்களில் இந்த % தான் பணப்பையிலிருந்து குறையும்.', 'Save commission as ' + v + '%? This % will be deducted from driver wallets on new trips.'))) return;
-    adminAction(cps, async () => { await api('/api/admin/settings', { body: { commissionPct: v } }, 'admin'); adminDirty.delete('#commPctInput'); loadSettings(); },
-      L('✅ தரகு ' + v + '% சேமிக்கப்பட்டது', '✅ Commission ' + v + '% saved')); };
-  document.querySelectorAll('.commEditBtn').forEach(btn => btn.onclick = () => {
-    const oldAmt = Number(btn.dataset.amt || 0);
-    const v = prompt(L('புதிய தரகு தொகை ₹ (இப்போது ₹' + oldAmt + ')', 'New commission amount ₹ (now ₹' + oldAmt + ')'), oldAmt);
-    if (v == null) return;
-    const newAmt = Math.round(Number(v));
-    if (!isFinite(newAmt) || newAmt < 0) return alert(L('சரியான தொகை போடுங்கள்', 'Enter a valid amount'));
-    if (newAmt === oldAmt) return;
-    const diff = newAmt - oldAmt;
-    if (!confirm(L('தரகு ₹' + oldAmt + ' → ₹' + newAmt + ' ஆக மாறும். ஓட்டுநர் பணப்பையில் ' + (diff > 0 ? '₹' + diff + ' கூடுதலாகக் குறையும்' : '₹' + (-diff) + ' திரும்ப வரும்') + '. உறுதியா?', 'Commission changes ₹' + oldAmt + ' → ₹' + newAmt + '. Driver wallet ' + (diff > 0 ? 'loses ₹' + diff + ' more' : 'gets ₹' + (-diff) + ' back') + '. Confirm?'))) return;
-    adminAction(btn, async () => api('/api/admin/commission-edit', { body: { bookingId: btn.dataset.id, amount: newAmt } }, 'admin'),
-      L('✅ தரகு திருத்தப்பட்டது — பணப்பை சரியாகிவிட்டது', '✅ Commission edited — wallet settled'));
-  });
-  // Admin trip view: pickup/drop/cab markers separate, like customer/driver
-  const admFocus = adminBookingDetailId ? (adminState?.bookings || []).find(x => String(x.id) === String(adminBookingDetailId)) : null;
-  if (admFocus && admFocus.pickupLat != null) setMarker('pickup', { lat: admFocus.pickupLat, lng: admFocus.pickupLng }, '🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point') + ': ' + admFocus.pickup);
-  if (admFocus && admFocus.dropLat != null) setMarker('drop', { lat: admFocus.dropLat, lng: admFocus.dropLng }, '🔴 ' + L('இறங்கும் இடம் (Drop)', 'Drop / end point') + ': ' + admFocus.drop);
-  if (admFocus?.driver?.lat != null && driverFreshOnMap(admFocus.driver)) setMarker('cab', { lat: admFocus.driver.lat, lng: admFocus.driver.lng }, '🚕 ' + L('வாகனம்', 'Ca
+    adminAction(cps, async () => { a

@@ -1,4 +1,11 @@
-S[supportChatLang()] || SUPPORT_LANGS.en).speech;
+मध्ये आवाज सुविधा नाही. प्रश्न लिहून पाठवा, उत्तर देईन.',noMic:'माइक परवानगी देऊन 🎤 दाबून बोला. किंवा लिहून विचारा.'},
+  gu:{title:'YT Cabs મદદ',greet:'નમસ્તે! ભાડું કે બુકિંગ વિશે પૂછો. 🎤 એકવાર દબાવીને વાત કરતા રહો — રોકવા ⏹ દબાવો.',ph:'તમારો પ્રશ્ન…',send:'મોકલો',listen:'સાંભળું છું… બોલો · રોકવા ⏹',think:'વિચારું છું…',speak:'જવાબ આપું છું…',voice:'અવાજ જવાબ',hear:'સાંભળો',ask:'અવાજમાં પૂછો',stop:'અવાજ વાતચીત રોકો',noVoice:'આ ફોનમાં અવાજ સુવિધા નથી. પ્રશ્ન લખીને મોકલો, જવાબ આપીશ.',noMic:'માઇક પરવાનગી આપી 🎤 દબાવીને બોલો. અથવા લખીને પૂછો.'},
+  pa:{title:'YT Cabs ਮਦਦ',greet:'ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ! ਕਿਰਾਇਆ ਜਾਂ ਬੁਕਿੰਗ ਬਾਰੇ ਪੁੱਛੋ। 🎤 ਇੱਕ ਵਾਰ ਦਬਾ ਕੇ ਗੱਲ ਕਰਦੇ ਰਹੋ — ਰੋਕਣ ਲਈ ⏹ ਦਬਾਓ।',ph:'ਤੁਹਾਡਾ ਸਵਾਲ…',send:'ਭੇਜੋ',listen:'ਸੁਣ ਰਿਹਾ ਹਾਂ… ਬੋਲੋ · ਰੋਕਣ ਲਈ ⏹',think:'ਸੋਚ ਰਿਹਾ ਹਾਂ…',speak:'ਜਵਾਬ ਦੇ ਰਿਹਾ ਹਾਂ…',voice:'ਆਵਾਜ਼ ਜਵਾਬ',hear:'ਸੁਣੋ',ask:'ਆਵਾਜ਼ ਵਿੱਚ ਪੁੱਛੋ',stop:'ਆਵਾਜ਼ ਗੱਲਬਾਤ ਰੋਕੋ',noVoice:'ਇਸ ਫ਼ੋਨ ਵਿੱਚ ਆਵਾਜ਼ ਸਹੂਲਤ ਨਹੀਂ ਹੈ। ਸਵਾਲ ਲਿਖ ਕੇ ਭੇਜੋ, ਜਵਾਬ ਦੇਵਾਂਗਾ।',noMic:'ਮਾਈਕ ਇਜਾਜ਼ਤ ਦੇ ਕੇ 🎤 ਦਬਾ ਕੇ ਬੋਲੋ। ਜਾਂ ਲਿਖ ਕੇ ਪੁੱਛੋ।'},
+  or:{title:'YT Cabs ସହାୟତା',greet:'ନମସ୍କାର! ଭଡ଼ା ବା ବୁକିଂ ବିଷୟରେ ପଚାରନ୍ତୁ। 🎤 ଥରେ ଦବାଇ କଥା ହେଉଥାନ୍ତୁ — ଅଟକାଇବାକୁ ⏹ ଦବାନ୍ତୁ।',ph:'ଆପଣଙ୍କ ପ୍ରଶ୍ନ…',send:'ପଠାନ୍ତୁ',listen:'ଶୁଣୁଛି… କୁହନ୍ତୁ · ଅଟକାଇବାକୁ ⏹',think:'ଭାବୁଛି…',speak:'ଉତ୍ତର ଦେଉଛି…',voice:'ସ୍ୱର ଉତ୍ତର',hear:'ଶୁଣନ୍ତୁ',ask:'ସ୍ୱରରେ ପଚାରନ୍ତୁ',stop:'ସ୍ୱର କଥାବାର୍ତ୍ତା ଅଟକାନ୍ତୁ',noVoice:'ଏହି ଫୋନରେ ସ୍ୱର ସୁବିଧା ନାହିଁ। ପ୍ରଶ୍ନ ଲେଖି ପଠାନ୍ତୁ, ଉତ୍ତର ଦେବି।',noMic:'ମାଇକ୍ ଅନୁମତି ଦେଇ 🎤 ଦବାଇ କୁହନ୍ତୁ। କିମ୍ବା ଲେଖି ପଚାରନ୍ତୁ।'},
+  ur:{title:'YT Cabs مدد',greet:'السلام علیکم! کرایہ یا بکنگ کے بارے میں پوچھیں۔ 🎤 ایک بار دبا کر بات کرتے رہیں — روکنے کے لیے ⏹ دبائیں۔',ph:'آپ کا سوال…',send:'بھیجیں',listen:'سن رہا ہوں… بولیں · روکنے کے لیے ⏹',think:'سوچ رہا ہوں…',speak:'جواب دے رہا ہوں…',voice:'آواز جواب',hear:'سنیں',ask:'آواز میں پوچھیں',stop:'آواز گفتگو روکیں',noVoice:'اس فون میں آواز سہولت نہیں ہے۔ سوال لکھ کر بھیجیں، جواب دوں گا۔',noMic:'مائیک اجازت دے کر 🎤 دبا کر بولیں۔ یا لکھ کر پوچھیں۔'},
+};
+const supT = k => (SUPPORT_UI[supportChatLang()] || SUPPORT_UI.en)[k] || SUPPORT_UI.en[k] || k;
+const supportSpeechLang = () => (SUPPORT_LANGS[supportChatLang()] || SUPPORT_LANGS.en).speech;
 // TTS must speak the FULL reply: one long utterance gets cut after a few
 // words on Chrome/Android (15s bug) and iOS. Fix: short sentence chunks
 // queued one-by-one, utterance refs kept (GC cut), resume() keepalive,
@@ -276,44 +283,12 @@ setInterval(() => {
       else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
     }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
   }
-  if (view === 'admin' && pollTick % 4 === 0) refreshAdmin();
+  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
   if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
-    const searching = ['waiting', 'offered'].includes(trackBooking.status);
-    if (!searching && pollTick % 4 !== 0) return; // 2 s searching, ~6 s on trip
+    // final23: lookup every 1.5 s tick in every active status, so an
+    // offline/stale cab marker clears within ~2 s
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
       const prev = trackBooking.status;
       const wasActive = prev !== 'completed';
       trackBooking = r.booking;
-      if (['waiting', 'offered'].includes(prev) && trackBooking.status === 'accepted') assignedChime();
-      if (wasActive && ['completed', 'cancelled'].includes(trackBooking.status)) {
-        const done = trackBooking; hideActiveBooking(); store.del('yt_track'); removeMarker('cab');
-        if (done.status === 'completed') maybeShowTripThanks(done, true);
-        loadMyTrips(); return;
-      }
-      drawTrack();
-    }).catch(() => {});
-  }
-}, 1500);
-async function verifyRememberedLogin() { // background, all roles in parallel;
-  // a slow/hung /api/me must NEVER delay the first render (old code chained
-  // customer->driver->admin->settings before render: up to ~48s of loading).
-  await Promise.all(['customer', 'driver', 'admin'].map(async role => {
-    if (!token(role)) return;
-    try {
-      const me = await api('/api/me', { timeoutMs: 8000 }, role);
-      if (me.token) saveToken(role, me.token); // sliding renewal
-      if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); }
-    } catch (e) {
-      if (e.status === 401) { clearToken(role); // stale login: redraw that view to login form
-        if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
-      // network error: keep login, page already rendered
-    }
-  }));
-}
-// INSTANT first render with built-in defaults; settings/login-verify/ad all
-// load in the background and update the page when they arrive.
-safeSettingsCacheLoad(); dailyAdCacheLoad();
-applyLang(); render(); drawSupport(); drawOfflineBar(); drawDailyAd();
-pingDevice(true);
-loadSettings();
-verifyRememberedLogin().then(() => pingDevice());
+      if (['waiting', 'offered'].includes(prev) && t

@@ -1,4 +1,9 @@
- hidden = el.querySelector('input[name="cf-turnstile-response"]');
+stileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (el.dataset.token) return el.dataset.token;
+  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
   return hidden ? hidden.value : '';
 }
 function resetTurnstile(id) {
@@ -221,8 +226,3 @@ async function loadCustProfile() {
     else box.innerHTML = '<p class="muted">⚠️ ' + esc(e.message) + '</p>';
   }
 }
-async function loadMyTrips() {
-  const box = $('#myTrips'); if (!box) return;
-  try {
-    const r = await api('/api/my-bookings', {}, 'customer');
-    if (!r.bookings.length) { box.i

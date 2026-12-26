@@ -1,4 +1,16 @@
-(id));
+யுங்கள்.', 'Session expired — please log in again.');
+      if (view === 'admin') renderAdmin();
+      return null;
+    }
+    showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${esc(e.message || e)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
+    return null;
+  } finally { if (btn && btn.isConnected) btn.disabled = false; }
+}
+function adminDriverPopup(d) {
+  return `<b>🚕 ${esc(d.name)}</b><br>${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})<br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>${d.locAt ? '<br>📍 ' + fmtTime(d.locAt) : ''}${onlineDurLine(d) ? '<br>' + onlineDurLine(d) : ''}<br><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a>`;
+}
+function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
+  const d = (adminState?.drivers || []).find(x => String(x.id) === String(id));
   if (!d) return;
   if (!driverFreshOnMap(d)) { removeMarker('drv' + d.id); showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver is ONLINE with location allowed.')}</p>`); return; }
   adminFocusDriverId = id;
@@ -10,6 +22,21 @@
     setTimeout(() => { try { markers['drv' + d.id] && markers['drv' + d.id].openPopup(); } catch {} }, 900); };
   if (map) go(); else setTimeout(go, 600); // Leaflet still loading: centre once ready
   setTimeout(go, 350);
+}
+let adminMapSyncBusy = false;
+async function syncAdminMapMarkers() { // final23: 1.5 s light poll, server excludes offline/stale
+  if (view !== 'admin' || !token('admin') || adminMapSyncBusy) return;
+  if (!['map', 'drivers'].includes(adminTab) || adminEditDriverId) {
+    Object.keys(markerPos).filter(k => k.startsWith('drv')).forEach(removeMarker); return;
+  }
+  adminMapSyncBusy = true;
+  try {
+    const r = await api('/api/admin/map-drivers', { timeoutMs: 4000 }, 'admin');
+    const live = new Set((r.drivers || []).map(d => 'drv' + d.id));
+    Object.keys(markerPos).filter(k => k.startsWith('drv') && !live.has(k)).forEach(removeMarker); // offline: gone + popup closed
+    if (adminFocusDriverId && !live.has('drv' + adminFocusDriverId)) adminFocusDriverId = ''; // focus cleared
+    (r.drivers || []).forEach(d => { if (driverFreshOnMap(d)) setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }); });
+  } catch {} finally { adminMapSyncBusy = false; }
 }
 function renderAdmin() {
   if (!token('admin')) {
@@ -166,27 +193,4 @@ function drawAdminInner(s, box) {
         <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.phone)} · ${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})</span>
         <span><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.blocked ? ' · ' + L('பணப்பை 0 — பயணம் வராது','wallet 0 — no orders') : ''}</span>${onlineDurLine(d)}</span>
         <span class="admin-edit-ico">✏️<i>›</i></span></button>
-        ${d.online ? `<button type="button" class="admin-locate" data-locate-driver="${d.id}" title="${L('வரைபடத்தில் காட்டு','Show on map')}">📍</button>` : ''}</div>`).join('') || '<p class="muted">—</p>'}</div>` +
-      `<div class="card"><h3>${L('ஓட்டுநரைச் சேர்','Add driver')}</h3><label>${t('name')}</label><input id="adName"><label>${t('phone')}</label><input id="adPhone">
-       <label>${t('password')}</label><input id="adPass"><label>${L('வாகன எண்','Vehicle')}</label><input id="adVeh">
-       <button class="big" id="adAdd">${L('சேர்','Add')}</button></div>`;
-    }
-  }
-  if (adminTab === 'bookings' && adminBookingDetailId) {
-    const b = s.bookings.find(x => String(x.id) === String(adminBookingDetailId));
-    if (!b) adminBookingDetailId = '';
-    else {
-      const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
-      box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
-      <div class="card"><p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
-      <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
-      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.phone))}
-      ${kv(L('ஓட்டுநர்', 'Driver'), b.driver?.name ? esc(b.driver.name) + ' · ' + esc(b.driver.phone || '') + (b.driver.vehicleNo ? ' · ' + esc(b.driver.vehicleNo) : '') : '—')}
-      ${kv('🟢 ' + L('ஏறும் இடம் (Pickup)', 'Pickup point'), esc(b.pickup))}
-      ${kv('🔴 ' + L('இறங்கும் இடம் (Drop)', 'Drop / end point'), esc(b.drop))}
-      ${kv(L('தூரம்', 'Distance'), (b.km ?? '-') + ' km')}
-      ${kv(L('முன்பதிவு நேரம்', 'Booked at'), b.createdAt ? fmtDate(b.createdAt) + ' IST' : '—')}
-      ${b.completedAt ? kv(L('முடிந்த நேரம்', 'Completed at'), fmtDate(b.completedAt) + ' IST') : ''}
-      ${b.cancelledAt ? kv(L('ரத்து நேரம்', 'Cancelled at'), fmtDate(b.cancelledAt) + ' IST') : ''}
-      ${b.rating ? kv(L('மதிப்பீடு', 'Rating'), '⭐' + b.rating) : ''}
-      ${b.bill ? kv(L('கட்டணம்', 'Fare'), '₹' + b.bill.distanceFare) + kv(L('காத்திருப்பு', 'Waiting'), '₹' + b.bill.waitingCharge) + kv(L('கூடுத
+        ${d.online ? `<button type="button" class="admin-locate" data-locate-driver="${d.id}" title="$

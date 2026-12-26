@@ -1,4 +1,10 @@
-ill.parking, b.bill.discount, b.bill.total, b.bill.commission, b.bill.driverNet ?? (b.bill.total - b.bill.commission), b.rating || '']);
+dr) dr.classList.remove('open');
+    if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, '🟢 ' + L('ஏறும் இடம் (Pickup)','Pickup point') + ': ' + b.pickup);
+    if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, '🔴 ' + L('இறங்கும் இடம் (Drop)','Drop / end point') + ': ' + b.drop);
+    refreshMapSize(true);
+    const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
+  const stmtRows = () => doneF.map(b => [fmtDate(b.completedAt || b.createdAt), b.code || ('YT' + b.id), b.pickup, b.drop, b.bill.km, b.bill.gpsKm || '', b.bill.distanceFare, b.bill.waitingCharge, b.bill.toll, b.bill.parking, b.bill.discount, b.bill.total, b.bill.commission, b.bill.driverNet ?? (b.bill.total - b.bill.commission), b.rating || '']);
   if ($('#stmtCsvBtn')) $('#stmtCsvBtn').onclick = () => {
     const head = ['Date IST','Booking','Pickup','Drop','Km','GPS Km','Fare','Waiting','Toll','Parking','Offer Discount','Total','Commission','Driver Net','Rating'];
     const csv = [head, ...stmtRows()].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n');
@@ -125,12 +131,14 @@ function wireWallet(s) {
   };
 }
 let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force) {
+  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
   const now = Date.now();
   const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
   if (!force && !moved && now - gpsLastSentAt < 4000) return;
   gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
-  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0 } }, 'driver');
+  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
     const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
   try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
@@ -143,7 +151,7 @@ function gpsError(e) {
   if (m) m.textContent = txt;
   if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
 }
-function startWatch() {
+function startWatch() { if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   stopWatch();
   // immediate high-accuracy fix first: online + visible on map at once,
@@ -154,16 +162,17 @@ function startWatch() {
   watchId = navigator.geolocation.watchPosition(
     p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false),
     gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  // heartbeat: stationary drivers still stay fresh for dispatch (120s window)
+  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
   gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
   setTimeout(refreshDriver, 1500);
 }
 function stopWatch() {
+  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
   if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
   if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && (driverState?.me?.online || driverState?.active)) startWatch();
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) startWatch();
 });
 
 // ---------- admin ----------
@@ -229,16 +238,4 @@ async function adminAction(btn, fn, successMsg, clearKeys) {
   } catch (e) {
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
       clearToken('admin'); adminState = null;
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return null;
-    }
-    showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${esc(e.message || e)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
-    return null;
-  } finally { if (btn && btn.isConnected) btn.disabled = false; }
-}
-function adminDriverPopup(d) {
-  return `<b>🚕 ${esc(d.name)}</b><br>${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})<br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>${d.locAt ? '<br>📍 ' + fmtTime(d.locAt) : ''}${onlineDurLine(d) ? '<br>' + onlineDurLine(d) : ''}<br><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a>`;
-}
-function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
-  const d = (adminState?.drivers || []).find(x => String(x.id) === String
+      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழை

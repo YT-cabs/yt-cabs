@@ -526,8 +526,10 @@ function initMap(center) {
     });
     setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
     tiles.addTo(map); labels.forEach(l => l.addTo(map));
-    // restore known markers (pickup/drop/cab/me) lost on re-render/language/login
-    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv'))) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
+    // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
+    // restored from cache - they reappear only from a fresh server poll,
+    // so an offline cab can never resurrect after refresh/re-render.
+    Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
@@ -554,7 +556,7 @@ function setMarker(key, pos, label, opts) {
   if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
   refreshMapSize(false);
 }
-function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
+function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
 function fareInfo() {
   const km = estKm ? estKm.toFixed(1) : '?';
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
@@ -1098,7 +1100,7 @@ const statusLabel = s => ({
   completed: L('பயணம் முடிந்தது', 'Trip completed'),
   cancelled: L('❌ ரத்து செய்யப்பட்டது', '❌ Cancelled')
 }[s] || s);
-const driverFreshOnMap = d => !!(d && d.online && d.lat != null && d.lng != null && d.locAt && (Date.now() - d.locAt) <= 120000);
+const driverFreshOnMap = d => !!(d && d.online && d.lat != null && d.lng != null && d.locAt && (Date.now() - d.locAt) <= 30000); // final23: stale >30s off map
 function drawTrack() {
   const b = trackBooking, out = $('#trackOut'), box = $('#activeBooking');
   if (!b || !out) return;
@@ -1414,7 +1416,8 @@ async function refreshDriver() {
   try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
-    if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
+    if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
+    else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
     if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); renderDriver(); }
@@ -1650,9 +1653,9 @@ function drawDriver() {
   $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
-  $('#dlogout').onclick = () => { driverMenuOpen = false; syncBubbleOnline(false); clearToken('driver'); store.del('yt_driver_cache'); driverState = null; stopWatch(); renderDriver(); };
+  $('#dlogout').onclick = async () => { driverMenuOpen = false; syncBubbleOnline(false); stopWatch(); removeMarker('me'); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} clearToken('driver'); store.del('yt_driver_cache'); driverState = null; renderDriver(); };
   if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
-  if ($('#goOffline')) $('#goOffline').onclick = async () => { syncBubbleOnline(false); stopWatch(); await api('/api/driver/offline', { body: {} }, 'driver'); refreshDriver(); };
+  if ($('#goOffline')) $('#goOffline').onclick = async () => { syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} refreshDriver(); };
   $('#soundBtn').onclick = () => {
     alertSoundOn = !alertSoundOn;
     try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
@@ -1876,12 +1879,14 @@ function wireWallet(s) {
   };
 }
 let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force) {
+  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
   const now = Date.now();
   const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
   if (!force && !moved && now - gpsLastSentAt < 4000) return;
   gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
-  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0 } }, 'driver');
+  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
     const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
   try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
@@ -1894,7 +1899,7 @@ function gpsError(e) {
   if (m) m.textContent = txt;
   if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
 }
-function startWatch() {
+function startWatch() { if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   stopWatch();
   // immediate high-accuracy fix first: online + visible on map at once,
@@ -1905,16 +1910,17 @@ function startWatch() {
   watchId = navigator.geolocation.watchPosition(
     p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false),
     gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  // heartbeat: stationary drivers still stay fresh for dispatch (120s window)
+  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
   gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
   setTimeout(refreshDriver, 1500);
 }
 function stopWatch() {
+  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
   if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
   if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && (driverState?.me?.online || driverState?.active)) startWatch();
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) startWatch();
 });
 
 // ---------- admin ----------
@@ -2004,6 +2010,21 @@ function focusAdminDriver(id) { // click online driver in Admin list -> map goes
     setTimeout(() => { try { markers['drv' + d.id] && markers['drv' + d.id].openPopup(); } catch {} }, 900); };
   if (map) go(); else setTimeout(go, 600); // Leaflet still loading: centre once ready
   setTimeout(go, 350);
+}
+let adminMapSyncBusy = false;
+async function syncAdminMapMarkers() { // final23: 1.5 s light poll, server excludes offline/stale
+  if (view !== 'admin' || !token('admin') || adminMapSyncBusy) return;
+  if (!['map', 'drivers'].includes(adminTab) || adminEditDriverId) {
+    Object.keys(markerPos).filter(k => k.startsWith('drv')).forEach(removeMarker); return;
+  }
+  adminMapSyncBusy = true;
+  try {
+    const r = await api('/api/admin/map-drivers', { timeoutMs: 4000 }, 'admin');
+    const live = new Set((r.drivers || []).map(d => 'drv' + d.id));
+    Object.keys(markerPos).filter(k => k.startsWith('drv') && !live.has(k)).forEach(removeMarker); // offline: gone + popup closed
+    if (adminFocusDriverId && !live.has('drv' + adminFocusDriverId)) adminFocusDriverId = ''; // focus cleared
+    (r.drivers || []).forEach(d => { if (driverFreshOnMap(d)) setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }); });
+  } catch {} finally { adminMapSyncBusy = false; }
 }
 function renderAdmin() {
   if (!token('admin')) {
@@ -2416,7 +2437,7 @@ function drawAdminInner(s, box) {
     ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}${onlineDurLine(d)}</p>`).join('')}` : ''}</div>`;
   }
   if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
-    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤120 s) only
+    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤30 s) only
     pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }));
     s.drivers.filter(d => !driverFreshOnMap(d)).forEach(d => removeMarker('drv' + d.id)); // offline/stale: marker gone immediately on refresh
     const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
@@ -3103,10 +3124,10 @@ setInterval(() => {
       else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
     }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
   }
-  if (view === 'admin' && pollTick % 4 === 0) refreshAdmin();
+  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
   if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
-    const searching = ['waiting', 'offered'].includes(trackBooking.status);
-    if (!searching && pollTick % 4 !== 0) return; // 2 s searching, ~6 s on trip
+    // final23: lookup every 1.5 s tick in every active status, so an
+    // offline/stale cab marker clears within ~2 s
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
       const prev = trackBooking.status;
       const wasActive = prev !== 'completed';

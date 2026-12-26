@@ -1,4 +1,8 @@
-nnerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
+async function loadMyTrips() {
+  const box = $('#myTrips'); if (!box) return;
+  try {
+    const r = await api('/api/my-bookings', {}, 'customer');
+    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
       <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ' + b.bill.km + ' km · <b>₹' + b.bill.total + '</b>' : ''}${b.rating ? ' · ⭐' + b.rating : ''}${b.driver?.name && !ACTIVE.includes(b.status) ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
@@ -127,7 +131,7 @@ const statusLabel = s => ({
   completed: L('பயணம் முடிந்தது', 'Trip completed'),
   cancelled: L('❌ ரத்து செய்யப்பட்டது', '❌ Cancelled')
 }[s] || s);
-const driverFreshOnMap = d => !!(d && d.online && d.lat != null && d.lng != null && d.locAt && (Date.now() - d.locAt) <= 120000);
+const driverFreshOnMap = d => !!(d && d.online && d.lat != null && d.lng != null && d.locAt && (Date.now() - d.locAt) <= 30000); // final23: stale >30s off map
 function drawTrack() {
   const b = trackBooking, out = $('#trackOut'), box = $('#activeBooking');
   if (!b || !out) return;
@@ -229,8 +233,4 @@ function amountInWords(n) {
 async function downloadBill(b) {
   if (!b || !b.bill) return;
   let bill = b.bill; const d = b.driver || {};
-  // final22 Bill Check AI (own server): verify + auto-correct before the
-  // bill is generated. Any failure here never blocks the download.
-  try {
-    const role = view === 'admin' ? 'admin' : view === 'driver' ? 'driver' : 'customer';
-    const r = await ap
+  // final22 Bill Check AI (own server): verify +

@@ -1,4 +1,8 @@
-i('/api/bill', { body: { bookingId: b.id, template: { lang, logo: true, car: 'small', footer: L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs') } } }, role);
+ auto-correct before the
+  // bill is generated. Any failure here never blocks the download.
+  try {
+    const role = view === 'admin' ? 'admin' : view === 'driver' ? 'driver' : 'customer';
+    const r = await api('/api/bill', { body: { bookingId: b.id, template: { lang, logo: true, car: 'small', footer: L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs') } } }, role);
     if (r && r.bill) bill = { ...bill, ...r.bill };
     if (r && r.billCheck && !r.billCheck.ok && view === 'admin') console.warn('Bill Check AI', r.billCheck);
   } catch {}
@@ -208,7 +212,8 @@ async function refreshDriver() {
   try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
-    if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
+    if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
+    else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
     if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); renderDriver(); }
@@ -226,9 +231,4 @@ function ensureAudio() {
   } catch {}
   return audioCtx;
 }
-document.addEventListener('pointerdown', () => { if (token('driver') || token('customer')) ensureAudio(); }, { passive: true });
-function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
-  if (!alertSoundOn) { if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
-  const ctx = ensureAudio(); if (!ctx) return;
-  if (ctx.state === 'suspended') { ctx.resume().then(() => ringOnce()).catch(() => {}); if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
-  try {
+document.addEventListener('pointerdown', () => { if (token('driver') || to
