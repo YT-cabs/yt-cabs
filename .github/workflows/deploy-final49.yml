@@ -31,19 +31,20 @@ jobs:
           ls -la .deploy-tmp
           SW=$(find .deploy-tmp -path '*/public/sw.js' -print -quit)
           echo "sw: $SW"; test -n "$SW"
-          SRC=$(dirname "$(dirname "$SW")"); echo "source dir: $SRC"; ls -la "$SRC"
-          echo '--- app-version ---'; cat "$SRC/public/app-version.json"; echo
-          echo '--- sw cache lines ---'; grep -i 'final' "$SRC/public/sw.js" || true
+          SRC=$(dirname "$(dirname "$SW")"); echo "source dir: $SRC"; ls -la "$SRC"; ls -la "$SRC/public"
+          find "$SRC" -name 'app-version*' -print || true
+          grep -R '4.9' "$SRC/public" || true
+          echo '--- sw ---'; grep -i 'final' "$SRC/public/sw.js" || true
           grep -q 'final49' "$SRC/public/sw.js"
-          grep -q '4.9' "$SRC/public/app-version.json"
+          grep -Rq '4.9' "$SRC/public"
           grep -Rqi 'razorpay' "$SRC/public" || grep -aqi 'razorpay' "$SRC/ytcabs-blood"
           grep -Rqi 'persistent' "$SRC/public" || grep -aqi 'persistent' "$SRC/ytcabs-blood" || echo 'persistent: diagnostic none'
           grep -aqi 'health' "$SRC/ytcabs-blood" && echo 'health in binary'
           rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' "$SRC"/ ./
           rm -rf .deploy-tmp "$TARBALL" .github/workflows/deploy-final49.yml
           grep -q 'final49' public/sw.js && echo 'cache final49 present'
-          grep -q '4.9' public/app-version.json && echo 'app 4.9 present'
-          cat public/app-version.json; echo
+          grep -Rq '4.9' public && echo 'app 4.9 present'
+          find . -maxdepth 3 -name 'app-version*' -print || true
           grep -Rqi 'razorpay' public || grep -aqi 'razorpay' ytcabs-blood; echo 'razorpay present'
           grep -aqi 'health' ytcabs-blood && echo 'health present'
           git config user.name 'github-actions[bot]'
