@@ -1,4 +1,16 @@
-pi/customer/profile-update', { body: {
+L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
+      <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
+      <p class="muted" id="custProfileMsg"></p>`;
+    box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
+      custMenuOpen = false; custMenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
+      const pk = $('#pickup'); if (pk) pk.value = btn.dataset.addr; pickupPos = null; window.scrollTo(0, 0); updateFare(); });
+    $('#custProfileSave').onclick = async e => {
+      const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
+      try {
+        const savedPlaces = [];
+        if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
+        if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
+        const r = await api('/api/customer/profile-update', { body: {
           name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
           photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
           currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
@@ -209,17 +221,4 @@ function drawTrack() {
   });
   const sos = $('#sosBtn'); if (sos) sos.onclick = () => sosTap(b, 'customer'); // final31 immediate, no password
 }
-// Professional invoice (final14): A4-ratio PNG, yellow/black/white.
-// Customer copy never shows commission/driver net; driver/Admin copy has a
-// clearly separated commission section. Owner personal name never shown.
-// final14 live GPS odometer + waiting timer (server accuracy engine)
-function gpsTripHtml(b) {
-  if (!b || b.status !== 'started') return '';
-  const still = Math.floor((b.gpsStillSec || 0) / 60);
-  return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.startedAt || ''}">--:--</b> · ${L('காத்திருப்பு', 'Waiting')} <b>${b.gpsWaitMin || 0} ${L('நிமிடம்', 'min')}</b>${still >= 1 ? ` · ${L('இப்போது நிற்கிறது', 'stopped now')} ${still} ${L('நிமிடம்', 'min')}` : ''}</p>`;
-}
-setInterval(() => {
-  document.querySelectorAll('[data-trip-start]').forEach(el => {
-    const t0 = +el.dataset.tripStart; if (!t0) return;
-    const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
-    el.textContent = String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor
+// Professional invoice (final14): A4-ratio PNG,

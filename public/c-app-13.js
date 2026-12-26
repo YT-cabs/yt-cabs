@@ -1,4 +1,8 @@
-nput class="adjNote" data-id="${d.id}" placeholder="${L('குறிப்பு', 'note')}"><button class="ghost adjBtn" data-id="${d.id}">${L('சரிசெய்', 'Adjust')}</button></div>
+erdict)} ${L('நிரப்பல் கட்டணப் படம்', 'recharge screenshot')}${r.ai.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(r.ai.extracted.txnId) + (r.ai.extracted.amount ? ' · ₹' + esc(r.ai.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
+      ${r.proofImg ? `<img class="doc" src="${r.proofImg}">` : ''}
+      ${r.autoApproved ? `<span class="pill on">${L('தானியங்கி ஒப்புதல்', 'AI auto-approved')}</span>` : ''}${r.status === 'pending' ? `<div class="row"><button class="green rechDecide" data-id="${r.id}" data-dec="approved">${L('ஒப்புதல் + சேர்', 'Approve + credit')}</button><button class="danger rechDecide" data-id="${r.id}" data-dec="rejected">${L('நிராகரி', 'Reject')}</button></div>` : ''}</div>`).join('') +
+    `<div class="card"><h3>${L('ஓட்டுநர் பணப்பை இருப்பு', 'Driver wallet balances')}</h3>${s.drivers.map(d => `<p><b>${esc(d.name)}</b> · 👛 ₹${d.walletBalance ?? 0} ${d.blocked ? `<span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</p>
+      <div class="row"><input class="adjAmt" data-id="${d.id}" type="number" placeholder="+500 / -100"><input class="adjNote" data-id="${d.id}" placeholder="${L('குறிப்பு', 'note')}"><button class="ghost adjBtn" data-id="${d.id}">${L('சரிசெய்', 'Adjust')}</button></div>
       ${walletHistoryHtml(allHist.filter(h => String(h.driverId) === String(d.id) && onHistDay(adminHistDate, h.at)).slice(0, 50).map(h => ({ ...h, note: h.type === 'commission' ? 'Trip commission' : h.type === 'commission_refund' ? 'Commission refund (booking deleted)' : h.type === 'adjust' ? 'Admin manual adjust' : 'Wallet recharge approved' }))) || (adminHistDate ? `<p class="muted">${L('அந்தத் தேதியில் பதிவு இல்லை', 'No entries on that date')}</p>` : '')}`).join('') || '—'}</div>` +
     (!adminHistDate && s.commissionDue.length ? `<div class="card"><h3>${L('பழைய தரகு நிலுவை (பணப்பைக்கு முன்)', 'Old commission due (before wallet)')}</h3>${s.commissionDue.map(b => `<p>${esc(b.driver?.name || '')} · ₹${b.bill?.commission ?? 0} ${L('நிலுவை', 'due')} · ${esc(b.pickup)} → ${esc(b.drop)}<br>${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.createdAt)}</p>`).join('')}</div>` : ''); }
 
@@ -123,14 +127,4 @@ nput class="adjNote" data-id="${d.id}" placeholder="${L('குறிப்ப�
       <span class="pill on">${L('இயங்குகிறது', 'ONLINE')}</span><span class="admin-locate-ico">📍</span></button>`;
     box.innerHTML = `<div class="card"><h3>🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')} (${online.length})</h3>
     <p class="muted">${L('ஓட்டுநரைத் தட்டினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போய்க் காட்டும்.','Tap a driver and the map goes straight to where they are.')}</p>
-    ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
-    ${online.map(mapRow).join('') || `<p class="muted">${L('இப்போது யாரும் இயங்கவில்லை.','Nobody is online now.')}</p>`}
-    ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}${onlineDurLine(d)}</p>`).join('')}` : ''}</div>`;
-  }
-  if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
-    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤30 s) only
-    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }));
-    s.drivers.filter(d => !driverFreshOnMap(d)).forEach(d => removeMarker('drv' + d.id)); // offline/stale: marker gone immediately on refresh
-    const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
-    if (adminFocusDriverId && !foc) adminFocusDriverId = ''; // went offline / location lost
-    if (foc && map) { t
+    ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும

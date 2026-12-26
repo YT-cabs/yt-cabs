@@ -1,4 +1,28 @@
-supportDraft;
+rtListening = false; restartSupportListening(800); }
+    return;
+  }
+  if (!SR) {
+    supportVoiceMode = false;
+    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
+    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+  }
+  if (!supportSpeaking) stopSupportSpeech();
+  const rec = new SR();
+  supportRecog = rec;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
+  let finalText = '', fatal = false;
+  rec.onresult = e => {
+    let interim = '';
+    for (const r of e.results) {
+      // pick clearest alternative: confidence + native-script match for chat language
+      let best = r[0], bestScore = -1;
+      for (let ai = 0; ai < r.length; ai++) { const a = r[ai]; let sc = (a.confidence || 0.5);
+        if (/[\u0900-\u0D7F\u0600-\u06FF]/.test(a.transcript || '')) sc += 0.15;
+        if (sc > bestScore) { bestScore = sc; best = a; } }
+      if (r.isFinal) finalText += best.transcript; else interim += best.transcript;
+    }
+    supportDraft = (finalText || interim).trim();
+    const i = $('#supInput'); if (i) i.value = supportDraft;
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {

@@ -1,4 +1,19 @@
-ed to wallet')}</b>`;
+pBtn').onclick = scrollMap;
+  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
+}
+
+function walletHistoryHtml(history) {
+  return (history || []).map(h => {
+    const sign = h.amount >= 0 ? '+' : '−';
+    const amt = Math.abs(h.amount);
+    let detail = '';
+    if (h.type === 'commission') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ₹${h.fare ?? '—'} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}% = <b>₹${h.commission ?? amt} ${L('குறைக்கப்பட்டது', 'deducted')}</b>` +
+        (h.discount > 0 ? `<br><span class="offer-line">🎉 ${L('இன்றைய சலுகை', 'Daily offer')} ${h.offerPct}% −₹${h.discount}</span>` : '');
+    } else if (h.type === 'commission_refund') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
+        `<br>${L('தரகு', 'Commission')} <b>₹${h.commission ?? amt} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
     } else if (h.type === 'recharge') {
       detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
     }
@@ -246,18 +261,4 @@ async function adminAction(btn, fn, successMsg, clearKeys) {
   } catch (e) {
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
       clearToken('admin'); adminState = null;
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return null;
-    }
-    showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${esc(e.message || e)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
-    return null;
-  } finally { if (btn && btn.isConnected) btn.disabled = false; }
-}
-function adminDriverPopup(d) {
-  return `<b>🚕 ${esc(d.name)}</b><br>${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})<br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span>${d.locAt ? '<br>📍 ' + fmtTime(d.locAt) : ''}${onlineDurLine(d) ? '<br>' + onlineDurLine(d) : ''}<br><a href="tel:${esc(d.phone)}">📞 ${esc(d.phone)}</a>`;
-}
-function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
-  const d = (adminState?.drivers || []).find(x => String(x.id) === String(id));
-  if (!d) return;
- 
+      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் க

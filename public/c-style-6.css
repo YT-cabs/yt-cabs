@@ -1,0 +1,64 @@
+av button.on{background:#fff3c4;color:#111;box-shadow:none}
+@media(min-width:720px){nav{left:50%;right:auto;transform:translateX(-50%);width:min(560px,100%);border-radius:22px 22px 0 0}}
+/* driver: white ONLINE pill feel + earnings sheet */
+.online-hero{background:#fff;color:#111;border:0;border-radius:0;box-shadow:none;padding:6px 0 14px;text-align:left}
+.online-hero h2{color:#111;font-size:26px}
+.online-hero .muted{color:var(--muted)}
+.online-hero .state-ico{width:54px;height:54px;font-size:28px;background:#e9f7ee;border:0;box-shadow:none;margin:0}
+.online-hero.is-online .state-ico{background:#e9f7ee;border:0;box-shadow:0 0 0 8px rgba(10,138,92,.10)}
+.online-pill{background:#e9f7ee;color:#0a7a4c;border:0;border-radius:999px;font-weight:900}
+.trip-card,.active-trip,.offer-modal .card{background:#f6f6f6;border:0;border-radius:18px;box-shadow:none}
+.offer-modal{background:rgba(0,0,0,.45)}
+/* wallet: black card, black selected chip, grey amount, black CTA */
+.wallet-hero{background:#111;color:#fff;border:0;border-radius:22px;box-shadow:none;padding:20px}
+.wallet-hero h3{color:var(--yellow);letter-spacing:.06em;text-transform:uppercase;font-size:13px}
+.wallet-hero .wallet-balance{color:#fff;font-size:42px;font-weight:900;letter-spacing:-.03em}
+.wallet-hero-note{color:#c9c9c9}
+.wallet-status{background:#0a9d5c;color:#fff;border:0;border-radius:999px;font-weight:900}
+.wallet-hero.low .wallet-status{background:#b00020}
+.rech-chips{display:flex;gap:8px;flex-wrap:wrap}
+.rechQuick{background:#f6f6f6;color:#111;border:0;border-radius:999px;min-height:48px;padding:10px 18px;font-weight:800;box-shadow:none}
+.rechQuick.on{background:#111;color:#fff}
+.rech-amt-wrap{background:#f6f6f6;border:0;border-radius:16px}
+.rech-amt-wrap input{background:transparent;font-size:20px;font-weight:900}
+.rech-primary,.rech-submit{background:#111;color:#fff;border-radius:14px;min-height:58px;font-weight:900;width:100%}
+.rech-alt{background:#fff;border:1px solid var(--line);border-radius:16px}
+.txn,.rech-status-row{background:#fff;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
+/* admin: title + LIVE pill, grey stat tiles, plain live rows */
+.admin-tabs{background:#f6f6f6;border:0;border-radius:999px;padding:4px;box-shadow:none}
+.admin-tabs button{border-radius:999px;background:transparent;color:#555;box-shadow:none}
+.admin-tabs button:not(.ghost){background:#111;color:#fff}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat,.stat:nth-child(n){background:#f6f6f6;color:#111;border:0;border-radius:18px;box-shadow:none;padding:16px;text-align:left}
+.stat b,.stat .big{font-size:26px;font-weight:900}
+.stat span,.stat:nth-child(n) span{color:var(--muted);font-weight:700}
+.list-row,.admin-driver-row,.driver-row{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:none}
+.comm-hero{background:#111;color:#fff;border:0;border-radius:22px;box-shadow:none}
+.comm-hero *{color:#fff}
+/* menu drawer: white, plain rows */
+.drawer,.driver-drawer{background:#fff;border-radius:0 24px 24px 0;box-shadow:var(--shadow);backdrop-filter:none}
+.drawer-head{background:#111;color:#fff;border-radius:18px;border:0}
+.driver-menu-item,.cust-menu-item,.menu-actions button{background:#fff!important;border:0!important;border-bottom:1px solid var(--line)!important;
+  border-radius:0;min-height:58px;font-weight:800;box-shadow:none}
+.driver-menu-item .menu-ico,.cust-menu-item .menu-ico,.menu-actions .menu-ico{background:#fff3c4;border-radius:12px}
+.driver-menu-item.on{background:#fff8dc}
+.burger{background:#fff;color:#111;border:1px solid var(--line);border-radius:999px;box-shadow:none;width:44px;height:44px}
+.support-fab{background:#111;color:var(--yellow);border:0;box-shadow:0 10px 26px rgba(0,0,0,.22)}
+.support-panel{background:#fff;border:0;border-radius:24px;box-shadow:var(--shadow)}
+.support-head{background:#111}
+.place-suggest{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.place-item{border-bottom:1px solid var(--line)}
+.modal,.thanks-popup{border-radius:24px}
+#banner{background:#111;color:#fff;border:0;border-radius:14px;margin:10px 16px 0}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#0e0e10;--card:#17171a;--field:#1f1f23;--line:#2a2a2f;--ink:#f5f5f2;--muted:#a7a7ad}
+  body,main{background:#0e0e10}.card,.sheet,.cat-card,.drawer,.driver-drawer,.support-panel,.place-suggest{background:#17171a;color:#f5f5f2}
+  header{background:rgba(14,14,16,.97)}nav{background:rgba(23,23,26,.98)}
+  .route-box,input,select,textarea,.segmented,.admin-tabs,.stat,.stat:nth-child(n),.trip-card,.active-trip,.rechQuick,.rech-amt-wrap,.fare-bar{background:#1f1f23;color:#f5f5f2}
+  button.big,.big,button.yellow,button.green,.rech-primary,.rech-submit{background:var(--yellow);color:#111}
+  nav button.on{background:rgba(245,197,24,.18);color:#fff}
+  .cat-card.on{background:rgba(245,197,24,.14);border-color:var(--yellow)}
+  .online-hero{background:transparent;color:#f5f5f2}.online-hero h2{color:#fff}
+  .driver-menu-item,.cust-menu-item,.menu-actions button{background:#17171a!important;color:#f5f5f2}
+  .hero-title,.sheet h1,.sheet h2{color:#fff}
+}

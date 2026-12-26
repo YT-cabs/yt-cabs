@@ -82,15 +82,24 @@ const ytAppUpdateCheck = async () => {
   try {
     const q = new URLSearchParams(location.search);
     const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer|admin)/) || []);
-    const curName = q.get('app') || ua[1] || '';
+    // final47: installed version from native bridge / code param is truth.
+    // Old APKs hardcoded app=4.0 in URL+UA, so banner repeated after update.
+    let bridgeCode = 0, bridgeName = '';
+    try { bridgeCode = Number(window.YTCabsApp?.getAppVersionCode?.() || 0); bridgeName = String(window.YTCabsApp?.getAppVersionName?.() || ''); } catch {}
+    const curCode = bridgeCode || Number(q.get('code') || 0);
+    const curName = bridgeName;
+    // No trustworthy code (old APK hardcodes app=4.0): native banner in
+    // the APK already checks BuildConfig correctly, so web stays silent
+    // instead of repeating a false popup after a successful update.
     const mode = q.get('mode') || ua[2] || localStorage.getItem('yt_app_mode') || '';
-    if (!curName || !['driver','customer','admin'].includes(mode)) return; // browser/PWA: no banner
+    if (!curCode || !['driver','customer','admin'].includes(mode)) return; // browser/PWA: no banner
     const r = await fetch('/api/app-version', { cache: 'no-store' });
     if (!r.ok) return;
     const info = (await r.json())[mode];
     if (!info || !info.versionName) return;
     const cmp = (a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)-(y[i]||0);}return 0;};
-    if (cmp(info.versionName, curName) <= 0) return;
+    const newer = curCode ? Number(info.versionCode || 0) > curCode : cmp(info.versionName, curName) > 0;
+    if (!newer) { document.getElementById('yt-update-banner')?.remove(); return; }
     if (document.getElementById('yt-update-banner')) return;
     const bar = document.createElement('div');
     bar.id = 'yt-update-banner';
@@ -99,7 +108,7 @@ const ytAppUpdateCheck = async () => {
     const btn = document.createElement('button');
     btn.type='button'; btn.textContent = L('Update செய்','Update');
     btn.setAttribute('style','background:#f5c518;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:800;font-size:16px;min-height:48px');
-    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); location.href = info.apkUrl || ('/downloads/yt-cabs-'+mode+'.apk'); };
+    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); location.href = (info.apkUrl || ('/downloads/yt-cabs-'+mode+'.apk')) + '?v=' + (info.versionCode || info.versionName); };
     bar.appendChild(btn); document.body.appendChild(bar); // final37: no dismiss — update cannot be missed
   } catch {}
 };
@@ -1108,17 +1117,17 @@ function renderBook() {
       <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
       <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
       <div class="menu-actions">
-        <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}">🚖 ${L('என் பயணங்கள்', 'My Trips')} <i>›</i></button>
-        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}">👤 ${L('சுயவிவரம் திருத்து', 'Edit profile')} <i>›</i></button>
+        <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}"><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span> <i>›</i></button>
+        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}"><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span> <i>›</i></button>
       </div>
       <section id="custPanelTrips"${custMenuSection==='trips'?'':' hidden'}>
         <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3>🚖 ${L('என் பயணங்கள்', 'My Trips')}</h3>
+        <h3><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span></h3>
         <div id="myTrips"><p class="muted">…</p></div>
       </section>
       <section id="custPanelProfile"${custMenuSection==='profile'?'':' hidden'}>
         <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3>👤 ${L('சுயவிவரம் திருத்து', 'Edit profile')}</h3>
+        <h3><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span></h3>
         <div id="custProfileBox"><p class="muted">…</p></div>
       </section>
       <div class="menu-label">${L('கணக்கு', 'Account')}</div>
@@ -2025,7 +2034,7 @@ function drawDriver() {
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
     <nav class="driver-menu" id="drvMenuList" aria-label="Driver menu"${driverMenuSection?' hidden':''}>
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span class="menu-ico">${ico}</span><span class="menu-label-text">${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
     </nav>
     <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
       <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>

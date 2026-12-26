@@ -1,4 +1,4 @@
-flex;align-items:center;gap:13px;background:rgba(17,17,17,.97);color:#fff;border:1px solid rgba(245,197,24,.55);border-radius:26px;padding:14px 17px;box-shadow:0 24px 60px rgba(0,0,0,.35);opacity:0;transform:translateY(16px) scale(.97);transition:opacity .3s,transform .3s;cursor:pointer}
+n-items:center;gap:13px;background:rgba(17,17,17,.97);color:#fff;border:1px solid rgba(245,197,24,.55);border-radius:26px;padding:14px 17px;box-shadow:0 24px 60px rgba(0,0,0,.35);opacity:0;transform:translateY(16px) scale(.97);transition:opacity .3s,transform .3s;cursor:pointer}
 .yt-welcome.show{opacity:1;transform:none}
 .yt-welcome-text{font-size:16px;font-weight:800;line-height:1.45}
 @media(prefers-reduced-motion:reduce){.yt-robot,.robot-eye,.robot-antenna,.yt-robot.speaking .robot-mouth{animation:none}}
@@ -112,3 +112,169 @@ button.big{min-height:56px;border-radius:17px;font-size:16.5px;font-weight:850}
 .driver-menu-item,.cust-menu-item{min-height:56px}
 .pill{font-weight:800}
 input,select,textarea{font-size:16px}
+
+/* ---------- final46 modern redesign (Red Taxi-style clean patterns,
+   own YT yellow/black design, no copied assets): flat white surfaces,
+   one bold CTA, icon-tile menu rows, floating bottom nav ---------- */
+:root{--bg:#f7f7f5;--card:#fff;--field:#f4f4f2;--line:#ececea;--r:20px;
+  --shadow:0 12px 32px rgba(11,11,12,.10);--shadow-sm:0 2px 10px rgba(11,11,12,.05)}
+body{background:var(--bg)}
+header{background:rgba(255,255,255,.96);border-bottom:1px solid var(--line);backdrop-filter:blur(12px)}
+.logo{background:var(--yellow);color:#111;border-radius:14px;box-shadow:none}
+.lang-btn{background:#111!important}
+#banner{background:#111;border:0;border-left:0;border-radius:18px;box-shadow:var(--shadow-sm)}
+main{padding-top:14px}
+.hero-title{font-size:28px;letter-spacing:-.03em}
+.hero-chips span{background:#fff;border:1px solid var(--line);box-shadow:none}
+.card{background:#fff;border:1px solid var(--line);border-radius:22px;box-shadow:var(--shadow-sm);backdrop-filter:none}
+.card .card{background:#fbfbfa}
+.sheet{border-radius:28px 28px 22px 22px;box-shadow:var(--shadow)}
+.grab{background:#ddd}
+#map{border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow-sm)}
+#map.hero-map{height:340px}
+button{background:#111;color:#fff;border-radius:16px;box-shadow:none}
+button.yellow,button.green,.big{background:var(--yellow);color:#111;box-shadow:none;font-weight:900}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}
+button.danger{background:#fff;color:#111;border:1.5px solid #111;box-shadow:none}
+.burger{background:#111;color:var(--yellow);border-radius:14px;box-shadow:none;width:46px;height:46px}
+.burger.light{background:#fff;color:#111;border:1px solid var(--line)}
+input,select,textarea{background:#fff;border:1.5px solid var(--line);border-radius:14px;box-shadow:none}
+input:focus,select:focus,textarea:focus{border-color:#111;box-shadow:0 0 0 3px rgba(245,197,24,.45)}
+.segmented{background:var(--field);border:0;border-radius:16px;padding:4px;box-shadow:none}
+.segmented button:not(.ghost){background:#111;color:#fff;box-shadow:none;border-radius:12px}
+.route-box{background:#fff;border:1.5px solid var(--line);border-radius:20px;box-shadow:none}
+.cat-cards{display:grid;gap:10px}
+.cat-card{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;color:var(--ink);
+  border:1.5px solid var(--line);border-radius:18px;padding:14px 16px;box-shadow:none;min-height:64px}
+.cat-card.on{border-color:#111;background:var(--yellow-soft);box-shadow:inset 0 0 0 1px #111}
+.cat-card.disabled{opacity:.55}
+.fare-bar{background:var(--yellow-soft);border:1px solid #f0df9a;border-radius:18px;box-shadow:none}
+.pill{background:#fff;border:1px solid var(--line)}
+.pill.on{background:var(--yellow);color:#111;border-color:var(--yellow)}
+/* bottom nav: white floating pill, yellow active (clean, not black glass) */
+nav{left:12px;right:12px;bottom:calc(10px + env(safe-area-inset-bottom));border-radius:24px;
+  background:rgba(255,255,255,.97);border:1px solid var(--line);box-shadow:var(--shadow);padding:6px}
+nav button{color:var(--muted);border-radius:18px;min-height:54px}
+nav button.on{background:var(--yellow);color:#111;box-shadow:none}
+nav button.on .tab-ico{filter:none;opacity:1}
+/* menu drawer: modern profile header + grouped icon-tile rows */
+.drawer{background:#fff;border-right:0;border-radius:0 26px 26px 0;backdrop-filter:none;
+  width:min(88vw,360px);padding:calc(14px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
+.drawer-head{background:#111;color:#fff;border-radius:20px;padding:16px;border-bottom:0;margin-bottom:14px}
+.drawer-head .muted{color:#d8d8d2!important}
+.drawer-head .avatar{box-shadow:none;border-color:var(--yellow)}
+.drawer-close{background:rgba(255,255,255,.14);color:#fff;border-radius:12px}
+.driver-drawer{width:min(88vw,360px);padding:calc(14px + env(safe-area-inset-top)) 16px calc(20px + env(safe-area-inset-bottom))}
+.driver-drawer .drawer-head .avatar{width:52px;height:52px}
+.driver-drawer .drawer-head b{font-size:16px}
+.driver-menu{display:grid;gap:8px}
+.driver-menu-item{display:flex;align-items:center;gap:12px;min-height:58px;padding:10px 12px;
+  background:#fff;border:1px solid var(--line);border-radius:16px;font-size:15px;font-weight:800}
+.driver-menu-item .menu-ico{flex:none;width:40px;height:40px;border-radius:12px;background:var(--yellow-soft);
+  display:flex;align-items:center;justify-content:center;font-size:19px}
+.driver-menu-item .menu-label-text{flex:1;min-width:0}
+.driver-menu-item.on{background:var(--yellow-soft);border-color:#111}
+.driver-menu-item:active{transform:scale(.99)}
+.menu-actions{gap:8px}
+.menu-actions button,.cust-menu-item{display:flex;align-items:center;gap:12px;min-height:58px;padding:10px 12px;
+  background:#fff!important;border:1px solid var(--line)!important;border-radius:16px;font-size:15px;font-weight:800;text-align:left}
+.menu-actions .menu-ico,.cust-menu-item .menu-ico{flex:none;width:40px;height:40px;border-radius:12px;
+  background:var(--yellow-soft);display:flex;align-items:center;justify-content:center;font-size:19px}
+.menu-label{margin:18px 2px 8px}
+.drv-back{border-radius:999px;min-height:42px;padding:8px 16px;margin-bottom:12px}
+.driver-section input,.driver-section select{min-height:50px;border-radius:14px;padding:12px 14px}
+.driver-section button.big{min-height:56px;border-radius:16px;font-size:16px}
+/* driver online hero: clean black panel, yellow CTA */
+.online-hero{background:#111;border:0;border-radius:26px;box-shadow:var(--shadow)}
+.online-hero .state-ico{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.25);box-shadow:none;animation:none}
+.online-hero.is-online .state-ico{background:rgba(245,197,24,.22);border-color:var(--yellow);animation:none}
+/* admin: clean tabs + stat tiles */
+.admin-tabs{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-sm);padding:5px}
+.admin-tabs button{border-radius:13px}
+.admin-tabs button:not(.ghost){background:#111;color:#fff;box-shadow:none}
+.stat{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow-sm);color:var(--ink)}
+.stat:nth-child(n){background:#fff;color:var(--ink);box-shadow:var(--shadow-sm)}
+.stat:nth-child(2){background:var(--yellow-soft)}
+.stat:nth-child(n) span{color:var(--muted)}
+/* support / modal / suggest: flat clean */
+.support-fab{background:#111;color:var(--yellow);border:0;box-shadow:var(--shadow);animation:none}
+.support-panel{background:#fff;border:1px solid var(--line);border-radius:26px;box-shadow:var(--shadow);backdrop-filter:none}
+.support-head{background:#111}
+.sup-msg.bot{background:var(--yellow-soft);border-color:#f0df9a}
+.sup-msg.user{background:#111}
+.offer-card{background:#fff;border-radius:28px}
+.place-suggest{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);backdrop-filter:none}
+.daily-ad{background:var(--yellow);border:0;border-radius:22px;box-shadow:var(--shadow-sm);backdrop-filter:none}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#0e0e10;--card:#17171a;--field:#1f1f23;--line:#2a2a2f;--ink:#f5f5f2;--muted:#a7a7ad}
+  header{background:rgba(14,14,16,.96)} .logo{background:var(--yellow);color:#111}
+  .card,.cat-card,.route-box,.driver-menu-item,.menu-actions button,.cust-menu-item,.drawer,.stat,.stat:nth-child(n),.support-panel,.place-suggest{background:var(--card);color:var(--ink)}
+  .hero-chips span,.pill,button.ghost,input,select,textarea{background:var(--field);color:var(--ink)}
+  nav{background:rgba(23,23,26,.97)} nav button.on{background:var(--yellow);color:#111}
+  .segmented{background:var(--field)} .segmented button:not(.ghost){background:var(--yellow);color:#111}
+  .admin-tabs{background:var(--card)} .admin-tabs button:not(.ghost){background:var(--yellow);color:#111}
+  .driver-menu-item .menu-ico,.menu-actions .menu-ico,.cust-menu-item .menu-ico{background:rgba(245,197,24,.16)}
+  .cat-card.on,.driver-menu-item.on{background:rgba(245,197,24,.14)}
+}
+
+/* ===== final47 Uber-style clean arrangement (owner approved reference,
+   own YT design/assets, no copied logo): map-first, white bottom sheet,
+   grey route card, plain category rows, ONE black CTA, flat bottom nav.
+   Booking / Driver / Wallet / Admin. Rules/data/privacy unchanged. ===== */
+:root{--bg:#fff;--card:#fff;--field:#f6f6f6;--line:#eeeeee;--ink:#111;--muted:#6b6b6b;
+  --yellow:#f5c518;--yellow-soft:#fff6d6;--shadow:0 -6px 28px rgba(0,0,0,.10);--shadow-sm:none}
+body{background:#fff;color:var(--ink)}
+header{margin:0;border-radius:0;background:rgba(255,255,255,.97);border:0;border-bottom:1px solid var(--line);box-shadow:none;backdrop-filter:blur(10px)}
+.logo{background:#111;color:var(--yellow);border-radius:10px;box-shadow:none}
+.brand{font-weight:900;letter-spacing:-.02em}
+.lang-btn{background:#f6f6f6!important;color:#111!important;border-radius:999px}
+main{padding:0 0 110px}
+main>*{margin-left:16px;margin-right:16px}
+main>#map,main>.hero-map{margin:0}
+#map{border:0;border-radius:0;box-shadow:none;height:300px}
+#map.hero-map{height:46vh;min-height:320px;border-radius:0}
+.card{background:#fff;border:0;border-radius:0;box-shadow:none;backdrop-filter:none}
+.card .card{background:#fff}
+.sheet{position:relative;z-index:600;margin:-26px 0 0;border-radius:26px 26px 0 0;background:#fff;
+  box-shadow:var(--shadow);padding:14px 18px 22px;border:0}
+.grab{width:44px;height:5px;border-radius:99px;background:#ddd;margin:0 auto 14px}
+.hero-title,.sheet h1,.sheet h2{font-size:27px;font-weight:900;letter-spacing:-.03em;color:#111}
+.section-title{font-size:19px;font-weight:900;letter-spacing:-.02em}
+.muted{color:var(--muted)}
+/* route: one grey card, dot/square feel */
+.route-box{background:#f6f6f6;border:0;border-radius:16px;padding:6px 14px;box-shadow:none}
+.route-field input,.route-box input{background:transparent;border:0;border-radius:0;box-shadow:none;font-weight:700;padding:13px 4px}
+.route-divider{border-color:#e2e2e2}
+input,select,textarea{background:#f6f6f6;border:0;border-radius:14px;box-shadow:none;min-height:52px;padding:13px 14px;font-size:16px}
+input:focus,select:focus,textarea:focus{background:#fff;box-shadow:inset 0 0 0 2px #111}
+.segmented{background:#f6f6f6;border-radius:999px;padding:4px}
+.segmented button{border-radius:999px;background:transparent;color:#555;box-shadow:none}
+.segmented button:not(.ghost){background:#111;color:#fff;border-radius:999px}
+/* categories: plain rows, selected pale-yellow with yellow edge */
+.cat-cards{display:grid;gap:2px}
+.cat-card{display:flex;align-items:center;gap:14px;width:100%;text-align:left;background:#fff;color:#111;
+  border:1.5px solid transparent;border-radius:16px;padding:13px 12px;box-shadow:none;min-height:66px}
+.cat-card.on{background:#fff8dc;border-color:var(--yellow);box-shadow:none}
+.cat-card.disabled{opacity:.5}
+.cat-ico{font-size:30px}
+.cat-main b{font-size:17px;font-weight:800}
+.cat-fare{margin-left:auto;font-size:17px;font-weight:900}
+.fare-bar{background:#f6f6f6;border:0;border-radius:14px;box-shadow:none;font-weight:800}
+/* ONE black primary CTA everywhere (reference) */
+button{background:#111;color:#fff;border-radius:14px;box-shadow:none;font-weight:800;min-height:50px}
+button.big,.big,button.yellow,button.green{background:#111;color:#fff;border-radius:14px;min-height:58px;
+  font-size:17px;font-weight:900;box-shadow:none;width:100%}
+button.ghost{background:#fff;color:#111;border:1.5px solid #e3e3e3;box-shadow:none}
+button.danger{background:#fff;color:#b00020;border:1.5px solid #f0c9cd;box-shadow:none}
+button:active{transform:scale(.99)}
+.pill{background:#f6f6f6;border:0;border-radius:999px;font-weight:800}
+.pill.on{background:#111;color:#fff}
+.hero-chips span{background:#111;color:var(--yellow);border:0;border-radius:999px;font-weight:900}
+.offer-card,.daily-ad{background:#111;color:#fff;border:0;border-radius:18px;box-shadow:none}
+.daily-ad *{color:#fff}.daily-ad .daily-ad-tag{color:var(--yellow)}
+/* flat bottom nav: white, top line, pale active pill (reference) */
+nav{left:0;right:0;bottom:0;transform:none;width:auto;border-radius:0;background:rgba(255,255,255,.98);
+  border:0;border-top:1px solid var(--line);box-shadow:0 -4px 18px rgba(0,0,0,.05);
+  padding:6px 10px calc(6px + env(safe-area-inset-bottom))}
+nav button{background:transparent;color:#8a8a8a;border-radius:999px;min-height:52px;font-weight:700;box-shadow:none}
+n

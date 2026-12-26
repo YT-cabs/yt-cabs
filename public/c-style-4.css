@@ -1,10 +1,10 @@
-le-colour (no rainbow) */
+colour (no rainbow) */
 .modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fffdf2,#fff3b0)}
 .thanks-rainbow .thanks-ray,.thanks-rainbow .thanks-ray:nth-child(n){background:var(--yellow)}
 .thanks-rainbow .thanks-center{background:linear-gradient(160deg,#ffe95c,var(--yellow))}
 
 /* ---------- Bright2: Muse-like separate clean screens (2026-12-25) ----------
-   Ponnuvel: not only menu/settings — everything like Muse UI, each click
+   Owner: not only menu/settings — everything like Muse UI, each click
    opens a separate clean screen/page, attractive menu/settings options.
    VISUAL ONLY: flows already separate per tab/driver-section/admin-tab;
    this layer makes every screen feel like its own clean page. Single
@@ -121,7 +121,7 @@ footer{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 #tabs button{touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}
 
 /* ---------- final12: black-and-white both modes (2026-12-26) ----------
-   Ponnuvel: at night interface turns black and some words are not
+   Owner: at night interface turns black and some words are not
    visible; bring EVERYTHING into black-and-white properly.
    Light: white background, black words. Dark: black background,
    white words. Yellow accent stays. No white patches in dark,
@@ -293,4 +293,4 @@ button{min-height:44px}
 .yt-robot.speaking .robot-mouth{animation:robotMouth .28s ease-in-out infinite alternate}
 @keyframes robotMouth{from{transform:scaleY(.5)}to{transform:scaleY(2.6)}}
 @keyframes robotTalkBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
-.yt-welcome{position:fixed;left:12px;right:12px;bottom:calc(152px + env(safe-area-inset-bottom));z-index:1300;max-width:420px;margin-left:auto;display:
+.yt-welcome{position:fixed;left:12px;right:12px;bottom:calc(152px + env(safe-area-inset-bottom));z-index:1300;max-width:420px;margin-left:auto;display:flex;alig

@@ -1,4 +1,17 @@
-', 'No reply from server — check connection and try again'));
+.platform || '',
+        platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
+  } catch {}
+}
+
+async function api(path, opts = {}, role) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
+  let r, j;
+  try {
+    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
+    j = await r.json().catch(() => ({})); // timeout also covers a stalled body
+  } catch (e) {
+    const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
     err.status = 0; throw err;
   } finally { clearTimeout(timer); }
   if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null; throw err; }
@@ -279,18 +292,4 @@ function navArrow(step) {
   if (!step) return '⬆️';
   const m = step.modifier || '', t = step.type || '';
   if (t === 'arrive') return '🏁';
-  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
-  if (m.includes('uturn')) return '↩️';
-  if (m === 'sharp left' || m === 'left') return '⬅️';
-  if (m === 'slight left') return '↖️';
-  if (m === 'sharp right' || m === 'right') return '➡️';
-  if (m === 'slight right') return '↗️';
-  return '⬆️';
-}
-function navInstruction(step, destLabel) {
-  if (!step) return destLabel;
-  const m = step.modifier || '', t = step.type || '', road = step.name ? ' · ' + step.name : '';
-  if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
-  if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
-  if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
-  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Tu
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') retu

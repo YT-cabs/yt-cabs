@@ -1,4 +1,17 @@
-off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
+nsurePickupDropRoute(); // route line survives re-render / late Leaflet load
+    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
+    refreshMapSize(true);
+  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
+}
+window.addEventListener('resize', () => refreshMapSize(false));
+window.addEventListener('orientationchange', () => refreshMapSize(true));
+function setMarker(key, pos, label, opts) {
+  if (!pos || pos.lat == null || pos.lng == null) return;
+  opts = opts || {};
+  // final37: customer cab marker snapped to road route, heading along road
+  if (key === 'cab' && routePts.length >= 2) {
+    const sn = snapToPts(pos, routePts);
+    if (sn && sn.off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
   }
   const prev = markerPos[key];
   let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
@@ -236,24 +249,4 @@ function mountTurnstile() {
   };
   if (window.turnstile) { renderAll(); return; }
   if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
-  turnstileScriptLoading = true;
-  const sc = document.createElement('script');
-  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  sc.async = true; sc.defer = true;
-  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
-  sc.onerror = () => { turnstileScriptLoading = false; };
-  document.head.appendChild(sc);
-}
-function turnstileToken(id) {
-  if (!settings.turnstileSiteKey) return '';
-  const el = document.getElementById(id);
-  if (!el) return '';
-  if (el.dataset.token) return el.dataset.token;
-  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
-  return hidden ? hidden.value : '';
-}
-function resetTurnstile(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.dataset.token = '';
-  try { if (window.turn
+  tur

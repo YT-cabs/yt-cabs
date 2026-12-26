@@ -1,4 +1,18 @@
-rn left') + road;
+rn '🔄';
+  if (m.includes('uturn')) return '↩️';
+  if (m === 'sharp left' || m === 'left') return '⬅️';
+  if (m === 'slight left') return '↖️';
+  if (m === 'sharp right' || m === 'right') return '➡️';
+  if (m === 'slight right') return '↗️';
+  return '⬆️';
+}
+function navInstruction(step, destLabel) {
+  if (!step) return destLabel;
+  const m = step.modifier || '', t = step.type || '', road = step.name ? ' · ' + step.name : '';
+  if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
+  if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
+  if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
+  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
   if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
   if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
   if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
@@ -247,17 +261,4 @@ function initMap(center) {
     // restored from cache - they reappear only from a fresh server poll,
     // so an offline cab can never resurrect after refresh/re-render.
     Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
-    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
-    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
-    refreshMapSize(true);
-  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
-}
-window.addEventListener('resize', () => refreshMapSize(false));
-window.addEventListener('orientationchange', () => refreshMapSize(true));
-function setMarker(key, pos, label, opts) {
-  if (!pos || pos.lat == null || pos.lng == null) return;
-  opts = opts || {};
-  // final37: customer cab marker snapped to road route, heading along road
-  if (key === 'cab' && routePts.length >= 2) {
-    const sn = snapToPts(pos, routePts);
-    if (sn && sn.
+    e

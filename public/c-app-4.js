@@ -1,4 +1,24 @@
-stile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+nstileScriptLoading = true;
+  const sc = document.createElement('script');
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  sc.async = true; sc.defer = true;
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (el.dataset.token) return el.dataset.token;
+  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
+  return hidden ? hidden.value : '';
+}
+function resetTurnstile(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.dataset.token = '';
+  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
 }
 
 // ---------- customer booking ----------
@@ -65,17 +85,17 @@ function renderBook() {
       <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
       <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
       <div class="menu-actions">
-        <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}">🚖 ${L('என் பயணங்கள்', 'My Trips')} <i>›</i></button>
-        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}">👤 ${L('சுயவிவரம் திருத்து', 'Edit profile')} <i>›</i></button>
+        <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}"><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span> <i>›</i></button>
+        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}"><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span> <i>›</i></button>
       </div>
       <section id="custPanelTrips"${custMenuSection==='trips'?'':' hidden'}>
         <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3>🚖 ${L('என் பயணங்கள்', 'My Trips')}</h3>
+        <h3><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span></h3>
         <div id="myTrips"><p class="muted">…</p></div>
       </section>
       <section id="custPanelProfile"${custMenuSection==='profile'?'':' hidden'}>
         <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3>👤 ${L('சுயவிவரம் திருத்து', 'Edit profile')}</h3>
+        <h3><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span></h3>
         <div id="custProfileBox"><p class="muted">…</p></div>
       </section>
       <div class="menu-label">${L('கணக்கு', 'Account')}</div>
@@ -196,16 +216,4 @@ async function loadCustProfile() {
       ${home || work ? `<div class="row">${home ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home')}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
       <h4>🔑 ${L('கடவுச்சொல் மாற்று (விருப்பம்)', 'Change password (optional)')}</h4>
       <label>${L('இப்போதைய கடவுச்சொல்', 'Current password')}</label><input id="custCurPass" type="password" autocomplete="current-password">
-      <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
-      <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
-      <p class="muted" id="custProfileMsg"></p>`;
-    box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
-      custMenuOpen = false; custMenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
-      const pk = $('#pickup'); if (pk) pk.value = btn.dataset.addr; pickupPos = null; window.scrollTo(0, 0); updateFare(); });
-    $('#custProfileSave').onclick = async e => {
-      const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
-      try {
-        const savedPlaces = [];
-        if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
-        if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
-        const r = await api('/a
+      <label>${

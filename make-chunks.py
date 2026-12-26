@@ -3,7 +3,7 @@ import json
 """Split public/style.css + public/app.js into ~20k-char chunks and point
 index.html at a small loader. Blood/Railway truncated large static files
 live (bright4 finding); chunks keep every response small. Re-run after
-editing style.css/app.js/index.html. final45 loader retries each chunk,
+editing style.css/app.js/index.html. final47 loader retries each chunk,
 caps parallelism, falls back to single app.js."""
 import pathlib, re, glob, os
 root = pathlib.Path(__file__).parent
@@ -28,8 +28,8 @@ s = re.sub(r'<link rel="stylesheet" href="style\.css\?v=[^"]+">', '', s)
 if '<script src="app.js' in s:
     s = re.sub(r'<script src="app\.js\?v=[^"]+"></script>', lambda m: loader.strip(), s)
 else:
-    s = re.sub(r'<script>\n// final\d* chunk loader.*?</script>', lambda m: loader.strip(), s, flags=re.S)
-s = re.sub(r'\?v=final[0-9a-z]*', '?v=final45', s)
+    s = re.sub(r'<script>\n// chunk loader.*?</script>', lambda m: loader.strip(), s, flags=re.S)
+s = re.sub(r'\?v=final[0-9a-z]*', '?v=final47', s)
 assert 'sideBtn' not in s and 'id="tabs"' in s and 'c-app-' in s
 f.write_text(s, encoding="utf-8")
 print(f"style chunks={ns} app chunks={na}")
@@ -38,13 +38,13 @@ print(f"style chunks={ns} app chunks={na}")
 # Install is resilient: one failed precache entry must not kill the update
 # (that left phones stuck on the old cache). skipWaiting + clients.claim,
 # index.html reloads once on controllerchange.
-shell = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final45", "/contact.html",
+shell = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final47", "/contact.html",
          "/icons/icon-192.png", "/icons/icon-512.png"]
-shell += [f"/c-style-{i}.css?v=final45" for i in range(ns)]
-shell += [f"/c-app-{i}.js?v=final45" for i in range(na)]
-sw = """// YT Cabs PWA cache (final45). Cached UI opens offline; booking, live
+shell += [f"/c-style-{i}.css?v=final47" for i in range(ns)]
+shell += [f"/c-app-{i}.js?v=final47" for i in range(na)]
+sw = """// YT Cabs PWA cache (final47). Cached UI opens offline; booking, live
 // tracking and AI help still need internet. /api/ is NEVER cached.
-const CACHE = 'yt-cabs-final45';
+const CACHE = 'yt-cabs-final47';
 const SHELL = %s;
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
