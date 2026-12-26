@@ -1,5 +1,5 @@
 // YT Cabs Option/Bug Check AI (final22) — client watchdog.
-// Ponnuvel: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
+// Owner: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
 // check பண்ணி bug அப்பவே clear பண்ணணும்.
 // - global error / unhandledrejection capture
 // - tap-no-response detection on buttons/options (no DOM change, no
