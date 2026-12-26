@@ -1,0 +1,54 @@
+name: Deploy final52
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final52
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify, extract and deploy final52 preserving data
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAR="yt-cabs-live-blood-final52.tar.gz"
+          test -f "$TAR"
+          SIZE=$(stat -c%s "$TAR")
+          echo "size=$SIZE"
+          test "$SIZE" = "1247032"
+          echo "1db5e33f421ee44f1fed2bbfa72d3a400629f38c4eaf1afdf8f7d7e40aca005d  $TAR" | sha256sum -c -
+          rm -rf /tmp/extract52
+          mkdir -p /tmp/extract52
+          tar -tzf "$TAR" | head -n 200
+          tar -xzf "$TAR" -C /tmp/extract52
+          SRC=$(find /tmp/extract52 -maxdepth 3 -type f \( -name package.json -o -name sw.js \) -printf '%d %h\n' | sort -n -k1,1 | head -n 1 | cut -d' ' -f2- || true)
+          if [ -z "${SRC:-}" ]; then
+            SRC=/tmp/extract52
+            while [ "$(find "$SRC" -mindepth 1 -maxdepth 1 | wc -l)" -eq 1 ]; do
+              ONLY=$(find "$SRC" -mindepth 1 -maxdepth 1)
+              [ -d "$ONLY" ] || break
+              SRC="$ONLY"
+            done
+          fi
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          rsync -a --no-delete --include='.env.example' --include='**/.env.example' --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.db-journal' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='.env*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='*.tar' --exclude='data.json' "$SRC"/ ./
+          BLOOD=$(find /tmp/extract52 -type f -name ytcabs-blood -printf '%d %p\n' | sort -n -k1,1 | head -n 1 | cut -d' ' -f2- || true)
+          echo "BLOOD=${BLOOD:-}"
+          test -n "${BLOOD:-}"
+          cp -f "$BLOOD" ./ytcabs-blood
+          chmod +x ./ytcabs-blood
+          ls -l ./ytcabs-blood
+          rm -f "$TAR"
+          rm -f .github/workflows/deploy-final52.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 1; fi
+          git commit -m "Deploy YT Cabs final52 preserving data"
+          git push origin HEAD:main
