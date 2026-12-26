@@ -1,4 +1,8 @@
-MenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
+rd" autocomplete="new-password">
+      <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
+      <p class="muted" id="custProfileMsg"></p>`;
+    box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
+      custMenuOpen = false; custMenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
       const pk = $('#pickup'); if (pk) pk.value = btn.dataset.addr; pickupPos = null; window.scrollTo(0, 0); updateFare(); });
     $('#custProfileSave').onclick = async e => {
       const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
@@ -221,7 +225,4 @@ function drawTrack() {
 // Customer copy never shows commission/driver net; driver/Admin copy has a
 // clearly separated commission section. Owner personal name never shown.
 // final14 live GPS odometer + waiting timer (server accuracy engine)
-function gpsTripHtml(b) {
-  if (!b || b.status !== 'started') return '';
-  const still = Math.floor((b.gpsStillSec || 0) / 60);
-  return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.start
+function gpsTripHtml(b)

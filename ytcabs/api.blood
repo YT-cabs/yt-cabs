@@ -540,6 +540,42 @@ fn quote_json(q: Quote, km_x10: u64) -> str {
 }
 
 fn km_str(x10: u64) -> str { "${x10 / 10}.${x10 % 10}" }
+// final52: simple rule (Ponnuvel): gateway charge 2.5% flat from driver,
+// total deduction = Admin commission % + 2.5% (5% -> 7.5%). Actual
+// Razorpay fee stored for Admin; deduction rises only if actual > 2.5%.
+fn gateway_fee_est_paise(amount: u64) -> u64 { (amount * 250 + 50) / 100 }
+fn money_paise_str(p: u64) -> str { let r = p % 100; if r < 10 { "${p / 100}.0$r" } else { "${p / 100}.$r" } }
+fn payout_extra(amount: u64, commission: u64, fee_paise: u64, tax_paise: u64) -> str {
+    let flat = gateway_fee_est_paise(amount)
+    let fee = if fee_paise > flat { fee_paise } else { flat }
+    let net_p = amount * 100 - commission * 100 - fee
+    "\"fare\":$amount,\"commission\":$commission,\"commissionVia\":\"online-split\",\"gatewayFee\":${money_paise_str(fee)},\"gatewayFeePaise\":$fee,\"gatewayTaxPaise\":$tax_paise,\"gatewayActualFeePaise\":$fee_paise,\"gatewayFeeEstimated\":${fee_paise <= flat},\"driverNet\":${money_paise_str(net_p)},\"driverNetPaise\":$net_p,\"payoutPending\":${money_paise_str(net_p)},\"payoutPendingPaise\":$net_p,\"payoutStatus\":\"pending\""
+}
+// final53 (Ponnuvel): drivers already keep money in wallet. Trip end
+// deducts commission from wallet BEFORE customer pays. Cash: that wallet
+// deduction is the commission. Online: commission is taken in the
+// split/payout (fare - commission - 2.5% gateway), so the wallet
+// deduction must be refunded exactly once when online payment succeeds.
+// Failed/abandoned online payment: wallet deduction stays (cash rules).
+fn online_wallet_refunded(b: Book) -> bool { extra_num(b.extra, "commissionWalletRefundedOnline") > 0 }
+fn online_wallet_refund_amount(b: Book) -> u64 { extra_num(b.extra, "commissionWalletRefundAmount").to_u64() }
+fn wallet_commission_amount(b: Book) -> u64 {
+    // amount actually taken from wallet at trip end (legacy bookings: commission)
+    if b.extra.contains("\"walletCommissionAmount\"") { extra_num(b.extra, "walletCommissionAmount").to_u64() } else { b.commission }
+}
+fn booking_online_paid(db: Db, booking_id: u64) -> bool {
+    let i: u64 = 0
+    while i < db.payments.len() {
+        if db.payments[i].booking_id == booking_id && db.payments[i].status == "paid" { return true }
+        i = i + 1
+    }
+    false
+}
+fn commission_via(db: Db, b: Book) -> str {
+    if booking_online_paid(db, b.id) || online_wallet_refunded(b) { return "online-split" }
+    if b.status == "ended" { return "wallet" }
+    ""
+}
 fn bill_json(db: Db, b: Book) -> str { bill_json_v(db, b, "customer") }
 fn bill_json_v(db: Db, b: Book, viewer: str) -> str {
     if b.status != "ended" && b.status != "completed" { return "null" }
@@ -606,10 +642,20 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
         op_i = op_i + 1
     }
     let op_avail = !op_paid && customer_pay_enabled(db) && b.status == "ended" && b.total > 0
-    let op_admin = if viewer == "admin" && op_paid { ",\"driverNet\":${b.driver_net},\"payoutPending\":${b.driver_net},\"payoutStatus\":\"pending\"" } else { "" }
+    let op_extra = ""
+    if op_paid {
+        let pi3: u64 = 0
+        while pi3 < db.payments.len() {
+            if db.payments[pi3].booking_id == b.id && db.payments[pi3].status == "paid" { op_extra = db.payments[pi3].extra.clone() }
+            pi3 = pi3 + 1
+        }
+    }
+    let op_admin = if (viewer == "admin" || viewer == "driver") && op_paid { if op_extra.len() > 0 { ",$op_extra" } else { ",${payout_extra(b.total, b.commission, 0, 0)}" } } else { "" }
     let op_status = if op_paid { "paid" } else { "unpaid" }
+    let comm_via = if viewer == "admin" || viewer == "driver" { commission_via(db, b) } else { "" }
+    let comm_refund_part = if viewer == "admin" || viewer == "driver" { ",\"commissionWalletRefunded\":${online_wallet_refunded(b)},\"commissionWalletRefundAmount\":${online_wallet_refund_amount(b)}" } else { "" }
     let online_pay = "{\"status\":\"$op_status\",\"method\":\"${if op_paid { "online" } else { "" }}\",\"amount\":${b.total},\"onlinePayAvailable\":$op_avail$op_admin}"
-    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"endOdo\":${if end_odo_r.len() > 0 { end_odo_r } else { "null" }},\"fareKmSource\":\"${esc(extra_str(b.extra, "fareKmSource"))}\",\"odoKm\":${km_str(gps_u(b, "odoKmX10"))},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"offeredAt\":$offered_at,\"offerExpiresAt\":${if offered_at > 0 { offered_at + 20000 } else { 0 }},\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"cancelReason\":\"${esc(extra_str(b.extra, "cancelReason"))}\",\"commissionVia\":\"${if b.status == "ended" { "wallet" } else { "" }}\",\"onlinePayment\":$online_pay,\"bill\":$bill}"
+    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":${b.offer},\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"endOdo\":${if end_odo_r.len() > 0 { end_odo_r } else { "null" }},\"fareKmSource\":\"${esc(extra_str(b.extra, "fareKmSource"))}\",\"odoKm\":${km_str(gps_u(b, "odoKmX10"))},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"offeredAt\":$offered_at,\"offerExpiresAt\":${if offered_at > 0 { offered_at + 20000 } else { 0 }},\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_x10)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"cancelReason\":\"${esc(extra_str(b.extra, "cancelReason"))}\",\"commissionVia\":\"$comm_via\"$comm_refund_part,\"onlinePayment\":$online_pay,\"bill\":$bill}"
 }
 // final23: map-safe driver JSON. Offline or stale (>30 s) drivers carry
 // NO lat/lng/locAt, so no customer/Admin/driver map can show their cab.
@@ -882,11 +928,14 @@ fn bill_check_apply(mut db: Db, idx: u64, viewer: str, claim: str, now_epoch: u6
     let money_wrong = !edited && (b.total != bc.exp_total || b.commission != bc.exp_commission || b.driver_net != bc.exp_net)
     if money_wrong && (b.status == "ended" || b.status == "completed") {
         let di = drv_by_id(db, b.driver_id)
-        if di > 0 && !b.refunded {
+        if di > 0 && !b.refunded && !booking_online_paid(db, b.id) {
+            // cash: settle wallet delta; online-split: wallet already
+            // refunded, commission change lives in payout only (final53)
             let d = db.drivers[di - 1].clone()
             if bc.exp_commission > b.commission { d.wallet = wallet_deduct_commission(d.wallet, bc.exp_commission - b.commission) }
             else if b.commission > bc.exp_commission { d.wallet = wallet_refund(d.wallet, b.commission - bc.exp_commission, false) }
             db.drivers[di - 1] = d
+            b.extra = extra_set(b.extra, "walletCommissionAmount", "${bc.exp_commission}")
         }
         let old_total = b.total
         let old_comm = b.commission
@@ -896,6 +945,7 @@ fn bill_check_apply(mut db: Db, idx: u64, viewer: str, claim: str, now_epoch: u6
         b.extra = extra_set(b.extra, "billCheckCorrected", "1")
         b.extra = extra_set(b.extra, "billCheckedAt", "${now_epoch * 1000}")
         db.bookings[idx] = b.clone()
+        sync_online_payout(mut db, b.id)
         let eid = db.next_id
         db.next_id = eid + 1
         db.sec_events.push("{\"id\":\"sec-$eid\",\"type\":\"bill_check_corrected\",\"severity\":\"medium\",\"detail\":\"booking ${b.id} total $old_total -> ${bc.exp_total}, commission $old_comm -> ${bc.exp_commission}\",\"count\":1,\"at\":${now_epoch * 1000}}")
@@ -1078,6 +1128,15 @@ fn bug_sanitize(s: str) -> str {
 // stuck offers escalate via dispatch_tick, waiting expiry.
 fn muse_ai_repair(mut db: Db, now_epoch: u64) -> u64 {
     let fixed: u64 = 0
+    // final53 repair: online-paid trips from before this fix had commission
+    // taken BOTH from wallet and in split; refund wallet part exactly once.
+    let pi: u64 = 0
+    while pi < db.payments.len() {
+        if db.payments[pi].status == "paid" {
+            if refund_wallet_commission_for_online(mut db, db.payments[pi].booking_id, now_epoch) { fixed = fixed + 1 }
+        }
+        pi = pi + 1
+    }
     let i: u64 = 0
     while i < db.drivers.len() {
         let d = db.drivers[i].clone()
@@ -1642,7 +1701,7 @@ fn commission_history_json(db: Db) -> str {
     k = 0
     while k < db.bookings.len() {
         let bb = db.bookings[k]
-        let show = bb.status == "ended" || (bb.status == "deleted" && bb.refunded) || bb.wallet_refunded
+        let show = bb.status == "ended" || (bb.status == "deleted" && bb.refunded) || bb.wallet_refunded || online_wallet_refunded(bb)
         if show && bb.driver_id > 0 {
             let at = extra_num(bb.extra, "completedAt")
             let q = booking_quote(db, bb, extra_num(bb.extra, "waitingMin").to_u64(), jdec("{${bb.extra}}", "emptyKm", 1).to_u64(), (extra_num(bb.extra, "toll") + extra_num(bb.extra, "parking")).to_u64())
@@ -1652,19 +1711,29 @@ fn commission_history_json(db: Db) -> str {
             let dname = if di > 0 { db.drivers[di - 1].name.clone() } else { "" }
             let edited = extra_num(bb.extra, "commissionEdited") > 0
             let original = if edited { extra_num(bb.extra, "commissionOriginal") } else { bb.commission.to_i64() }
+            let via = commission_via(db, bb)
+            let wamt = wallet_commission_amount(bb)
             e_at.push(at)
-            e_amt.push(0 - bb.commission.to_i64())
+            e_amt.push(0 - wamt.to_i64())
             e_drv.push(bb.driver_id)
-            if bb.status == "deleted" { e_json.push("{\"id\":\"comm-del-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":0,\"code\":\"\",\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"distanceFare\":0,\"waitingCharge\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${0 - bb.commission.to_i64()},\"discount\":0,\"offerPct\":0,\"edited\":$edited,\"originalAmount\":$original,\"status\":\"deleted\"") }
-            else { e_json.push("{\"id\":\"comm-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${0 - bb.commission.to_i64()},\"discount\":${q.discount},\"offerPct\":${bb.offer},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"") }
+            if bb.status == "deleted" { e_json.push("{\"id\":\"comm-del-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":0,\"code\":\"\",\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"distanceFare\":0,\"waitingCharge\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"commissionVia\":\"$via\",\"amount\":${0 - wamt.to_i64()},\"discount\":0,\"offerPct\":0,\"edited\":$edited,\"originalAmount\":$original,\"status\":\"deleted\"") }
+            else { e_json.push("{\"id\":\"comm-${bb.id}\",\"type\":\"commission\",\"at\":$at,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"commissionVia\":\"$via\",\"amount\":${0 - wamt.to_i64()},\"discount\":${q.discount},\"offerPct\":${bb.offer},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"") }
+            if online_wallet_refunded(bb) && online_wallet_refund_amount(bb) > 0 {
+                let oat = extra_num(bb.extra, "commissionWalletRefundAt")
+                let oat = if oat > 0 { oat } else { at + 1 }
+                e_at.push(oat)
+                e_amt.push(online_wallet_refund_amount(bb).to_i64())
+                e_drv.push(bb.driver_id)
+                e_json.push("{\"id\":\"commref-online-${bb.id}\",\"type\":\"commission_refund\",\"note\":\"Commission refund (online payment)\",\"at\":$oat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"commissionVia\":\"online-split\",\"amount\":${online_wallet_refund_amount(bb)},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"")
+            }
             if bb.refunded || bb.wallet_refunded {
                 let rat = extra_num(bb.extra, "refundedAt")
                 let rat = if rat > 0 { rat } else { at + 1 }
                 e_at.push(rat)
                 e_amt.push(bb.commission.to_i64())
                 e_drv.push(bb.driver_id)
-                if bb.status == "deleted" { e_json.push("{\"id\":\"commref-del-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":0,\"code\":\"\",\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"deleted\"") }
-                else { e_json.push("{\"id\":\"commref-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"") }
+                if bb.status == "deleted" { e_json.push("{\"id\":\"commref-del-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":0,\"code\":\"\",\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"commissionVia\":\"wallet\",\"note\":\"Commission refund (booking deleted)\",\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"deleted\"") }
+                else { e_json.push("{\"id\":\"commref-${bb.id}\",\"type\":\"commission_refund\",\"at\":$rat,\"driverId\":${bb.driver_id},\"driverName\":\"${esc(dname)}\",\"bookingId\":${bb.id},\"code\":\"YT${bb.id}\",\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"commissionVia\":\"wallet\",\"note\":\"Commission refund (booking deleted)\",\"amount\":${bb.commission},\"edited\":$edited,\"originalAmount\":$original,\"status\":\"${bb.status}\"") }
             }
         }
         k = k + 1
@@ -2306,20 +2375,29 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         k = 0
         while k < db.bookings.len() {
             let bb = db.bookings[k]
-            if bb.driver_id == did && bb.commission > 0 && (bb.status == "ended" || (bb.status == "deleted" && bb.refunded)) {
+            if bb.driver_id == did && wallet_commission_amount(bb) > 0 && (bb.status == "ended" || (bb.status == "deleted" && bb.refunded) || online_wallet_refunded(bb)) {
                 let at = extra_num(bb.extra, "completedAt")
                 let q = booking_quote(db, bb, extra_num(bb.extra, "waitingMin").to_u64(), jdec("{${bb.extra}}", "emptyKm", 1).to_u64(), (extra_num(bb.extra, "toll") + extra_num(bb.extra, "parking")).to_u64())
                 let base = q.distance_fare + q.waiting_charge
                 let cpct = if bb.extra.contains("\"catCommissionPctX10\"") { pct_x10_str(extra_num(bb.extra, "catCommissionPctX10").to_u64()) } else { pct_x10_str(commission_pct_x10(db)) }
+                let via = commission_via(db, bb)
+                let wamt = wallet_commission_amount(bb)
                 e_at.push(at)
-                e_amt.push(0 - bb.commission.to_i64())
-                if bb.status == "deleted" { e_json.push("{\"id\":\"comm-del-${bb.id}\",\"amount\":-${bb.commission},\"type\":\"commission\",\"note\":\"Trip commission\",\"at\":$at,\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":0,\"offerPct\":0") }
-                else { e_json.push("{\"id\":\"comm-${bb.id}\",\"amount\":-${bb.commission},\"type\":\"commission\",\"note\":\"Trip commission\",\"at\":$at,\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":${q.discount},\"offerPct\":${bb.offer}") }
+                e_amt.push(0 - wamt.to_i64())
+                if bb.status == "deleted" { e_json.push("{\"id\":\"comm-del-${bb.id}\",\"amount\":-$wamt,\"type\":\"commission\",\"note\":\"Trip commission\",\"commissionVia\":\"$via\",\"at\":$at,\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"fare\":0,\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":0,\"offerPct\":0") }
+                else { e_json.push("{\"id\":\"comm-${bb.id}\",\"amount\":-$wamt,\"type\":\"commission\",\"note\":\"Trip commission\",\"commissionVia\":\"$via\",\"at\":$at,\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"fare\":${bb.total},\"commissionBase\":$base,\"commissionPct\":$cpct,\"commission\":${bb.commission},\"discount\":${q.discount},\"offerPct\":${bb.offer}") }
+                if online_wallet_refunded(bb) && online_wallet_refund_amount(bb) > 0 {
+                    let oat = extra_num(bb.extra, "commissionWalletRefundAt")
+                    let oat = if oat > 0 { oat } else { at + 1 }
+                    e_at.push(oat)
+                    e_amt.push(online_wallet_refund_amount(bb).to_i64())
+                    e_json.push("{\"id\":\"commref-online-${bb.id}\",\"amount\":${online_wallet_refund_amount(bb)},\"type\":\"commission_refund\",\"note\":\"Commission refund (online payment)\",\"commissionVia\":\"online-split\",\"at\":$oat,\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"commission\":${bb.commission}")
+                }
                 if bb.refunded || bb.wallet_refunded {
                     e_at.push(at + 1)
                     e_amt.push(bb.commission.to_i64())
-                    if bb.status == "deleted" { e_json.push("{\"id\":\"commref-del-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"at\":${at + 1},\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"commission\":${bb.commission}") }
-                    else { e_json.push("{\"id\":\"commref-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"at\":${at + 1},\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"commission\":${bb.commission}") }
+                    if bb.status == "deleted" { e_json.push("{\"id\":\"commref-del-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"commissionVia\":\"wallet\",\"at\":${at + 1},\"pickup\":\"\",\"drop\":\"\",\"km\":0,\"commission\":${bb.commission}") }
+                    else { e_json.push("{\"id\":\"commref-${bb.id}\",\"amount\":${bb.commission},\"type\":\"commission_refund\",\"note\":\"Commission refund (booking deleted)\",\"commissionVia\":\"wallet\",\"at\":${at + 1},\"pickup\":\"${esc(bb.pickup)}\",\"drop\":\"${esc(bb.drop)}\",\"km\":${km_str(bb.km_x10)},\"commission\":${bb.commission}") }
                 }
             }
             k = k + 1
@@ -2452,6 +2530,10 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if end_odo > 0 { b.extra = extra_set(b.extra, "endOdo", km_str(end_odo.to_u64())) }
             b.extra = extra_set(b.extra, "completedAt", "${now_epoch * 1000}")
             b.status = "ended"
+            // final53: wallet deduction now; refunded once if customer
+            // then pays online (commission taken in split instead)
+            b.extra = extra_set_str(b.extra, "commissionVia", "wallet")
+            b.extra = extra_set(b.extra, "walletCommissionAmount", "${b.commission}")
             let di = drv_by_id(db, did)
             if di > 0 {
                 let d = db.drivers[di - 1].clone()
@@ -2628,8 +2710,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let account = if db.route_enabled && di > 0 { db.drivers[di - 1].rzp_account.clone() } else { "" }
         let pid = "pay-${b.id}-$now_epoch"
         db.payments.push(Pay { id: pid.clone(), booking_id: b.id, driver_id: b.driver_id, amount: b.total, commission: b.commission, status: "pending", order_id: "", txn: "", gateway: "razorpay", extra: "" })
-        let driver_amount = b.total - b.commission
-        return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pid)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmount\":$driver_amount}")
+        let driver_amount_paise = b.total * 100 - b.commission * 100 - gateway_fee_est_paise(b.total)
+        return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pid)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmountPaise\":$driver_amount_paise,\"gatewayFeePaise\":${gateway_fee_est_paise(b.total)},\"commission\":${b.commission}}")
     }
     if route == "/api/razorpay-verify" {
         if !razorpay_enabled(db) { return err(503, "online payment not enabled") }
@@ -2680,7 +2762,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             pi = pi + 1
         }
         if !p_found { return err(404, "payment order not found") }
-        let paid = mark_customer_paid_once(mut db, order_id, payment_id)
+        let paid = mark_customer_paid_once(mut db, order_id, payment_id, jnum(body, "fee").to_u64(), jnum(body, "tax").to_u64(), now_epoch)
         return ok_json("{\"ok\":true,\"paid\":$paid,\"amount\":$p_amount}")
     }
     if route == "/api/razorpay/webhook" {
@@ -2703,7 +2785,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             i = i + 1
         }
-        if !done { done = mark_customer_paid_once(mut db, order_id, payment_id) }
+        if !done { done = mark_customer_paid_once(mut db, order_id, payment_id, jnum(body, "fee").to_u64(), jnum(body, "tax").to_u64(), now_epoch) }
         return ok_json("{\"ok\":true,\"processed\":$done}")
     }
     if route == "/api/driver/bank-link" {
@@ -3098,12 +3180,17 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if new_amt < 0 || new_amt > b.total.to_i64() { return err(400, "commission amount out of range") }
             let old_amt = b.commission.to_i64()
             if new_amt != old_amt {
-                let di = drv_by_id(db, b.driver_id)
-                if di > 0 {
-                    let d = db.drivers[di - 1].clone()
-                    if new_amt > old_amt { d.wallet = wallet_deduct_commission(d.wallet, (new_amt - old_amt).to_u64()) }
-                    else { d.wallet = wallet_refund(d.wallet, (old_amt - new_amt).to_u64(), false) }
-                    db.drivers[di - 1] = d
+                // final53: online-split commission edit changes payout
+                // only, never wallet again; cash settles in wallet.
+                if !booking_online_paid(db, b.id) {
+                    let di = drv_by_id(db, b.driver_id)
+                    if di > 0 {
+                        let d = db.drivers[di - 1].clone()
+                        if new_amt > old_amt { d.wallet = wallet_deduct_commission(d.wallet, (new_amt - old_amt).to_u64()) }
+                        else { d.wallet = wallet_refund(d.wallet, (old_amt - new_amt).to_u64(), false) }
+                        db.drivers[di - 1] = d
+                    }
+                    b.extra = extra_set(b.extra, "walletCommissionAmount", "$new_amt")
                 }
                 if extra_num(b.extra, "commissionEdited") == 0 {
                     b.extra = extra_set(b.extra, "commissionOriginal", "$old_amt")
@@ -3113,6 +3200,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 b.commission = new_amt.to_u64()
                 b.driver_net = b.total - b.commission
                 db.bookings[i - 1] = b.clone()
+                sync_online_payout(mut db, b.id)
                 let eid = db.next_id
                 db.next_id = eid + 1
                 db.sec_events.push("{\"id\":\"sec-$eid\",\"type\":\"commission_edit\",\"severity\":\"medium\",\"detail\":\"booking ${b.id} commission $old_amt -> $new_amt\",\"count\":1,\"at\":${now_epoch * 1000}}")
@@ -3159,13 +3247,15 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 let parking = if body.contains("\"parking\"") { jnum(body, "parking").to_u64() } else { extra_num(b.extra, "parking").to_u64() }
                 let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
                 let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
-                // commission delta settles in driver wallet exactly once per edit
+                // cash: commission delta settles in wallet once per edit;
+                // online-split: payout only, wallet untouched (final53)
                 let di = drv_by_id(db, b.driver_id)
-                if di > 0 && !b.refunded {
+                if di > 0 && !b.refunded && !booking_online_paid(db, b.id) {
                     let d = db.drivers[di - 1].clone()
                     if q.commission > b.commission { d.wallet = wallet_deduct_commission(d.wallet, q.commission - b.commission) }
                     else if b.commission > q.commission { d.wallet = wallet_refund(d.wallet, b.commission - q.commission, false) }
                     db.drivers[di - 1] = d
+                    b.extra = extra_set(b.extra, "walletCommissionAmount", "${q.commission}")
                 }
                 b.total = q.total
                 b.commission = q.commission
@@ -3178,7 +3268,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 b.total = q.total
             }
             db.bookings[i - 1] = b.clone()
-            if b.status == "ended" { bill_check_apply(mut db, i - 1, "admin", "", now_epoch) }
+            if b.status == "ended" { sync_online_payout(mut db, b.id); bill_check_apply(mut db, i - 1, "admin", "", now_epoch); sync_online_payout(mut db, b.id) }
             let bj = book_json_v(db, now_epoch, db.bookings[i - 1].clone(), false, "admin")
             return ok_json("{\"ok\":true,\"booking\":$bj}")
         }
@@ -3187,11 +3277,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if i == 0 { return err(404, "booking not found") }
             let b = db.bookings[i - 1].clone()
             if b.status == "started" { return err(409, "started trip cannot be deleted") }
-            if b.status == "ended" && !b.refunded && b.commission > 0 {
+            if b.status == "ended" && !b.refunded && wallet_commission_amount(b) > 0 && !booking_online_paid(db, b.id) && !online_wallet_refunded(b) {
+                // cash only: online trips already got wallet commission
+                // back at payment; deleting must not refund it twice
                 let di = drv_by_id(db, b.driver_id)
                 if di > 0 {
                     let d = db.drivers[di - 1].clone()
-                    d.wallet = wallet_refund(d.wallet, b.commission, false)
+                    d.wallet = wallet_refund(d.wallet, wallet_commission_amount(b), false)
                     db.drivers[di - 1] = d
                 }
                 b.refunded = true
@@ -3793,20 +3885,85 @@ fn credit_recharge_once(mut db: Db, recharge_id: u64, payment_id: str) -> bool {
     false
 }
 
-fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str) -> bool {
+// final53: refund the trip-end wallet commission exactly once when the
+// customer pays online (commission is then taken in split/payout).
+// Idempotent across verify + webhook + repair sweep via booking flag.
+// Returns true only when money was actually credited back.
+fn refund_wallet_commission_for_online(mut db: Db, booking_id: u64, now_epoch: u64) -> bool {
+    let bi = book_idx(db, booking_id)
+    if bi == 0 { return false }
+    let b = db.bookings[bi - 1].clone()
+    if online_wallet_refunded(b) { return false }
+    if b.status != "ended" && b.status != "deleted" { return false }
+    // wallet already returned by booking-delete refund: never twice
+    let already_back = b.refunded || b.wallet_refunded
+    let amt = if already_back { 0 } else { wallet_commission_amount(b) }
+    b.extra = extra_set_str(b.extra, "commissionVia", "online-split")
+    b.extra = extra_set(b.extra, "commissionWalletRefundedOnline", "1")
+    b.extra = extra_set(b.extra, "commissionWalletRefundAmount", "$amt")
+    b.extra = extra_set(b.extra, "commissionWalletRefundAt", "${now_epoch * 1000}")
+    db.bookings[bi - 1] = b.clone()
+    if amt == 0 { return false }
+    let di = drv_by_id(db, b.driver_id)
+    if di == 0 { return false }
+    let d = db.drivers[di - 1].clone()
+    d.wallet = wallet_refund(d.wallet, amt, false)
+    db.drivers[di - 1] = d
+    notify_driver(mut db, b.driver_id, "commission_refund", "↩️ தரகு பணப்பைக்குத் திரும்ப வந்தது", "₹$amt · online payment · ${b.pickup} → ${b.drop}", b.id, now_epoch)
+    true
+}
+// Keep a paid online record's payout in step with booking total/commission
+// after Admin edit / booking update / bill-check correction (final53).
+// Wallet is never touched here; actual Razorpay fee is preserved.
+fn sync_online_payout(mut db: Db, booking_id: u64) {
+    let bi = book_idx(db, booking_id)
+    if bi == 0 { return }
+    let b = db.bookings[bi - 1].clone()
+    let i: u64 = 0
+    while i < db.payments.len() {
+        if db.payments[i].booking_id == booking_id && db.payments[i].status == "paid" {
+            let pay = db.payments[i].clone()
+            let fee = extra_num(pay.extra, "gatewayActualFeePaise").to_u64()
+            let tax = extra_num(pay.extra, "gatewayTaxPaise").to_u64()
+            pay.amount = b.total
+            pay.commission = b.commission
+            pay.extra = payout_extra(b.total, b.commission, fee, tax)
+            pay.extra = extra_set(pay.extra, "walletCommissionRefunded", "${online_wallet_refund_amount(b)}")
+            db.payments[i] = pay
+        }
+        i = i + 1
+    }
+}
+
+fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise: u64, tax_paise: u64, now_epoch: u64) -> bool {
     let i: u64 = 0
     while i < db.payments.len() {
         if db.payments[i].order_id == order_id && order_id.len() > 0 {
-            if db.payments[i].status == "paid" { return false }
             let pay = db.payments[i].clone()
+            // final53: commission taken in split (fare - commission -
+            // 2.5% gateway = driver net); trip-end wallet deduction is
+            // refunded exactly once. Duplicate verify/webhook: no second
+            // refund. Late webhook actual fee updates payout only.
+            let bi = book_idx(db, pay.booking_id)
+            if bi > 0 {
+                pay.amount = db.bookings[bi - 1].total
+                pay.commission = db.bookings[bi - 1].commission
+            }
+            if pay.status == "paid" {
+                if fee_paise > 0 {
+                    pay.extra = payout_extra(pay.amount, pay.commission, fee_paise, tax_paise)
+                    db.payments[i] = pay.clone()
+                }
+                refund_wallet_commission_for_online(mut db, pay.booking_id, now_epoch)
+                sync_online_payout(mut db, pay.booking_id)
+                return false
+            }
             pay.status = "paid"
             pay.txn = payment_id.clone()
+            pay.extra = payout_extra(pay.amount, pay.commission, fee_paise, tax_paise)
             db.payments[i] = pay.clone()
-            // final49: commission stays deducted from wallet as usual;
-            // driver net is payout pending in Admin (no bank split yet)
-            let pay2 = db.payments[i].clone()
-            pay2.extra = "\"payoutPending\":${pay.amount - pay.commission},\"payoutStatus\":\"pending\""
-            db.payments[i] = pay2
+            refund_wallet_commission_for_online(mut db, pay.booking_id, now_epoch)
+            sync_online_payout(mut db, pay.booking_id)
             return true
         }
         i = i + 1
@@ -3903,6 +4060,8 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
             if end_odo > 0 { b.extra = extra_set(b.extra, "endOdo", km_str(end_odo.to_u64())) }
             b.extra = extra_set(b.extra, "completedAt", "${now_epoch * 1000}")
             b.status = "ended"
+            b.extra = extra_set_str(b.extra, "commissionVia", "wallet")
+            b.extra = extra_set(b.extra, "walletCommissionAmount", "${b.commission}")
             let di = drv_by_id(db, b.driver_id)
             if di > 0 {
                 let d = db.drivers[di - 1].clone()
@@ -4189,7 +4348,128 @@ test "final49 customer online pay without route payout pending no double" {
     assert ver2.json.contains("\"paid\":false")
     assert handle(mut db, "POST", "/api/customer/razorpay-order", "{\"bookingId\":9002}", ctok, now).status == 409
     assert db.payments[0].extra.contains("payoutPending")
-    assert db.payments[0].extra.contains("1425")
+    assert db.payments[0].extra.contains("1387.50")
+    assert db.payments[0].extra.contains("\"gatewayFee\":37.50")
+}
+
+test "final52 gateway fee from driver 1000 and first5" {
+    // Rs.1000, commission 5% = 50, gateway 2.5% = 25, total 7.5%, net 925
+    assert gateway_fee_est_paise(1000) == 2500
+    let x = payout_extra(1000, 50, 0, 0)
+    assert x.contains("\"gatewayFee\":25.00")
+    assert x.contains("\"driverNet\":925.00")
+    assert x.contains("\"payoutPending\":925.00")
+    // actual fee below flat: stored for Admin, deduction stays 2.5%
+    let y = payout_extra(1000, 50, 2360, 360)
+    assert y.contains("\"gatewayFee\":25.00")
+    assert y.contains("\"gatewayActualFeePaise\":2360")
+    assert y.contains("\"driverNet\":925.00")
+    // actual fee above flat: deduction rises to actual
+    let y2 = payout_extra(1000, 50, 3000, 458)
+    assert y2.contains("\"gatewayFee\":30.00")
+    assert y2.contains("\"driverNet\":920.00")
+    assert y2.contains("\"gatewayFeeEstimated\":false")
+    // first 5 km Rs.100, no commission, gateway still from driver: 97.50
+    let z = payout_extra(100, 0, 0, 0)
+    assert z.contains("\"commission\":0")
+    assert z.contains("\"gatewayFee\":2.50")
+    assert z.contains("\"driverNet\":97.50")
+    // route transfer paise = fare-commission-gateway
+    assert 1000 * 100 - 50 * 100 - gateway_fee_est_paise(1000) == 92500
+}
+
+test "final53 online commission not double wallet refund once cash first5" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    db.rzp_key_id = "rzp_test_x"
+    db.rzp_key_secret = "secret_x"
+    db.rzp_webhook_secret = "whsec_x"
+    db.route_enabled = false
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"C\",\"phone\":\"9000000051\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let cid = db.customers[0].id
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"D\",\"phone\":\"9000000052\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB9999\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = db.drivers[0].id
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":$did,\"approved\":true}", atok, now).status == 200
+    // driver keeps Rs.500 in wallet; trip end already deducted Rs.50
+    db.drivers[0].wallet = 450
+    db.bookings.push(Book { id: 9101, customer_id: cid, driver_id: did, status: "ended", pickup: "Karur", drop: "Erode", km_x10: 667, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":1798214400000,\"completedAt\":1798214400000,\"walletCommissionAmount\":50,\"commissionVia\":\"wallet\"" })
+    // abandoned/failed online attempt first: wallet deduction stays
+    let ord0 = handle(mut db, "POST", "/api/customer/razorpay-order", "{\"bookingId\":9101}", ctok, now)
+    assert ord0.ext.contains("razp_order_customer")
+    assert db.drivers[0].wallet == 450
+    let dst0 = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
+    assert dst0.json.contains("\"commissionVia\":\"wallet\"")
+    // customer pays online: split takes commission+gateway, wallet refunded
+    let done0 = handle_ext_result(mut db, ord0.ext, "{\"id\":\"order_f53\"}", now)
+    assert done0.json.contains("order_f53")
+    let sig = hmac_hex("secret_x", "order_f53|pay_f53")
+    let ver = handle(mut db, "POST", "/api/razorpay-verify", "{\"razorpay_order_id\":\"order_f53\",\"razorpay_payment_id\":\"pay_f53\",\"razorpay_signature\":\"$sig\"}", ctok, now)
+    assert ver.json.contains("\"paid\":true")
+    assert db.drivers[0].wallet == 500
+    assert db.payments[0].extra.contains("\"driverNet\":925.00")
+    assert db.payments[0].extra.contains("\"payoutPending\":925.00")
+    assert db.payments[0].extra.contains("\"commissionVia\":\"online-split\"")
+    // duplicate verify: no double refund
+    let ver2 = handle(mut db, "POST", "/api/razorpay-verify", "{\"razorpay_order_id\":\"order_f53\",\"razorpay_payment_id\":\"pay_f53\",\"razorpay_signature\":\"$sig\"}", ctok, now)
+    assert ver2.json.contains("\"paid\":false")
+    assert db.drivers[0].wallet == 500
+    // duplicate webhook (with actual fee): payout updates, no double refund
+    let wh_body = "{\"event\":\"payment.captured\",\"payload\":{\"payment\":{\"entity\":{\"id\":\"pay_f53\",\"order_id\":\"order_f53\",\"fee\":2360,\"tax\":360}}}}"
+    let wh_sig = hmac_hex("whsec_x", wh_body)
+    assert handle(mut db, "POST", "/api/razorpay/webhook", wh_body, wh_sig, now).status == 200
+    assert db.drivers[0].wallet == 500
+    assert db.payments[0].extra.contains("\"gatewayActualFeePaise\":2360")
+    assert db.payments[0].extra.contains("\"driverNet\":925.00")
+    // Admin + Driver show online-split + wallet refund; customer does not
+    let dst = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
+    assert dst.json.contains("\"commissionVia\":\"online-split\"")
+    assert dst.json.contains("Commission refund (online payment)")
+    assert dst.json.contains("\"balance\":500")
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("\"commissionVia\":\"online-split\"")
+    assert adm.json.contains("commref-online-9101")
+    let cst = handle(mut db, "GET", "/api/customer/state", "", ctok, now)
+    assert !cst.json.contains("online-split")
+    // commission edit after online: payout only, wallet untouched
+    assert handle(mut db, "POST", "/api/admin/commission-edit", "{\"bookingId\":9101,\"amount\":40}", atok, now).status == 200
+    assert db.drivers[0].wallet == 500
+    assert db.payments[0].extra.contains("\"driverNet\":935.00")
+    assert handle(mut db, "POST", "/api/admin/commission-edit", "{\"bookingId\":9101,\"amount\":50}", atok, now).status == 200
+    assert db.drivers[0].wallet == 500
+    assert db.payments[0].extra.contains("\"driverNet\":925.00")
+    // delete after online: no second wallet refund
+    assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":9101}", atok, now).status == 200
+    assert db.drivers[0].wallet == 500
+    // cash trip Rs.1000: commission Rs.50 stays wallet-deducted
+    db.drivers[0].wallet = 450
+    db.bookings.push(Book { id: 9102, customer_id: cid, driver_id: did, status: "ended", pickup: "Karur", drop: "Erode", km_x10: 667, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":1798214400000,\"completedAt\":1798214400000,\"walletCommissionAmount\":50,\"commissionVia\":\"wallet\"" })
+    let dst2 = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
+    assert db.drivers[0].wallet == 450
+    assert dst2.json.contains("\"commissionVia\":\"wallet\"")
+    // first 5 km Rs.100 online: no commission, gateway Rs.2.50, net 97.50, wallet unchanged
+    db.drivers[0].wallet = 500
+    db.bookings.push(Book { id: 9103, customer_id: cid, driver_id: did, status: "ended", pickup: "Karur", drop: "Near", km_x10: 40, offer: 0, total: 100, commission: 0, driver_net: 100, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":1798214400000,\"completedAt\":1798214400000,\"walletCommissionAmount\":0,\"commissionVia\":\"wallet\"" })
+    let ord3 = handle(mut db, "POST", "/api/customer/razorpay-order", "{\"bookingId\":9103}", ctok, now + 1)
+    let done3 = handle_ext_result(mut db, ord3.ext, "{\"id\":\"order_f53b\"}", now + 1)
+    assert done3.json.contains("order_f53b")
+    let sig3 = hmac_hex("secret_x", "order_f53b|pay_f53b")
+    assert handle(mut db, "POST", "/api/razorpay-verify", "{\"razorpay_order_id\":\"order_f53b\",\"razorpay_payment_id\":\"pay_f53b\",\"razorpay_signature\":\"$sig3\"}", ctok, now + 1).json.contains("\"paid\":true")
+    assert db.drivers[0].wallet == 500
+    let dst3 = handle(mut db, "GET", "/api/driver/state", "", dtok, now + 1)
+    assert dst3.json.contains("97.50")
+    // legacy already-paid online trip (pre-final53 double charge):
+    // repair sweep refunds wallet commission exactly once
+    db.drivers[0].wallet = 450
+    db.bookings.push(Book { id: 9104, customer_id: cid, driver_id: did, status: "ended", pickup: "Karur", drop: "Erode", km_x10: 667, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":1798214400000,\"completedAt\":1798214400000" })
+    db.payments.push(Pay { id: "pay-9104-1", booking_id: 9104, driver_id: did, amount: 1000, commission: 50, status: "paid", order_id: "order_legacy", txn: "pay_legacy", gateway: "razorpay", extra: payout_extra(1000, 50, 0, 0) })
+    assert handle(mut db, "GET", "/api/health", "", "", now + 2).status == 200
+    assert db.drivers[0].wallet == 500
+    assert handle(mut db, "GET", "/api/health", "", "", now + 3).status == 200
+    assert db.drivers[0].wallet == 500
 }
 
 test "ext ai leak fallback odo places route verdicts" {

@@ -1,4 +1,11 @@
-turn '';
+render=explicit';
+  sc.async = true; sc.defer = true;
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
   const el = document.getElementById(id);
   if (!el) return '';
   if (el.dataset.token) return el.dataset.token;
@@ -207,8 +214,4 @@ async function loadCustProfile() {
       ${home || work ? `<div class="row">${home ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home')}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
       <h4>🔑 ${L('கடவுச்சொல் மாற்று (விருப்பம்)', 'Change password (optional)')}</h4>
       <label>${L('இப்போதைய கடவுச்சொல்', 'Current password')}</label><input id="custCurPass" type="password" autocomplete="current-password">
-      <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
-      <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
-      <p class="muted" id="custProfileMsg"></p>`;
-    box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
-      custMenuOpen = false; cust
+      <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="passwo

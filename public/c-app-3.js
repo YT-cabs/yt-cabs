@@ -1,4 +1,7 @@
-ze(true);
+.bindPopup(pos.label || k); });
+    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
+    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
+    refreshMapSize(true);
   } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
 }
 window.addEventListener('resize', () => refreshMapSize(false));
@@ -254,11 +257,4 @@ function mountTurnstile() {
   if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
   turnstileScriptLoading = true;
   const sc = document.createElement('script');
-  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  sc.async = true; sc.defer = true;
-  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
-  sc.onerror = () => { turnstileScriptLoading = false; };
-  document.head.appendChild(sc);
-}
-function turnstileToken(id) {
-  if (!settings.turnstileSiteKey) re
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?
