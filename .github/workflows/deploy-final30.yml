@@ -34,9 +34,17 @@ jobs:
           tar -xzf "$ARCHIVE" -C /tmp/final30
           echo 'Archive root:'
           find /tmp/final30 -maxdepth 2 -mindepth 1 | sort | head -100
-          test -f /tmp/final30/package.json
-          test -d /tmp/final30/server
-          rsync -a --exclude='.git/' --exclude='.github/' --exclude='node_modules/' --exclude='data/' --exclude='uploads/' --exclude='yt-cabs-live-blood-final30.tar.gz' --exclude='yt-cabs-live-blood-final*.tar.gz' /tmp/final30/ ./
+          if [ -d /tmp/final30/yt-cabs-live-blood-final30 ]; then
+            SRC='/tmp/final30/yt-cabs-live-blood-final30'
+          else
+            SRC='/tmp/final30'
+          fi
+          echo "Source root: $SRC"
+          test -f "$SRC/ytcabs"
+          test -f "$SRC/ytcabs-blood"
+          chmod +x "$SRC/ytcabs" "$SRC/ytcabs-blood" || true
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='node_modules/' --exclude='data/' --exclude='uploads/' --exclude='yt-cabs-live-blood-final30.tar.gz' --exclude='yt-cabs-live-blood-final*.tar.gz' "$SRC/" ./
+          chmod +x ytcabs ytcabs-blood || true
           rm -f "$ARCHIVE" .github/workflows/deploy-final30.yml
           rmdir .github/workflows .github 2>/dev/null || true
           git config user.name 'github-actions[bot]'
