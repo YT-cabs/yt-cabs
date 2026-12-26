@@ -26,17 +26,25 @@ jobs:
           test "$SIZE" = '1243002'
           echo 'a9ea3a7c2a43bd0d58fc66fda4db0089489948cb465df2fd84145c47bf2109a2  yt-cabs-live-blood-final49.tar.gz' | sha256sum -c -
           git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
+          echo '--- tar list ---'; tar -tzf "$TARBALL" | head -n 100
           rm -rf .deploy-tmp && mkdir .deploy-tmp
           tar -xzf "$TARBALL" -C .deploy-tmp --strip-components=1
-          test -d .deploy-tmp/public
-          test -d .deploy-tmp/ytcabs
-          grep -q 'ytcabs-final49' .deploy-tmp/public/sw.js
-          grep -q '4.9' .deploy-tmp/public/app-version.json
-          cat .deploy-tmp/public/app-version.json; echo
-          grep -Rqi 'razorpay' .deploy-tmp/public .deploy-tmp/ytcabs
-          grep -Rqi 'persistent' .deploy-tmp/public .deploy-tmp/ytcabs
-          grep -Rqi 'health' .deploy-tmp/ytcabs
-          rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' .deploy-tmp/ ./
+          echo '--- extracted ---'; find .deploy-tmp -maxdepth 3 | head -n 150; ls -la .deploy-tmp
+          SW=$(find .deploy-tmp -path '*/public/sw.js' | head -n1)
+          echo "sw: $SW"
+          test -n "$SW"
+          SRC=$(dirname "$(dirname "$SW")")
+          echo "source dir: $SRC"
+          ls -la "$SRC"
+          test -d "$SRC/public"
+          test -d "$SRC/ytcabs"
+          grep -q 'ytcabs-final49' "$SRC/public/sw.js"
+          grep -q '4.9' "$SRC/public/app-version.json"
+          cat "$SRC/public/app-version.json"; echo
+          grep -Rqi 'razorpay' "$SRC/public" "$SRC/ytcabs"
+          grep -Rqi 'persistent' "$SRC/public" "$SRC/ytcabs"
+          grep -Rqi 'health' "$SRC/ytcabs"
+          rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' "$SRC"/ ./
           rm -rf .deploy-tmp "$TARBALL" .github/workflows/deploy-final49.yml
           grep -q 'ytcabs-final49' public/sw.js && echo 'cache final49 present'
           grep -q '4.9' public/app-version.json && echo 'app 4.9 present'
