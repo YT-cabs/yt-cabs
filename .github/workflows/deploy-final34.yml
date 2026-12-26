@@ -1,0 +1,120 @@
+name: Deploy final34
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/deploy-final34.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: deploy-live
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      ARCHIVE: yt-cabs-live-blood-final34.tar.gz
+      EXPECTED_SIZE: "1118892"
+      EXPECTED_SHA: "afa80ef4e7206797e7300597999beee768a9c7793c1725ee393ffbf9c3e5db99"
+      BACKUP_BRANCH: backup-before-final34-20261226-0432
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Verify archive and unpack
+        run: |
+          set -euo pipefail
+          test -f "$ARCHIVE"
+          actual_size=$(stat -c%s "$ARCHIVE")
+          actual_sha=$(sha256sum "$ARCHIVE" | awk '{print $1}')
+          echo "size=$actual_size sha256=$actual_sha"
+          test "$actual_size" = "$EXPECTED_SIZE"
+          test "$actual_sha" = "$EXPECTED_SHA"
+          mkdir -p /tmp/final34
+          tar -xzf "$ARCHIVE" -C /tmp/final34
+          if [ -f /tmp/final34/package.json ]; then SRC=/tmp/final34; elif [ -f /tmp/final34/*/package.json ]; then SRC=$(dirname /tmp/final34/*/package.json); else echo "package.json not found in archive"; find /tmp/final34 -maxdepth 3 -type f | head -50; exit 1; fi
+          echo "SRC=$SRC" >> "$GITHUB_ENV"
+          echo "Archive root: $SRC"
+          ls -la "$SRC"
+          node -e "const p=require(process.argv[1]+'/package.json'); console.log('package',p.name,p.version); if(p.version!=='3.4.0') process.exit(1)" "$SRC"
+
+      - name: Create backup branch of current main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BACKUP_BRANCH" >/dev/null 2>&1; then
+            echo "Backup branch already exists: $BACKUP_BRANCH"
+          else
+            git push origin "HEAD:refs/heads/$BACKUP_BRANCH"
+            echo "Created backup branch $BACKUP_BRANCH at $(git rev-parse HEAD)"
+          fi
+
+      - name: Rsync source into repo preserving live data
+        run: |
+          set -euo pipefail
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='data/' \
+            --exclude="$ARCHIVE" \
+            "$SRC/" ./
+          echo "After rsync:"
+          ls -la
+          test -f package.json
+          test -d data
+          echo "Preserved data files:"
+          find data -maxdepth 2 -type f -print
+          node -e "const p=require('./package.json'); console.log('repo package',p.name,p.version); if(p.version!=='3.4.0') process.exit(1)"
+
+      - name: Install and smoke test
+        run: |
+          set -euo pipefail
+          npm install --ignore-scripts --no-audit --no-fund
+          PORT=3456 timeout 20s node server.js > /tmp/server.log 2>&1 &
+          pid=$!
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3456/api/health > /tmp/health.json; then ok=1; break; fi
+            sleep 1
+          done
+          cat /tmp/server.log || true
+          cat /tmp/health.json || true
+          kill $pid 2>/dev/null || true
+          test "$ok" = "1"
+          grep -q '"ok":true' /tmp/health.json
+
+      - name: Commit deployed source and clean up
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f "$ARCHIVE" .github/workflows/deploy-final34.yml
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Deploy final34 (app 3.4) with backup, rsync preserving data, health check"
+            git push origin HEAD:main
+          fi
+
+      - name: Verify live health endpoint
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 30); do
+            echo "Attempt $i"
+            if curl -fsS https://yt-cabs.islive.here/api/health | tee /tmp/live-health.json; then
+              if grep -q '"ok":true' /tmp/live-health.json; then echo "Live health OK"; exit 0; fi
+            fi
+            sleep 10
+          done
+          echo "Live health check did not pass in time"
+          exit 1
