@@ -1,4 +1,14 @@
-><label>${t('phone')}</label><input id="rphone">
+.')}</p>
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v4.9)</button></a>
+  <p class="muted">Android · v4.9</p></div>`;
+function renderDriver() {
+  if (!token('driver')) {
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
+    <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
+    ${turnstileSlot('ts-dlogin')}
+    <button class="big" id="dlogin">${t('login')}</button></div>
+    <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
+    <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
     <label>${t('password')}</label><input id="rpass" type="password">
     <label>${docLabel('profile')}</label>${photoField('rphoto')}
     <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')}</label>${photoField('rvehPhoto')}
@@ -229,19 +239,4 @@ function notifListHtml() {
   return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${n.bookingId || ''}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
     <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
     <div class="muted">${esc(n.body || '')}</div>
-    <div class="muted">${fmtDate(n.at)} IST</div></button>`).join('');
-}
-async function loadDriverNotifs() {
-  if (!token('driver')) return;
-  try { driverNotifs = await api('/api/driver/notifications', { timeoutMs: 6000 }, 'driver');
-    const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
-  } catch {}
-}
-async function markNotifRead(id) { // tap/read: badge down, Android notif closes, ring stops for that offer
-  try { const r = await api('/api/driver/notifications/read', { body: id ? { id } : { all: true } }, 'driver');
-    if (driverNotifs) { driverNotifs.unread = r.unread;
-      (driverNotifs.notifications || []).forEach(n => { if (!id || String(n.id) === String(id)) n.read = true; }); }
-    if (driverState) driverState.notifUnread = r.unread;
-  } catch {}
-  if (!driverState?.offer) nativeCancelOffer();
-  const el = document.getElementById('notifList'); if (el)
+    <div class="muted">${fmtDa

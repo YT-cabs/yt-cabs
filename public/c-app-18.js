@@ -1,8 +1,26 @@
-omerOnlinePay == null && s.customerOnlinePayEnabled != null) s.customerOnlinePay = s.customerOnlinePayEnabled;
+ a booking and is never auto-sent: the customer taps Book
+// again when online (no idempotency key on /api/book, so auto-retry could
+// double-book; fare/offer/cab availability also change while offline).
+const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+// final59 public-settings whitelist on receipt: ONLY these fields may
+// enter `settings`; private fields (SOS/WhatsApp phone, commission,
+// rates, UPI, offer) are deleted even if a server ever sends them.
+// SOS phone comes only from the authenticated /api/sos-contact.
+function applyPublicSettings(src) {
+  const nested = (src && typeof src === 'object' && src.settings && typeof src.settings === 'object') ? src.settings : null;
+  const s = { ...(nested || src || {}) };
+  // turnstileSiteKey / customerOnlinePay may arrive TOP-LEVEL beside a
+  // nested settings object: merge them in (top-level wins when present).
+  if (src && typeof src === 'object') {
+    if (src.turnstileSiteKey != null) s.turnstileSiteKey = src.turnstileSiteKey;
+    if (src.customerOnlinePay != null) s.customerOnlinePay = src.customerOnlinePay;
+    if (src.customerOnlinePayEnabled != null && src.customerOnlinePay == null) s.customerOnlinePay = src.customerOnlinePayEnabled;
+  }
+  if (s.customerOnlinePay == null && s.customerOnlinePayEnabled != null) s.customerOnlinePay = s.customerOnlinePayEnabled;
   const num = (v, dflt) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : dflt; };
   settings = {
     turnstileSiteKey: /^[A-Za-z0-9_-]{8,128}$/.test(String(s.turnstileSiteKey || '')) ? String(s.turnstileSiteKey) : '',
-    first5Fare: num(s.first5Fare, 100) > 0 ? num(s.first5Fare, 100) : 100, // final59 L3 first5 > 0 invariant
+    first5Fare: 100, // final62 owner-locked Sedan first 5 km Rs.100
     waitingPerHour: 70, // final59 L3 owner invariant: waiting is ₹70/hour, never server-overridden
     dropMinKm: num(s.dropMinKm, 50),
     emptyFreeKm: num(s.emptyFreeKm, 2),
@@ -12,10 +30,8 @@ omerOnlinePay == null && s.customerOnlinePayEnabled != null) s.customerOnlinePay
   };
   // final59 L3 Sedan fallback: Sedan is always present + enabled
   // (Mini/SUV stay "Price not available" until Admin prices them).
-  if (!settings.categories) settings.categories = [{ id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null, first5Fare: settings.first5Fare }];
-  else { const sd = settings.categories.find(c => c.id === 'sedan');
-    if (!sd) settings.categories.push({ id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null, first5Fare: settings.first5Fare });
-    else sd.enabled = true; }
+  { const sd = settings.categories.find(c => c.id === 'sedan');
+    sd.enabled = true; sd.first5Fare = 100; } // final62 Sedan always present/enabled/locked
   if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan';
   return settings;
 }
@@ -209,18 +225,4 @@ function bookingDraftLoad() {
       pickupPos: validDraftPos(d.pickupPos) ? { lat: Number(d.pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
       dropPos: validDraftPos(d.dropPos) ? { lat: Number(d.dropPos.lat), lng: Number(d.dropPos.lng) } : null, at: Number(d.at) };
     const whenMs = d.when ? new Date(d.when).getTime() : NaN;
-    if (Number.isFinite(whenMs) && whenMs > Date.now() - 3600000 && whenMs < Date.now() + 30 * 86400000) out.when = String(d.when);
-    if (!out.pickup && !out.drop) return null;
-    return out; } catch { return null; }
-}
-
-// ---------- daily advertisement + customer support chat ----------
-// Ad card sits in normal page flow under the banner — never covers booking.
-// Support is a small floating button above the bottom tabs; panel opens on tap.
-let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
-let supportDraft = '', supportListening = false, supportRecog = null;
-let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
-let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
-let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
-
-// Help-chat language is SEPARATE from the
+    if (Numbe

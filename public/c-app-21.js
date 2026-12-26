@@ -1,4 +1,18 @@
-completed', 'cancelled'].includes(trackBooking.status)) {
+geshow', () => driverPollNow());
+setInterval(() => {
+  pollTick++;
+  if (pollTick % 3 === 0) pingDevice();
+  if (token('driver') && (view === 'driver' || ytAppMode === 'driver' || driverOnlineIntent || driverState?.me?.online || driverState?.active)) driverPollNow();
+  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
+  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
+    // final23: lookup every 1.5 s tick in every active status, so an
+    // offline/stale cab marker clears within ~2 s
+    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
+      const prev = trackBooking.status;
+      const wasActive = prev !== 'completed';
+      trackBooking = r.booking;
+      if (['waiting', 'offered'].includes(prev) && trackBooking.status === 'accepted') assignedChime();
+      if (wasActive && ['completed', 'cancelled'].includes(trackBooking.status)) {
         const done = trackBooking; hideActiveBooking(); store.del('yt_track'); removeMarker('cab');
         if (done.status === 'completed') maybeShowTripThanks(done, true);
         loadMyTrips(); return;

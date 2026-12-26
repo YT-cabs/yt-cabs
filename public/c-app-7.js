@@ -1,4 +1,20 @@
-s = dp; }
+.phone, selected.code);
+    else { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
+  } catch (e) {
+    if (e.status === 401) { cleanupRole('customer'); if (view === 'book') renderBook(); }
+    else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+  }
+}
+let fareSeq = 0; // final57: only the latest updateFare may set estKm/render
+async function updateFare() {
+  const seq = ++fareSeq;
+  invalidateEstimate(); // final59 place/pair change: old fare never stays
+  const p = $('#pickup')?.value, d = $('#drop')?.value;
+  if (!p || !d) { estKm = null; return; }
+  const still = () => seq === fareSeq && $('#pickup')?.value === p && $('#drop')?.value === d;
+  let pp = pickupPos, dp = dropPos;
+  if (!pp) { pp = await geocode(p); if (!still()) return; pickupPos = pp; }
+  if (!dp) { dp = await geocode(d); if (!still()) return; dropPos = dp; }
   if (!pp || !dp) { if (still()) { estKm = null; invalidateEstimate(L('📍 இடம் கிடைக்கவில்லை — பட்டியலில் இருந்து இடத்தைத் தேர்ந்தெடுங்கள்', '📍 Place not found — choose a place from the list')); } return; }
   if (!still()) return;
   pickupPos = pp; dropPos = dp;
@@ -30,16 +46,23 @@ function invalidateEstimate(message) {
 // INVALIDATE-ESTIMATE-END
 function renderCatCards() {
   const box = $('#catSeg'); if (!box) return;
-  const cats = sanitizeCategories(catEstimates) || sanitizeCategories(settings.categories)
-    || [{ id: 'mini', name: 'Mini', enabled: false, seats: 4, fare: null }, { id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null }, { id: 'suv', name: 'SUV', enabled: false, seats: 6, fare: null }];
-  if (!cats.some(c => c.id === 'sedan')) cats.push({ id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null, first5Fare: settings.first5Fare }); // Sedan fallback
-  if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
+  // final62: estimate categories merge over settings categories so a
+  // priced Mini/SUV keeps its first5Fare/enabled before any estimate.
+  const merged = sanitizeCategories(settings.categories);
+  for (const ec of sanitizeCategories(catEstimates)) {
+    const m = merged.find(c => c.id === ec.id);
+    if (ec.fare != null) m.fare = ec.fare;
+    if (ec.first5Fare != null) m.first5Fare = ec.first5Fare;
+    m.enabled = ec.enabled || m.enabled;
+  }
+  const cats = merged;
+  if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
   box.innerHTML = cats.map(c => {
     // final59: Sedan shows its first-5km price before any estimate;
     // Mini/SUV stay "Price not available" + disabled until priced.
-    const priced = c.enabled && (c.fare != null || c.id === 'sedan');
+    const priced = c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan');
     const fare = c.fare != null && c.enabled ? money(c.fare)
-      : c.id === 'sedan' && c.enabled ? money(c.first5Fare || settings.first5Fare || 100) + ' · ' + L('முதல் 5 km', 'First 5 km') // final59 M3 Sedan label
+      : c.enabled && (c.first5Fare != null || c.id === 'sedan') ? money(c.id === 'sedan' ? 100 : c.first5Fare) + ' · ' + L('முதல் 5 km', 'First 5 km')
       : L('விலை இல்லை','Price not available');
     const inner = `<span class="cat-main"><b>${carTypeLabel(c.name)}</b><span class="muted">${c.seats} ${L('இருக்கை','seater')}</span></span><b class="cat-fare">${fare}</b>`;
     return priced
@@ -227,18 +250,4 @@ function amountInWordsTa(n) {
   const hundreds = ['', 'நூறு', 'இருநூறு', 'முந்நூறு', 'நானூறு', 'ஐந்நூறு', 'அறுநூறு', 'எழுநூறு', 'எண்ணூறு', 'தொள்ளாயிரம்'];
   const three = x => (x >= 100 ? hundreds[Math.floor(x / 100)] + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
   let out = '';
-  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
-  if (crore) out += two(crore) + ' கோடி ';
-  if (lakh) out += two(lakh) + ' லட்சம் ';
-  if (thou) out += two(thou) + ' ஆயிரம் ';
-  if (rest) out += three(rest);
-  return out.trim() + ' ரூபாய் மட்டும்';
-}
-function amountInWords(n) {
-  if (lang === 'ta') return amountInWordsTa(n);
-  n = Math.round(Number(n) || 0);
-  if (!n) return 'Zero rupees only';
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
-  const three = x => (x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x 
+  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.

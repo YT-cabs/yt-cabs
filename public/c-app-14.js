@@ -1,4 +1,12 @@
-', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { alert(e.message || e); b.disabled = false; } });
+.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final57
+  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.payments = s.payments || [];
+  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
+  captureAdminForm();
+  const a = document.activeElement;
+  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
+  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
+  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
+  box.querySelectorAll('.claimDecide').forEach(b => b.onclick = async () => { b.disabled = true; try { await api('/api/admin/claim-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { alert(e.message || e); b.disabled = false; } });
   if (adminNotice) {
     box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
     const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
@@ -140,10 +148,4 @@ function drawAdminInner(s, box) {
       <button class="danger" id="bkDelete">🗑 ${L('முன்பதிவை நீக்கு', 'Delete booking')}</button></div>`;
     }
   }
-  if (adminTab === 'bookings' && !adminBookingDetailId) { const bkF = s.bookings.filter(b => onHistDay(adminHistDate, b.completedAt || b.cancelledAt || b.createdAt));
-    const bkDone = bkF.filter(b => b.status === 'completed');
-    box.innerHTML = `<div class="card"><h3>📋 ${L('முன்பதிவுகள்', 'Bookings')}</h3>${histFilterHtml(adminHistDate, 'admin-hist-input')}
-    <div class="stat-grid"><div class="stat"><b>${bkDone.length}</b><span>${adminHistDate ? L('அன்றைய பயணங்கள்', "That day's trips") : L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
-    <div class="stat"><b>${money(bkDone.reduce((a, b) => a + (b.bill?.total || 0), 0))}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
-    <div class="stat"><b>${money(bkDone.reduce((a, b) => a + (b.bill?.commission || 0), 0))}</b><span>${L('மொத்த தரகு', 'Total commission')}</span></div></div></div>` +
-    (bkF.map(b => `<div class="card booking-card" data-booking-open="${id
+  if (adminTab === 'bookings'

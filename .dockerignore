@@ -44,3 +44,13 @@ data.json
 **/.env
 **/.env.*
 **/ytcabs/
+
+# final62: secret files never enter repo/image/package
+admin-password
+session-secret
+**/admin-password
+**/session-secret
+*.pem
+*.key
+**/*.pem
+**/*.key

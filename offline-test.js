@@ -77,7 +77,7 @@ t58(telHref('+91 98765 43210') === 'tel:+919876543210' && telHref('x" onclick="y
 t58(catId('mini') === 'mini' && catId('"><script>') === '', 'category id whitelist');
 const cats58 = sanitizeCategories([{ id: 'suv', name: '<b>SUV</b>', seats: 99, enabled: true, fare: 500 },
   { id: 'evil', name: 'Evil', enabled: true, fare: 1 }, { id: 'suv', enabled: true }]);
-t58(cats58.length === 1 && cats58[0].name === 'SUV' && cats58[0].seats === 6, 'sanitizeCategories fixes name/seats, drops unknown/dup');
+t58(cats58.length === 3 && cats58[2].name === 'SUV' && cats58[2].seats === 6 && cats58[0].id === 'mini' && cats58[1].id === 'sedan', 'sanitizeCategories fixes name/seats, drops unknown/dup');
 t58(app.includes('bindPopup(popupTextEl(') && app.includes('bindTooltip(popupTextEl(') && app.includes('textContent = String(label'), 'Leaflet popup/tooltip via textContent element');
 t58(!/bind(Popup|Tooltip)\((?!popupTextEl)/.test(app), 'no raw-string Leaflet popup/tooltip');
 const adminPopup = app.slice(app.indexOf('function adminDriverPopup'), app.indexOf('function adminDriverPopup') + 500);
@@ -90,7 +90,7 @@ t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-orig
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final61'") && sw.includes('yt-cabs-final61') && bugAi.includes('final61') && !idxHtml.includes("?v=final59") && !sw.includes('?v=final59') && bugAi.includes("VERSION = 'final61'"), 'cache/assets bumped final61');
+t58(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && bugAi.includes('final62') && !idxHtml.includes("?v=final59") && !sw.includes('?v=final59') && bugAi.includes("VERSION = 'final62'"), 'cache/assets bumped final62');
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -114,7 +114,7 @@ t58(app.includes('function applyPublicSettings') && app.includes('categories: sa
 t58(!app.includes('settings.sosPhone') && !app.includes('settings.whatsappPhone') && !app.includes('settings.offerPct'), 'private fields never in settings');
 t58(app.includes("api('/api/sos-contact'"), 'SOS phone only from authenticated endpoint');
 t58(app.includes('invalidateEstimate(); if (estKm) refreshEstimate(); else renderCatCards();'), 'final59 settings arrival invalidates+refreshes estimate');
-t58(app.includes("c.id === 'sedan' && c.enabled ? money(c.first5Fare || settings.first5Fare || 100)"), 'Sedan First 5 km price pre-estimate; Mini/SUV unpriced');
+t58(app.includes("money(c.id === 'sedan' ? 100 : c.first5Fare)"), 'Sedan First 5 km Rs.100 locked pre-estimate; Mini/SUV unpriced');
 
 // MED13 stale fare invalidation (behavioural)
 {
@@ -152,9 +152,9 @@ t58(css.includes('.wallet-hero{background:#111111!important') && css.includes('.
 
 // MED16 chunk lengths+hashes, loader/SW validation, precache fallbacks
 t58(makeChunks.includes('hashlib.sha256') && makeChunks.includes('CHUNK_MANIFEST') && /final5[89]/.test(makeChunks), 'make-chunks emits lengths+sha256 manifest (parent bumps to final59)');
-t58(makeChunks.includes('/icons/logo.png') && (/\/app\.js\?v=(final5[89]|\{version\})/.test(makeChunks) && /\/style\.css\?v=(final5[89]|\{version\})/.test(makeChunks)), 'make-chunks precaches logo + single-file fallbacks');
+t58(makeChunks.includes('/icons/logo.png') && makeChunks.includes('single app.js/style.css NOT precached'), 'make-chunks precaches logo, drops duplicate single-file shell');
 t58(idxHtml.includes('validateBuf') && idxHtml.includes("crypto.subtle.digest('SHA-256'") && idxHtml.includes('armed until the BODY'), 'loader validates hash/length, timeout until body complete');
-t58(sw.includes('CHUNK_MANIFEST') && sw.includes("crypto.subtle.digest('SHA-256'") && sw.includes('/icons/logo.png') && sw.includes('/app.js?v=final61'), 'SW validates manifest before cache + precaches fallbacks');
+t58(sw.includes('CHUNK_MANIFEST') && sw.includes("crypto.subtle.digest('SHA-256'") && sw.includes('/icons/logo.png') && !shell.some(u => u.startsWith('/app.js')) && !shell.some(u => u.startsWith('/style.css')), 'SW validates manifest; no duplicate single app/style precache');
 {
   // hash validation logic itself: known sha256 of "abc"
   const crypto = require('crypto');
@@ -238,7 +238,7 @@ t59(app.includes('payConfirmingIds.has(String(b.id))') && app.includes('Payment 
 t59(app.includes("'yt_rech_confirming'") && app.includes('rechargeConfirmingReconcile') && !/setTimeout\(\(\) => \{ rechargeConfirming = false/.test(app), 'M1 recharge unblock server-only, no timer');
 // M2/M3 draft/settings
 t59(app.includes('validDraftPos') && app.includes('estKm never restored') && app.includes('invalidateEstimate(); bookingDraftSave();'), 'M2 draft validate + text-edit invalidate');
-t59(app.includes('waitingPerHour: 70') && app.includes('first5Fare: num(s.first5Fare, 100) > 0 ? num(s.first5Fare, 100) : 100') && app.includes("id: 'sedan', name: 'Sedan'"), 'L3 settings invariants waiting70/first5/Sedan fallback');
+t59(app.includes('waitingPerHour: 70') && app.includes('first5Fare: 100, // final62') && app.includes("CAT_IDS.map"), 'L3 settings invariants waiting70/first5/Sedan fallback');
 t59(app.includes('First 5 km') && app.includes('Price not available'), 'M3 Sedan First 5 km; Mini/SUV price not available');
 // M4 SW + index
 t59(sw.includes('-staging') && sw.includes('atomic promote') && sw.includes('matchCurrent') && !sw.includes('caches.match('), 'M4 SW staging/promote/scoped match');
@@ -272,7 +272,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
 }
 // preserved
 t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
-t59(idxHtml.includes("V='final61'") && sw.includes('yt-cabs-final61') && !sw.includes('?v=final59'), 'version refs final61');
+t59(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && !sw.includes('?v=final59'), 'version refs final62');
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
 const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };
@@ -420,4 +420,39 @@ td(app.includes("tollParkFlagsHtml('bkTp', b)") && app.includes("Object.assign(b
 td(app.includes("if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);")
   && app.includes('delete j.token;'), '15 api adopts fresh APK token (matching role), discards on web');
 
-console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ')');
+
+// ================= final62 regressions =================
+let final62Count = 0;
+const t62 = (cond, msg) => { final62Count++; assert(cond, 'final62: ' + msg); };
+{
+  const only = sanitizeCategories([{ id: 'sedan', enabled: true }]);
+  t62(only.length === 3 && only.map(c => c.id).join(',') === 'mini,sedan,suv', 'Mini/SUV always present');
+  t62(only[0].enabled === false && only[0].first5Fare === null && only[2].enabled === false, 'unpriced Mini/SUV disabled Price not available');
+  t62(sanitizeCategories(null).length === 3 && sanitizeCategories([]).length === 3, 'missing categories still all three');
+  const priced = sanitizeCategories([{ id: 'mini', enabled: true, first5Fare: 80 }]);
+  t62(priced[0].enabled && priced[0].first5Fare === 80, 'priced Mini keeps first5Fare pre-estimate');
+}
+t62(app.includes("body[k] = 100; continue;") && app.includes("body[k] = 70; continue;") && app.includes('disabled aria-readonly="true"'), 'Admin first5/waiting locked inputs + forced save');
+t62(app.includes('first5Fare: 100, // final62') && app.includes('waitingPerHour: 70'), 'public settings first5/waiting locked');
+{
+  const body = sliceFn('function cleanupRole(role)', 'async function logoutRole');
+  t62(body.includes('drawSupport();') && body.includes("store.del('yt_help_cache_v2')") && body.includes("querySelectorAll('#ytWelcome')")
+    && body.indexOf('drawSupport();') < body.indexOf("if (role === 'customer')"), 'logout clears Help panel/welcome/cache all roles + redraws');
+}
+t62(sw.includes('Math.min(6, SHELL.length)') && sw.includes('attempt < 2'), 'SW precache capped parallelism + retry');
+t62(!shell.some(u => u.startsWith('/app.js')) && !shell.some(u => u.startsWith('/style.css'))
+  && shell.some(u => u.includes('c-app-')) && shell.some(u => u.includes('c-style-')), 'SW precaches chunks only, no duplicates');
+t62(idxHtml.includes("V='final62'") && sw.includes('yt-cabs-final62') && bugAi.includes("VERSION = 'final62'"), 'cache/assets final62');
+{
+  const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+  t62(docker.includes('grep -q \'"persistent":true\'') && docker.includes('grep -q \'"ok":true\'')
+    && !docker.includes('"version":"final'), 'Docker healthcheck version-agnostic');
+  const gi = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
+  const di = fs.readFileSync(path.join(root, '.dockerignore'), 'utf8');
+  t62(gi.includes('admin-password') && gi.includes('session-secret') && di.includes('admin-password') && di.includes('session-secret'), 'secret files git/docker ignored');
+  t62(!fs.existsSync(path.join(root, 'admin-password')) && !fs.existsSync(path.join(root, 'session-secret')), 'no secret files in package');
+  const tsh = fs.readFileSync(path.join(root, 'test.sh'), 'utf8');
+  t62(tsh.includes('SECRET_NAMES') && tsh.includes('secret-file-name'), 'test scan catches secret-named files');
+}
+
+console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ')');

@@ -1,4 +1,19 @@
- { el.innerHTML = notifListHtml(); wireNotifItems(); }
+te(n.at)} IST</div></button>`).join('');
+}
+async function loadDriverNotifs() {
+  if (!token('driver')) return;
+  try { driverNotifs = await api('/api/driver/notifications', { timeoutMs: 6000 }, 'driver');
+    const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
+  } catch {}
+}
+async function markNotifRead(id) { // tap/read: badge down, Android notif closes, ring stops for that offer
+  try { const r = await api('/api/driver/notifications/read', { body: id ? { id } : { all: true } }, 'driver');
+    if (driverNotifs) { driverNotifs.unread = r.unread;
+      (driverNotifs.notifications || []).forEach(n => { if (!id || String(n.id) === String(id)) n.read = true; }); }
+    if (driverState) driverState.notifUnread = r.unread;
+  } catch {}
+  if (!driverState?.offer) nativeCancelOffer();
+  const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
 }
 function wireNotifItems() {
   document.querySelectorAll('.notif-item').forEach(el => el.onclick = async () => {
@@ -131,8 +146,4 @@ function drawDriver() {
     ${tripDetail ? `<div class="card">
       <button type="button" class="ghost" id="tripDetailBack">← ${L('பயணப் பட்டியல்','Trip list')}</button>
       <p><span class="pill">${tripLabel(tripDetail)}</span> <span class="pill">${tripDetail.bill ? L('முடிந்தது','Completed') : L('ரத்து','Cancelled')}</span>${tripDetail.rating ? ' ⭐' + num(tripDetail.rating) : ''}</p>
-      <p>🟢 <b>${L('ஏறும் இடம்','Pickup point')}:</b> ${esc(tripDetail.pickup)}<br>🔴 <b>${L('இறங்கும் இடம்','Drop / end point')}:</b> ${esc(tripDetail.drop)}</p>
-      <p class="muted">${histDate('பயணத் தேதி','Trip date', tripDetail.completedAt || tripDetail.cancelledAt || tripDetail.createdAt)} IST<br>
-      ${esc(tripDetail.name || '')}</p>
-      ${tripDetail.bill ? `<p>${num(tripDetail.bill.km)} km${tripDetail.bill.gpsKm ? ' · 🛰 GPS ' + Number(tripDetail.bill.gpsKm).toFixed(1) + ' km' : ''} · ${L('கட்டணம்','fare')} ${money(tripDetail.bill.distanceFare)} · ${L('காத்திருப்பு','waiting')} ${money(tripDetail.bill.waitingCharge)}${tripDetail.bill.waitingMin ? ' (' + tripDetail.bill.waitingMin + ' min)' : ''} · ${L('சுங்கம்','toll')} ${money(tripDetail.bill.toll)} · ${L('நிறுத்தம்','parking')} ${money(tripDetail.bill.parking)}${tripDetail.bill.discount > 0 ? '<br><span class="offer-line">' + discountLine(tripDetail) + '</span>' : ''}<br>
-      <b>${L('வாடிக்கையாளரிடம் வசூல்','Customer collection')} ${money(tripDeta
+      <p>🟢 <b>${L('ஏறும் இடம்','Pickup point')}:</b> ${esc(tripDetail.pickup)}<br>🔴 <b>${L('இறங்கும் இடம்','Drop / end poi

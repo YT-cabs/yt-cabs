@@ -1,4 +1,8 @@
-il.bill.total)}</b> · ${L('தரகு','commission')} ${money(tripDetail.bill.commission)} · <b>${L('உங்களுக்கு','Your net')} ${money(tripDetail.onlinePayment?.driverNet != null ? tripDetail.onlinePayment.driverNet : (tripDetail.bill.driverNet ?? (num(tripDetail.bill.total) - num(tripDetail.bill.commission))))}</b>${tripDetail.onlinePayment?.gatewayFee != null ? ' · Razorpay ' + L('கட்டணம்','fee') + ' ₹' + Number(tripDetail.onlinePayment.gatewayFee).toFixed(2) : ''}${commissionViaLabel(tripDetail) ? ' · ' + commissionViaLabel(tripDetail) : ''}</p>` : ''}
+nt')}:</b> ${esc(tripDetail.drop)}</p>
+      <p class="muted">${histDate('பயணத் தேதி','Trip date', tripDetail.completedAt || tripDetail.cancelledAt || tripDetail.createdAt)} IST<br>
+      ${esc(tripDetail.name || '')}</p>
+      ${tripDetail.bill ? `<p>${num(tripDetail.bill.km)} km${tripDetail.bill.gpsKm ? ' · 🛰 GPS ' + Number(tripDetail.bill.gpsKm).toFixed(1) + ' km' : ''} · ${L('கட்டணம்','fare')} ${money(tripDetail.bill.distanceFare)} · ${L('காத்திருப்பு','waiting')} ${money(tripDetail.bill.waitingCharge)}${tripDetail.bill.waitingMin ? ' (' + tripDetail.bill.waitingMin + ' min)' : ''} · ${L('சுங்கம்','toll')} ${money(tripDetail.bill.toll)} · ${L('நிறுத்தம்','parking')} ${money(tripDetail.bill.parking)}${tripDetail.bill.discount > 0 ? '<br><span class="offer-line">' + discountLine(tripDetail) + '</span>' : ''}<br>
+      <b>${L('வாடிக்கையாளரிடம் வசூல்','Customer collection')} ${money(tripDetail.bill.total)}</b> · ${L('தரகு','commission')} ${money(tripDetail.bill.commission)} · <b>${L('உங்களுக்கு','Your net')} ${money(tripDetail.onlinePayment?.driverNet != null ? tripDetail.onlinePayment.driverNet : (tripDetail.bill.driverNet ?? (num(tripDetail.bill.total) - num(tripDetail.bill.commission))))}</b>${tripDetail.onlinePayment?.gatewayFee != null ? ' · Razorpay ' + L('கட்டணம்','fee') + ' ₹' + Number(tripDetail.onlinePayment.gatewayFee).toFixed(2) : ''}${commissionViaLabel(tripDetail) ? ' · ' + commissionViaLabel(tripDetail) : ''}</p>` : ''}
       <div class="row"><button type="button" class="ghost" id="tripMapBtn">🗺 ${L('வரைபடத்தில் பார்','View on map')}</button>
       ${tripDetail.bill ? `<button type="button" class="ghost billBtn" data-id="${idAttr(tripDetail.id)}">⬇️ ${t('bill')}</button>` : ''}</div>
     </div>` : `
@@ -167,11 +171,4 @@ il.bill.total)}</b> · ${L('தரகு','commission')} ${money(tripDetail.bill
     if (b.pickupLat != null) setMarker('pickup', { lat: b.pickupLat, lng: b.pickupLng }, '🟢 ' + L('ஏறும் இடம்','Pickup point') + ': ' + b.pickup);
     if (b.dropLat != null) setMarker('drop', { lat: b.dropLat, lng: b.dropLng }, '🔴 ' + L('இறங்கும் இடம்','Drop / end point') + ': ' + b.drop);
     refreshMapSize(true);
-    const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  };
-  const stmtRows = () => doneF.map(b => [fmtDate(b.completedAt || b.createdAt), b.code || ('YT' + b.id), b.pickup, b.drop, b.bill.km, b.bill.gpsKm || '', b.bill.distanceFare, b.bill.waitingCharge, b.bill.emptyKm ?? '', b.bill.emptyCharge || 0, b.bill.toll, b.bill.parking, b.bill.total, b.bill.commission, b.onlinePayment?.gatewayFee != null ? Number(b.onlinePayment.gatewayFee).toFixed(2) : '', driverNetOf(b).toFixed(2), b.rating || '']);
-  if ($('#stmtCsvBtn')) $('#stmtCsvBtn').onclick = () => {
-    const head = ['Date IST','Booking','Pickup','Drop','Km','GPS Km','Fare','Waiting','Empty Km','Empty Travel','Toll','Parking','Total','Commission','Gateway Fee','Driver Net','Rating'];
-    // final57 CSV formula injection: text cells starting = + - @ | (after
-    // spaces/tabs) get a leading apostrophe so Sheets/Excel never run
-    // them as formulas; numeric cells stay n
+    const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', 

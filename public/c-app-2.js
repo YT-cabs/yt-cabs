@@ -1,3 +1,14 @@
+mage/*" capture="environment"><label class="photo-btn photo-ghost" for="${id}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${id}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${id}Name"></span></div>`;
+}
+document.addEventListener('change', e => {
+  if (!e.target.classList || !e.target.classList.contains('photo-input')) return;
+  const base = e.target.id.replace(/Cam$/, ''), nameEl = document.getElementById(base + 'Name');
+  if (nameEl && e.target.files && e.target.files[0]) {
+    const f = e.target.files[0];
+    if (/^image\//.test(f.type)) { const u = URL.createObjectURL(f); nameEl.innerHTML = `<img class="photo-preview" src="${imgSrcAttr(u)}" alt=""> ✅ ` + esc(f.name); }
+    else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
+  }
+});
 function getLocation(cb, attempt) { // must be called from a tap
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
@@ -288,13 +299,4 @@ function drawNavLine() {
   if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
   const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
   const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
-  navLayers = [casing, core];
-  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
-}
-function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
-  // final42: compact chip INSIDE map top, small arrow, km+ETA one line
-  return `<div style="display:flex;gap:8px;align-items:center">
-    <div style="font-size:26px;line-height:1;flex:none">${arrow}</div>
-    <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${distTxt} · ${esc(instr)}</div>
-    <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${remainTxt}${dest ? ' · ' + esc(dest) : ''}</div></div>
-    <button type="button" id="navFollowBtn" aria-label="${L('பின்தொடர்', 'Follow')}" style="flex:none;background:#f5c518;color:
+  navLayers = 

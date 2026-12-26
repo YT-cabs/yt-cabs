@@ -1,4 +1,14 @@
-ாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
+dmin'); clearAdminEditCache(); return r; },
+      L('⛔ வாடிக்கையாளர் தடுக்கப்பட்டார்', '⛔ Customer blocked')); };
+  const acpUnblock = $('#acpUnblockBtn'); if (acpUnblock) acpUnblock.onclick = () => {
+    if (!confirm(L('தடையை நீக்கவா? அவர் மீண்டும் login செய்யலாம்.', 'Unblock this customer? They can login again.'))) return;
+    adminAction(acpUnblock, async () => { const r = await api('/api/admin/customer-unblock', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('✅ தடை நீக்கப்பட்டது', '✅ Customer unblocked')); };
+  const acpRemove = $('#acpRemoveBtn'); if (acpRemove) acpRemove.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளர் கணக்கை நீக்கவா? கணக்கு போய்விடும், login நின்றுவிடும். பழைய பயண வரலாறு நிர்வாகியிடம் இருக்கும்.', 'Remove this customer account? The account and its login are deleted. Past trip history stays with Admin.'))) return;
+    if (!confirm(L('உறுதியாக நீக்கவா? இதைத் திரும்பப் பெற முடியாது.', 'Really remove? This cannot be undone.'))) return;
+    adminAction(acpRemove, async () => { const r = await api('/api/admin/customer-remove', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); adminEditCustomerId = ''; return r; },
+      L('🗑 வாடிக்கையாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
   document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
   const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
   const adpBack = $('#adpBack'); if (adpBack) adpBack.onclick = () => { clearAdminEditCache(); adminEditDriverId = ''; drawAdmin(); };
@@ -169,22 +179,4 @@ function drawFestivalGreeting() {
 // Honest limits: the 9 AI providers + booking + live tracking all need
 // internet. Offline we only (1) open the cached UI, (2) answer from saved
 // help answers + fixed rules below, (3) keep a booking DRAFT on this phone.
-// A draft is NOT a booking and is never auto-sent: the customer taps Book
-// again when online (no idempotency key on /api/book, so auto-retry could
-// double-book; fare/offer/cab availability also change while offline).
-const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-// final59 public-settings whitelist on receipt: ONLY these fields may
-// enter `settings`; private fields (SOS/WhatsApp phone, commission,
-// rates, UPI, offer) are deleted even if a server ever sends them.
-// SOS phone comes only from the authenticated /api/sos-contact.
-function applyPublicSettings(src) {
-  const nested = (src && typeof src === 'object' && src.settings && typeof src.settings === 'object') ? src.settings : null;
-  const s = { ...(nested || src || {}) };
-  // turnstileSiteKey / customerOnlinePay may arrive TOP-LEVEL beside a
-  // nested settings object: merge them in (top-level wins when present).
-  if (src && typeof src === 'object') {
-    if (src.turnstileSiteKey != null) s.turnstileSiteKey = src.turnstileSiteKey;
-    if (src.customerOnlinePay != null) s.customerOnlinePay = src.customerOnlinePay;
-    if (src.customerOnlinePayEnabled != null && src.customerOnlinePay == null) s.customerOnlinePay = src.customerOnlinePayEnabled;
-  }
-  if (s.cust
+// A draft is NOT

@@ -1,4 +1,14 @@
-<div id="custProfileBox"><p class="muted">…</p></div>
+"custProfileBtn" aria-expanded="${custMenuSection==='profile'}"><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span> <i>›</i></button>
+      </div>
+      <section id="custPanelTrips"${custMenuSection==='trips'?'':' hidden'}>
+        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
+        <h3><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span></h3>
+        <div id="myTrips"><p class="muted">…</p></div>
+      </section>
+      <section id="custPanelProfile"${custMenuSection==='profile'?'':' hidden'}>
+        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
+        <h3><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span></h3>
+        <div id="custProfileBox"><p class="muted">…</p></div>
       </section>
       <div class="menu-label">${L('கணக்கு', 'Account')}</div>
       <div class="menu-actions"><button class="ghost" id="logout">🚪 ${t('logout')}</button></div>
@@ -195,20 +205,4 @@ async function loadMyTrips() {
     // trips live inside My Trips only — never as "your cab" on the main page.
     const selected = r.bookings.find(b => ACTIVE.includes(b.status));
     if (!selected) { const recentDone = r.bookings.find(b => b.status === 'completed' && b.bill); if (recentDone) maybeShowTripThanks(recentDone); }
-    if (selected) await showTrackedBooking(selected.phone, selected.code);
-    else { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
-  } catch (e) {
-    if (e.status === 401) { cleanupRole('customer'); if (view === 'book') renderBook(); }
-    else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
-  }
-}
-let fareSeq = 0; // final57: only the latest updateFare may set estKm/render
-async function updateFare() {
-  const seq = ++fareSeq;
-  invalidateEstimate(); // final59 place/pair change: old fare never stays
-  const p = $('#pickup')?.value, d = $('#drop')?.value;
-  if (!p || !d) { estKm = null; return; }
-  const still = () => seq === fareSeq && $('#pickup')?.value === p && $('#drop')?.value === d;
-  let pp = pickupPos, dp = dropPos;
-  if (!pp) { pp = await geocode(p); if (!still()) return; pickupPos = pp; }
-  if (!dp) { dp = await geocode(d); if (!still()) return; dropPo
+    if (selected) await showTrackedBooking(selected

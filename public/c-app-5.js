@@ -1,4 +1,17 @@
-nePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailable, total guarded
+ailure = confirming state, persisted, same key kept, buttons stay disabled
+          payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
+          if (msgEl) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
+          payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
+          setTimeout(() => { try { loadMyTrips(); } catch {} }, 4000);
+        }
+      },
+      modal: { ondismiss: () => release(false) },
+    });
+    rz.on('payment.failed', () => { if (msgEl) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); release(false); });
+    rz.open();
+  } catch (e) { release(false); if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
+}
+const onlinePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailable, total guarded
   ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
   : payConfirmingIds.has(String(b.id)) // final59 confirming renders everywhere, Pay never reappears
     ? `<p><b>${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')}</b></p>`
@@ -242,14 +255,4 @@ function renderBook() {
       <button class="drawer-close" id="custDrawerClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>
       <div class="menu-actions">
         <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}"><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span> <i>›</i></button>
-        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}"><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span> <i>›</i></button>
-      </div>
-      <section id="custPanelTrips"${custMenuSection==='trips'?'':' hidden'}>
-        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span></h3>
-        <div id="myTrips"><p class="muted">…</p></div>
-      </section>
-      <section id="custPanelProfile"${custMenuSection==='profile'?'':' hidden'}>
-        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span></h3>
-        
+        <button type="button" class="ghost cust-menu-item" id=

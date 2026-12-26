@@ -13,7 +13,7 @@
 #      (patterns built dynamically; no owner name/plate literal in
 #      this script, and matches are reported by file+label only)
 #   7. serve-boot smoke: the freshly built binary must answer
-#      /api/health (version final61, persistent:true) within 10 s,
+#      /api/health (version final62, persistent:true) within 10 s,
 #      single attempt, no retries -- a boot hang (e.g. blocking on
 #      /dev/urandom entropy) fails here instead of at deploy
 #   8. APK verification: present, zip magic, pairwise-distinct AND
@@ -63,7 +63,7 @@ if [ -z "${YT_TEST_ISOLATED:-}" ]; then
     YT_TEST_TMP="$YT_TEST_TMP" \
     PATH="/usr/local/bin:/usr/bin:/bin" \
     BLOOD_BIN="${BLOOD_BIN:-}" \
-    YT_VERSION="${YT_VERSION:-final61}" \
+    YT_VERSION="${YT_VERSION:-final62}" \
     LINT_STRICT="${LINT_STRICT:-}" \
     PACKAGING="${PACKAGING:-}" \
     /bin/sh "$ROOT/test.sh" "$@"
@@ -89,7 +89,7 @@ unset ADMIN_PASSWORD SESSION_SECRET DATA_ENCRYPTION_KEY \
   TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY \
   CF_TURNSTILE_SITE_KEY CF_TURNSTILE_SECRET_KEY PUBLIC_DIR PORT DATA_FILE
 
-VERSION=${YT_VERSION:-final61}
+VERSION=${YT_VERSION:-final62}
 SERVER_PID=""
 BUILD_TMP=""
 cleanup() {
@@ -145,7 +145,7 @@ step "blood test"
 (cd ytcabs && "$BLOOD_BIN" test)
 
 step "blood lint"
-LINT_BASELINE_WARNING=22
+LINT_BASELINE_WARNING=8
 LINT_BASELINE_ADVICE=66
 set +e
 (cd ytcabs && "$BLOOD_BIN" lint) >"$TMP/logs/lint.log" 2>&1
@@ -209,6 +209,14 @@ patterns = {
     "slack-token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
 }
 hits = []
+# final62: secret-NAMED files anywhere in the package are fatal, even
+# with innocuous contents (final61 shipped admin-password/session-secret).
+SECRET_NAMES = {"admin-password", "session-secret"}
+for root, dirs, files in os.walk("."):
+    dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+    for f in files:
+        if f in SECRET_NAMES or f.endswith((".pem", ".key")) or (f.startswith(".env") and f != ".env.example"):
+            hits.append(f"{pathlib.Path(root, f)}: secret-file-name")
 for root, dirs, files in os.walk("."):
     dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
     for f in files:
@@ -265,8 +273,8 @@ if [ -z "$smoke_health" ]; then
   fail "serve-boot smoke: no /api/health within 10s (boot hang? e.g. /dev/urandom)"
 fi
 case "$smoke_health" in
-  *'"version":"final61"'*) ;;
-  *) fail "serve-boot smoke health version is not final61: $smoke_health" ;;
+  *'"version":"final62"'*) ;;
+  *) fail "serve-boot smoke health version is not final62: $smoke_health" ;;
 esac
 case "$smoke_health" in
   *'"persistent":true'*) ;;
@@ -413,8 +421,8 @@ case "$health" in
   *) fail "health missing engine blood: $health" ;;
 esac
 case "$health" in
-  *'"version":"final61"'*) ;;
-  *) fail "health version is not final61: $health" ;;
+  *'"version":"final62"'*) ;;
+  *) fail "health version is not final62: $health" ;;
 esac
 case "$health" in
   *'"persistent":true'*) ;;

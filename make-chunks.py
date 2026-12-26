@@ -5,7 +5,7 @@ live (bright4 finding); chunks keep every response small. Re-run after
 editing style.css/app.js/index.html/bug-ai.js/policy pages/icons.
 
 final59: version is a parameter (--version, default final59; e.g.
---version final61 for the next round, no code edit needed). The loader
+--version final62 for the next round, no code edit needed). The loader
 retries each chunk, caps parallelism, falls back to single app.js, and
 validates every chunk and single-file fallback by byte length + SHA-256
 before caching/executing; the service worker validates the same manifest
@@ -39,7 +39,7 @@ import re
 import sys
 import tempfile
 
-DEFAULT_VERSION = "final61"
+DEFAULT_VERSION = "final62"
 CHUNK_CHARS = 20000
 ROOT = pathlib.Path(__file__).resolve().parent
 PUB = ROOT / "public"
@@ -163,8 +163,9 @@ def build(version, inputs):
     shell = ["/", "/index.html", "/offline.html", "/manifest.json",
              f"/bug-ai.js?v={version}",
              "/contact.html", "/privacy.html", "/terms.html", "/refund.html",
-             "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png",
-             f"/app.js?v={version}", f"/style.css?v={version}"]
+             "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png"]
+    # final62: single app.js/style.css NOT precached (duplicates of the
+    # chunks, ~623KB); manifest entries stay for loader fallback checks.
     shell += [f"/c-style-{i}.css?v={version}" for i in range(len(style_chunks))]
     shell += [f"/c-app-{i}.js?v={version}" for i in range(len(app_chunks))]
 

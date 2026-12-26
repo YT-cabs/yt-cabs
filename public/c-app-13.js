@@ -1,4 +1,19 @@
-const delays = [1500, 3000, 5000, 8000, 12000];
+ the map.');
+  } catch {}
+  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
+  navOnGps(pos); // final37 follow + banner + off-route re-route
+}
+function gpsError(e) {
+  const m = $('#gpsMsg');
+  // final35: code 1 right after tapping ONLINE / granting permission in
+  // the APK is usually the permission race, not permission really being
+  // off. Retry quietly a few times (native also fires
+  // 'yt-location-granted' on grant / return from Settings); only after
+  // the retries still fail do we say permission is off.
+  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
+    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
+    if (!gpsRetryTimer) {
+      const delays = [1500, 3000, 5000, 8000, 12000];
       gpsRetryTimer = setTimeout(() => {
         gpsRetryTimer = null; gpsRetryCount++;
         if (driverOnlineIntent) startWatch();
@@ -269,12 +284,4 @@ function drawAdmin() {
   const box = $('#adminBox'); if (!box) return;
   // Defensive defaults: render even if server returns empty/partial/old-shape data
   const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final57
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.payments = s.payments || [];
-  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
-  captureAdminForm();
-  const a = document.activeElement;
-  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
-  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
-  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
-  box.querySelectorAll('.claimDecide').forEach(b => b.onclick = async () => { b.disabled = true; try { await api('/api/admin/claim-decide
+  s

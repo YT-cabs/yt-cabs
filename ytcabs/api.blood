@@ -844,19 +844,30 @@ fn payout_net_paise(amount: u64, commission: u64, fee_paise: u64) -> u64 {
     let remaining_p = sat_sub_u(amount, commission) * 100
     sat_sub_u(remaining_p, cap_u(fee_paise, remaining_p))
 }
-fn payout_extra(amount: u64, commission: u64, fee_paise: u64, tax_paise: u64) -> str {
-    let amount = cap_u(amount, 10000000)
-    let commission = cap_u(commission, amount)
-    let flat = gateway_fee_est_paise(amount)
+priv fn payout_extra(amount: u64, commission: u64, fee_paise: u64, tax_paise: u64) -> str {
+    payout_extra_base(amount, commission, fee_paise, tax_paise, amount)
+}
+// final62: gateway 2.5% is on fare+waiting ONLY, never toll/parking/
+// empty (same base as commission). Booking total minus those extras.
+pub fn booking_gateway_base(b: Book) -> u64 {
+    let total = cap_u(b.total, 10000000)
+    let extras = extra_u_cap(b.extra, "toll", 10000) + extra_u_cap(b.extra, "parking", 10000) + extra_u_cap(b.extra, "emptyCharge", 10000000)
+    sat_sub_u(total, cap_u(extras, total))
+}
+fn payout_extra_base(amount: u64, commission: u64, fee_paise: u64, tax_paise: u64, gateway_base: u64) -> str {
+    let amt = cap_u(amount, 10000000)
+    let comm = cap_u(commission, amt)
+    let gbase = cap_u(gateway_base, amt)
+    let flat = gateway_fee_est_paise(gbase)
     // final59 M1: driver deduction is EXACTLY Admin% + 2.5% (Rs.1000 at
     // 5% -> driver Rs.925.00). Any actual gateway fee above 2.5% is a
     // company cost, recorded for Admin, never taken from the driver.
-    let remaining_p = sat_sub_u(amount, commission) * 100
+    let remaining_p = sat_sub_u(amt, comm) * 100
     let fee = cap_u(flat, remaining_p)
     let company_cost = sat_sub_u(cap_u(fee_paise, 1000000000), flat)
     let tax = cap_u(tax_paise, fee)
-    let net_p = payout_net_paise(amount, commission, fee)
-    "\"fare\":$amount,\"commission\":$commission,\"commissionVia\":\"online-split\",\"gatewayFee\":${money_paise_str(fee)},\"gatewayFeePaise\":$fee,\"gatewayTaxPaise\":$tax,\"gatewayActualFeePaise\":${cap_u(fee_paise, 1000000000)},\"gatewayCompanyCostPaise\":$company_cost,\"gatewayFeeEstimated\":${fee_paise <= flat},\"driverNet\":${money_paise_str(net_p)},\"driverNetPaise\":$net_p,\"payoutPending\":${money_paise_str(net_p)},\"payoutPendingPaise\":$net_p,\"payoutStatus\":\"pending\""
+    let net_p = payout_net_paise(amt, comm, fee)
+    "\"fare\":$amt,\"gatewayBase\":$gbase,\"commission\":$comm,\"commissionVia\":\"online-split\",\"gatewayFee\":${money_paise_str(fee)},\"gatewayFeePaise\":$fee,\"gatewayTaxPaise\":$tax,\"gatewayActualFeePaise\":${cap_u(fee_paise, 1000000000)},\"gatewayCompanyCostPaise\":$company_cost,\"gatewayFeeEstimated\":${fee_paise <= flat},\"driverNet\":${money_paise_str(net_p)},\"driverNetPaise\":$net_p,\"payoutPending\":${money_paise_str(net_p)},\"payoutPendingPaise\":$net_p,\"payoutStatus\":\"pending\""
 }
 // final53 (Owner): drivers already keep money in wallet. Trip end
 // deducts commission from wallet BEFORE customer pays. Cash: that wallet
@@ -969,7 +980,7 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
             pi3 = pi3 + 1
         }
     }
-    let op_admin = if (viewer == "admin" || viewer == "driver") && op_paid { if op_extra.len() > 0 { ",$op_extra" } else { ",${payout_extra(b.total, b.commission, 0, 0)}" } } else { "" }
+    let op_admin = if (viewer == "admin" || viewer == "driver") && op_paid { if op_extra.len() > 0 { ",$op_extra" } else { ",${payout_extra_base(b.total, b.commission, 0, 0, booking_gateway_base(b))}" } } else { "" }
     // final60: expose the REAL terminal state (failed/expired/stale/
     // refunded/pending), not a blanket "unpaid" the UI cannot act on
     let op_terminal = ""
@@ -1179,6 +1190,15 @@ pub fn set_persist_error(mut db: Db, failed: bool, now_epoch: u64) {
     }
 }
 pub fn persist_failed(db: Db) -> bool { extra_str(db.settings_extra, "persistError").len() > 0 }
+// final62: zero-salvage recovery is flagged, never silently healthy.
+pub fn set_recovered_empty(mut db: Db, on: bool) {
+    if on {
+        db.settings_extra = extra_set(db.settings_extra, "recoveredEmpty", "1")
+        db.settings_extra = extra_set_str(db.settings_extra, "adminAlert", "recovery_empty_no_records_salvaged")
+    } else if extra_num(db.settings_extra, "recoveredEmpty") > 0 {
+        db.settings_extra = extra_of("{${db.settings_extra}}", "recoveredEmpty")
+    }
+}
 
 // final58 MED8: stable merge sort of indices by i64 time (replaces
 // O(n^2) bubble sorts in wallet/commission history).
@@ -1258,17 +1278,17 @@ pub fn rate_card(db: Db, cat: str) -> RateCard {
             r130: setting_num(db, "${p}Rate51to130"),
             r_above: setting_num(db, "${p}RateAbove130"),
             drop_rate: setting_num(db, "${p}DropRate"),
-            waiting: if has_extra(db.settings_extra, "${p}WaitingPerHour") { cap_u(setting_num(db, "${p}WaitingPerHour"), 1000) } else { db.waiting_rate },
+            waiting: if has_extra(db.settings_extra, "${p}WaitingPerHour") { cap_u(setting_num(db, "${p}WaitingPerHour"), 1000) } else { 70 },
         }
     }
     RateCard {
-        first5: if has_extra(db.settings_extra, "first5Fare") { cap_u(setting_num(db, "first5Fare"), 10000) } else { 100 },
+        first5: 100, // final62 owner-locked: Sedan first 5 km is always Rs.100
         r30: if has_extra(db.settings_extra, "rateUpto30") { cap_u(setting_num(db, "rateUpto30"), 1000) } else { 30 },
         r50: if has_extra(db.settings_extra, "rate31to50") { cap_u(setting_num(db, "rate31to50"), 1000) } else { 20 },
         r130: if has_extra(db.settings_extra, "rate51to130") { cap_u(setting_num(db, "rate51to130"), 1000) } else { 15 },
         r_above: if has_extra(db.settings_extra, "rateAbove130") { cap_u(setting_num(db, "rateAbove130"), 1000) } else { 13 },
         drop_rate: if has_extra(db.settings_extra, "dropRate") { cap_u(setting_num(db, "dropRate"), 1000) } else { 14 },
-        waiting: db.waiting_rate,
+        waiting: 70, // final62 owner-locked waiting Rs.70/hour
     }
 }
 
@@ -1331,7 +1351,7 @@ pub fn booking_quote(db: Db, b: Book, waiting_min: u64, empty_km_x10: u64, toll:
     let has_snap = has_extra(b.extra, "catFirst5Fare")
     let card = if has_snap {
         RateCard {
-            first5: extra_u_cap(b.extra, "catFirst5Fare", 100000),
+            first5: if booking_category(b) == "sedan" { 100 } else { extra_u_cap(b.extra, "catFirst5Fare", 100000) },
             r30: extra_u_cap(b.extra, "catRateUpto30", 10000),
             r50: extra_u_cap(b.extra, "catRate31to50", 10000),
             r130: extra_u_cap(b.extra, "catRate51to130", 10000),
@@ -1339,7 +1359,7 @@ pub fn booking_quote(db: Db, b: Book, waiting_min: u64, empty_km_x10: u64, toll:
             drop_rate: extra_u_cap(b.extra, "catDropRate", 10000),
             // dead/legacy snapshot without waiting box: live waiting rate
             // (default Rs.70), never a silent 0; explicit snapshot 0 kept
-            waiting: if has_extra(b.extra, "catWaitingPerHour") { extra_u_cap(b.extra, "catWaitingPerHour", 10000) } else { db.waiting_rate },
+            waiting: if booking_category(b) == "sedan" { 70 } else if has_extra(b.extra, "catWaitingPerHour") { extra_u_cap(b.extra, "catWaitingPerHour", 10000) } else { 70 },
         }
     } else {
         rate_card(db, booking_category(b))
@@ -3154,7 +3174,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final57: unauth health reveals no provider/config inventory;
         // persist failure (recorded by serve layer in settings) surfaces
         let persist_err = extra_str(db.settings_extra, "persistError")
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final61\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"odometerEnabled\":${odometer_enabled(db)}}")
+        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final62\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0},\"odometerEnabled\":${odometer_enabled(db)}}")
     }
     if route == "/api/public-settings" {
         let sj = public_settings_json(db, offer)
@@ -4497,7 +4517,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         let di = drv_by_id(db, b.driver_id)
         let account = if db.route_enabled && di > 0 { db.drivers[di - 1].rzp_account.clone() } else { "" }
-        let driver_amount_paise0 = payout_net_paise(b.total, b.commission, gateway_fee_est_paise(b.total))
+        let gw_base = booking_gateway_base(b)
+        let driver_amount_paise0 = payout_net_paise(b.total, b.commission, gateway_fee_est_paise(gw_base))
         // final58 HIGH2: reuse fresh empty-order pending (gateway retry
         // mints nothing); cap pending rows per booking.
         let pending_count: u64 = 0
@@ -4507,16 +4528,16 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if pay.booking_id == b.id && pay.status == "pending" {
                 pending_count = pending_count + 1
                 if pay.order_id.len() == 0 && pay.amount == b.total && pay.commission == b.commission {
-                    return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pay.id)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmountPaise\":$driver_amount_paise0,\"gatewayFeePaise\":${gateway_fee_est_paise(b.total)},\"commission\":${b.commission}}")
+                    return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pay.id)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmountPaise\":$driver_amount_paise0,\"gatewayFeePaise\":${gateway_fee_est_paise(gw_base)},\"commission\":${b.commission}}")
                 }
             }
             pqi = pqi + 1
         }
         if pending_count >= 3 { return err(429, "too many pending payments, please wait a few minutes") }
         let pid = "pay-${b.id}-$now_epoch-${alloc_id(mut db)}"
-        db.payments.push(Pay { id: pid.clone(), booking_id: b.id, driver_id: b.driver_id, amount: b.total, commission: b.commission, status: "pending", order_id: "", txn: "", gateway: "razorpay", extra: "\"createdAt\":${now_epoch * 1000}" })
-        let driver_amount_paise = payout_net_paise(b.total, b.commission, gateway_fee_est_paise(b.total))
-        return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pid)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmountPaise\":$driver_amount_paise,\"gatewayFeePaise\":${gateway_fee_est_paise(b.total)},\"commission\":${b.commission}}")
+        db.payments.push(Pay { id: pid.clone(), booking_id: b.id, driver_id: b.driver_id, amount: b.total, commission: b.commission, status: "pending", order_id: "", txn: "", gateway: "razorpay", extra: "\"createdAt\":${now_epoch * 1000},\"gatewayBase\":$gw_base" })
+        let driver_amount_paise = payout_net_paise(b.total, b.commission, gateway_fee_est_paise(gw_base))
+        return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pid)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmountPaise\":$driver_amount_paise,\"gatewayFeePaise\":${gateway_fee_est_paise(gw_base)},\"commission\":${b.commission}}")
     }
     if route == "/api/razorpay-verify" {
         if !razorpay_enabled(db) { return err(503, "online payment not enabled") }
@@ -4886,10 +4907,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                     return err(400, "setting type invalid: $bk")
                 }
             }
-            if has_key(body, "first5Fare") && jnum(body, "first5Fare") <= 0 { return err(400, "first 5 km fare must be above 0") }
-            if has_key(body, "waitingPerHour") {
-                let w = jnum(body, "waitingPerHour")
-                if w < 0 || w > 1000 { return err(400, "waiting rate out of range") }
+            if has_key(body, "first5Fare") && jnum(body, "first5Fare") != 100 { return err(400, "first 5 km fare is locked at Rs.100") }
+            if has_key(body, "waitingPerHour") && jnum(body, "waitingPerHour") != 70 {
+                return err(400, "waiting rate is locked at Rs.70/hour")
             }
             let ri: u64 = 0
             while ri < rate_keys.len() {
@@ -4925,7 +4945,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             if jstr(body, "sosPhone").len() > 20 || jstr(body, "whatsappPhone").len() > 20 { return err(400, "phone too long") }
             // all valid: apply
-            if has_key(body, "waitingPerHour") { db.waiting_rate = nonneg_cap(jnum(body, "waitingPerHour"), 1000) }
+            db.waiting_rate = 70 // final62 locked
             let sx = db.settings_extra.clone()
             if has_key(body, "sosPhone") { sx = extra_set_str(sx, "sosPhone", trunc_str(jstr(body, "sosPhone"), 20)) }
             if has_key(body, "whatsappPhone") { sx = extra_set_str(sx, "whatsappPhone", trunc_str(jstr(body, "whatsappPhone"), 20)) }
@@ -5924,9 +5944,38 @@ pub fn db_text_valid(text: str) -> bool {
 pub fn db_record_count(db: Db) -> u64 {
     db.customers.len() + db.drivers.len() + db.bookings.len() + db.recharges.len() + db.payments.len()
 }
+fn salvage_booking_rank(status: str) -> u64 {
+    if status == "ended" || status == "completed" { return 90 }
+    if status == "cancelled" || status == "deleted" { return 80 }
+    if status == "started" { return 70 }
+    if status == "odo_saved" { return 60 }
+    if status == "reached" { return 50 }
+    if status == "accepted" { return 40 }
+    if status == "offered" { return 30 }
+    if status == "waiting" { return 20 }
+    10
+}
+fn salvage_pay_rank(status: str) -> u64 {
+    if status == "paid" { return 90 }
+    if status == "refunded" { return 80 }
+    if status == "duplicate" { return 70 }
+    if status == "stale" || status == "expired" || status == "failed" { return 40 }
+    if status == "pending" { return 20 }
+    10
+}
+fn salvage_rech_rank(status: str) -> u64 {
+    if status == "approved" { return 90 }
+    if status == "pending" { return 40 }
+    if status == "expired" || status == "failed" || status == "rejected" { return 20 }
+    10
+}
+// final62: a = main (newest persist), b = .bak (older). Newest wins per
+// record (wallet/status/total from main); only non-regression flags are
+// OR-merged from the older copy so a refund/paid state can never be
+// resurrected into a double charge. Missing records fill from b.
 pub fn db_salvage_merge(a: Db, b: Db) -> Db {
-    let base = if db_record_count(b) > db_record_count(a) { b.clone() } else { a.clone() }
-    let other = if db_record_count(b) > db_record_count(a) { a.clone() } else { b.clone() }
+    let base = a.clone()
+    let other = b.clone()
     let i: u64 = 0
     while i < other.customers.len() {
         let found = false
@@ -5945,30 +5994,74 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
     }
     i = 0
     while i < other.bookings.len() {
+        let ob = other.bookings[i].clone()
         let found = false
         let j: u64 = 0
-        while j < base.bookings.len() { if base.bookings[j].id == other.bookings[i].id { found = true }; j = j + 1 }
-        if !found { base.bookings.push(other.bookings[i].clone()) }
+        while j < base.bookings.len() {
+            if base.bookings[j].id == ob.id {
+                found = true
+                let bb = base.bookings[j].clone()
+                // status never regresses; money fields stay with the
+                // record that carries the higher status, else newest (a)
+                let winner = if salvage_booking_rank(ob.status) > salvage_booking_rank(bb.status) { ob.clone() } else { bb.clone() }
+                winner.refunded = bb.refunded || ob.refunded
+                winner.wallet_refunded = bb.wallet_refunded || ob.wallet_refunded
+                winner.sos = bb.sos || ob.sos
+                if ob.rating > winner.rating { winner.rating = ob.rating }
+                if bb.rating > winner.rating { winner.rating = bb.rating }
+                if ob.code_attempts > winner.code_attempts { winner.code_attempts = ob.code_attempts }
+                // online wallet-refund flag/amount: OR-merge, never twice
+                if extra_num(ob.extra, "commissionWalletRefundedOnline") > 0 && extra_num(winner.extra, "commissionWalletRefundedOnline") == 0 {
+                    winner.extra = extra_set(winner.extra, "commissionWalletRefundedOnline", "1")
+                    winner.extra = extra_set(winner.extra, "commissionWalletRefundAmount", "${extra_num(ob.extra, "commissionWalletRefundAmount")}")
+                }
+                if extra_num(bb.extra, "commissionWalletRefundedOnline") > 0 && extra_num(winner.extra, "commissionWalletRefundedOnline") == 0 {
+                    winner.extra = extra_set(winner.extra, "commissionWalletRefundedOnline", "1")
+                    winner.extra = extra_set(winner.extra, "commissionWalletRefundAmount", "${extra_num(bb.extra, "commissionWalletRefundAmount")}")
+                }
+                base.bookings[j] = winner
+            }
+            j = j + 1
+        }
+        if !found { base.bookings.push(ob) }
         i = i + 1
     }
     i = 0
     while i < other.recharges.len() {
+        let orc = other.recharges[i].clone()
         let found = false
         let j: u64 = 0
-        while j < base.recharges.len() { if base.recharges[j].id == other.recharges[i].id { found = true }; j = j + 1 }
-        if !found { base.recharges.push(other.recharges[i].clone()) }
+        while j < base.recharges.len() {
+            if base.recharges[j].id == orc.id {
+                found = true
+                if salvage_rech_rank(orc.status) > salvage_rech_rank(base.recharges[j].status) { base.recharges[j] = orc.clone() }
+            }
+            j = j + 1
+        }
+        if !found { base.recharges.push(orc) }
         i = i + 1
     }
     i = 0
     while i < other.payments.len() {
+        let op = other.payments[i].clone()
         let found = false
         let j: u64 = 0
-        while j < base.payments.len() { if base.payments[j].id == other.payments[i].id && other.payments[i].id.len() > 0 { found = true }; j = j + 1 }
-        if !found { base.payments.push(other.payments[i].clone()) }
+        while j < base.payments.len() {
+            if op.id.len() > 0 && base.payments[j].id == op.id {
+                found = true
+                if salvage_pay_rank(op.status) > salvage_pay_rank(base.payments[j].status) { base.payments[j] = op.clone() }
+            }
+            j = j + 1
+        }
+        if !found { base.payments.push(op) }
         i = i + 1
     }
     if base.settings_extra.len() == 0 && other.settings_extra.len() > 0 { base.settings_extra = other.settings_extra.clone() }
+    if base.devices.len() == 0 && other.devices.len() > 0 { base.devices = other.devices.clone() }
+    if base.sec_events.len() == 0 && other.sec_events.len() > 0 { base.sec_events = other.sec_events.clone() }
+    if base.sec_blocks.len() == 0 && other.sec_blocks.len() > 0 { base.sec_blocks = other.sec_blocks.clone() }
     if other.next_id > base.next_id { base.next_id = other.next_id }
+    base.waiting_rate = 70
     base.recovered = true
     base
 }
@@ -5985,7 +6078,7 @@ pub fn db_decode(text: str) -> Db {
             if brace < f.len() {
                 let sobj = f[brace..f.len()]
                 db.settings_extra = extra_of(sobj, "waitingPerHour,nextId,appVersion,app_version,appVersionName,appVersionCode,customerAppVersion,driverAppVersion")
-                if has_key(sobj, "waitingPerHour") { db.waiting_rate = nonneg_cap(jnum(sobj, "waitingPerHour"), 1000) }
+                db.waiting_rate = 70 // final62 locked, stored value ignored
                 if jnum(sobj, "nextId") > 0 { db.next_id = nonneg_cap(jnum(sobj, "nextId"), 1000000000) }
             }
         }
@@ -6328,7 +6421,7 @@ fn support_prompt(db: Db, msg: str, offer: u64, now_epoch: u64) -> str {
         if d.approved && d.online && d.wallet > 0 && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30 { online = online + 1 }
         i = i + 1
     }
-    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.${rate_card(db, "sedan").first5} fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount by online payment in Wallet section, credits automatically, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, payment IDs, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
+    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.${rate_card(db, "sedan").first5} fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.70/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount by online payment in Wallet section, credits automatically, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, payment IDs, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
 }
 
 fn daily_ad_fallback(offer: u64) -> str { daily_ad_fallback_f5(100) }
@@ -6760,7 +6853,8 @@ fn sync_online_payout(mut db: Db, booking_id: u64) {
             pay.amount = cap_u(pay.amount, 10000000)
             pay.commission = cap_u(cap_u(b.commission, 10000000), pay.amount)
             let old_extra = pay.extra.clone()
-            pay.extra = preserve_route_transfer(payout_extra(pay.amount, pay.commission, fee, tax), old_extra)
+            let gw_base = if has_extra(old_extra, "gatewayBase") { extra_u_cap(old_extra, "gatewayBase", 10000000) } else { booking_gateway_base(b) }
+            pay.extra = preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee, tax, gw_base), old_extra)
             pay.extra = extra_set(pay.extra, "walletCommissionRefunded", "${online_wallet_refund_amount(b)}")
             if cap_u(b.total, 10000000) != pay.amount {
                 pay.extra = extra_set(pay.extra, "amountMismatch", "1")
@@ -6842,7 +6936,8 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
                 }
                 if fee_c > 0 {
                     let old_extra = pay.extra.clone()
-                    pay.extra = preserve_route_transfer(payout_extra(pay.amount, pay.commission, fee_c, tax_c), old_extra)
+                    let gw_base1 = if has_extra(old_extra, "gatewayBase") { extra_u_cap(old_extra, "gatewayBase", 10000000) } else { pay.amount }
+                    pay.extra = preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee_c, tax_c, gw_base1), old_extra)
                     pay.extra = extra_set(pay.extra, "walletCommissionRefunded", "${extra_num(old_extra, "walletCommissionRefunded")}")
                     if extra_num(old_extra, "refundNeeded") > 0 { pay.extra = extra_set(pay.extra, "refundNeeded", "1") }
                     db.payments[i] = pay.clone()
@@ -6855,7 +6950,8 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
             pay.status = "paid"
             pay.txn = payment_id.clone()
             let old_extra2 = pay.extra.clone()
-            pay.extra = preserve_route_transfer(payout_extra(pay.amount, pay.commission, fee_c, tax_c), old_extra2)
+            let gw_base2 = if has_extra(old_extra2, "gatewayBase") { extra_u_cap(old_extra2, "gatewayBase", 10000000) } else { pay.amount }
+            pay.extra = preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee_c, tax_c, gw_base2), old_extra2)
             let bi = book_idx(db, pay.booking_id)
             if was_stale {
                 pay.extra = extra_set(pay.extra, "staleOrderPaid", "1")
@@ -6907,7 +7003,7 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
     let offer: u64 = 0
     if kind == "ai_support" {
         let reply = result.trim()
-        if reply_leak_free_rates(reply, rate_card(db, "sedan").first5, db.waiting_rate) {
+        if reply_leak_free_rates(reply, rate_card(db, "sedan").first5, 70) {
             let r = esc(reply)
             return ok_json("{\"ok\":true,\"reply\":\"$r\",\"offerPct\":$offer,\"ai\":true}")
         }
@@ -6917,7 +7013,7 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
     if kind == "ai_daily" {
         let text = jstr(result, "text")
         let clean = if text.len() > 0 { text } else { result.trim() }
-        if reply_leak_free_rates(clean, rate_card(db, "sedan").first5, db.waiting_rate) && !clean.contains("http") {
+        if reply_leak_free_rates(clean, rate_card(db, "sedan").first5, 70) && !clean.contains("http") {
             let t = esc(clean)
             return ok_json("{\"ok\":true,\"offerPct\":$offer,\"text\":\"$t\",\"ai\":true}")
         }
@@ -7458,7 +7554,7 @@ test "bills devices security admin shapes" {
     assert st.json.contains("\"devices\"")
     assert st.json.contains("\"security\"")
     assert st.json.contains("fake_gps")
-    assert handle(mut db, "POST", "/api/admin/settings", "{\"waitingPerHour\":100,\"sosPhone\":\"9000000000\",\"whatsappPhone\":\"9000000001\",\"upiId\":\"x@upi\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"waitingPerHour\":70,\"sosPhone\":\"9000000000\",\"whatsappPhone\":\"9000000001\",\"upiId\":\"x@upi\"}", atok, now).status == 200
     let ps = handle(mut db, "GET", "/api/public-settings", "", "", now)
     assert !ps.json.contains("9000000001") && !ps.json.contains("x@upi") && !ps.json.contains("commissionPct")
     let enc = db_encode(db)
@@ -9669,4 +9765,45 @@ test "final61 salvage corrupt truncated envelope" {
     let env = data_encrypt_envelope(subs[0], subs[1], hex_decode("000102030405060708090a0b0c0d0e0f"), good)
     assert is_data_envelope(env)
     assert db_record_count(db_decode(env)) == 0
+}
+
+test "final62 gateway base salvage newest admin lock" {
+    // gateway 2.5% on fare+waiting only: total 1500 = fare 1000 + toll 500
+    let bk = Book { id: 7, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 1000, offer: 0, total: 1500, commission: 50, driver_net: 1450, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"toll\":500,\"parking\":0,\"emptyCharge\":0" }
+    assert booking_gateway_base(bk) == 1000
+    let px = payout_extra_base(1500, 50, 0, 0, booking_gateway_base(bk))
+    assert px.contains("\"gatewayFee\":25.00") && px.contains("\"gatewayBase\":1000")
+    assert px.contains("\"driverNet\":1425.00")
+    // empty charge excluded too
+    let bk2 = Book { id: 8, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 1000, offer: 0, total: 1600, commission: 50, driver_net: 1550, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"toll\":400,\"parking\":100,\"emptyCharge\":100" }
+    assert booking_gateway_base(bk2) == 1000
+    // exact owner rule unchanged: 1000 at 5% -> 925
+    assert payout_extra(1000, 50, 0, 0).contains("\"driverNet\":925.00")
+    // salvage newest (main) wins: wallet 450 + booking ended, not bak 500/started
+    let main_t = "{\"settings\":{\"waitingPerHour\":100,\"nextId\":9},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":450}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50}]}"
+    let bak_t = "{\"settings\":{\"waitingPerHour\":70,\"nextId\":9},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":2,\"name\":\"B\",\"phone\":\"9000000002\",\"passHash\":\"y\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"started\",\"total\":1000,\"commission\":50,\"commissionWalletRefundedOnline\":1,\"commissionWalletRefundAmount\":50}]}"
+    let merged = db_salvage_merge(db_decode(main_t), db_decode(bak_t))
+    assert merged.drivers[0].wallet == 450
+    assert merged.bookings[0].status == "ended"
+    assert merged.customers.len() == 2
+    assert extra_num(merged.bookings[0].extra, "commissionWalletRefundedOnline") > 0
+    assert merged.waiting_rate == 70
+    // valid-but-empty main salvages records from bak
+    let empty_main = db_salvage_merge(db_decode("{\"settings\":{}}"), db_decode(bak_t))
+    assert empty_main.customers.len() == 2 && empty_main.drivers.len() == 1
+    // Admin lock: first5/waiting cannot move off 100/70
+    let db = empty_db()
+    let now: u64 = 1798214400
+    db.settings_extra = extra_set(db.settings_extra, "first5Fare", "250")
+    assert rate_card(db, "sedan").first5 == 100
+    assert rate_card(db, "sedan").waiting == 70
+    db.admin_pass = "admin123"
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"first5Fare\":250}", atok, now).status == 400
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"waitingPerHour\":100}", atok, now).status == 400
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"first5Fare\":100,\"waitingPerHour\":70}", atok, now).status == 200
+    // health version + recoveredEmpty flag
+    set_recovered_empty(mut db, true)
+    let health = handle(mut db, "GET", "/api/health", "", "", now)
+    assert health.json.contains("\"version\":\"final62\"") && health.json.contains("\"recoveredEmpty\":true")
 }

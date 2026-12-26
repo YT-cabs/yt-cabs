@@ -1,4 +1,13 @@
-#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
+[casing, core];
+  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
+}
+function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
+  // final42: compact chip INSIDE map top, small arrow, km+ETA one line
+  return `<div style="display:flex;gap:8px;align-items:center">
+    <div style="font-size:26px;line-height:1;flex:none">${arrow}</div>
+    <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${distTxt} · ${esc(instr)}</div>
+    <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${remainTxt}${dest ? ' · ' + esc(dest) : ''}</div></div>
+    <button type="button" id="navFollowBtn" aria-label="${L('பின்தொடர்', 'Follow')}" style="flex:none;background:#f5c518;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
     <a href="geo:${Number(navState.dest.lat)},${Number(navState.dest.lng)}?q=${Number(navState.dest.lat)},${Number(navState.dest.lng)}" style="text-decoration:none;flex:none"><button type="button" aria-label="${L('வரைபடம்', 'Maps')}" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
 }
 function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
@@ -228,12 +237,4 @@ function initMap(center) {
     // final59 restore only FRESH markers: cab/me/drv <=30s, pickup/drop <=30min
     const freshMarker = k => { const age = Date.now() - (markerAt[k] || 0);
       return (k === 'pickup' || k === 'drop') ? age <= 30 * 60000 : age <= 30000; };
-    const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop'].filter(k => markerView[k] === view && freshMarker(k)));
-    restoreKeys.forEach(k => { const pos = markerPos[k]; if (!pos) return;
-      const car = markerCarState[k] || {};
-      markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(pos.label || k));
-      const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[k];
-      if (short && markers[k].bindTooltip) markers[k].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
-    });
-    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
-    if (routePts.length >= 2 && markerVie
+    const restoreKeys = new Set([...prevMarkerKeys, 'p

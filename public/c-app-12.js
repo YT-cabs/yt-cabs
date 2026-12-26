@@ -1,4 +1,11 @@
-umeric.
+block: 'center' });
+  };
+  const stmtRows = () => doneF.map(b => [fmtDate(b.completedAt || b.createdAt), b.code || ('YT' + b.id), b.pickup, b.drop, b.bill.km, b.bill.gpsKm || '', b.bill.distanceFare, b.bill.waitingCharge, b.bill.emptyKm ?? '', b.bill.emptyCharge || 0, b.bill.toll, b.bill.parking, b.bill.total, b.bill.commission, b.onlinePayment?.gatewayFee != null ? Number(b.onlinePayment.gatewayFee).toFixed(2) : '', driverNetOf(b).toFixed(2), b.rating || '']);
+  if ($('#stmtCsvBtn')) $('#stmtCsvBtn').onclick = () => {
+    const head = ['Date IST','Booking','Pickup','Drop','Km','GPS Km','Fare','Waiting','Empty Km','Empty Travel','Toll','Parking','Total','Commission','Gateway Fee','Driver Net','Rating'];
+    // final57 CSV formula injection: text cells starting = + - @ | (after
+    // spaces/tabs) get a leading apostrophe so Sheets/Excel never run
+    // them as formulas; numeric cells stay numeric.
     const csvCell = v => { let t = String(v ?? ''); if (typeof v === 'string' && /^[ \t\r\n\u00a0]*[=+\-@|]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; }; // final59 leading-newline formula too
     const csv = [head, ...stmtRows()].map(r => r.map(csvCell).join(',')).join('\n');
     const csvName = 'yt-cabs-statement-' + tripPeriod + '.csv';
@@ -198,19 +205,4 @@ async function sendDriverGps(pos, force) {
   gpsErrorShown = false; gpsRetryCount = 0;
   if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
   try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
-    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
-  } catch {}
-  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
-  navOnGps(pos); // final37 follow + banner + off-route re-route
-}
-function gpsError(e) {
-  const m = $('#gpsMsg');
-  // final35: code 1 right after tapping ONLINE / granting permission in
-  // the APK is usually the permission race, not permission really being
-  // off. Retry quietly a few times (native also fires
-  // 'yt-location-granted' on grant / return from Settings); only after
-  // the retries still fail do we say permission is off.
-  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
-    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
-    if (!gpsRetryTimer) {
-      
+    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on

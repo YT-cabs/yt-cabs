@@ -1393,7 +1393,15 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         let cur = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
         let cur_opened = open_data_text(db, cur)
         if cur_opened.ok && db_text_valid(cur_opened.text) {
-            if !run_mv(data_file, "$data_file.bak") { return false }
+            // final62: never rotate a poorer/empty main over a richer
+            // .bak (valid-but-empty main destroying the good backup).
+            let bak_cur = try { std.sys.Fs.read_text("$data_file.bak")? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
+            let bak_opened2 = open_data_text(db, bak_cur)
+            let cur_count = db_record_count(db_decode(cur_opened.text))
+            let bak_count = if bak_opened2.ok && bak_opened2.text.len() > 2 { db_record_count(db_decode(bak_opened2.text)) } else { 0 }
+            if cur_count >= bak_count {
+                if !run_mv(data_file, "$data_file.bak") { return false }
+            }
         }
     }
     if !run_mv(tmp, data_file) {
@@ -1715,6 +1723,26 @@ fn apply_persist_failure(snapshot: Db, waf_after: Vec<str>, now_epoch: u64) -> D
     db.clone()
 }
 
+// final62 rescue: copy must be byte-identical (cmp) or the original
+// itself is moved to the rescue name; anything else is failure and
+// boot fails closed rather than overwriting unrescued originals.
+fn run_cmd2(name: str, a: str, b: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command(name)
+    cmd.args.push(a.clone())
+    cmd.args.push(b.clone())
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+}
+fn path_exists(p: str) -> bool needs { std.sys.Fs } {
+    try { std.sys.Fs.exists(p)? } catch { std.sys.IoError => true }
+}
+fn rescue_verified(src: str, dst: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if path_exists(dst) { return false }
+    if run_cmd2("cp", src, dst) && run_cmd2("cmp", src, dst) { return true }
+    // partial/bad copy: remove it, then move original (bytes preserved)
+    let _ = run_cmd2("rm", "-f", dst)
+    if run_cmd2("mv", src, dst) && path_exists(dst) && !path_exists(src) { return true }
+    false
+}
 pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let db = empty_db()
     // Data-at-rest encryption key (Railway env only, never in code/chat/file)
@@ -1741,30 +1769,42 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     let opened = open_data_text(db, existing)
     let bak_opened = open_data_text(db, bak_text)
     let choice = boot_choice(existing.trim().len() > 2, opened.ok && opened.text.len() > 2, bak_text.trim().len() > 2, bak_opened.ok && bak_opened.text.len() > 2)
+    // final62: valid-but-empty/poorer main must not destroy a richer
+    // .bak: go through recovery merge (rescue both, newest wins).
+    let main_count = if opened.ok && opened.text.len() > 2 { db_record_count(db_decode(opened.text)) } else { 0 }
+    let bak_count = if bak_opened.ok && bak_opened.text.len() > 2 { db_record_count(db_decode(bak_opened.text)) } else { 0 }
+    if choice == "main" && bak_count > main_count { choice = "refuse" }
     if choice == "refuse" {
         // final61 RECOVERY: never overwrite originals. Byte-copy both
         // to timestamped rescue files (cp, works even if unreadable
         // as UTF-8), log sizes/flags only, salvage complete records
         // from both copies merged; serve salvaged (or fresh if zero)
         // with recovered=true. Rescue copies stay untouched forever.
-        let stamp = od_urandom_hex(4)
-        let rescue_main = "$data_file.rescue-$stamp"
-        let rescue_bak = "$data_file.bak.rescue-$stamp"
-        let cp1 = false
-        let cp2 = false
-        if main_exists {
-            let cmd = std.sys.command("cp")
-            cmd.args.push("-n")
-            cmd.args.push(data_file.clone())
-            cmd.args.push(rescue_main.clone())
-            cp1 = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+        // final62: unique stamp, rescue paths must not pre-exist,
+        // copies byte-verified (cmp) or boot fails closed.
+        let stamp = ""
+        let rescue_main = ""
+        let rescue_bak = ""
+        let stamp_try: u64 = 0
+        while stamp_try < 8 && stamp.len() == 0 {
+            let cand = od_urandom_hex(8)
+            let cand2 = if cand.len() == 16 { cand.clone() } else { sha256_hex("$existing:$bak_text:$stamp_try")[0..16].clone() }
+            if !path_exists("$data_file.rescue-$cand2") && !path_exists("$data_file.bak.rescue-$cand2") && !path_exists("$data_file.corrupt-$cand2") && !path_exists("$data_file.bak.corrupt-$cand2") {
+                stamp = cand2.clone()
+                rescue_main = "$data_file.rescue-$stamp"
+                rescue_bak = "$data_file.bak.rescue-$stamp"
+            }
+            stamp_try = stamp_try + 1
         }
-        if bak_exists {
-            let cmd = std.sys.command("cp")
-            cmd.args.push("-n")
-            cmd.args.push("$data_file.bak")
-            cmd.args.push(rescue_bak.clone())
-            cp2 = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+        if stamp.len() == 0 {
+            std.sys.Stdio.write_out("FATAL recovery: no unique rescue stamp; refusing to serve, files untouched\n")?
+            return
+        }
+        let cp1 = if main_exists { rescue_verified(data_file, rescue_main) } else { true }
+        let cp2 = if bak_exists { rescue_verified("$data_file.bak", rescue_bak) } else { true }
+        if !cp1 || !cp2 {
+            std.sys.Stdio.write_out("FATAL recovery: rescue copy could not be byte-verified (main=$cp1 bak=$cp2); refusing to serve, originals not overwritten\n")?
+            return
         }
         let ls_cmd = std.sys.command("ls")
         ls_cmd.args.push("-l")
@@ -1774,36 +1814,22 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         std.sys.Stdio.write_out("RECOVERY data corrupt/unopenable mainExists=$main_exists mainBytes=${existing.len()} mainEnvelope=${is_data_envelope(existing)} mainValid=${db_text_valid(existing)} bakExists=$bak_exists bakBytes=${bak_text.len()} bakEnvelope=${is_data_envelope(bak_text)} bakValid=${db_text_valid(bak_text)} rescueMain=$cp1 rescueBak=$cp2 ls=$ls_out\n")?
         let enc_k2 = db.data_enc_key.clone()
         let mac_k2 = db.data_mac_key.clone()
-        let salv_main = if is_data_envelope(existing) { empty_db() } else { db_decode(existing) }
-        let salv_bak = if is_data_envelope(bak_text) { empty_db() } else { db_decode(bak_text) }
+        let salv_main = if opened.ok && opened.text.len() > 2 { db_decode(opened.text) } else if is_data_envelope(existing) { empty_db() } else { db_decode(existing) }
+        let salv_bak = if bak_opened.ok && bak_opened.text.len() > 2 { db_decode(bak_opened.text) } else if is_data_envelope(bak_text) { empty_db() } else { db_decode(bak_text) }
         db = db_salvage_merge(salv_main, salv_bak)
         db.data_enc_key = enc_k2
         db.data_mac_key = mac_k2
         db.recovered = true
+        set_recovered_empty(mut db, db_record_count(db) == 0)
         std.sys.Stdio.write_out("RECOVERY salvaged customers=${db.customers.len()} drivers=${db.drivers.len()} bookings=${db.bookings.len()} recharges=${db.recharges.len()} payments=${db.payments.len()} serving recovered=true originals+rescue untouched\n")?
-        // Move corrupt originals aside ONLY if rescue copy succeeded,
-        // so first persist writes a clean file and never rotates the
-        // corrupt main over anything. If cp failed, rename still
-        // preserves bytes under rescue name (mv, no overwrite: -n).
-        if main_exists && !cp1 {
-            let cmd = std.sys.command("mv")
-            cmd.args.push("-n")
-            cmd.args.push(data_file.clone())
-            cmd.args.push(rescue_main.clone())
-            let _ = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
-        } else if main_exists {
-            let cmd = std.sys.command("mv")
-            cmd.args.push("-n")
-            cmd.args.push(data_file.clone())
-            cmd.args.push("$data_file.corrupt-$stamp")
-            let _ = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+        // Move corrupt originals aside (rescue copies verified above;
+        // original may already sit at the rescue name if cp failed
+        // and mv preserved it). Unique stamp: no overwrite possible.
+        if main_exists && path_exists(data_file) {
+            let _ = run_cmd2("mv", data_file, "$data_file.corrupt-$stamp")
         }
-        if bak_exists {
-            let cmd = std.sys.command("mv")
-            cmd.args.push("-n")
-            cmd.args.push("$data_file.bak")
-            cmd.args.push("$data_file.bak.corrupt-$stamp")
-            let _ = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+        if bak_exists && path_exists("$data_file.bak") {
+            let _ = run_cmd2("mv", "$data_file.bak", "$data_file.bak.corrupt-$stamp")
         }
     }
     if choice == "main" || choice == "bak" {
@@ -1816,6 +1842,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         db.data_mac_key = mac_k
         db.data_at_rest = is_data_envelope(use_raw)
         if choice == "bak" {
+            db.recovered = true
             std.sys.Stdio.write_out("WARN main data file missing/short/corrupt; recovered from $data_file.bak\n")?
         }
     }
@@ -1842,6 +1869,10 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     }
     // final60: boot write probe (cached; health persistent reads it)
     db.data_writable = boot_write_probe(data_file)
+    // final62: a stale salvaged persistError must not pin health
+    // persistent:false when the data dir is writable now.
+    if db.data_writable { set_persist_error(mut db, false, 0) }
+    if db_record_count(db) > 0 { set_recovered_empty(mut db, false) }
     if !db.data_writable {
         std.sys.Stdio.write_out("WARN data directory is not writable (probe failed for $data_file); health will report persistent:false\n")?
     }

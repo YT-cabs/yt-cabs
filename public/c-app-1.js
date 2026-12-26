@@ -29,16 +29,20 @@ const telHref = v => { const d = String(v ?? '').replace(/[^\d+]/g, ''); return 
 const CAT_IDS = ['mini', 'sedan', 'suv'];
 const catId = v => CAT_IDS.includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : '';
 const sanitizeCategories = list => {
-  const seen = new Set(), out = [];
+  // final62: ALWAYS merge fixed mini/sedan/suv — a missing category in
+  // server/cache data shows "Price not available", never disappears.
+  const byId = {};
   for (const c of (Array.isArray(list) ? list : [])) {
-    const id = catId(c && c.id); if (!id || seen.has(id)) continue; seen.add(id);
+    const id = catId(c && c.id); if (!id || byId[id]) continue;
     const fare = Number(c.fare), first5 = Number(c.first5Fare);
-    out.push({ id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
+    byId[id] = { id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
       enabled: c.enabled === true, seats: id === 'suv' ? 6 : 4,
       fare: Number.isFinite(fare) && fare > 0 ? fare : null,
-      first5Fare: Number.isFinite(first5) && first5 > 0 ? first5 : null });
+      first5Fare: Number.isFinite(first5) && first5 > 0 ? first5 : null };
   }
-  return out.length ? out : null;
+  return CAT_IDS.map(id => byId[id] || { id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
+    enabled: id === 'sedan', seats: id === 'suv' ? 6 : 4, fare: null,
+    first5Fare: id === 'sedan' ? 100 : null });
 };
 // ESC-SAFE-END
 // Remembered login: localStorage + cookie backup (iOS/private mode can drop
@@ -131,8 +135,14 @@ function cleanupRole(role) {
       try { removeMarker(k); } catch {}
     }
   });
+  // final62: Help panel/welcome/cache cleared on EVERY role logout/401,
+  // and the panel is redrawn closed (shared-phone privacy).
+  try { stopSupportVoice(); } catch {}
+  try { supportMsgs = []; supportDraft = ''; supportOpen = false; supportPendingVoice = null; supportBusy = false; } catch {}
+  try { document.querySelectorAll('#ytWelcome').forEach(el => el.remove()); if (typeof welcomeTimer !== 'undefined' && welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; } } catch {}
+  try { store.del('yt_help_cache_v2'); store.del('yt_help_cache'); } catch {}
+  try { drawSupport(); } catch {}
   if (role === 'customer') {
-    try { stopSupportVoice(); } catch {}
     try { document.querySelectorAll('.modal .thanks-popup').forEach(el => el.closest('.modal')?.remove()); } catch {}
     try { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; } catch {}
     trackBooking = null; custProfile = null; custMenuOpen = false; custMenuSection = '';
@@ -274,14 +284,4 @@ function fileToDataUrl(input) {
 // Styled Take Photo (camera) + Choose File fallback for every photo upload.
 // iPhone Safari shows only "Choose File" without capture="environment".
 function photoField(id) {
-  return `<div class="photo-field"><label class="photo-btn" for="${id}Cam">📷 ${L('புகைப்படம் எடு', 'Take Photo')}</label><input id="${id}Cam" class="photo-input" type="file" accept="image/*" capture="environment"><label class="photo-btn photo-ghost" for="${id}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${id}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${id}Name"></span></div>`;
-}
-document.addEventListener('change', e => {
-  if (!e.target.classList || !e.target.classList.contains('photo-input')) return;
-  const base = e.target.id.replace(/Cam$/, ''), nameEl = document.getElementById(base + 'Name');
-  if (nameEl && e.target.files && e.target.files[0]) {
-    const f = e.target.files[0];
-    if (/^image\//.test(f.type)) { const u = URL.createObjectURL(f); nameEl.innerHTML = `<img class="photo-preview" src="${imgSrcAttr(u)}" alt=""> ✅ ` + esc(f.name); }
-    else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
-  }
-});
+  return `<div class="photo-field"><label class="photo-btn" for="${id}Cam">📷 ${L('புகைப்படம் எடு', 'Take Photo')}</label><input id="${id}Cam" class="photo-input" type="file" accept="i

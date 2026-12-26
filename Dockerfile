@@ -1,4 +1,4 @@
-# YT Cabs Blood server image (final60).
+# YT Cabs Blood server image (final62).
 # Runtime needs only the Blood binary + public/; docs, tests, sources and
 # caches are excluded from the build context by .dockerignore.
 # curl + ca-certificates are required at runtime: the Blood server shells
@@ -24,13 +24,13 @@ EXPOSE 8080
 # USER directive is reverted to root until /data ownership is migrated
 # with a verified backup. Do not re-add USER ytcabs without that migration.
 USER root
-# Healthy means more than HTTP 200: the data file must be writable
-# ("persistent":true) and the running build must be this release
-# ("version":"final60" -- catches a stale image still serving).
+# Healthy means more than HTTP 200: ok + data writable
+# ("persistent":true). final62 version-agnostic: a release bump must
+# never make the healthcheck unpassable (final61 shipped final60 grep).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD h=$(curl -fsS "http://127.0.0.1:${PORT:-8080}/api/health") \
    && printf '%s' "$h" | grep -q '"persistent":true' \
-   && printf '%s' "$h" | grep -q '"version":"final60"'
+   && printf '%s' "$h" | grep -q '"ok":true'
 # Exec-form CMD. The /bin/sh -c wrapper exists only to expand Railway's
 # $PORT / $DATA_FILE into argv (the Blood binary takes serve [port]
 # [data.json] and does not read those env vars itself); `exec` replaces

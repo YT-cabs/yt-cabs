@@ -237,16 +237,20 @@ const telHref = v => { const d = String(v ?? '').replace(/[^\d+]/g, ''); return 
 const CAT_IDS = ['mini', 'sedan', 'suv'];
 const catId = v => CAT_IDS.includes(String(v || '').toLowerCase()) ? String(v).toLowerCase() : '';
 const sanitizeCategories = list => {
-  const seen = new Set(), out = [];
+  // final62: ALWAYS merge fixed mini/sedan/suv — a missing category in
+  // server/cache data shows "Price not available", never disappears.
+  const byId = {};
   for (const c of (Array.isArray(list) ? list : [])) {
-    const id = catId(c && c.id); if (!id || seen.has(id)) continue; seen.add(id);
+    const id = catId(c && c.id); if (!id || byId[id]) continue;
     const fare = Number(c.fare), first5 = Number(c.first5Fare);
-    out.push({ id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
+    byId[id] = { id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
       enabled: c.enabled === true, seats: id === 'suv' ? 6 : 4,
       fare: Number.isFinite(fare) && fare > 0 ? fare : null,
-      first5Fare: Number.isFinite(first5) && first5 > 0 ? first5 : null });
+      first5Fare: Number.isFinite(first5) && first5 > 0 ? first5 : null };
   }
-  return out.length ? out : null;
+  return CAT_IDS.map(id => byId[id] || { id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
+    enabled: id === 'sedan', seats: id === 'suv' ? 6 : 4, fare: null,
+    first5Fare: id === 'sedan' ? 100 : null });
 };
 // ESC-SAFE-END
 // Remembered login: localStorage + cookie backup (iOS/private mode can drop
@@ -339,8 +343,14 @@ function cleanupRole(role) {
       try { removeMarker(k); } catch {}
     }
   });
+  // final62: Help panel/welcome/cache cleared on EVERY role logout/401,
+  // and the panel is redrawn closed (shared-phone privacy).
+  try { stopSupportVoice(); } catch {}
+  try { supportMsgs = []; supportDraft = ''; supportOpen = false; supportPendingVoice = null; supportBusy = false; } catch {}
+  try { document.querySelectorAll('#ytWelcome').forEach(el => el.remove()); if (typeof welcomeTimer !== 'undefined' && welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; } } catch {}
+  try { store.del('yt_help_cache_v2'); store.del('yt_help_cache'); } catch {}
+  try { drawSupport(); } catch {}
   if (role === 'customer') {
-    try { stopSupportVoice(); } catch {}
     try { document.querySelectorAll('.modal .thanks-popup').forEach(el => el.closest('.modal')?.remove()); } catch {}
     try { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; } catch {}
     trackBooking = null; custProfile = null; custMenuOpen = false; custMenuSection = '';
@@ -1777,16 +1787,23 @@ function invalidateEstimate(message) {
 // INVALIDATE-ESTIMATE-END
 function renderCatCards() {
   const box = $('#catSeg'); if (!box) return;
-  const cats = sanitizeCategories(catEstimates) || sanitizeCategories(settings.categories)
-    || [{ id: 'mini', name: 'Mini', enabled: false, seats: 4, fare: null }, { id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null }, { id: 'suv', name: 'SUV', enabled: false, seats: 6, fare: null }];
-  if (!cats.some(c => c.id === 'sedan')) cats.push({ id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null, first5Fare: settings.first5Fare }); // Sedan fallback
-  if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
+  // final62: estimate categories merge over settings categories so a
+  // priced Mini/SUV keeps its first5Fare/enabled before any estimate.
+  const merged = sanitizeCategories(settings.categories);
+  for (const ec of sanitizeCategories(catEstimates)) {
+    const m = merged.find(c => c.id === ec.id);
+    if (ec.fare != null) m.fare = ec.fare;
+    if (ec.first5Fare != null) m.first5Fare = ec.first5Fare;
+    m.enabled = ec.enabled || m.enabled;
+  }
+  const cats = merged;
+  if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
   box.innerHTML = cats.map(c => {
     // final59: Sedan shows its first-5km price before any estimate;
     // Mini/SUV stay "Price not available" + disabled until priced.
-    const priced = c.enabled && (c.fare != null || c.id === 'sedan');
+    const priced = c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan');
     const fare = c.fare != null && c.enabled ? money(c.fare)
-      : c.id === 'sedan' && c.enabled ? money(c.first5Fare || settings.first5Fare || 100) + ' · ' + L('முதல் 5 km', 'First 5 km') // final59 M3 Sedan label
+      : c.enabled && (c.first5Fare != null || c.id === 'sedan') ? money(c.id === 'sedan' ? 100 : c.first5Fare) + ' · ' + L('முதல் 5 km', 'First 5 km')
       : L('விலை இல்லை','Price not available');
     const inner = `<span class="cat-main"><b>${carTypeLabel(c.name)}</b><span class="muted">${c.seats} ${L('இருக்கை','seater')}</span></span><b class="cat-fare">${fare}</b>`;
     return priced
@@ -2074,7 +2091,7 @@ async function downloadBillInner(b, audience) {
   // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final61'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final62'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -3592,7 +3609,9 @@ function drawAdminInner(s, box) {
   if (adminTab === 'settings') {
     const st = s.settings;
     box.innerHTML = `<div class="card">${[['first5Fare', L('முதல் 5 km ₹', 'First 5 km ₹')], ['rateUpto30', '≤30 km ₹/km'], ['rate31to50', '31-50 ₹/km'], ['rate51to130', '51-130 ₹/km'], ['rateAbove130', '>130 ₹/km'], ['waitingPerHour', L('காத்திருப்பு ₹/மணி நேரம்', 'Waiting ₹/hour')], ['dropRate', L('ஒரு வழிப் பயணம் ₹/km', 'Drop Taxi ₹/km')], ['emptyRate', L('ஏறும் இடத்திற்கு வரும் தூரம் ₹/km', 'Empty (pickup) ₹/km')], ['emptyFreeKm', L('இலவசத் தூரம் km', 'Empty free km')], ['commissionPct', L('தரகு %', 'Commission %')]].map(([k, l]) =>
-      `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k] != null ? num(st[k]) : ''}">`).join('')}
+      (k === 'first5Fare' || k === 'waitingPerHour')
+        ? `<label>${l} 🔒</label><input id="set_${k}" type="number" value="${k === 'first5Fare' ? 100 : 70}" disabled aria-readonly="true">`
+        : `<label>${l}</label><input id="set_${k}" type="number" step="any" value="${st[k] != null ? num(st[k]) : ''}">`).join('')}
       ${['mini', 'suv'].map(cat => { const rc = (s.rateCards || {})[cat] || {}; const nm = cat === 'mini' ? 'Mini' : 'SUV';
         return `<h3>🚕 ${nm} ${L('கட்டண அட்டை', 'rate card')} ${rc.enabled ? '✅' : L('(இன்னும் இயங்கவில்லை — எல்லா கட்டணமும் போட்டால் இயங்கும்)', '(not active yet — fills all rates to activate)')}</h3>` +
         [['First5Fare', L('முதல் 5 km ₹', 'First 5 km ₹')], ['RateUpto30', '≤30 km ₹/km'], ['Rate31to50', '31-50 ₹/km'], ['Rate51to130', '51-130 ₹/km'], ['RateAbove130', '>130 ₹/km'], ['DropRate', L('ஒரு வழி ₹/km', 'Drop ₹/km')], ['WaitingPerHour', L('காத்திருப்பு ₹/மணி', 'Waiting ₹/hour')]].map(([k, l]) =>
@@ -3606,6 +3625,8 @@ function drawAdminInner(s, box) {
       const keys = ['first5Fare', 'rateUpto30', 'rate31to50', 'rate51to130', 'rateAbove130', 'waitingPerHour', 'dropRate', 'emptyRate', 'emptyFreeKm', 'commissionPct'];
       const body = {};
       for (const k of keys) {
+        if (k === 'first5Fare') { body[k] = 100; continue; } // final62 locked
+        if (k === 'waitingPerHour') { body[k] = 70; continue; } // final62 locked
         const v = $('#set_' + k).value.trim();
         if (v === '' || !Number.isFinite(+v) || +v < 0) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரியான எண்ணைக் கொடுங்கள் (0 அல்லது அதற்கு மேல்).', 'Enter a valid number (0 or more).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேமியுங்கள்.', 'The form is kept as-is — fix it and save again.')}</p>`); return; }
         body[k] = +v;
@@ -3902,7 +3923,7 @@ function applyPublicSettings(src) {
   const num = (v, dflt) => { const n = Number(v); return Number.isFinite(n) && n >= 0 ? n : dflt; };
   settings = {
     turnstileSiteKey: /^[A-Za-z0-9_-]{8,128}$/.test(String(s.turnstileSiteKey || '')) ? String(s.turnstileSiteKey) : '',
-    first5Fare: num(s.first5Fare, 100) > 0 ? num(s.first5Fare, 100) : 100, // final59 L3 first5 > 0 invariant
+    first5Fare: 100, // final62 owner-locked Sedan first 5 km Rs.100
     waitingPerHour: 70, // final59 L3 owner invariant: waiting is ₹70/hour, never server-overridden
     dropMinKm: num(s.dropMinKm, 50),
     emptyFreeKm: num(s.emptyFreeKm, 2),
@@ -3912,10 +3933,8 @@ function applyPublicSettings(src) {
   };
   // final59 L3 Sedan fallback: Sedan is always present + enabled
   // (Mini/SUV stay "Price not available" until Admin prices them).
-  if (!settings.categories) settings.categories = [{ id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null, first5Fare: settings.first5Fare }];
-  else { const sd = settings.categories.find(c => c.id === 'sedan');
-    if (!sd) settings.categories.push({ id: 'sedan', name: 'Sedan', enabled: true, seats: 4, fare: null, first5Fare: settings.first5Fare });
-    else sd.enabled = true; }
+  { const sd = settings.categories.find(c => c.id === 'sedan');
+    sd.enabled = true; sd.first5Fare = 100; } // final62 Sedan always present/enabled/locked
   if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan';
   return settings;
 }

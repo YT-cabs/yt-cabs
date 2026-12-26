@@ -1,4 +1,12 @@
-w.pickup === view && markerView.drop === view) drawRouteLine();
+ickup', 'drop'].filter(k => markerView[k] === view && freshMarker(k)));
+    restoreKeys.forEach(k => { const pos = markerPos[k]; if (!pos) return;
+      const car = markerCarState[k] || {};
+      markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(pos.label || k));
+      const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[k];
+      if (short && markers[k].bindTooltip) markers[k].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
+    });
+    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
+    if (routePts.length >= 2 && markerView.pickup === view && markerView.drop === view) drawRouteLine();
     if (view === 'driver' && navState && navState.pts.length >= 2) drawNavLine(); // final57 nav is Driver-only
     if (view === 'driver' && prevNavHtml && navState) showNavBanner(prevNavHtml); // nav chip back inside new map
     else if (view === 'driver' && navState) navChipEl();
@@ -233,17 +241,4 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
           if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
           release(true); refreshAfterPayment(b);
           if (onPaid) try { onPaid(); } catch {}
-        } catch (e) { // verify-failure = confirming state, persisted, same key kept, buttons stay disabled
-          payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
-          if (msgEl) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
-          payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
-          setTimeout(() => { try { loadMyTrips(); } catch {} }, 4000);
-        }
-      },
-      modal: { ondismiss: () => release(false) },
-    });
-    rz.on('payment.failed', () => { if (msgEl) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); release(false); });
-    rz.open();
-  } catch (e) { release(false); if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
-}
-const onli
+        } catch (e) { // verify-f
