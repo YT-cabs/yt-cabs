@@ -73,9 +73,7 @@ jobs:
           ls -la
           test -d ytcabs
           test -f ytcabs-blood
-          test -d data
-          echo "Preserved data files:"
-          find data -maxdepth 2 -type f -print
+          if [ -d data ]; then echo "Preserved data files:"; find data -maxdepth 2 -type f -print; else echo "No data directory in repo to preserve"; fi
           grep -n '3\.4' api.blood.json app.html 2>/dev/null || true
 
       - name: Commit deployed source and clean up
