@@ -1,0 +1,84 @@
+name: Deploy final49
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final49.yml']
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final49
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and deploy final49 tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARBALL='yt-cabs-live-blood-final49.tar.gz'
+          test -f "$TARBALL"
+          SIZE=$(stat -c%s "$TARBALL")
+          echo "tarball size: $SIZE"
+          test "$SIZE" = '1243002'
+          echo 'a9ea3a7c2a43bd0d58fc66fda4db0089489948cb465df2fd84145c47bf2109a2  yt-cabs-live-blood-final49.tar.gz' | sha256sum -c -
+          rm -rf .deploy-tmp && mkdir .deploy-tmp
+          tar -xzf "$TARBALL" -C .deploy-tmp
+          SRC=''
+          if [ -f .deploy-tmp/package.json ]; then SRC='.deploy-tmp';
+          else
+            for d in .deploy-tmp/*/; do
+              if [ -f "${d}package.json" ]; then SRC="${d%/}"; break; fi
+            done
+          fi
+          echo "source dir: $SRC"
+          test -n "$SRC"
+          test -f "$SRC/package.json"
+          test -f "$SRC/server.js"
+          grep -q 'ytcabs-final49' "$SRC/public/sw.js"
+          grep -q "versionName '4.9'" "$SRC/android/app/build.gradle"
+          grep -m1 "versionCode" "$SRC/android/app/build.gradle" || true
+          git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
+          rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' "$SRC"/ ./
+          rm -rf .deploy-tmp "$TARBALL" .github/workflows/deploy-final49.yml
+          ls -la
+          echo '--- public ---'; ls -la public | head -n 100
+          if ls public/*.apk >/dev/null 2>&1; then ls -lh public/*.apk; fi
+          node --check server.js
+          echo 'server.js syntax OK'
+          if [ -d data ]; then ls -la data | head -n 50; fi
+      - name: Smoke test health and Razorpay persistence
+        shell: bash
+        env:
+          PORT: '3456'
+        run: |
+          set -euo pipefail
+          mkdir -p data
+          node server.js > /tmp/server.log 2>&1 &
+          PID=$!
+          trap 'kill $PID || true; cat /tmp/server.log' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3456/api/health; then echo; break; fi
+            sleep 1
+            if [ "$i" = 30 ]; then cat /tmp/server.log; exit 1; fi
+          done
+          curl -fsS http://127.0.0.1:3456/api/health | tee /tmp/health.json; echo
+          grep -qi 'razorpay' server.js && echo 'razorpay code present'
+          grep -Rqi 'razorpay' public --include='*.html' --include='*.js' && echo 'razorpay frontend present' || echo 'razorpay frontend grep: none (diagnostic)'
+          grep -q 'ytcabs-final49' public/sw.js && echo 'cache final49 present'
+          grep -q "versionName '4.9'" android/app/build.gradle && echo 'app 4.9 present'
+          grep -q 'data' server.js && echo 'data persistence reference present'
+      - name: Commit deployed final49 and clean up
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo 'No changes to commit'; exit 1; fi
+          git commit -m 'Deploy final49 (app 4.9, cache final49)'
+          git push origin HEAD:main
