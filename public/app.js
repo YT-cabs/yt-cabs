@@ -658,8 +658,8 @@ function maybeShowTripThanks(b, force = false) {
   const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
     <div class="thanks-bg" aria-hidden="true">${floats}</div>
     <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
-    <h3>Thank you for choosing YT Cabs!</h3>
-    <p class="thanks-sub">உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.</p>
+    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
+    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
     <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
     <p class="bill-total">₹${bill.total}</p>
     <div class="kv"><span>${bill.km} km · ${L('கட்டணம்', 'Fare')}</span><b>₹${bill.distanceFare}</b></div>
@@ -1165,7 +1165,24 @@ setInterval(() => {
     el.textContent = String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
   });
 }, 1000);
+function amountInWordsTa(n) {
+  n = Math.round(Number(n) || 0);
+  if (!n) return 'பூஜ்ஜியம் ரூபாய் மட்டும்';
+  const ones = ['', 'ஒன்று', 'இரண்டு', 'மூன்று', 'நான்கு', 'ஐந்து', 'ஆறு', 'ஏழு', 'எட்டு', 'ஒன்பது', 'பத்து', 'பதினொன்று', 'பன்னிரண்டு', 'பதின்மூன்று', 'பதினான்கு', 'பதினைந்து', 'பதினாறு', 'பதினேழு', 'பதினெட்டு', 'பத்தொன்பது'];
+  const tens = ['', '', 'இருபது', 'முப்பது', 'நாற்பது', 'ஐம்பது', 'அறுபது', 'எழுபது', 'எண்பது', 'தொண்ணூறு'];
+  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
+  const hundreds = ['', 'நூறு', 'இருநூறு', 'முந்நூறு', 'நானூறு', 'ஐந்நூறு', 'அறுநூறு', 'எழுநூறு', 'எண்ணூறு', 'தொள்ளாயிரம்'];
+  const three = x => (x >= 100 ? hundreds[Math.floor(x / 100)] + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
+  let out = '';
+  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
+  if (crore) out += two(crore) + ' கோடி ';
+  if (lakh) out += two(lakh) + ' லட்சம் ';
+  if (thou) out += two(thou) + ' ஆயிரம் ';
+  if (rest) out += three(rest);
+  return out.trim() + ' ரூபாய் மட்டும்';
+}
 function amountInWords(n) {
+  if (lang === 'ta') return amountInWordsTa(n);
   n = Math.round(Number(n) || 0);
   if (!n) return 'Zero rupees only';
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -1180,42 +1197,54 @@ function amountInWords(n) {
   if (rest) out += three(rest);
   return out.trim() + ' rupees only';
 }
-function downloadBill(b) {
+async function downloadBill(b) {
   if (!b || !b.bill) return;
-  const bill = b.bill, d = b.driver || {};
+  let bill = b.bill; const d = b.driver || {};
+  // final22 Bill Check AI (own server): verify + auto-correct before the
+  // bill is generated. Any failure here never blocks the download.
+  try {
+    const role = view === 'admin' ? 'admin' : view === 'driver' ? 'driver' : 'customer';
+    const r = await api('/api/bill', { body: { bookingId: b.id, template: { lang, logo: true, car: 'small', footer: L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs') } } }, role);
+    if (r && r.bill) bill = { ...bill, ...r.bill };
+    if (r && r.billCheck && !r.billCheck.ok && view === 'admin') console.warn('Bill Check AI', r.billCheck);
+  } catch {}
   const W = 1240, M = 80, CW = W - M * 2;
   // fare rows first so page height grows instead of overlapping footer
   const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bill.km} km)`, bill.distanceFare]];
-  if (bill.waitingCharge || bill.waitingMin) rows.push([L('காத்திருப்புக் கட்டணம்', 'Waiting charge') + (bill.waitingMin ? ` (${bill.waitingMin} min)` : ''), bill.waitingCharge]);
+  if (bill.waitingCharge || bill.waitingMin) rows.push([L('காத்திருப்புக் கட்டணம்', 'Waiting charge') + (bill.waitingMin ? ` (${bill.waitingMin} ${L('நிமிடம்', 'min')})` : ''), bill.waitingCharge]);
   if (bill.emptyCharge) rows.push([L('ஏறும் இடத்திற்கு வந்த தூரம்', 'Pickup empty travel') + ` (${Number(bill.emptyKm || 0).toFixed(1)} km)`, bill.emptyCharge]);
   if (bill.toll) rows.push([L('சுங்கம்', 'Toll'), bill.toll]);
   if (bill.parking) rows.push([L('வாகன நிறுத்தம்', 'Parking'), bill.parking]);
   if (bill.discount > 0) rows.push([L('இன்றைய சலுகை', 'Daily offer') + ` ${bill.offerPct}%`, -bill.discount]);
   const wrapExtra = [b.pickup, b.drop, b.name].reduce((n, t) => n + Math.max(0, Math.ceil(String(t || '').length / 42) - 1) * 46, 0);
-  const H = 1900 + rows.length * 60 + wrapExtra + (view !== 'book' ? 170 : 0);
+  const H = 1830 + rows.length * 60 + wrapExtra + (view !== 'book' ? 170 : 0);
   const c = document.createElement('canvas'); c.width = W; c.height = H;
   const x = c.getContext('2d');
   const YEL = '#f5c518', BLK = '#111111', GRY = '#555555', LGY = '#f4f1e4', LINE = '#dddddd';
   x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
   const font = (w, s2) => { x.font = `${w} ${s2}px system-ui, -apple-system, "Segoe UI", sans-serif`; };
   const wrap = (text, maxW) => {
-    const words = String(text ?? '').split(/\s+/).filter(Boolean); const lines = []; let cur = '';
+    const words = noEmoji(text).split(/\s+/).filter(Boolean); const lines = []; let cur = '';
     for (const w of words) { const t2 = cur ? cur + ' ' + w : w; if (x.measureText(t2).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t2; }
     if (cur) lines.push(cur); return lines.length ? lines : [''];
   };
-  const text = (t2, px, py, o = {}) => { font(o.w || 400, o.s || 30); x.fillStyle = o.c || BLK; x.textAlign = o.a || 'left'; x.fillText(String(t2 ?? ''), px, py); x.textAlign = 'left'; };
+  // final22: no emoji on bill canvas (renders as empty box on some phones);
+  // strip pictographs from every bill string incl. user-entered names/places.
+  const noEmoji = t2 => String(t2 ?? '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/\s{2,}/g, ' ').trim();
+  const text = (t2, px, py, o = {}) => { font(o.w || 400, o.s || 30); x.fillStyle = o.c || BLK; x.textAlign = o.a || 'left'; x.fillText(noEmoji(t2), px, py); x.textAlign = 'left'; };
   const wrapped = (t2, px, py, maxW, o = {}) => { font(o.w || 400, o.s || 30); const lh = o.lh || Math.round((o.s || 30) * 1.35); wrap(t2, maxW).forEach((ln, i) => text(ln, px, py + i * lh, o)); return py + wrap(t2, maxW).length * lh; };
   const rr = (px, py, w, h, r, fill, stroke) => { x.beginPath(); x.roundRect(px, py, w, h, r); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = 2; x.stroke(); } };
-  const billNo = 'YT-INV-' + b.id;
+  const billNo = 'YT-BILL-' + b.id;
   const billDate = fmtDate(b.completedAt || Date.now());
-  // Header
+  // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill();
-  text('🚕', M + 62, 140, { s: 62, a: 'center' });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final22'; });
+  if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
+  else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
-  text('Reliable Travel · Karur', M + 153, 168, { s: 30, c: '#ffffff' });
-  text(L('வரி ரசீது / BILL', 'TAX INVOICE / BILL'), W - M, 105, { w: 800, s: 40, c: '#ffffff', a: 'right' });
+  text(L('நம்பகமான பயணம் · கரூர்', 'Reliable Travel · Karur'), M + 153, 168, { s: 30, c: '#ffffff' });
+  text(L('பில்', 'BILL'), W - M, 105, { w: 800, s: 40, c: '#ffffff', a: 'right' });
   text(billNo, W - M, 158, { w: 700, s: 32, c: YEL, a: 'right' });
   let y = 320;
   // Meta two columns
@@ -1227,10 +1256,57 @@ function downloadBill(b) {
   y2 = meta(L('கைபேசி', 'Phone'), b.phone || '-', M + CW / 2, y2 + 26);
   y2 = meta(L('ஓட்டுநர்', 'Driver'), d.name || '-', M + CW / 2, y2 + 26);
   y = Math.max(y1, y2) + 34;
-  // Vehicle strip
-  rr(M, y, CW, 92, 18, LGY, '#e5c84f');
-  text('🚗 ' + [d.vehicleNo, d.carModel, d.carType || (b.vehicleCategory ? b.vehicleCategory[0].toUpperCase() + b.vehicleCategory.slice(1) : '')].filter(Boolean).join('  ·  '), M + 34, y + 60, { w: 800, s: 34 });
-  y += 128;
+  // Vehicle strip with small category car image (final17): drawn side-view car,
+  // Mini = small hatchback, Sedan = long low, SUV = tall boxy + roof rails.
+  const catRaw = String(d.carType || b.vehicleCategory || 'sedan').toLowerCase();
+  const cat = catRaw.includes('suv') ? 'suv' : catRaw.includes('mini') ? 'mini' : 'sedan';
+  const drawCar = (px, py, w) => {
+    const u = w / 300; // design width 300
+    const bodyY = py + (cat === 'sedan' ? 62 : 48) * u;
+    const bodyH = (cat === 'suv' ? 52 : cat === 'mini' ? 46 : 40) * u;
+    const x0 = px + (cat === 'mini' ? 34 : 8) * u, x1 = px + (cat === 'mini' ? 268 : 294) * u;
+    x.save(); x.lineJoin = 'round';
+    // ground shadow
+    x.beginPath(); x.ellipse(px + 150 * u, py + 122 * u, 138 * u, 10 * u, 0, 0, Math.PI * 2); x.fillStyle = 'rgba(0,0,0,.14)'; x.fill();
+    // cabin / roof
+    x.beginPath();
+    if (cat === 'suv') { x.moveTo(px + 52 * u, bodyY); x.lineTo(px + 66 * u, py + 8 * u); x.quadraticCurveTo(px + 70 * u, py, px + 84 * u, py); x.lineTo(px + 222 * u, py); x.quadraticCurveTo(px + 240 * u, py, px + 248 * u, bodyY); }
+    else if (cat === 'mini') { x.moveTo(px + 70 * u, bodyY); x.quadraticCurveTo(px + 88 * u, py + 4 * u, px + 128 * u, py + 2 * u); x.lineTo(px + 196 * u, py + 2 * u); x.quadraticCurveTo(px + 232 * u, py + 8 * u, px + 244 * u, bodyY); }
+    else { x.moveTo(px + 74 * u, bodyY); x.quadraticCurveTo(px + 112 * u, py + 14 * u, px + 156 * u, py + 12 * u); x.quadraticCurveTo(px + 206 * u, py + 14 * u, px + 234 * u, bodyY); }
+    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
+    // windows
+    x.fillStyle = '#bfe3f2';
+    const win = (a, b2, c2, d2) => { x.beginPath(); x.moveTo(px + a * u, bodyY - 6 * u); x.lineTo(px + b2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + c2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + d2 * u, bodyY - 6 * u); x.closePath(); x.fill(); };
+    if (cat === 'suv') { win(76, 84, 138, 140); win(150, 150, 218, 232); }
+    else if (cat === 'mini') { win(88, 112, 148, 150); win(160, 160, 196, 226); }
+    else { win(94, 124, 152, 154); win(164, 164, 196, 218); }
+    if (cat === 'suv') { x.strokeStyle = BLK; x.lineWidth = 6 * u; x.beginPath(); x.moveTo(px + 84 * u, py - 6 * u); x.lineTo(px + 222 * u, py - 6 * u); x.stroke(); }
+    // body
+    x.beginPath();
+    x.moveTo(x0, bodyY + bodyH * .72);
+    x.quadraticCurveTo(x0, bodyY, x0 + 26 * u, bodyY - 2 * u);
+    x.lineTo(x1 - 30 * u, bodyY - 2 * u);
+    x.quadraticCurveTo(x1, bodyY, x1, bodyY + bodyH * .55);
+    x.quadraticCurveTo(x1, bodyY + bodyH, x1 - 24 * u, bodyY + bodyH);
+    x.lineTo(x0 + 24 * u, bodyY + bodyH);
+    x.quadraticCurveTo(x0, bodyY + bodyH, x0, bodyY + bodyH * .72);
+    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
+    // door line + handle + headlight
+    x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 3 * u;
+    x.beginPath(); x.moveTo(px + 152 * u, bodyY + 6 * u); x.lineTo(px + 152 * u, bodyY + bodyH - 8 * u); x.stroke();
+    x.beginPath(); x.moveTo(px + 162 * u, bodyY + 16 * u); x.lineTo(px + 184 * u, bodyY + 16 * u); x.stroke();
+    x.beginPath(); x.ellipse(x1 - 14 * u, bodyY + bodyH * .38, 11 * u, 7 * u, 0, 0, Math.PI * 2); x.fillStyle = '#fff7cc'; x.fill(); x.strokeStyle = BLK; x.lineWidth = 2.5 * u; x.stroke();
+    // wheels
+    const wheel = wx => { x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, (cat === 'suv' ? 27 : 24) * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 11 * u, 0, Math.PI * 2); x.fillStyle = '#e8e8e8'; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 4 * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); };
+    wheel(cat === 'mini' ? 84 : 72); wheel(cat === 'mini' ? 222 : 232);
+    x.restore();
+  };
+  rr(M, y, CW, 100, 18, LGY, '#e5c84f');
+  drawCar(M + 22, y + 24, 110);
+  const vehCatLabel = d.carType || (b.vehicleCategory ? b.vehicleCategory[0].toUpperCase() + b.vehicleCategory.slice(1) : 'Sedan');
+  text(d.vehicleNo || '-', M + 156, y + 46, { w: 900, s: 40 });
+  text([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), M + 158, y + 82, { w: 600, s: 29, c: GRY });
+  y += 136;
   // Route
   text(L('பயண விவரம்', 'Trip Details'), M, y, { w: 800, s: 34 }); y += 26;
   x.strokeStyle = YEL; x.lineWidth = 5; x.beginPath(); x.moveTo(M, y); x.lineTo(M + 120, y); x.stroke(); y += 52;
@@ -1241,7 +1317,15 @@ function downloadBill(b) {
   };
   routeRow(YEL, L('ஏறும் இடம்', 'Pickup'), b.pickup || '-');
   routeRow(BLK, L('இறங்கும் இடம்', 'Drop'), b.drop || '-');
-  const times = [b.createdAt ? L('முன்பதிவு', 'Booked') + ': ' + fmtDate(b.createdAt) : '', b.completedAt ? L('பயணம் முடிந்தது', 'Completed') + ': ' + fmtDate(b.completedAt) : '', L('தூரம்', 'Distance') + ': ' + bill.km + ' km', bill.gpsKm ? L('GPS தூரமானி', 'GPS odometer') + ': ' + Number(bill.gpsKm).toFixed(1) + ' km' : '', bill.waitingMin ? L('காத்திருப்பு', 'Waiting') + ': ' + bill.waitingMin + ' min' : ''].filter(Boolean).join('   ·   ');
+  const durMin = (b.startedAt && b.completedAt) ? Math.max(0, Math.round((b.completedAt - b.startedAt) / 60000)) : null;
+  const durTxt = durMin == null ? '' : (Math.floor(durMin / 60) ? Math.floor(durMin / 60) + ' ' + L('மணி நேரம்', 'hr') + ' ' : '') + (durMin % 60) + ' ' + L('நிமிடம்', 'min');
+  const timeRow = (dot, label, ts) => {
+    x.beginPath(); x.arc(M + 14, y - 4, 12, 0, Math.PI * 2); x.fillStyle = dot; x.fill(); x.strokeStyle = BLK; x.lineWidth = 3; x.stroke();
+    text(label + ': ' + fmtDate(ts) + ' IST', M + 44, y + 6, { w: 700, s: 29 }); y += 46;
+  };
+  if (b.startedAt) timeRow('#1da851', L('பயணம் தொடங்கிய நேரம்', 'Trip Start'), b.startedAt);
+  if (b.completedAt) timeRow('#e03131', L('பயணம் முடிந்த நேரம்', 'Trip End'), b.completedAt);
+  const times = [durTxt ? L('மொத்த நேரம்', 'Total duration') + ': ' + durTxt : '', L('தூரம்', 'Distance') + ': ' + bill.km + ' km', bill.gpsKm ? L('GPS தூரமானி', 'GPS odometer') + ': ' + Number(bill.gpsKm).toFixed(1) + ' km' : '', bill.waitingMin ? L('காத்திருப்பு', 'Waiting') + ': ' + bill.waitingMin + ' ' + L('நிமிடம்', 'min') : ''].filter(Boolean).join('   ·   ');
   y = wrapped(times, M, y + 6, CW, { s: 27, c: GRY }) + 30;
   // Fare table
   rr(M, y, CW, 64, 12, BLK);
@@ -1262,7 +1346,7 @@ function downloadBill(b) {
   y += 140;
   y = wrapped(L('எழுத்தில்: ', 'Amount in words: ') + amountInWords(bill.total), M, y, CW, { s: 27, c: GRY }) + 18;
   const paidOnline = b.onlinePayment?.status === 'paid';
-  text(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : L('பணம் (Cash)', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, { w: 600, s: 29 });
+  text(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, { w: 600, s: 29 });
   y += 54;
   // Commission section: driver/Admin copy only, never customer copy
   if (view !== 'book' && bill.commission != null) {
@@ -1271,14 +1355,9 @@ function downloadBill(b) {
     text(L('தரகு குறைக்கப்பட்டது', 'Commission deducted') + ': ₹' + bill.commission + '   ·   ' + L('ஓட்டுநருக்கு', 'Driver net') + ': ₹' + (bill.driverNet ?? '-'), M + 30, y + 96, { s: 29 });
     y += 162;
   }
-  // Thank you + footer (fixed at page bottom)
-  const fy = Math.max(y + 30, H - 280);
-  x.strokeStyle = YEL; x.lineWidth = 5; x.beginPath(); x.moveTo(M, fy); x.lineTo(W - M, fy); x.stroke();
-  text('🙏 ' + L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!'), W / 2, fy + 62, { w: 800, s: 36, a: 'center' });
-  text(L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant journey.'), W / 2, fy + 112, { s: 29, c: GRY, a: 'center' });
-  text('YT Cabs · 54, Velliyampalayam, Vettamangalam West, Noyyal Post, Karur, Tamil Nadu 639117', W / 2, fy + 176, { s: 25, c: GRY, a: 'center' });
-  text('📞 7904802980 · yt-cabs.islive.here', W / 2, fy + 222, { w: 700, s: 27, a: 'center' });
-  text(L('இது கணினியால் உருவாக்கப்பட்ட ரசீது.', 'This is a computer-generated bill.'), W / 2, fy + 266, { s: 23, c: GRY, a: 'center' });
+  // Small footer only (final19/20): no website link, no long thank-you line
+  x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(M, y + 6); x.lineTo(W - M, y + 6); x.stroke();
+  text(L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs'), W / 2, y + 58, { w: 700, s: 30, c: GRY, a: 'center' });
   const a = document.createElement('a'); a.download = 'yt-cabs-bill-' + billNo + '.png'; a.href = c.toDataURL('image/png'); a.click();
 }
 
@@ -2245,7 +2324,7 @@ function drawAdminInner(s, box) {
     const typeLabel = ty => ({ tamper_signature: L('மாற்றப்பட்ட செயலி', 'Tampered APK'), rooted_debug: L('ரூட் செய்யப்பட்ட சாதனம்', 'Rooted/debug device'),
       fake_gps: L('போலி இருப்பிடம்', 'Fake GPS'), duplicate_device: L('ஒரே சாதனம் பலர் / பல சாதனம்', 'Duplicate device'),
       brute_login: L('கடவுச்சொல் ஊக முயற்சி', 'Brute-force login'), auto_block: L('தானியங்கித் தடை', 'Auto block'),
-      admin_unblock: L('நிர்வாகி தடை நீக்கம்', 'Admin unblock') }[ty] || ty);
+      admin_unblock: L('நிர்வாகி தடை நீக்கம்', 'Admin unblock'), bill_check_corrected: L('Bill Check AI திருத்தம்', 'Bill Check AI correction'), bill_check_issue: L('Bill Check AI குறிப்பு', 'Bill Check AI note'), bug_ai: L('Bug Check AI', 'Bug Check AI') }[ty] || ty);
     const sevPill = sv => sv === 'high' ? `<span class="pill off">🔴 ${L('அபாயம்', 'High')}</span>`
       : sv === 'medium' ? `<span class="pill">🟠 ${L('கவனம்', 'Medium')}</span>` : `<span class="pill on">🟢 ${L('சாதாரணம்', 'Low')}</span>`;
     box.innerHTML = `<div class="card"><h3>🛡️ ${L('AI பாதுகாப்புக் காவல்', 'AI Security Guard')}</h3>
@@ -2256,6 +2335,28 @@ function drawAdminInner(s, box) {
       <div class="stat"><b>${sc.highToday}</b><span>🔴 ${L('அபாய நிகழ்வுகள்', 'High risk today')}</span></div>
       <div class="stat"><b>${sc.activeBlocks}</b><span>⛔ ${L('தடுக்கப்பட்டவை', 'Active blocks')}</span></div></div>
     ${sc.byType.map(x => `<p>${esc(typeLabel(x.type))}: <b>${x.count}</b></p>`).join('') || `<p class="muted">✅ ${L('இதுவரை சந்தேக நிகழ்வு எதுவும் இல்லை.', 'No suspicious events yet.')}</p>`}</div>
+    ${(() => { const bc = s.billCheck || { checked: 0, pass: 0, fail: 0, corrected: 0, issues: [] };
+      const issueLabel = c => ({ fare_math: L('கட்டணக் கணக்கு', 'Fare math'), offer_not_customer_only: L('சலுகை/தரகு', 'Offer/commission'), commission_mismatch: L('தரகு மாற்றம்', 'Commission mismatch'), missing_start_time: L('தொடங்கிய நேரம் இல்லை', 'Missing start time'), missing_end_time: L('முடிந்த நேரம் இல்லை', 'Missing end time'), end_before_start: L('நேரம் தலைகீழ்', 'End before start'), missing_vehicle_number: L('வாகன எண் இல்லை', 'Missing vehicle number'), customer_privacy: L('வாடிக்கையாளர் தனியுரிமை', 'Customer privacy'), template_mismatch: L('Bill வடிவம்', 'Bill template') }[c] || c);
+      return `<div class="card"><h3>🧾 ${L('Bill Check AI — பில் சரிபார்ப்பு', 'Bill Check AI')}</h3>
+      <p class="muted">${L('ஒவ்வொரு bill-ம் download-க்கு முன்னாடி நம்ம server-லயே சரிபார்க்கும்: கட்டணக் கணக்கு, சலுகை வாடிக்கையாளருக்கு மட்டும், முழு தரகு %, start/end நேரம், வாகன எண், ஒரே மொழி, logo + சின்ன car, address/phone/email/பெயர் இல்லை, footer சரியாக. தப்பு இருந்தா தானா திருத்தி இங்கே பதிவு பண்ணும்.', 'Every bill is verified on our own server before download: fare math, offer customer-only, full commission %, start/end time, vehicle number, single language, logo + small car, no address/phone/email/name, exact footer. Mismatches auto-correct and are logged here.')}</p>
+      <div class="stat-grid">
+        <div class="stat"><b>${bc.checked}</b><span>${L('சரிபார்த்த bill', 'Bills checked')}</span></div>
+        <div class="stat"><b>${bc.pass}</b><span>✅ ${L('சரி', 'Pass')}</span></div>
+        <div class="stat"><b>${bc.fail}</b><span>⚠️ ${L('குறிப்பு', 'Notes')}</span></div>
+        <div class="stat"><b>${bc.corrected}</b><span>🔧 ${L('தானா திருத்தியது', 'Auto-corrected')}</span></div></div>
+      ${(bc.issues || []).map(x => `<div class="list-row"><div class="grow"><b>${esc(x.code)}</b> · ${(x.issues || []).map(c => esc(issueLabel(c))).join(', ')}<br><span class="muted">${L('மொத்தம்', 'Total')} ₹${x.total} → ₹${x.expectedTotal} · ${L('தரகு', 'Commission')} ₹${x.commission} → ₹${x.expectedCommission}</span></div></div>`).join('')
+        || `<p class="muted">✅ ${L('எல்லா bill-ம் சரியாக இருக்கு.', 'All bills are correct.')}</p>`}</div>`; })()}
+    ${(() => { const bg = s.bugCheck || { total: 0, fixed: 0, unresolved: 0, recent: [] };
+      return `<div class="card"><h3>🐞 ${L('Option/Bug Check AI', 'Option/Bug Check AI')}</h3>
+      <p class="muted">${L('Option தொட்டு work ஆகலனா தானா கண்டுபிடிச்சு, மீண்டும் முயற்சி / fallback / cache clear பண்ணி சரி பண்ணும். என்ன option, என்ன error, சரி ஆச்சா — எல்லாம் இங்கே IST நேரத்தோட வரும். Personal data வராது.', 'If an option is tapped and does not work, it auto-detects, retries / falls back / clears cache to fix it. Option, error and fix result appear here with IST time. No personal data.')}</p>
+      <div class="stat-grid">
+        <div class="stat"><b>${bg.total}</b><span>${L('கண்டுபிடித்த bug', 'Bugs found')}</span></div>
+        <div class="stat"><b>${bg.fixed}</b><span>✅ ${L('தானா சரி பண்ணியது', 'Auto-fixed')}</span></div>
+        <div class="stat"><b>${bg.unresolved}</b><span>⚠️ ${L('பார்க்க வேண்டியது', 'Needs attention')}</span></div></div>
+      ${(bg.recent || []).map(x => `<div class="list-row"><div class="grow"><b>${esc(x.option)}</b> · ${esc(x.result)}<br>
+        <span class="muted">${esc(x.error)} · ${L('சரி செய்த வழி', 'Fix')}: ${esc(x.fix)}${x.view ? ' · ' + esc(x.view) : ''}${x.version ? ' · ' + esc(x.version) : ''}</span><br>
+        <span class="muted">📅 ${fmtDate(x.at)} IST</span></div></div>`).join('')
+        || `<p class="muted">✅ ${L('இதுவரை bug எதுவும் இல்லை.', 'No bugs yet.')}</p>`}</div>`; })()}
     <div class="card"><h3>⛔ ${L('தடுக்கப்பட்டவை', 'Blocked')}</h3>
     ${sc.blocks.map(b => `<div class="list-row"><div class="grow"><b>${esc(b.kind)}</b> · ${esc(b.reason)}<br>
       <span class="muted">📅 ${fmtDate(b.at)} IST${b.until ? ' · ' + L('வரை', 'until') + ' ' + fmtDate(b.until) + ' IST' : ' · ' + L('நிர்வாகி நீக்கும் வரை', 'until Admin unblocks')}</span></div>

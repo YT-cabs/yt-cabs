@@ -1,4 +1,5 @@
-.value : '';
+ hidden = el.querySelector('input[name="cf-turnstile-response"]');
+  return hidden ? hidden.value : '';
 }
 function resetTurnstile(id) {
   const el = document.getElementById(id);
@@ -224,4 +225,4 @@ async function loadMyTrips() {
   const box = $('#myTrips'); if (!box) return;
   try {
     const r = await api('/api/my-bookings', {}, 'customer');
-    if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBo
+    if (!r.bookings.length) { box.i

@@ -1,4 +1,145 @@
-,speech:'te-IN',names:['telugu','తెలుగు']},
+; if (!box) return;
+  const fest = festivalFor(istTodayKey());
+  let dismissed = '';
+  try { dismissed = localStorage.getItem('yt_fest_dismissed') || ''; } catch {}
+  if (!fest || dismissed === fest.key) { box.hidden = true; box.innerHTML = ''; return; }
+  box.hidden = false;
+  box.innerHTML = `<div class="festival-greeting" role="status"><div class="festival-ico" aria-hidden="true">${fest.emoji}</div>
+    <div class="grow"><b>${esc(L(fest.ta, fest.en))}</b><p>${esc(L(fest.taText, fest.enText))}</p></div>
+    <button type="button" class="festival-close" id="festivalClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>`;
+  const close = $('#festivalClose');
+  if (close) close.onclick = () => { try { localStorage.setItem('yt_fest_dismissed', fest.key); } catch {} box.hidden = true; box.innerHTML = ''; };
+}
+
+
+// ---------- offline fallback (final5) ----------
+// Honest limits: the 9 AI providers + booking + live tracking all need
+// internet. Offline we only (1) open the cached UI, (2) answer from saved
+// help answers + fixed rules below, (3) keep a booking DRAFT on this phone.
+// A draft is NOT a booking and is never auto-sent: the customer taps Book
+// again when online (no idempotency key on /api/book, so auto-retry could
+// double-book; fare/offer/cab availability also change while offline).
+const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const PUBLIC_PHONE = '7904802980'; // already public in index.html JSON-LD + Contact
+function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commission/UPI)
+  try { store.set('yt_settings_cache', JSON.stringify({
+    first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
+    dropMinKm: settings.dropMinKm, emptyFreeKm: settings.emptyFreeKm,
+    sosPhone: settings.sosPhone, whatsappPhone: settings.whatsappPhone,
+    customerOnlinePay: settings.customerOnlinePay, odometerEnabled: settings.odometerEnabled === true,
+    categories: (settings.categories || []).map(c => ({ id: c.id, name: c.name, enabled: !!c.enabled, first5Fare: c.first5Fare })),
+    offerPct: settings.offerDate === istToday() ? settings.offerPct : null,
+    offerDate: settings.offerDate === istToday() ? settings.offerDate : '', savedAt: Date.now() })); } catch {}
+}
+function safeSettingsCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_settings_cache') || 'null'); if (!c) return;
+    const { savedAt, ...rest } = c;
+    if (rest.offerDate !== istToday()) { rest.offerPct = null; rest.offerDate = ''; } // stale offer never shown
+    settings = { ...settings, ...rest }; } catch {}
+}
+function dailyAdCacheSave() {
+  try { if (dailyAdData) store.set('yt_daily_ad_cache', JSON.stringify({ date: istToday(), ad: dailyAdData })); } catch {}
+}
+function dailyAdCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_daily_ad_cache') || 'null');
+    if (c && c.date === istToday() && c.ad) dailyAdData = c.ad; } catch {} // yesterday's offer/ad never reused
+}
+// Saved help answers (this phone only). Never cache questions carrying a
+// phone-like number, password or OTP — personal details stay out.
+const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200);
+function helpCacheSave(q, reply) {
+  try { if (!q || !reply || /\d{7,}/.test(q) || /password|otp|கடவுச்சொல்/i.test(q)) return;
+    const all = JSON.parse(store.get('yt_help_cache') || '[]').filter(x => x.q !== helpCacheKey(q));
+    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: Date.now() });
+    store.set('yt_help_cache', JSON.stringify(all.slice(-20))); } catch {}
+}
+function helpCacheFind(q) {
+  try { const k = helpCacheKey(q); if (!k) return '';
+    const all = JSON.parse(store.get('yt_help_cache') || '[]');
+    const hit = all.find(x => x.q === k) || all.find(x => x.q.length > 8 && (k.includes(x.q) || x.q.includes(k)));
+    return hit ? hit.a : ''; } catch { return ''; }
+}
+// OFFLINE-HELP-START (extracted by offline tests; keep self-contained)
+function offlineHelpReply(q) {
+  const ta = supportChatLang() === 'ta';
+  const m = ' ' + String(q || '').toLowerCase() + ' ';
+  const has = (...ws) => ws.some(w => m.includes(w));
+  const first5 = settings.first5Fare || 100;
+  const phone = String(settings.whatsappPhone || settings.sosPhone || PUBLIC_PHONE).replace(/\D/g, '') || PUBLIC_PHONE;
+  const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
+                  : 'No internet — AI help needs internet. Saved answer: ';
+  let a = '';
+  if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி'))
+    a = (settings.offerPct && settings.offerDate === istToday())
+      ? (ta ? `இன்றைய சலுகை ${settings.offerPct}% தள்ளுபடி (5 km-க்கு மேல் பயணங்களுக்கு).` : `Today's offer is ${settings.offerPct}% off (trips above 5 km).`)
+      : (ta ? 'இன்றைய சலுகையை இணையம் வந்ததும் பாருங்கள்.' : 'Please check today\u2019s offer when you are back online.');
+  else if (has('fare', 'price', 'charge', 'cost', 'கட்டணம்', 'விலை', 'எவ்வளவு', 'rate'))
+    a = ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${first5} மட்டும். அதற்கு மேல் தூரத்தைப் பொறுத்து கட்டணம் — இணையம் வந்ததும் முன்பதிவு பக்கத்தில் தோராயக் கட்டணம் தெரியும். டோல், பார்க்கிங் தனி.`
+           : `City limits: first 5 km is ₹${first5} only. Above that the fare depends on distance — the approx fare shows on the booking page when online. Toll and parking are extra.`;
+  else if (has('drop', 'one way', 'ஒரு வழி'))
+    a = ta ? 'ஒரு வழிப் பயணம் (Drop Taxi) 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.' : 'Drop Taxi (one way) is only for trips over 50 km.';
+  else if (has('waiting', 'wait', 'காத்திரு'))
+    a = ta ? `காத்திருப்பு கட்டணம் மணிக்கு ₹${settings.waitingPerHour || 100}. டோல், பார்க்கிங் தனி.` : `Waiting is ₹${settings.waitingPerHour || 100} per hour. Toll and parking are extra.`;
+  else if (has('book', 'booking', 'முன்பதிவு', 'புக்'))
+    a = ta ? 'முன்பதிவுக்கு இணையம் வேணும். முதலில் உள்நுழையுங்கள், ஏறும்/இறங்கும் இடம் போட்டு முன்பதிவு அழுத்துங்கள். இணையம் இல்லாமல் நீங்கள் போட்ட விவரம் இந்தக் கைபேசியில் சேமிக்கப்படும் — ஆனால் அது முன்பதிவு ஆகாது; இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.'
+           : 'Booking needs internet. Login first, enter pickup/drop and tap Book. Details typed offline are saved on this phone as a draft only — that is not a booking; tap Book again when online.';
+  else if (has('login', 'register', 'account', 'உள்நுழை', 'பதிவு', 'கணக்கு'))
+    a = ta ? 'முன்பதிவு செய்ய முதலில் உள்நுழையணும் அல்லது புதிய கணக்கு உருவாக்கணும். அதற்கு இணையம் வேணும்.' : 'You must login or create an account before booking. That needs internet.';
+  else if (has('available', 'cab irukka', 'வாகனம் இருக்கா', 'கிடைக்குமா', 'track', 'where', 'எங்கே'))
+    a = ta ? 'வாகனம் கிடைக்குமா, வாகனம் எங்கே இருக்கு — இதை இணையம் இல்லாமல் பார்க்க முடியாதுங்க.' : 'Cab availability and live cab location cannot be checked without internet.';
+  else if (has('cancel', 'ரத்து'))
+    a = ta ? 'முன்பதிவை ரத்து செய்ய இணையம் வேணும் — என் பயணங்களில் ரத்து பொத்தான் இருக்கும்.' : 'Cancelling needs internet — use the Cancel button in My Trips.';
+  else if (has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
+    a = ta ? 'பயணம் முடிந்ததும் பணமாகச் செலுத்தலாம். ஆன்லைன் கட்டணம் திரையில் காட்டினால் அதுவும் பயன்படுத்தலாம்.' : 'Pay cash at the end of the trip. If online payment is shown on screen, you can use that too.';
+  else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
+    a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
+  else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
+    a = ta ? `YT Cabs-ஐ அழைக்க: ${phone}` : `Call YT Cabs: ${phone}`;
+  else if (has('airport', 'விமான'))
+    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
+  if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
+  if (!a) a = ta ? `இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் அழையுங்கள்: ${phone}`
+                 : `AI help will answer this when internet is back. For urgent help, call ${phone}.`;
+  return head + a;
+}
+// OFFLINE-HELP-END
+function drawOfflineBar() {
+  const bar = $('#offlineBar'); if (!bar) return;
+  const off = !navigator.onLine;
+  bar.hidden = !off;
+  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
+                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
+}
+window.addEventListener('offline', drawOfflineBar);
+window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
+// Booking draft (this phone only, never auto-sent).
+let draftRestored = false;
+function bookingDraftSave() {
+  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
+    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
+    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
+      when: $('#when')?.value || '', tripType, vehicleCategory, pickupPos, dropPos, estKm, at: Date.now() })); } catch {}
+}
+function bookingDraftLoad() {
+  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
+    if (!d || Date.now() - (d.at || 0) > 86400000) return null; return d; } catch { return null; }
+}
+
+// ---------- daily advertisement + customer support chat ----------
+// Ad card sits in normal page flow under the banner — never covers booking.
+// Support is a small floating button above the bottom tabs; panel opens on tap.
+let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
+let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null; // continuous call-like conversation until user taps stop/close
+let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
+
+// Help-chat language is SEPARATE from the website interface language:
+// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
+// switches ONLY this chat (text + mic + voice reply), never the full site.
+const SUPPORT_LANGS = {
+  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
+  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
+  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
   ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
   kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
   hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
@@ -57,200 +198,4 @@ const SUPPORT_UI = {
   ur:{title:'YT Cabs مدد',greet:'السلام علیکم! کرایہ یا بکنگ کے بارے میں پوچھیں۔ 🎤 ایک بار دبا کر بات کرتے رہیں — روکنے کے لیے ⏹ دبائیں۔',ph:'آپ کا سوال…',send:'بھیجیں',listen:'سن رہا ہوں… بولیں · روکنے کے لیے ⏹',think:'سوچ رہا ہوں…',speak:'جواب دے رہا ہوں…',voice:'آواز جواب',hear:'سنیں',ask:'آواز میں پوچھیں',stop:'آواز گفتگو روکیں',noVoice:'اس فون میں آواز سہولت نہیں ہے۔ سوال لکھ کر بھیجیں، جواب دوں گا۔',noMic:'مائیک اجازت دے کر 🎤 دبا کر بولیں۔ یا لکھ کر پوچھیں۔'},
 };
 const supT = k => (SUPPORT_UI[supportChatLang()] || SUPPORT_UI.en)[k] || SUPPORT_UI.en[k] || k;
-const supportSpeechLang = () => (SUPPORT_LANGS[supportChatLang()] || SUPPORT_LANGS.en).speech;
-// TTS must speak the FULL reply: one long utterance gets cut after a few
-// words on Chrome/Android (15s bug) and iOS. Fix: short sentence chunks
-// queued one-by-one, utterance refs kept (GC cut), resume() keepalive,
-// delayed start after cancel(), per-chunk watchdog + one retry, and a
-// generation token so stop/new reply kills the old queue cleanly.
-let supportSpeechGen = 0, supportSpeechKeepalive = null, supportUtterances = [];
-function supportSpeechChunks(text) {
-  let t = String(text || '')
-    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
-    .replace(/[*_#`>]/g, ' ')
-    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
-    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
-    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
-    .replace(/\s+/g, ' ').trim();
-  if (!t) return [];
-  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
-  const chunks = [];
-  for (const sent of sentences) {
-    let rest = sent.trim();
-    while (rest.length > 90) { // split long sentence at a word boundary
-      let cut = rest.lastIndexOf(' ', 90);
-      if (cut < 30) cut = rest.indexOf(' ', 60);
-      if (cut < 0) break;
-      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
-    }
-    if (rest) chunks.push(rest);
-  }
-  return chunks.filter(Boolean);
-}
-function stopSupportSpeech() {
-  supportSpeechGen++;
-  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-  supportUtterances = []; supportSpeaking = false;
-  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
-}
-function speakSupport(text, onDone, force) {
-  const gen = ++supportSpeechGen;
-  let finished = false;
-  const done = () => {
-    if (finished || gen !== supportSpeechGen) return;
-    finished = true; supportSpeaking = false;
-    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-    supportUtterances = [];
-    if (onDone) onDone();
-  };
-  try {
-    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
-    const chunks = supportSpeechChunks(text);
-    if (!chunks.length) { done(); return; }
-    const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
-    if (wasSpeaking) speechSynthesis.cancel();
-    supportSpeaking = true;
-    // Chrome keepalive: long speech silently pauses; resume() revives it.
-    clearInterval(supportSpeechKeepalive);
-    supportSpeechKeepalive = setInterval(() => {
-      if (gen !== supportSpeechGen) return;
-      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
-    }, 4000);
-    const langCode = /[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang();
-    const pickVoice = () => {
-      const voices = speechSynthesis.getVoices() || [];
-      return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
-        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
-    };
-    let idx = 0, retried = false;
-    const speakNext = () => {
-      if (gen !== supportSpeechGen || finished) return;
-      if (idx >= chunks.length) { done(); return; }
-      const chunk = chunks[idx];
-      const u = new SpeechSynthesisUtterance(chunk);
-      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
-      u.lang = langCode; u.rate = 0.92; u.pitch = 1;
-      const v = pickVoice(); if (v) u.voice = v;
-      let advanced = false;
-      const advance = retry => {
-        if (advanced || gen !== supportSpeechGen) return;
-        advanced = true; clearTimeout(watchdog);
-        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; speakNext();
-      };
-      u.onend = () => advance(false);
-      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
-      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 6000 + chunk.length * 260);
-      try { speechSynthesis.speak(u); } catch { advance(true); }
-    };
-    // cancel() + immediate speak() cuts the first words on Chrome: delay.
-    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
-  } catch { done(); }
-}
-if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
-function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false;
-  clearTimeout(supportRestartTimer);
-  try { if (supportRecog) supportRecog.stop(); } catch {}
-  supportListening = false; supportRecog = null;
-  stopSupportSpeech();
-}
-function restartSupportListening(delay = 350) {
-  clearTimeout(supportRestartTimer);
-  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
-  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
-}
-function waShareLink() {
-  const ad = dailyAdData || {};
-  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
-  const num = String(settings.whatsappPhone || ad.whatsappPhone || '').replace(/\D/g, '');
-  const full = num.length === 10 ? '91' + num : num;
-  return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
-}
-function drawDailyAd() {
-  const box = $('#dailyAd'); if (!box) return;
-  // Today's offer is for customers only — never on Driver/Admin views.
-  if (!dailyAdData || view !== 'book') { box.hidden = true; return; }
-  const ad = dailyAdData;
-  box.hidden = false;
-  box.innerHTML = `<div class="daily-ad"><div class="daily-ad-ico">${esc(ad.emoji || '🚕')}</div>
-    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய சலுகை', 'Today\u2019s offer')}${ad.offerPct ? ' · ' + ad.offerPct + '% ' + L('தள்ளுபடி', 'OFF') : ''}</div>
-    <b>${esc(ad.title)}</b><p>${esc(ad.text)}</p></div>
-    <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
-}
-async function loadDailyAd() {
-  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
-  catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
-  drawDailyAd();
-}
-
-async function sendSupport(qOverride, viaVoice) {
-  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
-  if (!q || supportBusy) { restartSupportListening(); return; }
-  supportDraft = '';
-  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
-  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
-  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
-  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
-  let reply = '';
-  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
-  else try {
-    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
-    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
-    reply = r.reply || '';
-    if (reply) helpCacheSave(q, reply);
-  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : e.message; }
-  supportMsgs.push({ role: 'bot', text: reply });
-  supportBusy = false; drawSupport();
-  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
-  if (viaVoice || supportVoiceMode) {
-    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
-    speakSupport(reply, () => restartSupportListening());
-    if (supportOpen) drawSupport();
-  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
-}
-function startSupportListening() {
-  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    supportVoiceMode = false;
-    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
-    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
-  }
-  if (!supportSpeaking) stopSupportSpeech();
-  const rec = new SR();
-  supportRecog = rec;
-  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  let finalText = '', fatal = false;
-  rec.onresult = e => {
-    let interim = '';
-    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
-    supportDraft = (finalText || interim).trim();
-    const i = $('#supInput'); if (i) i.value = supportDraft;
-  };
-  rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      fatal = true; supportVoiceMode = false;
-      supportMsgs.push({ role: 'bot', text: supT('noMic') });
-    }
-    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
-  };
-  rec.onend = () => {
-    supportListening = false; if (supportRecog === rec) supportRecog = null;
-    const q = finalText.trim();
-    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-    if (q) sendSupport(q, true);
-    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
-  };
-  try { rec.start(); supportListening = true; drawSupport(); }
-  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
-}
-function drawSupport() {
-  const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
-  root.innerHTML = `
-    ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b>💬 ${supT('title')}</b>
-      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></s
+const supportSpeechLang = () => (SUPPORT_LANG

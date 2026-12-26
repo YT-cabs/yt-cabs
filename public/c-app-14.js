@@ -1,4 +1,200 @@
-pan></div>
+S[supportChatLang()] || SUPPORT_LANGS.en).speech;
+// TTS must speak the FULL reply: one long utterance gets cut after a few
+// words on Chrome/Android (15s bug) and iOS. Fix: short sentence chunks
+// queued one-by-one, utterance refs kept (GC cut), resume() keepalive,
+// delayed start after cancel(), per-chunk watchdog + one retry, and a
+// generation token so stop/new reply kills the old queue cleanly.
+let supportSpeechGen = 0, supportSpeechKeepalive = null, supportUtterances = [];
+function supportSpeechChunks(text) {
+  let t = String(text || '')
+    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
+    .replace(/[*_#`>]/g, ' ')
+    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
+    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
+    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
+    .replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
+  const chunks = [];
+  for (const sent of sentences) {
+    let rest = sent.trim();
+    while (rest.length > 90) { // split long sentence at a word boundary
+      let cut = rest.lastIndexOf(' ', 90);
+      if (cut < 30) cut = rest.indexOf(' ', 60);
+      if (cut < 0) break;
+      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.filter(Boolean);
+}
+function stopSupportSpeech() {
+  supportSpeechGen++;
+  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+  supportUtterances = []; supportSpeaking = false;
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+}
+function speakSupport(text, onDone, force) {
+  const gen = ++supportSpeechGen;
+  let finished = false;
+  const done = () => {
+    if (finished || gen !== supportSpeechGen) return;
+    finished = true; supportSpeaking = false;
+    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+    supportUtterances = [];
+    if (onDone) onDone();
+  };
+  try {
+    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
+    const chunks = supportSpeechChunks(text);
+    if (!chunks.length) { done(); return; }
+    const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
+    if (wasSpeaking) speechSynthesis.cancel();
+    supportSpeaking = true;
+    // Chrome keepalive: long speech silently pauses; resume() revives it.
+    clearInterval(supportSpeechKeepalive);
+    supportSpeechKeepalive = setInterval(() => {
+      if (gen !== supportSpeechGen) return;
+      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
+    }, 4000);
+    const langCode = /[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang();
+    const pickVoice = () => {
+      const voices = speechSynthesis.getVoices() || [];
+      return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
+        || voices.find(v => v.lang && v.lang.toLowerCase().startsWith(langCode.slice(0, 2).toLowerCase())) || null;
+    };
+    let idx = 0, retried = false;
+    const speakNext = () => {
+      if (gen !== supportSpeechGen || finished) return;
+      if (idx >= chunks.length) { done(); return; }
+      const chunk = chunks[idx];
+      const u = new SpeechSynthesisUtterance(chunk);
+      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
+      u.lang = langCode; u.rate = 0.92; u.pitch = 1;
+      const v = pickVoice(); if (v) u.voice = v;
+      let advanced = false;
+      const advance = retry => {
+        if (advanced || gen !== supportSpeechGen) return;
+        advanced = true; clearTimeout(watchdog);
+        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
+        retried = false; idx++; speakNext();
+      };
+      u.onend = () => advance(false);
+      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
+      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
+      const watchdog = setTimeout(() => advance(false), 6000 + chunk.length * 260);
+      try { speechSynthesis.speak(u); } catch { advance(true); }
+    };
+    // cancel() + immediate speak() cuts the first words on Chrome: delay.
+    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
+  } catch { done(); }
+}
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
+function stopSupportVoice() { // user stop / panel close: end the continuous conversation
+  supportVoiceMode = false;
+  clearTimeout(supportRestartTimer);
+  try { if (supportRecog) supportRecog.stop(); } catch {}
+  supportListening = false; supportRecog = null;
+  stopSupportSpeech();
+}
+function restartSupportListening(delay = 350) {
+  clearTimeout(supportRestartTimer);
+  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
+  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
+}
+function waShareLink() {
+  const ad = dailyAdData || {};
+  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
+  const num = String(settings.whatsappPhone || ad.whatsappPhone || '').replace(/\D/g, '');
+  const full = num.length === 10 ? '91' + num : num;
+  return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
+}
+function drawDailyAd() {
+  const box = $('#dailyAd'); if (!box) return;
+  // Today's offer is for customers only — never on Driver/Admin views.
+  if (!dailyAdData || view !== 'book') { box.hidden = true; return; }
+  const ad = dailyAdData;
+  box.hidden = false;
+  box.innerHTML = `<div class="daily-ad"><div class="daily-ad-ico">${esc(ad.emoji || '🚕')}</div>
+    <div class="grow"><div class="daily-ad-tag">${L('இன்றைய சலுகை', 'Today\u2019s offer')}${ad.offerPct ? ' · ' + ad.offerPct + '% ' + L('தள்ளுபடி', 'OFF') : ''}</div>
+    <b>${esc(ad.title)}</b><p>${esc(ad.text)}</p></div>
+    <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
+}
+async function loadDailyAd() {
+  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
+  catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
+  drawDailyAd();
+}
+
+async function sendSupport(qOverride, viaVoice) {
+  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
+  if (!q || supportBusy) { restartSupportListening(); return; }
+  supportDraft = '';
+  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
+  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
+  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
+  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
+  let reply = '';
+  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
+  else try {
+    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
+    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
+    reply = r.reply || '';
+    if (reply) helpCacheSave(q, reply);
+  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : e.message; }
+  supportMsgs.push({ role: 'bot', text: reply });
+  supportBusy = false; drawSupport();
+  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
+  if (viaVoice || supportVoiceMode) {
+    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
+    speakSupport(reply, () => restartSupportListening());
+    if (supportOpen) drawSupport();
+  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
+}
+function startSupportListening() {
+  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    supportVoiceMode = false;
+    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
+    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+  }
+  if (!supportSpeaking) stopSupportSpeech();
+  const rec = new SR();
+  supportRecog = rec;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+  let finalText = '', fatal = false;
+  rec.onresult = e => {
+    let interim = '';
+    for (const r of e.results) { if (r.isFinal) finalText += r[0].transcript; else interim += r[0].transcript; }
+    supportDraft = (finalText || interim).trim();
+    const i = $('#supInput'); if (i) i.value = supportDraft;
+  };
+  rec.onerror = e => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      fatal = true; supportVoiceMode = false;
+      supportMsgs.push({ role: 'bot', text: supT('noMic') });
+    }
+    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
+  };
+  rec.onend = () => {
+    supportListening = false; if (supportRecog === rec) supportRecog = null;
+    const q = finalText.trim();
+    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+    if (q) sendSupport(q, true);
+    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
+  };
+  try { rec.start(); supportListening = true; drawSupport(); }
+  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
+}
+function drawSupport() {
+  const root = $('#supportRoot'); if (!root) return;
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b>💬 ${supT('title')}</b>
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
       <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
       ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
       <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">

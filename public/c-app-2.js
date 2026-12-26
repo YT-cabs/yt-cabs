@@ -157,8 +157,8 @@ function maybeShowTripThanks(b, force = false) {
   const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
     <div class="thanks-bg" aria-hidden="true">${floats}</div>
     <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
-    <h3>Thank you for choosing YT Cabs!</h3>
-    <p class="thanks-sub">உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.</p>
+    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
+    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
     <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
     <p class="bill-total">₹${bill.total}</p>
     <div class="kv"><span>${bill.km} km · ${L('கட்டணம்', 'Fare')}</span><b>₹${bill.distanceFare}</b></div>
@@ -241,5 +241,4 @@ function turnstileToken(id) {
   const el = document.getElementById(id);
   if (!el) return '';
   if (el.dataset.token) return el.dataset.token;
-  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
-  return hidden ? hidden
+  const

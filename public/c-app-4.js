@@ -1,4 +1,4 @@
-oking(); store.del('yt_track'); return; }
+nnerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
       <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ' + b.bill.km + ' km · <b>₹' + b.bill.total + '</b>' : ''}${b.rating ? ' · ⭐' + b.rating : ''}${b.driver?.name && !ACTIVE.includes(b.status) ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
@@ -194,7 +194,24 @@ setInterval(() => {
     el.textContent = String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
   });
 }, 1000);
+function amountInWordsTa(n) {
+  n = Math.round(Number(n) || 0);
+  if (!n) return 'பூஜ்ஜியம் ரூபாய் மட்டும்';
+  const ones = ['', 'ஒன்று', 'இரண்டு', 'மூன்று', 'நான்கு', 'ஐந்து', 'ஆறு', 'ஏழு', 'எட்டு', 'ஒன்பது', 'பத்து', 'பதினொன்று', 'பன்னிரண்டு', 'பதின்மூன்று', 'பதினான்கு', 'பதினைந்து', 'பதினாறு', 'பதினேழு', 'பதினெட்டு', 'பத்தொன்பது'];
+  const tens = ['', '', 'இருபது', 'முப்பது', 'நாற்பது', 'ஐம்பது', 'அறுபது', 'எழுபது', 'எண்பது', 'தொண்ணூறு'];
+  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
+  const hundreds = ['', 'நூறு', 'இருநூறு', 'முந்நூறு', 'நானூறு', 'ஐந்நூறு', 'அறுநூறு', 'எழுநூறு', 'எண்ணூறு', 'தொள்ளாயிரம்'];
+  const three = x => (x >= 100 ? hundreds[Math.floor(x / 100)] + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
+  let out = '';
+  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
+  if (crore) out += two(crore) + ' கோடி ';
+  if (lakh) out += two(lakh) + ' லட்சம் ';
+  if (thou) out += two(thou) + ' ஆயிரம் ';
+  if (rest) out += three(rest);
+  return out.trim() + ' ரூபாய் மட்டும்';
+}
 function amountInWords(n) {
+  if (lang === 'ta') return amountInWordsTa(n);
   n = Math.round(Number(n) || 0);
   if (!n) return 'Zero rupees only';
   const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
@@ -209,24 +226,11 @@ function amountInWords(n) {
   if (rest) out += three(rest);
   return out.trim() + ' rupees only';
 }
-function downloadBill(b) {
+async function downloadBill(b) {
   if (!b || !b.bill) return;
-  const bill = b.bill, d = b.driver || {};
-  const W = 1240, M = 80, CW = W - M * 2;
-  // fare rows first so page height grows instead of overlapping footer
-  const rows = [[L('பயணக் கட்டணம்', 'Trip fare') + ` (${bill.km} km)`, bill.distanceFare]];
-  if (bill.waitingCharge || bill.waitingMin) rows.push([L('காத்திருப்புக் கட்டணம்', 'Waiting charge') + (bill.waitingMin ? ` (${bill.waitingMin} min)` : ''), bill.waitingCharge]);
-  if (bill.emptyCharge) rows.push([L('ஏறும் இடத்திற்கு வந்த தூரம்', 'Pickup empty travel') + ` (${Number(bill.emptyKm || 0).toFixed(1)} km)`, bill.emptyCharge]);
-  if (bill.toll) rows.push([L('சுங்கம்', 'Toll'), bill.toll]);
-  if (bill.parking) rows.push([L('வாகன நிறுத்தம்', 'Parking'), bill.parking]);
-  if (bill.discount > 0) rows.push([L('இன்றைய சலுகை', 'Daily offer') + ` ${bill.offerPct}%`, -bill.discount]);
-  const wrapExtra = [b.pickup, b.drop, b.name].reduce((n, t) => n + Math.max(0, Math.ceil(String(t || '').length / 42) - 1) * 46, 0);
-  const H = 1900 + rows.length * 60 + wrapExtra + (view !== 'book' ? 170 : 0);
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  const x = c.getContext('2d');
-  const YEL = '#f5c518', BLK = '#111111', GRY = '#555555', LGY = '#f4f1e4', LINE = '#dddddd';
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
-  const font = (w, s2) => { x.font = `${w} ${s2}px system-ui, -apple-system, "Segoe UI", sans-serif`; };
-  const wrap = (text, maxW) => {
-    const words = String(text ?? '').split(/\s+/).filter(Boolean); const lines = []; let cur = '';
-    for (const w of words) { const t2 = cur ? cur + ' ' +
+  let bill = b.bill; const d = b.driver || {};
+  // final22 Bill Check AI (own server): verify + auto-correct before the
+  // bill is generated. Any failure here never blocks the download.
+  try {
+    const role = view === 'admin' ? 'admin' : view === 'driver' ? 'driver' : 'customer';
+    const r = await ap

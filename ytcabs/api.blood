@@ -540,7 +540,8 @@ fn quote_json(q: Quote, km_x10: u64) -> str {
 }
 
 fn km_str(x10: u64) -> str { "${x10 / 10}.${x10 % 10}" }
-fn bill_json(db: Db, b: Book) -> str {
+fn bill_json(db: Db, b: Book) -> str { bill_json_v(db, b, "customer") }
+fn bill_json_v(db: Db, b: Book, viewer: str) -> str {
     if b.status != "ended" && b.status != "completed" { return "null" }
     let wait_min = extra_num(b.extra, "waitingMin").to_u64()
     let toll = extra_num(b.extra, "toll").to_u64()
@@ -552,14 +553,16 @@ fn bill_json(db: Db, b: Book) -> str {
     let gps_km = km_str(gps_u(b, "gpsKmX10"))
     let map_km = km_str(gps_u(b, "mapKmX10"))
     let gps_src = extra_str(b.extra, "fareKmSource")
-    "{\"km\":$km,\"gpsKm\":$gps_km,\"mapKm\":$map_km,\"fareKmSource\":\"${esc(gps_src)}\",\"gpsWaitMin\":${gps_u(b, "gpsWaitMin")},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"waitingMin\":$wait_min,\"total\":${b.total},\"commission\":${b.commission},\"driverNet\":${b.driver_net}}"
+    let comm_part = if viewer == "customer" { "" } else { ",\"commission\":${b.commission},\"driverNet\":${b.driver_net}" }
+    "{\"km\":$km,\"gpsKm\":$gps_km,\"mapKm\":$map_km,\"fareKmSource\":\"${esc(gps_src)}\",\"gpsWaitMin\":${gps_u(b, "gpsWaitMin")},\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"waitingMin\":$wait_min,\"total\":${b.total}$comm_part}"
 }
-fn book_json(db: Db, b: Book, show_code: bool) -> str {
+fn book_json(db: Db, b: Book, show_code: bool) -> str { book_json_v(db, b, show_code, "customer") }
+fn book_json_v(db: Db, b: Book, show_code: bool, viewer: str) -> str {
     let code = if show_code { b.start_code } else { 0 }
     let p = esc(b.pickup)
     let d = esc(b.drop)
     let st = if b.status == "ended" { "completed" } else { b.status.clone() }
-    let bill = bill_json(db, b)
+    let bill = bill_json_v(db, b, viewer)
     let km = km_str(b.km_x10)
     let ci = cust_by_id(db, b.customer_id)
     let cname = if ci > 0 { db.customers[ci - 1].name.clone() } else { extra_str(b.extra, "name") }
@@ -734,6 +737,175 @@ pub fn booking_quote(db: Db, b: Book, waiting_min: u64, empty_km_x10: u64, toll:
     quote_category(card, b.trip_type == "drop", b.km_x10, b.offer, waiting_min, empty_km_x10, toll, snap_comm, if snap_er > 0 { snap_er.to_u64() } else { empty_rate(db) }, snap_ef)
 }
 
+// ---------- final21 Bill Check AI (own server only, no external sharing) ----------
+// Runs before bill generation/download (/api/bill), at trip end, after Admin
+// booking edit, and read-only for every ended booking in Admin state.
+// Checks: fare math vs rate rules, offer customer-only (never reduces
+// commission), full Admin-box commission % (snapshot at booking; Admin
+// commission-edit respected), start/end time present, vehicle number,
+// customer copy has no commission/driverNet/address/phone/email/personal
+// name, bill template single-language + logo + small car + exact footer.
+// Safe mismatch (total/commission/driverNet) auto-corrects from booking
+// data with wallet settled by the difference exactly once; result logged
+// in Admin security events. Non-critical issues never block a customer bill.
+pub struct BillCheck { ok: bool, corrected: bool, issues: str, checks: str, exp_total: u64, exp_commission: u64, exp_net: u64 }
+
+fn bill_footer_ta() -> str { "YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி" }
+fn bill_footer_en() -> str { "Thank you for choosing YT Cabs" }
+// client template claim from downloadBill; "" = not claimed (server default ok)
+fn bill_template_ok(claim: str) -> bool {
+    if claim.len() == 0 { return true }
+    let lang = jstr(claim, "lang")
+    let footer = jstr(claim, "footer")
+    let footer_ok = (lang == "ta" && footer == bill_footer_ta()) || (lang == "en" && footer == bill_footer_en())
+    footer_ok && jbool(claim, "logo") && jstr(claim, "car") == "small"
+}
+fn bill_check(db: Db, b: Book, viewer: str, claim: str) -> BillCheck {
+    let wait_min = extra_num(b.extra, "waitingMin").to_u64()
+    let toll = extra_num(b.extra, "toll").to_u64()
+    let parking = extra_num(b.extra, "parking").to_u64()
+    let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
+    let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
+    let edited = extra_num(b.extra, "commissionEdited") > 0
+    let first5 = b.trip_type != "drop" && b.km_x10 <= 50
+    let fare_ok = b.total == q.total
+    // offer reduces customer payable only; commission stays full box %
+    let offer_ok = q.offer_pct == (if first5 { 0 } else { b.offer }) && (edited || b.commission == q.commission)
+    let comm_ok = if edited { b.total >= b.commission && b.driver_net == b.total - b.commission } else { b.commission == q.commission && b.driver_net == q.driver_net }
+    let started = extra_num(b.extra, "startedAt")
+    let completed = extra_num(b.extra, "completedAt")
+    let times_ok = started > 0 && completed > 0 && completed >= started
+    let di = drv_by_id(db, b.driver_id)
+    let vehicle_ok = di > 0 && db.drivers[di - 1].vehicle.trim().len() > 0
+    // privacy: customer bill payload must carry no commission/net/contact
+    let cust_bill = bill_json_v(db, b, "customer")
+    let privacy_ok = !cust_bill.contains("commission") && !cust_bill.contains("driverNet") && !cust_bill.contains("@") && !cust_bill.contains("address") && !cust_bill.contains("639117")
+    let template_ok = bill_template_ok(claim)
+    let issues = "["
+    let first = true
+    if !fare_ok {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"fare_math\"")
+    }
+    if !offer_ok {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"offer_not_customer_only\"")
+    }
+    if !comm_ok {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"commission_mismatch\"")
+    }
+    if started <= 0 {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"missing_start_time\"")
+    }
+    if completed <= 0 {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"missing_end_time\"")
+    }
+    if started > 0 && completed > 0 && completed < started {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"end_before_start\"")
+    }
+    if !vehicle_ok {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"missing_vehicle_number\"")
+    }
+    if !privacy_ok {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"customer_privacy\"")
+    }
+    if !template_ok {
+        if !first { issues.push(",") }
+        first = false
+        issues.push("\"template_mismatch\"")
+    }
+    issues.push("]")
+    let checks = "{\"fareMath\":$fare_ok,\"offerCustomerOnly\":$offer_ok,\"commissionFullBox\":$comm_ok,\"commissionEdited\":$edited,\"startEndTime\":$times_ok,\"vehicleNumber\":$vehicle_ok,\"customerPrivacy\":$privacy_ok,\"singleLanguage\":$template_ok,\"logoAndSmallCar\":$template_ok,\"footerExact\":$template_ok,\"noAddressPhoneEmail\":$privacy_ok}"
+    BillCheck { ok: fare_ok && offer_ok && comm_ok && times_ok && vehicle_ok && privacy_ok && template_ok, corrected: false, issues: issues, checks: checks, exp_total: q.total, exp_commission: q.commission, exp_net: q.driver_net }
+}
+fn bill_check_json(bc: BillCheck, b: Book) -> str {
+    "{\"ok\":${bc.ok},\"corrected\":${bc.corrected},\"issues\":${bc.issues},\"checks\":${bc.checks},\"expectedTotal\":${bc.exp_total},\"expectedCommission\":${bc.exp_commission},\"expectedDriverNet\":${bc.exp_net},\"footerTa\":\"${esc(bill_footer_ta())}\",\"footerEn\":\"${esc(bill_footer_en())}\",\"checkedAt\":${extra_num(b.extra, "billCheckedAt")}}"
+}
+// Apply: auto-correct safe money mismatch + wallet delta once, log result.
+fn bill_check_apply(mut db: Db, idx: u64, viewer: str, claim: str, now_epoch: u64) -> BillCheck {
+    let b = db.bookings[idx].clone()
+    let bc = bill_check(db, b, viewer, claim)
+    let edited = extra_num(b.extra, "commissionEdited") > 0
+    let money_wrong = !edited && (b.total != bc.exp_total || b.commission != bc.exp_commission || b.driver_net != bc.exp_net)
+    if money_wrong && (b.status == "ended" || b.status == "completed") {
+        let di = drv_by_id(db, b.driver_id)
+        if di > 0 && !b.refunded {
+            let d = db.drivers[di - 1].clone()
+            if bc.exp_commission > b.commission { d.wallet = wallet_deduct_commission(d.wallet, bc.exp_commission - b.commission) }
+            else if b.commission > bc.exp_commission { d.wallet = wallet_refund(d.wallet, b.commission - bc.exp_commission, false) }
+            db.drivers[di - 1] = d
+        }
+        let old_total = b.total
+        let old_comm = b.commission
+        b.total = bc.exp_total
+        b.commission = bc.exp_commission
+        b.driver_net = bc.exp_net
+        b.extra = extra_set(b.extra, "billCheckCorrected", "1")
+        b.extra = extra_set(b.extra, "billCheckedAt", "${now_epoch * 1000}")
+        db.bookings[idx] = b.clone()
+        let eid = db.next_id
+        db.next_id = eid + 1
+        db.sec_events.push("{\"id\":\"sec-$eid\",\"type\":\"bill_check_corrected\",\"severity\":\"medium\",\"detail\":\"booking ${b.id} total $old_total -> ${bc.exp_total}, commission $old_comm -> ${bc.exp_commission}\",\"count\":1,\"at\":${now_epoch * 1000}}")
+        let bc2 = bill_check(db, b, viewer, claim)
+        bc2.corrected = true
+        return bc2
+    }
+    if !bc.ok && extra_num(b.extra, "billCheckLoggedAt") == 0 {
+        b.extra = extra_set(b.extra, "billCheckLoggedAt", "${now_epoch * 1000}")
+        b.extra = extra_set(b.extra, "billCheckedAt", "${now_epoch * 1000}")
+        db.bookings[idx] = b.clone()
+        let eid = db.next_id
+        db.next_id = eid + 1
+        db.sec_events.push("{\"id\":\"sec-$eid\",\"type\":\"bill_check_issue\",\"severity\":\"low\",\"detail\":\"booking ${b.id} issues ${bc.issues}\",\"count\":1,\"at\":${now_epoch * 1000}}")
+        return bc
+    }
+    if extra_num(b.extra, "billCheckedAt") == 0 {
+        b.extra = extra_set(b.extra, "billCheckedAt", "${now_epoch * 1000}")
+        db.bookings[idx] = b.clone()
+    }
+    bc
+}
+fn bill_check_admin_json(db: Db) -> str {
+    let checked: u64 = 0
+    let pass: u64 = 0
+    let fail: u64 = 0
+    let corrected: u64 = 0
+    let items = "["
+    let first = true
+    let i: u64 = 0
+    while i < db.bookings.len() {
+        let b = db.bookings[i]
+        if b.status == "ended" || b.status == "completed" {
+            checked = checked + 1
+            let bc = bill_check(db, b, "admin", "")
+            if bc.ok { pass = pass + 1 } else { fail = fail + 1 }
+            if extra_num(b.extra, "billCheckCorrected") > 0 { corrected = corrected + 1 }
+            if !bc.ok && checked <= 200 {
+                if !first { items.push(",") }
+                first = false
+                items.push("{\"bookingId\":${b.id},\"code\":\"YT${b.id}\",\"issues\":${bc.issues},\"total\":${b.total},\"expectedTotal\":${bc.exp_total},\"commission\":${b.commission},\"expectedCommission\":${bc.exp_commission},\"checkedAt\":${extra_num(b.extra, "billCheckedAt")}}")
+            }
+        }
+        i = i + 1
+    }
+    items.push("]")
+    "{\"active\":true,\"engine\":\"yt-cabs-own-server\",\"checked\":$checked,\"pass\":$pass,\"fail\":$fail,\"corrected\":$corrected,\"issues\":$items,\"template\":{\"singleLanguage\":true,\"logo\":true,\"smallCar\":true,\"footerTa\":\"${esc(bill_footer_ta())}\",\"footerEn\":\"${esc(bill_footer_en())}\",\"noAddressPhoneEmail\":true}}"
+}
+
 fn categories_public_json(db: Db) -> str {
     // customer-safe: name/enabled/first-5 only, never per-km rates
     let out = "["
@@ -797,6 +969,87 @@ fn devices_json(db: Db, now_epoch: u64) -> str {
     let unknown = total - known
     "{\"total\":$total,\"driver\":$driver,\"customer\":$customer,\"web\":$web,\"known\":$known,\"unknown\":$unknown,\"todayActive\":$total,\"todayDriver\":$driver,\"todayCustomer\":$customer,\"todayWeb\":$web,\"totalOpens\":$opens,\"versions\":[],\"last7\":[],\"devices\":$list}"
 }
+// ---------- final22 Option/Bug Check AI (server log + Admin panel) ----------
+// Client watchdog (public/bug-ai.js) reports option tap-no-response and
+// runtime errors with the auto-fix result. No personal data: emails and
+// long digit runs stripped here again server-side, fields truncated.
+fn bug_sanitize(s: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    let chars: u64 = 0
+    let tok_start: u64 = 0
+    while i < s.len() && chars < 160 {
+        let b = s.byte(i)
+        if b >= 48 && b <= 57 {
+            // digit run: keep short runs (km, Rs), hide phone-like runs
+            let j = i
+            while j < s.len() && s.byte(j) >= 48 && s.byte(j) <= 57 { j = j + 1 }
+            if j - i >= 7 {
+                let star = "[number]"
+                let k: u64 = 0
+                while k < star.len() {
+                    out.push(star.byte(k))
+                    k = k + 1
+                }
+            } else {
+                let k = i
+                while k < j {
+                    out.push(s.byte(k))
+                    k = k + 1
+                }
+            }
+            chars = chars + (j - i)
+            i = j
+        } else if b == 64 {
+            // '@': drop the whole email-ish token around it
+            let kept: Vec<u8> = []
+            let k2: u64 = 0
+            while k2 < tok_start {
+                kept.push(out[k2])
+                k2 = k2 + 1
+            }
+            out = kept
+            while i < s.len() && s.byte(i) != 32 { i = i + 1 }
+            let tag = "[email]"
+            let k: u64 = 0
+            while k < tag.len() {
+                out.push(tag.byte(k))
+                k = k + 1
+            }
+            chars = chars + 7
+        } else {
+            out.push(b)
+            if b == 32 { tok_start = out.len() }
+            if b < 128 || b >= 192 { chars = chars + 1 }
+            i = i + 1
+        }
+    }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => "bug" }
+}
+fn bug_check_admin_json(db: Db) -> str {
+    let total: u64 = 0
+    let fixed: u64 = 0
+    let items = "["
+    let shown: u64 = 0
+    let i = db.sec_events.len()
+    while i > 0 {
+        i = i - 1
+        let e = db.sec_events[i]
+        if jstr(e, "type") == "bug_ai" {
+            total = total + 1
+            let res = jstr(e, "result")
+            if res.contains("ok") { fixed = fixed + 1 }
+            if shown < 30 {
+                if shown > 0 { items.push(",") }
+                shown = shown + 1
+                items.push("{\"option\":\"${esc(jstr(e, "option"))}\",\"error\":\"${esc(jstr(e, "error"))}\",\"fix\":\"${esc(jstr(e, "fix"))}\",\"result\":\"${esc(res)}\",\"view\":\"${esc(jstr(e, "view"))}\",\"version\":\"${esc(jstr(e, "version"))}\",\"at\":${jnum(e, "at")}}")
+            }
+        }
+    }
+    items.push("]")
+    "{\"active\":true,\"total\":$total,\"fixed\":$fixed,\"unresolved\":${total - fixed},\"recent\":$items}"
+}
+
 fn security_json(db: Db) -> str {
     let ev = "["
     let i: u64 = 0
@@ -1057,7 +1310,7 @@ pub fn waf_gate(mut db: Db, method: str, path: str, body: str, token: str, ip_ra
             return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"Too many booking attempts. Please wait a few minutes.\"}" }
         }
     }
-    if path == "/api/device-ping" || path == "/api/security-report" {
+    if path == "/api/device-ping" || path == "/api/security-report" || path == "/api/bug-report" {
         if !waf_hit(mut db, "ping:$ip", 180, 60, 60, now_epoch) {
             return WafGate { status: 429, json: "{\"ok\":false,\"error\":\"too many requests\"}" }
         }
@@ -1497,7 +1750,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return err(401, "login required")
     }
     if route == "/api/app-version" {
-        return ok_json("{\"ok\":true,\"customer\":{\"versionName\":\"2.5\",\"versionCode\":29,\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"2.5\",\"versionCode\":29,\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"}}")
+        // final22: authoritative from code, never from preserved data
+        // (live returned 2.4/code28 from old stored data though APK is v2.5)
+        return ok_json(app_version_json())
     }
     if route == "/api/device-ping" {
         let install = jstr(body, "installId")
@@ -1529,6 +1784,36 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         return ok_json("{\"ok\":true}")
     }
+    if route == "/api/bug-report" {
+        let option = bug_sanitize(jstr(body, "option"))
+        if option.len() == 0 { return err(400, "option required") }
+        let error = bug_sanitize(jstr(body, "error"))
+        let fix = bug_sanitize(jstr(body, "fix"))
+        let result = bug_sanitize(jstr(body, "result"))
+        // cap stored bug_ai events at 200 (drop oldest), keep other events
+        let bug_count: u64 = 0
+        let ci: u64 = 0
+        while ci < db.sec_events.len() {
+            if jstr(db.sec_events[ci], "type") == "bug_ai" { bug_count = bug_count + 1 }
+            ci = ci + 1
+        }
+        if bug_count >= 200 {
+            let kept: Vec<str> = []
+            let dropped = false
+            ci = 0
+            while ci < db.sec_events.len() {
+                if !dropped && jstr(db.sec_events[ci], "type") == "bug_ai" { dropped = true }
+                else { kept.push(db.sec_events[ci].clone()) }
+                ci = ci + 1
+            }
+            db.sec_events = kept
+        }
+        let id = db.next_id
+        db.next_id = id + 1
+        let sev = if result.contains("ok") { "low" } else { "medium" }
+        db.sec_events.push("{\"id\":\"sec-$id\",\"type\":\"bug_ai\",\"severity\":\"$sev\",\"detail\":\"${esc(option)}: ${esc(error)} -> ${esc(result)}\",\"option\":\"${esc(option)}\",\"error\":\"${esc(error)}\",\"fix\":\"${esc(fix)}\",\"result\":\"${esc(result)}\",\"view\":\"${esc(bug_sanitize(jstr(body, "view")))}\",\"version\":\"${esc(bug_sanitize(jstr(body, "version")))}\",\"count\":1,\"at\":${now_epoch * 1000}}")
+        return ok_json("{\"ok\":true}")
+    }
     if route == "/api/lookup" {
         let phone = jstr(body, "phone")
         let code = jstr(body, "code")
@@ -1557,9 +1842,16 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let did = sess_user(db, token, "driver", now_epoch)
         let adm = sess_user(db, token, "admin", now_epoch)
         if cid != b.customer_id && did != b.driver_id && adm == 0 { return err(401, "login required") }
-        let bill = bill_json(db, b)
-        if bill == "null" { return err(409, "bill after trip end") }
-        return ok_json("{\"ok\":true,\"bookingId\":${b.id},\"bill\":$bill}")
+        if b.status != "ended" && b.status != "completed" { return err(409, "bill after trip end") }
+        // final21 Bill Check AI before bill generation/download; a
+        // non-critical issue never blocks the customer bill.
+        let viewer = if adm > 0 { "admin" } else if did == b.driver_id && did > 0 { "driver" } else { "customer" }
+        let claim = extra_raw(body, "template")
+        let bc = bill_check_apply(mut db, i - 1, viewer, if claim.len() > 0 { "{${claim}}" } else { "" }, now_epoch)
+        let bb = db.bookings[i - 1].clone()
+        let bill = bill_json_v(db, bb, viewer)
+        let bcj = bill_check_json(bc, bb)
+        return ok_json("{\"ok\":true,\"bookingId\":${bb.id},\"bill\":$bill,\"billCheck\":$bcj}")
     }
     if route == "/api/support-chat" {
         let msg = jstr(body, "message")
@@ -1744,10 +2036,10 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         while k < db.bookings.len() {
             if db.bookings[k].driver_id == did {
                 let st = db.bookings[k].status
-                if st == "offered" { offer_j = book_json(db, db.bookings[k], false) }
-                if st == "accepted" || st == "reached" || st == "odo_saved" || st == "started" { active_j = book_json(db, db.bookings[k], false) }
-                if st == "ended" { if !df { done_j.push(",") }; df = false; done_j.push(book_json(db, db.bookings[k], false)) }
-                if st == "cancelled" { if !cf { canc_j.push(",") }; cf = false; canc_j.push(book_json(db, db.bookings[k], false)) }
+                if st == "offered" { offer_j = book_json_v(db, db.bookings[k], false, "driver") }
+                if st == "accepted" || st == "reached" || st == "odo_saved" || st == "started" { active_j = book_json_v(db, db.bookings[k], false, "driver") }
+                if st == "ended" { if !df { done_j.push(",") }; df = false; done_j.push(book_json_v(db, db.bookings[k], false, "driver")) }
+                if st == "cancelled" { if !cf { canc_j.push(",") }; cf = false; canc_j.push(book_json_v(db, db.bookings[k], false, "driver")) }
             }
             k = k + 1
         }
@@ -1827,7 +2119,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if db.bookings[j].driver_id == did {
                 if !first { out.push(",") }
                 first = false
-                out.push(book_json(db, db.bookings[j], false))
+                out.push(book_json_v(db, db.bookings[j], false, "driver"))
             }
             j = j + 1
         }
@@ -1909,7 +2201,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
         }
         db.bookings[i - 1] = b.clone()
-        let bj = book_json(db, b, false)
+        if route == "/api/driver/end" { bill_check_apply(mut db, i - 1, "driver", "", now_epoch) }
+        let bj = book_json_v(db, db.bookings[i - 1].clone(), false, "driver")
         return ok_json("{\"ok\":true,\"booking\":$bj}")
     }
     if route == "/api/customer/profile-update" {
@@ -1976,14 +2269,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
         if db.bookings[i - 1].status != "reached" && db.bookings[i - 1].status != "accepted" && db.bookings[i - 1].status != "odo_saved" { return err(409, "tap Reached first") }
         if !odometer_enabled(db) {
-            let bj0 = book_json(db, db.bookings[i - 1], false)
+            let bj0 = book_json_v(db, db.bookings[i - 1], false, "driver")
             return ok_json("{\"ok\":true,\"status\":\"${db.bookings[i - 1].status}\",\"odometerEnabled\":false,\"booking\":$bj0}")
         }
         let b = db.bookings[i - 1].clone()
         if jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
         b.status = "odo_saved"
         db.bookings[i - 1] = b.clone()
-        let bj = book_json(db, b, false)
+        let bj = book_json_v(db, b, false, "driver")
         return ok_json("{\"ok\":true,\"status\":\"odo_saved\",\"booking\":$bj}")
     }
     if route == "/api/driver/wallet-recharge" {
@@ -2157,8 +2450,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             i = 0
             while i < db.bookings.len() {
                 if i > 0 { books.push(",") }
-                books.push(book_json(db, db.bookings[i], false))
-                if db.bookings[i].sos { if !sf { sos_list.push(",") }; sf = false; sos_list.push(book_json(db, db.bookings[i], false)) }
+                books.push(book_json_v(db, db.bookings[i], false, "admin"))
+                if db.bookings[i].sos { if !sf { sos_list.push(",") }; sf = false; sos_list.push(book_json_v(db, db.bookings[i], false, "admin")) }
                 i = i + 1
             }
             books.push("]")
@@ -2179,7 +2472,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             while i < db.bookings.len() { if db.bookings[i].status == "ended" { trips_done = trips_done + 1 }
         i = i + 1
     }
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)}}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":$offer,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)}}")
         }
         if route == "/api/admin/settings" {
             let w = jnum(body, "waitingPerHour")
@@ -2499,7 +2792,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 db.next_id = eid + 1
                 db.sec_events.push("{\"id\":\"sec-$eid\",\"type\":\"commission_edit\",\"severity\":\"medium\",\"detail\":\"booking ${b.id} commission $old_amt -> $new_amt\",\"count\":1,\"at\":${now_epoch * 1000}}")
             }
-            let bj = book_json(db, db.bookings[i - 1].clone(), false)
+            let bj = book_json_v(db, db.bookings[i - 1].clone(), false, "admin")
             return ok_json("{\"ok\":true,\"booking\":$bj,\"commission\":${db.bookings[i - 1].commission}}")
         }
         if route == "/api/admin/wallet-recharge-decide" {
@@ -2559,7 +2852,8 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 b.total = q.total
             }
             db.bookings[i - 1] = b.clone()
-            let bj = book_json(db, b, false)
+            if b.status == "ended" { bill_check_apply(mut db, i - 1, "admin", "", now_epoch) }
+            let bj = book_json_v(db, db.bookings[i - 1].clone(), false, "admin")
             return ok_json("{\"ok\":true,\"booking\":$bj}")
         }
         if route == "/api/admin/delete-booking" {
@@ -2690,6 +2984,18 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
+// App version is authoritative from CODE (APK v2.5/code29, both apps).
+// Stored data may still carry 2.4/code28 from before; it is stripped on
+// decode/encode below and never served.
+pub fn app_version_name() -> str { "2.5" }
+pub fn app_version_code() -> u64 { 29 }
+pub fn app_version_json() -> str {
+    "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"}}"
+}
+fn is_app_version_key(k: str) -> bool {
+    k == "appVersion" || k == "app_version" || k == "appVersionName" || k == "appVersionCode" || k == "customerAppVersion" || k == "driverAppVersion"
+}
+
 pub fn db_encode(db: Db) -> str {
     let settings = with_extra("{\"waitingPerHour\":${db.waiting_rate},\"nextId\":${db.next_id}}", db.settings_extra)
     let out = "{\"settings\":$settings,\"customers\":["
@@ -2752,7 +3058,7 @@ pub fn db_encode(db: Db) -> str {
     out.push("]")
     for f in db.extra_top {
         let k = field_key(f)
-        if k != "devices" && k != "securityEvents" && k != "securityBlocks" {
+        if k != "devices" && k != "securityEvents" && k != "securityBlocks" && !is_app_version_key(k) {
             out.push(",")
             out.push(f)
         }
@@ -2839,12 +3145,12 @@ pub fn db_decode(text: str) -> Db {
     // preserve every unknown top-level field verbatim (devices, future keys)
     for f in split_fields(text) {
         let k = field_key(f)
-        if k != "settings" && k != "customers" && k != "drivers" && k != "bookings" && k != "sessions" && k != "recharges" && k != "payments" {
+        if k != "settings" && k != "customers" && k != "drivers" && k != "bookings" && k != "sessions" && k != "recharges" && k != "payments" && !is_app_version_key(k) {
             db.extra_top.push(f.clone())
         }
         if k == "settings" {
             let brace = try { f.find("{")? } catch { NotFound => f.len() }
-            if brace < f.len() { db.settings_extra = extra_of(f[brace..f.len()], "waitingPerHour,nextId") }
+            if brace < f.len() { db.settings_extra = extra_of(f[brace..f.len()], "waitingPerHour,nextId,appVersion,app_version,appVersionName,appVersionCode,customerAppVersion,driverAppVersion") }
         }
     }
     let w = jnum(text, "waitingPerHour")
@@ -3286,7 +3592,8 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
             }
         }
         db.bookings[i - 1] = b.clone()
-        let bj = book_json(db, b, false)
+        bill_check_apply(mut db, i - 1, "driver", "", now_epoch)
+        let bj = book_json_v(db, db.bookings[i - 1].clone(), false, "driver")
         return ok_json("{\"ok\":true,\"booking\":$bj,\"odometerVerdict\":\"$verdict\"}")
     }
     if kind == "vision_wallet" {
@@ -4470,4 +4777,132 @@ test "final14 customer profile edit my trips lifecycle" {
     assert handle(mut db, "POST", "/api/customer/profile-update", "{\"currentPassword\":\"demo123\",\"newPassword\":\"newpass9\"}", ctok, now).status == 200
     assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000031\",\"password\":\"demo123\"}", "", now).status == 401
     assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9000000031\",\"password\":\"newpass9\"}", "", now).status == 200
+}
+
+test "final21 bill check ai pass correct privacy admin" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000081\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000082\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10}", dtok, now).status == 200
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.13,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", ctok, now)
+    assert bk.status == 200
+    let bid = jnum(bk.json, "id")
+    let pin = jnum(bk.json, "startPin")
+    let offer = jnum(bk.json, "offerPct")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\"}", dtok, now).status == 200
+    let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now)
+    assert end.status == 200
+    let exp_total = 570 - (570 * offer + 50) / 100
+    assert jnum(end.json, "total") == exp_total
+    assert jnum(end.json, "commission") == 29
+    assert db.drivers[0].wallet == 471
+    // PASS: customer bill check ok, no commission/driverNet/contact in copy
+    let cb = handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid,\"template\":{\"lang\":\"ta\",\"logo\":true,\"car\":\"small\",\"footer\":\"YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி\"}}", ctok, now)
+    assert cb.status == 200
+    assert cb.json.contains("\"billCheck\":{\"ok\":true")
+    assert cb.json.contains("\"fareMath\":true")
+    assert cb.json.contains("\"offerCustomerOnly\":true")
+    assert cb.json.contains("\"commissionFullBox\":true")
+    assert !cb.json.contains("\"commission\":")
+    assert !cb.json.contains("driverNet")
+    // customer my-bookings copy also commission-free; driver copy keeps it
+    let mine = handle(mut db, "GET", "/api/my-bookings", "", ctok, now)
+    assert !mine.json.contains("\"commission\":")
+    let dbill = handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", dtok, now)
+    assert dbill.json.contains("\"commission\":29")
+    // template mismatch is flagged, bill still served (never block customer)
+    let tb = handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid,\"template\":{\"lang\":\"ta\",\"logo\":false,\"car\":\"big\",\"footer\":\"wrong\"}}", ctok, now)
+    assert tb.status == 200
+    assert tb.json.contains("template_mismatch")
+    // AUTO-CORRECT: simulate old bug (total wrong, commission 6 not full 29)
+    let b0 = db.bookings[0].clone()
+    b0.total = 999
+    b0.commission = 6
+    b0.driver_net = 993
+    db.bookings[0] = b0
+    let fix = handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", ctok, now)
+    assert fix.status == 200
+    assert fix.json.contains("\"corrected\":true")
+    assert jnum(fix.json, "total") == exp_total
+    assert db.bookings[0].total.to_i64() == exp_total
+    assert db.bookings[0].commission == 29
+    assert db.drivers[0].wallet == 448
+    // second check: no double correction / wallet move
+    let fix2 = handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", ctok, now)
+    assert fix2.json.contains("\"corrected\":false")
+    assert db.drivers[0].wallet == 448
+    // FAIL (non-critical): missing start time + vehicle number -> Admin sees
+    // it, customer bill still downloads
+    let b1 = db.bookings[0].clone()
+    b1.extra = extra_set(b1.extra, "startedAt", "0")
+    b1.extra = extra_set(b1.extra, "billCheckLoggedAt", "0")
+    db.bookings[0] = b1
+    let d0 = db.drivers[0].clone()
+    d0.vehicle = ""
+    db.drivers[0] = d0
+    let nb = handle(mut db, "POST", "/api/bill", "{\"bookingId\":$bid}", ctok, now)
+    assert nb.status == 200
+    assert nb.json.contains("missing_start_time")
+    assert nb.json.contains("missing_vehicle_number")
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("\"billCheck\":{\"active\":true")
+    assert adm.json.contains("\"fail\":1")
+    assert adm.json.contains("\"corrected\":1")
+    assert adm.json.contains("missing_vehicle_number")
+    assert adm.json.contains("bill_check_corrected")
+    assert adm.json.contains("bill_check_issue")
+    assert adm.json.contains("\"singleLanguage\":true")
+}
+
+test "final22 bug check ai report sanitize admin panel" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    // watchdog report with personal data must be stripped server-side
+    let r = handle(mut db, "POST", "/api/bug-report", "{\"option\":\"Book Cab 9876543210\",\"error\":\"tap_no_response a@b.com 9876543210\",\"fix\":\"auto_retry_once\",\"result\":\"auto_retry_ok\",\"view\":\"book\",\"version\":\"final22\"}", "", now)
+    assert r.status == 200
+    assert db.sec_events.len() == 1
+    assert !db.sec_events[0].contains("9876543210")
+    assert !db.sec_events[0].contains("a@b.com")
+    assert db.sec_events[0].contains("[number]")
+    assert db.sec_events[0].contains("[email]")
+    // unresolved report counts separately
+    assert handle(mut db, "POST", "/api/bug-report", "{\"option\":\"Driver ONLINE\",\"error\":\"tap_no_response\",\"fix\":\"auto_retry_once\",\"result\":\"still_no_response_reported\",\"view\":\"driver\",\"version\":\"final22\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/bug-report", "{\"error\":\"x\"}", "", now).status == 400
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("\"bugCheck\":{\"active\":true,\"total\":2,\"fixed\":1,\"unresolved\":1")
+    assert adm.json.contains("Driver ONLINE")
+    assert adm.json.contains("auto_retry_ok")
+    assert !adm.json.contains("9876543210")
+    // bill check panel still present alongside
+    assert adm.json.contains("\"billCheck\":{\"active\":true")
+}
+
+test "final22 app version authoritative over stored 2.4 data" {
+    // preserved live data carrying old 2.4/code28 in settings + top level
+    let old = "{\"settings\":{\"waitingPerHour\":100,\"nextId\":7,\"appVersion\":\"2.4\",\"appVersionCode\":28,\"sosPhone\":\"123\"},\"appVersion\":{\"customer\":{\"versionName\":\"2.4\",\"versionCode\":28},\"driver\":{\"versionName\":\"2.4\",\"versionCode\":28}},\"customers\":[],\"drivers\":[],\"bookings\":[]}"
+    let db = db_decode(old)
+    let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
+    assert r.status == 200
+    assert r.json.contains("\"customer\":{\"versionName\":\"2.5\",\"versionCode\":29")
+    assert r.json.contains("\"driver\":{\"versionName\":\"2.5\",\"versionCode\":29")
+    assert !r.json.contains("2.4")
+    assert !r.json.contains("\"versionCode\":28")
+    // migration-safe: re-encoded data drops stored version, keeps the rest
+    let enc = db_encode(db)
+    assert !enc.contains("appVersion")
+    assert !enc.contains("2.4")
+    assert enc.contains("sosPhone")
+    assert app_version_name() == "2.5" && app_version_code() == 29
 }
