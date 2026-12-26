@@ -1,0 +1,61 @@
+name: Deploy final39
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final39.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final39
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify, unpack and commit final39
+        shell: bash
+        run: |
+          set -euo pipefail
+          PKG=yt-cabs-live-blood-final39.tar.gz
+          test -f "$PKG"
+          SIZE=$(stat -c%s "$PKG")
+          echo "size=$SIZE"
+          test "$SIZE" = "1183944"
+          echo "64c63f7c46a246ddedc06002a4565a06c30f9858874ff25217b0be91d13cf813  $PKG" | sha256sum -c -
+          rm -rf /tmp/final39
+          mkdir -p /tmp/final39
+          tar -xzf "$PKG" -C /tmp/final39
+          ROOT=/tmp/final39
+          while [ ! -f "$ROOT/ytcabs-blood" ]; do
+            COUNT=$(find "$ROOT" -mindepth 1 -maxdepth 1 | wc -l)
+            if [ "$COUNT" -ne 1 ]; then break; fi
+            ONLY=$(find "$ROOT" -mindepth 1 -maxdepth 1)
+            if [ ! -d "$ONLY" ]; then break; fi
+            ROOT="$ONLY"
+          done
+          if [ ! -f "$ROOT/ytcabs-blood" ]; then
+            FOUND=$(find /tmp/final39 -type f -name ytcabs-blood | head -n 1)
+            test -n "$FOUND"
+            ROOT=$(dirname "$FOUND")
+          fi
+          echo "package root: $ROOT"
+          ls -la "$ROOT"
+          test -f "$ROOT/ytcabs-blood"
+          rsync -a --exclude '.git/' --exclude '.github/' --exclude 'data/' --exclude 'uploads/' --exclude 'node_modules/' --exclude '*.tar.gz' --exclude 'data.json' "$ROOT"/ ./
+          cp "$ROOT/ytcabs-blood" ./ytcabs-blood
+          chmod +x ./ytcabs-blood
+          rm -f "$PKG" .github/workflows/deploy-final39.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git reset -- data.json data uploads node_modules 2>/dev/null || true
+          git status --short
+          if git diff --cached --name-only --diff-filter=AM | grep -E '(^|/)data\.json$|\.tar\.gz$'; then echo 'Forbidden file staged'; exit 1; fi
+          git commit -m "Deploy YT Cabs final39 (app 3.9/43)"
+          git push origin HEAD:main
