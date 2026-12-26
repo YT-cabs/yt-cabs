@@ -1,0 +1,45 @@
+name: Deploy final22
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-final22.yml'
+      - 'yt-cabs-live-blood-final22.tar.gz'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final22
+  cancel-in-progress: false
+jobs:
+  unpack:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify and unpack final22
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(stat -c%s yt-cabs-live-blood-final22.tar.gz)" = "480351"
+          echo "2ab42f60ef898093ff7642f45bff3cc0039f1451bcfdda77477122d9a8bc0577  yt-cabs-live-blood-final22.tar.gz" | sha256sum -c -
+          tmp="$(mktemp -d)"
+          tar -xzf yt-cabs-live-blood-final22.tar.gz -C "$tmp"
+          mapfile -t top < <(find "$tmp" -mindepth 1 -maxdepth 1 -print)
+          test "${#top[@]}" -eq 1
+          src="${top[0]}"
+          test -d "$src"
+          test -f "$src/Dockerfile"
+          test ! -e "$tmp/server.js"
+          test ! -e "$tmp/package.json"
+          rsync -a --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' --exclude='node_modules/' --exclude='.git/' "$src/" ./
+          rm -f yt-cabs-live-blood-final22.tar.gz .github/workflows/deploy-final22.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A -f
+          git status --short
+          git commit -m 'Deploy final22: unpack yt-cabs-live-blood-final22'
+          git push origin HEAD:main
