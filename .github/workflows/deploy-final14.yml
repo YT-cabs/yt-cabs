@@ -22,12 +22,11 @@ jobs:
           rm -rf /tmp/final14-pkg
           mkdir -p /tmp/final14-pkg
           tar -xzf yt-cabs-live-blood-final14.tar.gz -C /tmp/final14-pkg
-          find /tmp/final14-pkg -maxdepth 4 -print
+          find /tmp/final14-pkg -maxdepth 3 -print
           server_js=$(find /tmp/final14-pkg -maxdepth 3 -name server.js -print | awk 'NR==1')
-          if [ -z "$server_js" ]; then server_js=$(find /tmp/final14-pkg -maxdepth 6 -name server.js -not -path '*/node_modules/*' -print | awk 'NR==1'); fi
-          test -n "$server_js"
-          pkg_root=$(dirname "$server_js")
+          if [ -n "$server_js" ]; then pkg_root=$(dirname "$server_js"); else pkg_json=$(find /tmp/final14-pkg -maxdepth 3 -name package.json -not -path '*/node_modules/*' -print | awk 'NR==1'); test -n "$pkg_json"; pkg_root=$(dirname "$pkg_json"); fi
           echo "Package root: $pkg_root"
+          test -f "$pkg_root/package.json"
           rsync -a --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite*' --exclude='node_modules/' --exclude='.git/' "$pkg_root"/ ./
           rm -f yt-cabs-live-blood-final14.tar.gz .github/workflows/deploy-final14.yml
           git config user.name "github-actions[bot]"
