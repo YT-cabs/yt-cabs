@@ -1,4 +1,30 @@
-s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் படம்.','Current vehicle picture.') : L('இன்னும் வாகனப் படம் இல்லை — கீழே சேருங்கள்.','No vehicle picture yet — add one below.')}</span></div>
+do ?? ''}"></div>
+    <div><label>${L('முடிவு எண் km', 'End km')}</label><input id="odoEndOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45330"></div></div>
+    <p class="odo-km" id="odoKmPreview"></p><p class="muted" id="odoMsg"></p>
+    <p class="muted">${L('GPS தூரம் தான் முக்கியம். GPS வேலை செய்யாவிட்டால் தூரமானி km backup ஆகும். எண் போட முடியாவிட்டால் Skip அழுத்துங்கள் — பயணம் முடியும்.', 'GPS km is primary; odometer km is backup if GPS fails. If you cannot enter it, tap Skip — trip will still end.')}</p></div>
+    ${gpsTripHtml(active)}
+    <p class="muted">${L('GPS காத்திருப்பு தானாகக் கணக்காகும் (5 நிமிடத்திற்கு மேல் நின்றால்). அதிகம் இருந்தால் கீழே போடுங்கள்.', 'GPS waiting is counted automatically (stops over 5 minutes). Enter more below only if extra.')}</p>
+    <label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="waitH" type="number" step="0.5" value="0">
+    <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="toll" type="number" value="0"></div><div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="park" type="number" value="0"></div></div>
+    <button class="big green" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button><button type="button" class="big" id="skipEndOdoBtn">⏭ ${L('தூரமானி இல்லாமல் முடி (Skip)', 'End without odometer (Skip)')}</button>`}
+    <button class="sos" id="dSos">🆘 ${L('அவசரம்', 'SOS')}</button></div>` : ''}
+  <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
+  <aside class="drawer driver-drawer" aria-label="Menu">
+    <div class="drawer-head">${s.me.photo ? `<img class="avatar" src="${esc(s.me.photo)}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
+      <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
+    <nav class="driver-menu" id="drvMenuList" aria-label="Driver menu"${driverMenuSection?' hidden':''}>
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span class="menu-ico">${ico}</span><span class="menu-label-text">${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
+    </nav>
+    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
+      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+s.me.rating:''}</b></div>
+      ${onlineDurFull(s.me)}
+      <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
+      <div class="row" style="align-items:center">${s.me.photo ? `<img class="avatar" style="width:56px;height:56px" src="${esc(s.me.photo)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
+      ${photoField('pphoto')}
+      <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')} — ${s.me.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
+      <div class="row" style="align-items:center">${s.me.vehiclePhoto ? `<img class="avatar" style="width:56px;height:56px" src="${esc(s.me.vehiclePhoto)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">🚗</span>`}<span class="muted">${s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் படம்.','Current vehicle picture.') : L('இன்னும் வாகனப் படம் இல்லை — கீழே சேருங்கள்.','No vehicle picture yet — add one below.')}</span></div>
       ${photoField('pvehPhoto')}
       <label>${t('name')}</label><input id="pName" value="${esc(s.me.name)}">
       <label>${t('phone')}</label><input id="pPhone" inputmode="tel" value="${esc(s.me.phone||'')}">
@@ -93,7 +119,7 @@ s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் ப
   $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
   $('#dlogout').onclick = async () => { driverMenuOpen = false; syncBubbleOnline(false); stopWatch(); removeMarker('me');
-    // final56: logout is ALWAYS attempted, even if going offline fails
+    // final57: logout is ALWAYS attempted, even if going offline fails
     try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {}
     try { await api('/api/logout', { body: { role: 'driver' } }, 'driver'); } catch {}
     clearToken('driver'); store.del('yt_driver_cache'); driverState = null; renderDriver(); };
@@ -111,44 +137,4 @@ s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் ப
     catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); }
   };
   const doAccept = () => acceptOffer(offer);
-  const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
-  if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
-  if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
-  if ($('#acceptBtn2')) $('#acceptBtn2').onclick = doAccept;
-  if ($('#rejectBtn2')) $('#rejectBtn2').onclick = doReject;
-  const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
-  if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
-    e.currentTarget.disabled = true;
-    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(true); }
-    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
-  };
-  const odoMsg = t => { const m = $('#odoMsg'); if (m) m.textContent = t; };
-  const parseOdo = sel => { const raw = String($(sel)?.value ?? '').trim(); if (raw === '') return { empty: true, val: 0 }; const v = Number(raw); return { empty: false, val: v, ok: Number.isFinite(v) && v > 0 && v < 10000000 }; };
-  if ($('#saveStartOdoBtn')) $('#saveStartOdoBtn').onclick = async e => {
-    const o = parseOdo('#odoStartOpt');
-    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் Skip அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
-    e.currentTarget.disabled = true;
-    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odoStart: o.val } }, 'driver'); delete driverFormCache['#odoStartOpt']; odoMsg('✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + o.val + ' km'); await refreshDriver(true); }
-    catch (err) { e.currentTarget.disabled = false; odoMsg(err.message); }
-  };
-  if ($('#skipStartOdoBtn')) $('#skipStartOdoBtn').onclick = () => { const el = $('#odoStartOpt'); if (el) el.value = ''; delete driverFormCache['#odoStartOpt']; odoMsg(L('சரி, தூரமானி இல்லாமல் தொடங்கலாம். குறியீட்டைப் போடுங்கள்.', 'OK, start without odometer. Enter the code.')); $('#startPin')?.focus(); };
-  if ($('#startBtn')) $('#startBtn').onclick = async e => {
-    const pin = String($('#startPin')?.value || '').trim();
-    if (!/^\d{4}$/.test(pin)) { odoMsg(L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it")); $('#startPin')?.focus(); return; }
-    const o = parseOdo('#odoStartOpt');
-    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
-    e.currentTarget.disabled = true;
-    try { await api('/api/driver/start', { body: { bookingId: active.id, pin, ...(o.ok ? { odoStart: o.val } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
-    catch (err) { e.currentTarget.disabled = false; odoMsg(err.message); alert(err.message); }
-  };
-  const odoPreview = () => { const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt'), el = $('#odoKmPreview'); if (!el) return;
-    el.textContent = (a.ok && b.ok && b.val > a.val) ? '🚗 ' + L('தூரமானி தூரம்', 'Odometer distance') + ': ' + (b.val - a.val).toFixed(1) + ' km' : ''; };
-  ['#odoStartOpt', '#odoEndOpt'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('input', odoPreview); }); odoPreview();
-  const doEnd = async (skipOdo, btn) => {
-    let body = { bookingId: active.id, waitingHrs: $('#waitH')?.value || '0', toll: $('#toll')?.value || '0', parking: $('#park')?.value || '0' };
-    if (!skipOdo) {
-      const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
-      if (a.empty && b.empty) { /* GPS alone */ }
-      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே Skip அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
-      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
-      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல
+  const doReject = async () => { 

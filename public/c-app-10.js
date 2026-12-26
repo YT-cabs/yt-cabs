@@ -1,4 +1,44 @@
-்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
+stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
+  if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
+  if ($('#acceptBtn2')) $('#acceptBtn2').onclick = doAccept;
+  if ($('#rejectBtn2')) $('#rejectBtn2').onclick = doReject;
+  const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
+  if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); await refreshDriver(true); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  const odoMsg = t => { const m = $('#odoMsg'); if (m) m.textContent = t; };
+  const parseOdo = sel => { const raw = String($(sel)?.value ?? '').trim(); if (raw === '') return { empty: true, val: 0 }; const v = Number(raw); return { empty: false, val: v, ok: Number.isFinite(v) && v > 0 && v < 10000000 }; };
+  if ($('#saveStartOdoBtn')) $('#saveStartOdoBtn').onclick = async e => {
+    const o = parseOdo('#odoStartOpt');
+    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் Skip அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odoStart: o.val } }, 'driver'); delete driverFormCache['#odoStartOpt']; odoMsg('✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + o.val + ' km'); await refreshDriver(true); }
+    catch (err) { e.currentTarget.disabled = false; odoMsg(err.message); }
+  };
+  if ($('#skipStartOdoBtn')) $('#skipStartOdoBtn').onclick = () => { const el = $('#odoStartOpt'); if (el) el.value = ''; delete driverFormCache['#odoStartOpt']; odoMsg(L('சரி, தூரமானி இல்லாமல் தொடங்கலாம். குறியீட்டைப் போடுங்கள்.', 'OK, start without odometer. Enter the code.')); $('#startPin')?.focus(); };
+  if ($('#startBtn')) $('#startBtn').onclick = async e => {
+    const pin = String($('#startPin')?.value || '').trim();
+    if (!/^\d{4}$/.test(pin)) { odoMsg(L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it")); $('#startPin')?.focus(); return; }
+    const o = parseOdo('#odoStartOpt');
+    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    try { await api('/api/driver/start', { body: { bookingId: active.id, pin, ...(o.ok ? { odoStart: o.val } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
+    catch (err) { e.currentTarget.disabled = false; odoMsg(err.message); alert(err.message); }
+  };
+  const odoPreview = () => { const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt'), el = $('#odoKmPreview'); if (!el) return;
+    el.textContent = (a.ok && b.ok && b.val > a.val) ? '🚗 ' + L('தூரமானி தூரம்', 'Odometer distance') + ': ' + (b.val - a.val).toFixed(1) + ' km' : ''; };
+  ['#odoStartOpt', '#odoEndOpt'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('input', odoPreview); }); odoPreview();
+  const doEnd = async (skipOdo, btn) => {
+    let body = { bookingId: active.id, waitingHrs: $('#waitH')?.value || '0', toll: $('#toll')?.value || '0', parking: $('#park')?.value || '0' };
+    if (!skipOdo) {
+      const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
+      if (a.empty && b.empty) { /* GPS alone */ }
+      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே Skip அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
+      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
+      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
       else body = { ...body, odoStart: a.val, odoEnd: b.val };
     }
     if (btn) btn.disabled = true;
@@ -12,8 +52,9 @@
   wireWallet(s);
   wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
   if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
-    e.currentTarget.disabled = true;
     const msg = $('#profileMsg');
+    if ($('#pPass').value && newPasswordBad($('#pPass').value)) { if (msg) msg.textContent = newPasswordMsg(); alert(newPasswordMsg()); return; } // final57
+    e.currentTarget.disabled = true;
     try {
       const docs = {};
       for (const k of ['licence','rc','permit','insurance','pollution']) docs[k] = { img: await fileToDataUrl($('#pdoc_' + k)), expiry: $('#pexp_' + k).value };
@@ -54,7 +95,11 @@
   const stmtRows = () => doneF.map(b => [fmtDate(b.completedAt || b.createdAt), b.code || ('YT' + b.id), b.pickup, b.drop, b.bill.km, b.bill.gpsKm || '', b.bill.distanceFare, b.bill.waitingCharge, b.bill.emptyKm ?? '', b.bill.emptyCharge || 0, b.bill.toll, b.bill.parking, b.bill.total, b.bill.commission, b.onlinePayment?.gatewayFee != null ? Number(b.onlinePayment.gatewayFee).toFixed(2) : '', driverNetOf(b).toFixed(2), b.rating || '']);
   if ($('#stmtCsvBtn')) $('#stmtCsvBtn').onclick = () => {
     const head = ['Date IST','Booking','Pickup','Drop','Km','GPS Km','Fare','Waiting','Empty Km','Empty Travel','Toll','Parking','Total','Commission','Gateway Fee','Driver Net','Rating'];
-    const csv = [head, ...stmtRows()].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n');
+    // final57 CSV formula injection: text cells starting = + - @ | (after
+    // spaces/tabs) get a leading apostrophe so Sheets/Excel never run
+    // them as formulas; numeric cells stay numeric.
+    const csvCell = v => { let t = String(v ?? ''); if (typeof v === 'string' && /^[\t\r ]*[=+\-@|]/.test(t)) t = "'" + t; return '"' + t.replace(/"/g, '""') + '"'; };
+    const csv = [head, ...stmtRows()].map(r => r.map(csvCell).join(',')).join('\n');
     const csvName = 'yt-cabs-statement-' + tripPeriod + '.csv';
     const b64 = btoa(unescape(encodeURIComponent('\ufeff' + csv)));
     if (!ytSaveFile(csvName, 'text/csv', b64)) {
@@ -114,6 +159,7 @@ function walletHistoryHtml(history) {
     return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
   }).join('');
 }
+let rechargeInFlight = false; // final57: one Razorpay recharge at a time, survives re-render
 function walletHtml(s, only) {
   const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
   const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
@@ -137,7 +183,7 @@ function walletHtml(s, only) {
   </div></div>
   <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
     <p class="rech-step-title">${L('செலுத்துங்கள்', 'Pay')}</p>
-    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn">${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
+    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn"${rechargeInFlight ? ' disabled' : ''}>${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
     <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும்.', 'UPI / card · credits automatically.')}</p>`
     : `<p class="muted rech-note">${L('ஆன்லைன் கட்டணம் இப்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.', 'Online payment is not available right now. Please try again shortly.')}</p>`}
     <p class="rech-msg" id="rechMsg" role="status" aria-live="polite"></p>
@@ -146,71 +192,4 @@ function walletHtml(s, only) {
   + sec('history', `<h3>${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</h3>
   ${histFilterHtml(histFilterDate, 'hist-date-input')}
   ${histFilterDate ? `<p><b>${L('அன்றைய மொத்தம்', "That day's total")}:</b> ${L('தரகு குறைந்தது', 'commission deducted')} <b>₹${commDay}</b> · ${L('சேர்ந்தது', 'credited')} <b>₹${credDay}</b> · ${histF.length} ${L('பதிவுகள்', 'entries')}</p>` : ''}
-  ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
-}
-function wireWallet(s) {
-  const msg = t => { const m = $('#rechMsg'); if (m) m.textContent = t || ''; };
-  const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
-  const syncChips = () => document.querySelectorAll('.rechQuick').forEach(b => { const on = String(amt()) === b.dataset.amt; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  syncChips();
-  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); });
-  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
-  const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
-  if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
-    if (!needAmt()) return;
-    const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
-    try {
-      const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
-      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
-      const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
-        method: { upi: true, card: true, netbanking: true, wallet: true },
-        config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
-        handler: async resp => {
-          try {
-            const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId } }, 'driver');
-            window.__rechAmtDraft = '';
-            alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
-          } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
-          refreshDriver();
-        },
-        modal: { ondismiss: () => { btn.disabled = false; msg(''); refreshDriver(); } },
-      });
-      rz.on('payment.failed', () => { btn.disabled = false; msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள்.', 'Payment failed — please retry.')); });
-      rz.open();
-    } catch (e) { btn.disabled = false; msg(e.message); }
-  };
-}
-let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
-let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
-let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
-async function sendDriverGps(pos, force) {
-  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
-  const now = Date.now();
-  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
-  if (!force && !moved && now - gpsLastSentAt < 4000) return;
-  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
-  gpsErrorShown = false; gpsRetryCount = 0;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
-    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
-  } catch {}
-  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
-  navOnGps(pos); // final37 follow + banner + off-route re-route
-}
-function gpsError(e) {
-  const m = $('#gpsMsg');
-  // final35: code 1 right after tapping ONLINE / granting permission in
-  // the APK is usually the permission race, not permission really being
-  // off. Retry quietly a few times (native also fires
-  // 'yt-location-granted' on grant / return from Settings); only after
-  // the retries still fail do we say permission is off.
-  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
-    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
-    if (!gpsRetryTimer) {
-      const delays = [1500, 3000, 5000, 8000, 12000];
-      gpsRetryTimer = setTimeout(() => {
-        gpsRetryTimer = null; gpsRetryCount++;
-        if (driverOnlineIntent) startWatch();
-      }, delays[gpsRetryCou
+  ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L('இன்னும் பணப்பை வரலாறு இல்லை

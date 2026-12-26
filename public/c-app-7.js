@@ -1,13 +1,55 @@
-llStyle = BLK; x.fill(); };
+nst catRaw = String(d.carType || b.vehicleCategory || 'sedan').toLowerCase();
+  const cat = catRaw.includes('suv') ? 'suv' : catRaw.includes('mini') ? 'mini' : 'sedan';
+  const drawCar = (px, py, w) => {
+    const u = w / 300; // design width 300
+    const bodyY = py + (cat === 'sedan' ? 62 : 48) * u;
+    const bodyH = (cat === 'suv' ? 52 : cat === 'mini' ? 46 : 40) * u;
+    const x0 = px + (cat === 'mini' ? 34 : 8) * u, x1 = px + (cat === 'mini' ? 268 : 294) * u;
+    x.save(); x.lineJoin = 'round';
+    // ground shadow
+    x.beginPath(); x.ellipse(px + 150 * u, py + 122 * u, 138 * u, 10 * u, 0, 0, Math.PI * 2); x.fillStyle = 'rgba(0,0,0,.14)'; x.fill();
+    // cabin / roof
+    x.beginPath();
+    if (cat === 'suv') { x.moveTo(px + 52 * u, bodyY); x.lineTo(px + 66 * u, py + 8 * u); x.quadraticCurveTo(px + 70 * u, py, px + 84 * u, py); x.lineTo(px + 222 * u, py); x.quadraticCurveTo(px + 240 * u, py, px + 248 * u, bodyY); }
+    else if (cat === 'mini') { x.moveTo(px + 70 * u, bodyY); x.quadraticCurveTo(px + 88 * u, py + 4 * u, px + 128 * u, py + 2 * u); x.lineTo(px + 196 * u, py + 2 * u); x.quadraticCurveTo(px + 232 * u, py + 8 * u, px + 244 * u, bodyY); }
+    else { x.moveTo(px + 74 * u, bodyY); x.quadraticCurveTo(px + 112 * u, py + 14 * u, px + 156 * u, py + 12 * u); x.quadraticCurveTo(px + 206 * u, py + 14 * u, px + 234 * u, bodyY); }
+    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
+    // windows
+    x.fillStyle = '#bfe3f2';
+    const win = (a, b2, c2, d2) => { x.beginPath(); x.moveTo(px + a * u, bodyY - 6 * u); x.lineTo(px + b2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + c2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + d2 * u, bodyY - 6 * u); x.closePath(); x.fill(); };
+    if (cat === 'suv') { win(76, 84, 138, 140); win(150, 150, 218, 232); }
+    else if (cat === 'mini') { win(88, 112, 148, 150); win(160, 160, 196, 226); }
+    else { win(94, 124, 152, 154); win(164, 164, 196, 218); }
+    if (cat === 'suv') { x.strokeStyle = BLK; x.lineWidth = 6 * u; x.beginPath(); x.moveTo(px + 84 * u, py - 6 * u); x.lineTo(px + 222 * u, py - 6 * u); x.stroke(); }
+    // body
+    x.beginPath();
+    x.moveTo(x0, bodyY + bodyH * .72);
+    x.quadraticCurveTo(x0, bodyY, x0 + 26 * u, bodyY - 2 * u);
+    x.lineTo(x1 - 30 * u, bodyY - 2 * u);
+    x.quadraticCurveTo(x1, bodyY, x1, bodyY + bodyH * .55);
+    x.quadraticCurveTo(x1, bodyY + bodyH, x1 - 24 * u, bodyY + bodyH);
+    x.lineTo(x0 + 24 * u, bodyY + bodyH);
+    x.quadraticCurveTo(x0, bodyY + bodyH, x0, bodyY + bodyH * .72);
+    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
+    // door line + handle + headlight
+    x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 3 * u;
+    x.beginPath(); x.moveTo(px + 152 * u, bodyY + 6 * u); x.lineTo(px + 152 * u, bodyY + bodyH - 8 * u); x.stroke();
+    x.beginPath(); x.moveTo(px + 162 * u, bodyY + 16 * u); x.lineTo(px + 184 * u, bodyY + 16 * u); x.stroke();
+    x.beginPath(); x.ellipse(x1 - 14 * u, bodyY + bodyH * .38, 11 * u, 7 * u, 0, 0, Math.PI * 2); x.fillStyle = '#fff7cc'; x.fill(); x.strokeStyle = BLK; x.lineWidth = 2.5 * u; x.stroke();
+    // wheels
+    const wheel = wx => { x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, (cat === 'suv' ? 27 : 24) * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 11 * u, 0, Math.PI * 2); x.fillStyle = '#e8e8e8'; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 4 * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); };
     wheel(cat === 'mini' ? 84 : 72); wheel(cat === 'mini' ? 222 : 232);
     x.restore();
   };
-  rr(M, y, CW, 100, 18, LGY, '#e5c84f');
-  drawCar(M + 22, y + 24, 110);
   const vehCatLabel = d.carType || (b.vehicleCategory ? b.vehicleCategory[0].toUpperCase() + b.vehicleCategory.slice(1) : 'Sedan');
-  text(d.vehicleNo || '-', M + 156, y + 46, { w: 900, s: 40 });
-  text([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), M + 158, y + 82, { w: 600, s: 29, c: GRY });
-  y += 136;
+  font(900, 40); const vehNoLines = wrap(d.vehicleNo || '-', CW - 190).length;
+  font(600, 29); const vehModelLines = wrap([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), CW - 190).length;
+  const vehStripH = Math.max(100, 30 + vehNoLines * 50 + vehModelLines * 40);
+  rr(M, y, CW, vehStripH, 18, LGY, '#e5c84f');
+  drawCar(M + 22, y + 24, 110);
+  let vy = wrapped(d.vehicleNo || '-', M + 156, y + 46, CW - 190, { w: 900, s: 40, lh: 50 });
+  wrapped([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), M + 158, vy + 4, CW - 190, { w: 600, s: 29, c: GRY, lh: 40 });
+  y += vehStripH + 36;
   // Route
   text(L('பயண விவரம்', 'Trip Details'), M, y, { w: 800, s: 34 }); y += 26;
   x.strokeStyle = YEL; x.lineWidth = 5; x.beginPath(); x.moveTo(M, y); x.lineTo(M + 120, y); x.stroke(); y += 52;
@@ -33,12 +75,13 @@ llStyle = BLK; x.fill(); };
   text(L('விவரம்', 'Description'), M + 30, y + 44, { w: 800, s: 28, c: YEL });
   text(L('தொகை', 'Amount'), W - M - 30, y + 44, { w: 800, s: 28, c: YEL, a: 'right' });
   y += 64;
-  rows.forEach((r, i) => {
-    if (i % 2 === 0) { x.fillStyle = '#faf8ef'; x.fillRect(M, y, CW, 66); }
-    text(r[0], M + 30, y + 45, { s: 30 });
+  rows.forEach((r, i) => { // final57 long fare labels wrap, row grows
+    font(400, 30); const rowH = Math.max(66, wrap(r[0], CW - 320).length * 42 + 24);
+    if (i % 2 === 0) { x.fillStyle = '#faf8ef'; x.fillRect(M, y, CW, rowH); }
+    wrapped(r[0], M + 30, y + 45, CW - 320, { s: 30, lh: 42 });
     text((r[1] < 0 ? '−₹' : '₹') + Math.abs(r[1]).toLocaleString('en-IN'), W - M - 30, y + 45, { w: 700, s: 30, a: 'right' });
-    x.strokeStyle = LINE; x.lineWidth = 1; x.beginPath(); x.moveTo(M, y + 66); x.lineTo(W - M, y + 66); x.stroke();
-    y += 66;
+    x.strokeStyle = LINE; x.lineWidth = 1; x.beginPath(); x.moveTo(M, y + rowH); x.lineTo(W - M, y + rowH); x.stroke();
+    y += rowH;
   });
   // Grand total
   y += 22; rr(M, y, CW, 104, 16, BLK);
@@ -47,23 +90,26 @@ llStyle = BLK; x.fill(); };
   y += 140;
   y = wrapped(L('எழுத்தில்: ', 'Amount in words: ') + amountInWords(bill.total), M, y, CW, { s: 27, c: GRY }) + 18;
   const paidOnline = b.onlinePayment?.status === 'paid';
-  // final56: unpaid-but-online-available/pending is NOT "Cash"
+  // final57: unpaid-but-online-available/pending is NOT "Cash"
   const onlinePending = !paidOnline && (b.onlinePayment?.onlinePayAvailable === true ||
     ['pending', 'created', 'initiated', 'unpaid', 'failed'].includes(String(b.onlinePayment?.status || '').toLowerCase()));
-  text(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : onlinePending ? L('ஆன்லைன் · செலுத்த வேண்டும் (நிலுவை)', 'Online · Unpaid (pending)') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, { w: 600, s: 29 });
-  y += 54;
+  y = wrapped(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : onlinePending ? L('ஆன்லைன் · செலுத்த வேண்டும் (நிலுவை)', 'Online · Unpaid (pending)') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, CW, { w: 600, s: 29, lh: 42 }) + 16;
   // Commission section: driver/Admin copy only, never customer copy
   if (view !== 'book' && bill.commission != null) {
-    rr(M, y, CW, 128, 16, '#ffffff', BLK);
+    const commLine = L('தரகு குறைக்கப்பட்டது', 'Commission deducted') + ': ₹' + bill.commission + '   ·   ' + L('ஓட்டுநருக்கு', 'Driver net') + ': ₹' + (b.onlinePayment?.driverNet != null ? Number(b.onlinePayment.driverNet).toFixed(2) : (bill.driverNet ?? '-')) + (b.onlinePayment?.gatewayFee != null ? '   ·   Razorpay ' + L('கட்டணம்', 'fee') + ': ₹' + Number(b.onlinePayment.gatewayFee).toFixed(2) : '');
+    font(400, 29); const commH = 76 + wrap(commLine, CW - 60).length * 42;
+    rr(M, y, CW, commH, 16, '#ffffff', BLK);
     text(L('ஓட்டுநர் / நிர்வாகி பகுதி', 'Driver / Admin section'), M + 30, y + 46, { w: 800, s: 27 });
-    text(L('தரகு குறைக்கப்பட்டது', 'Commission deducted') + ': ₹' + bill.commission + '   ·   ' + L('ஓட்டுநருக்கு', 'Driver net') + ': ₹' + (b.onlinePayment?.driverNet != null ? Number(b.onlinePayment.driverNet).toFixed(2) : (bill.driverNet ?? '-')) + (b.onlinePayment?.gatewayFee != null ? '   ·   Razorpay ' + L('கட்டணம்', 'fee') + ': ₹' + Number(b.onlinePayment.gatewayFee).toFixed(2) : ''), M + 30, y + 96, { s: 29 });
-    y += 162;
+    wrapped(commLine, M + 30, y + 96, CW - 60, { s: 29, lh: 42 });
+    y += commH + 34;
   }
   // Small footer only (final19/20): no website link, no long thank-you line
   x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(M, y + 6); x.lineTo(W - M, y + 6); x.stroke();
   text(L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs'), W / 2, y + 58, { w: 700, s: 30, c: GRY, a: 'center' });
   const billName = 'yt-cabs-bill-' + billNo + '.png';
-  const dataUrl = c.toDataURL('image/png');
+  const outC = document.createElement('canvas'); outC.width = W; outC.height = Math.min(H, y + 96); // final57 crop tall canvas
+  outC.getContext('2d').drawImage(c, 0, 0);
+  const dataUrl = outC.toDataURL('image/png');
   if (!ytSaveFile(billName, 'image/png', dataUrl.split(',')[1] || '')) {
     const a = document.createElement('a'); a.download = billName; a.href = dataUrl; a.click();
   }
@@ -99,6 +145,7 @@ function renderDriver() {
       catch (e) { resetTurnstile('ts-dlogin'); alert(e.message); }
     };
     $('#dreg').onclick = async () => {
+      if (newPasswordBad($('#rpass').value)) { alert(newPasswordMsg()); return; } // final57
       try {
         const docs = {};
         for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value };
@@ -127,7 +174,7 @@ async function refreshDriver(force) {
   driverRefreshBusy = true;
   try { const prevActiveKey = driverState?.active ? driverState.active.id + ':' + driverState.active.status : '';
     driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
-    driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final56
+    driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final57
     try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
       store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] } })); } catch {}
     if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
@@ -169,65 +216,4 @@ function ringOnce() { // loud multi-tone ring (layered, compressor) — not a si
     [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
       o.type = 'square'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
-      o.connect(g); g.connect(comp); o.start(t0); o.stop(t0 + 0.16);
-    });
-  } catch {}
-  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
-}
-function startAlert(offerId) {
-  if (alertTimer && alertOfferId === offerId) return; // already ringing for this offer
-  stopAlert(); alertOfferId = offerId; ringOnce();
-  alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
-}
-function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
-function beep() { ensureAudio(); ringOnce(); }
-function assignedChime() { // short two-tone: driver assigned (customer)
-  const ctx = ensureAudio(); if (!ctx || ctx.state === 'suspended') { if (navigator.vibrate) navigator.vibrate(200); return; }
-  try { [1047, 1568].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.18;
-    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
-    o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.18); }); } catch {}
-  if (navigator.vibrate) navigator.vibrate(200);
-}
-let driverFormCache = {};
-const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
-function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
-function driverFormBusy() {
-  const a = document.activeElement;
-  if (a && a.closest && a.closest('#driverBox,#drvDrawer') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
-  // so any-value = busy forever -> refresh never redrew -> Accept modal
-  // never appeared while notification rang. Only CHANGED values are busy.
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false;
-    // final40: <select> has no defaultValue (undefined) -> #pType value
-    // "Sedan" counted busy FOREVER, blocking every redraw incl. active
-    // trip after Accept. Compare against the default-selected option.
-    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
-    else if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
-  return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
-}
-function syncBubbleOnline(on) { // final36: native foreground service
-  // polls for bookings + sends GPS while ONLINE, so a booking rings
-  // (sound+vibrate+notification) even backgrounded/screen-off.
-  // Before final36 this bridge did not exist in the APK at all.
-  try { localStorage.setItem('yt_driver_online', on ? '1' : '0'); } catch {}
-  if (!on) stopAllAlert();
-  try { if (window.YTCabsApp && YTCabsApp.setDriverOnline) YTCabsApp.setDriverOnline(!!on, on ? (token('driver') || '') : ''); } catch {}
-}
-function nativeOfferAlert(offerId) {
-  try { if (window.YTCabsApp && YTCabsApp.notifyOffer) YTCabsApp.notifyOffer(String(offerId || '')); } catch {}
-}
-function nativeCancelOffer() { // final37: stop native alarm+vibration+notification NOW
-  try { if (window.YTCabsApp && YTCabsApp.cancelOffer) YTCabsApp.cancelOffer(); } catch {}
-}
-function stopAllAlert() { stopAlert(); nativeCancelOffer(); }
-function driverServiceDiag() {
-  try { if (window.YTCabsApp && YTCabsApp.getDriverServiceState) return String(YTCabsApp.getDriverServiceState() || ''); } catch {}
-  return '';
-}
-
-function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
-  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:cente
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02

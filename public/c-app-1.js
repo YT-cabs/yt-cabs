@@ -1,4 +1,10 @@
-: '', userPhone: '' };
+in'))
+    return { userRole: 'admin', userName: 'Admin', userPhone: '' };
+  if (token('customer') && (store.get('yt_cust_name') || store.get('yt_cust_phone')))
+    return { userRole: 'customer', userName: store.get('yt_cust_name') || '', userPhone: store.get('yt_cust_phone') || '' };
+  if (token('driver') && driverState?.me)
+    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
+  return { userRole: '', userName: '', userPhone: '' };
 }
 function pingDevice(force) {
   try {
@@ -218,6 +224,7 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
   });
   input.addEventListener('input', () => {
     if (kind === 'pickup') pickupPos = null; else dropPos = null; // typed text no longer matches old coords
+    fareSeq++; estimateSeq++; // final57: in-flight fare/estimate for old place is stale
     removeMarker(kind); // old marker + route line must not stay for a changed place
     estKm = null;
     clearTimeout(timer);
@@ -277,14 +284,3 @@ function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps 
           loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
         return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
       }
-    } catch {}
-    const R = 6371, rad = x => x * Math.PI / 180;
-    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-    const fkm = 2 * R * Math.asin(Math.sqrt(h)) * 1.3; return { km: fkm, dur: fkm / 30 * 3600, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] }; // final42 fallback ETA ~30km/h
-  })();
-  routeFetch = { key, promise };
-  return promise;
-}
-async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
-function ensurePickupDropRoute() {
-  const a = 

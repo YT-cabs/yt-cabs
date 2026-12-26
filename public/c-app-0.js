@@ -38,7 +38,7 @@ window.ytBack = () => {
   if (clickIf('#drvDrawerClose') && document.querySelector('#drvDrawer.open')) return true;
   const drawer = document.querySelector('#drvDrawer.open, .drawer-wrap.open');
   if (drawer) { drawer.classList.remove('open'); try { driverMenuOpen = false; } catch {} return true; }
-  // final56: plain .modal (showModal/thanks) has no .open class — Back
+  // final57: plain .modal (showModal/thanks) has no .open class — Back
   // must close the topmost one too, not leave the app under it.
   const modals = [...document.querySelectorAll('.modal, .sheet.open, [data-yt-modal].open')]
     .filter(el => el.offsetParent !== null || el.classList.contains('modal'));
@@ -64,7 +64,7 @@ let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 70, drop
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
-let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, mapResizeObs = null, leafletLoading = null;
+let myPos = null, pickupPos = null, dropPos = null, estKm = null, map = null, markers = {}, markerPos = {}, markerView = {}, mapResizeObs = null, leafletLoading = null; // final57 markerView: view that owns each marker
 let routeLayers = [], routePts = [], routeKey = '', routeSeq = 0, routeFetch = { key: '', promise: null }; // pickup->drop road line
 let trackBooking = null, driverState = null, adminState = null, adminTab = 'today';
 let adminFocusDriverId = ''; // Admin map: driver clicked in list -> map stays centred on them across 5s refresh
@@ -84,7 +84,7 @@ const T = {
   en: { book: 'Book', track: 'View cab', banner: f => `City limits: First 5 km ₹${f} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
 };
 const t = k => T[lang][k] || k;
-// final56 shell-claim: a pre-created (shell) account claimed on register/
+// final57 shell-claim: a pre-created (shell) account claimed on register/
 // login may need Admin approval first. That is NOT a login: never save a
 // token or enter the app; say approval is pending instead.
 const claimPendingOf = r => !!(r && (r.claimPending === true || r.pendingApproval === true ||
@@ -184,6 +184,9 @@ const carTypeLabel = v => lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'ச�
 const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || k);
 const commissionViaLabel = b => b?.commissionVia === 'online-split' ? L('ஆன்லைன் பிரிவில் எடுக்கப்பட்டது, பணப்பை தரகு திரும்ப வந்தது', 'taken in online split, wallet commission refunded') : b?.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : '';
 const walletNote = n => ({ 'Wallet recharge (AI auto-approved)': L('பணப்பை நிரப்பல் (தானியங்கி ஒப்புதல்)', 'Wallet recharge (AI auto-approved)'), 'Wallet recharge approved': L('பணப்பை நிரப்பல் ஒப்புதல்', 'Wallet recharge approved'), 'Trip commission': L('பயணத் தரகு', 'Trip commission'), 'Commission refund (booking deleted)': L('தரகு திரும்ப வந்தது (முன்பதிவு நீக்கப்பட்டது)', 'Commission refund (booking deleted)'), 'Commission refund (online payment)': L('தரகு திரும்ப வந்தது (ஆன்லைன் கட்டணம்)', 'Commission refund (online payment)'), 'Admin manual adjust': L('நிர்வாகி சரிசெய்தது', 'Admin manual adjust') }[n] || n || '');
+// final57: new/changed passwords: >=8 chars and not spaces-only (8 spaces passed length checks before)
+const newPasswordBad = (pw, min = 8) => { const p = String(pw ?? ''); return !p.trim() || p.length < min; };
+const newPasswordMsg = (min = 8) => L('கடவுச்சொல் குறைந்தது ' + min + ' எழுத்துகள், வெறும் இடைவெளி மட்டும் கூடாது.', 'Password must be at least ' + min + ' characters and not only spaces.');
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 // Remembered login: localStorage + cookie backup (iOS/private mode can drop
 // one of them). Safe wrappers — storage access itself can throw.
@@ -212,10 +215,4 @@ let lastDevicePingSig = '';
 function deviceIdentity() {
   if (view === 'driver' && token('driver') && driverState?.me)
     return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
-  if (view === 'admin' && token('admin'))
-    return { userRole: 'admin', userName: 'Admin', userPhone: '' };
-  if (token('customer') && (store.get('yt_cust_name') || store.get('yt_cust_phone')))
-    return { userRole: 'customer', userName: store.get('yt_cust_name') || '', userPhone: store.get('yt_cust_phone') || '' };
-  if (token('driver') && driverState?.me)
-    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
-  return { userRole: '', userName
+  if (view === 'admin' && token('adm

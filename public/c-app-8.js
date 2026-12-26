@@ -1,4 +1,65 @@
-r';
+);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+      o.connect(g); g.connect(comp); o.start(t0); o.stop(t0 + 0.16);
+    });
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
+}
+function startAlert(offerId) {
+  if (alertTimer && alertOfferId === offerId) return; // already ringing for this offer
+  stopAlert(); alertOfferId = offerId; ringOnce();
+  alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
+}
+function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
+function beep() { ensureAudio(); ringOnce(); }
+function assignedChime() { // short two-tone: driver assigned (customer)
+  const ctx = ensureAudio(); if (!ctx || ctx.state === 'suspended') { if (navigator.vibrate) navigator.vibrate(200); return; }
+  try { [1047, 1568].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.18;
+    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0);
+    g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
+    o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.18); }); } catch {}
+  if (navigator.vibrate) navigator.vibrate(200);
+}
+let driverFormCache = {};
+const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
+const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
+function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
+function driverFormBusy() {
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#driverBox,#drvDrawer') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
+  // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
+  // so any-value = busy forever -> refresh never redrew -> Accept modal
+  // never appeared while notification rang. Only CHANGED values are busy.
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false;
+    // final40: <select> has no defaultValue (undefined) -> #pType value
+    // "Sedan" counted busy FOREVER, blocking every redraw incl. active
+    // trip after Accept. Compare against the default-selected option.
+    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
+    else if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
+  return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
+}
+function syncBubbleOnline(on) { // final36: native foreground service
+  // polls for bookings + sends GPS while ONLINE, so a booking rings
+  // (sound+vibrate+notification) even backgrounded/screen-off.
+  // Before final36 this bridge did not exist in the APK at all.
+  try { localStorage.setItem('yt_driver_online', on ? '1' : '0'); } catch {}
+  if (!on) stopAllAlert();
+  try { if (window.YTCabsApp && YTCabsApp.setDriverOnline) YTCabsApp.setDriverOnline(!!on, on ? (token('driver') || '') : ''); } catch {}
+}
+function nativeOfferAlert(offerId) {
+  try { if (window.YTCabsApp && YTCabsApp.notifyOffer) YTCabsApp.notifyOffer(String(offerId || '')); } catch {}
+}
+function nativeCancelOffer() { // final37: stop native alarm+vibration+notification NOW
+  try { if (window.YTCabsApp && YTCabsApp.cancelOffer) YTCabsApp.cancelOffer(); } catch {}
+}
+function stopAllAlert() { stopAlert(); nativeCancelOffer(); }
+function driverServiceDiag() {
+  try { if (window.YTCabsApp && YTCabsApp.getDriverServiceState) return String(YTCabsApp.getDriverServiceState() || ''); } catch {}
+  return '';
+}
+
+function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
+  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
 function scrollActiveTrip() { // final40: bring active trip card into view
   setTimeout(() => { const el = document.querySelector('.active-trip');
@@ -124,7 +185,7 @@ function drawDriver() {
   const earnedTotal = doneF.reduce((a, b) => a + (b.bill?.total || 0), 0);
   const commissionTotal = doneF.reduce((a, b) => a + (b.bill?.commission || 0), 0);
   const driverNetOf = b => b.onlinePayment?.driverNet != null ? Number(b.onlinePayment.driverNet)
-    : (b.bill?.driverNet ?? ((b.bill?.total || 0) - (b.bill?.commission || 0))) - (Number(b.onlinePayment?.gatewayFee) || 0); // final56 net includes gateway fee
+    : (b.bill?.driverNet ?? ((b.bill?.total || 0) - (b.bill?.commission || 0))) - (Number(b.onlinePayment?.gatewayFee) || 0); // final57 net includes gateway fee
   const netTotal = doneF.reduce((a, b) => a + driverNetOf(b), 0);
   const kmTotal = doneF.reduce((a, b) => a + Number(b.bill?.km || b.km || 0), 0);
   const tripDetail = tripDetailId ? [...doneAll, ...cancAll].find(b => String(b.id) === String(tripDetailId)) : null;
@@ -162,30 +223,4 @@ function drawDriver() {
     : `
     <div class="odo-box"><p><b>🚗 ${L('கார் தூரமானி', 'Car odometer')}</b></p>
     <p>${L('தொடக்க எண்', 'Start')}: <b id="odoStartShown">${active.startOdo ?? '—'}</b> km</p>
-    <div class="row"><div><label>${L('தொடக்க எண் km', 'Start km')}</label><input id="odoStartOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startOdo ?? ''}"></div>
-    <div><label>${L('முடிவு எண் km', 'End km')}</label><input id="odoEndOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45330"></div></div>
-    <p class="odo-km" id="odoKmPreview"></p><p class="muted" id="odoMsg"></p>
-    <p class="muted">${L('GPS தூரம் தான் முக்கியம். GPS வேலை செய்யாவிட்டால் தூரமானி km backup ஆகும். எண் போட முடியாவிட்டால் Skip அழுத்துங்கள் — பயணம் முடியும்.', 'GPS km is primary; odometer km is backup if GPS fails. If you cannot enter it, tap Skip — trip will still end.')}</p></div>
-    ${gpsTripHtml(active)}
-    <p class="muted">${L('GPS காத்திருப்பு தானாகக் கணக்காகும் (5 நிமிடத்திற்கு மேல் நின்றால்). அதிகம் இருந்தால் கீழே போடுங்கள்.', 'GPS waiting is counted automatically (stops over 5 minutes). Enter more below only if extra.')}</p>
-    <label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="waitH" type="number" step="0.5" value="0">
-    <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="toll" type="number" value="0"></div><div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="park" type="number" value="0"></div></div>
-    <button class="big green" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button><button type="button" class="big" id="skipEndOdoBtn">⏭ ${L('தூரமானி இல்லாமல் முடி (Skip)', 'End without odometer (Skip)')}</button>`}
-    <button class="sos" id="dSos">🆘 ${L('அவசரம்', 'SOS')}</button></div>` : ''}
-  <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
-  <aside class="drawer driver-drawer" aria-label="Menu">
-    <div class="drawer-head">${s.me.photo ? `<img class="avatar" src="${esc(s.me.photo)}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
-      <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
-    <nav class="driver-menu" id="drvMenuList" aria-label="Driver menu"${driverMenuSection?' hidden':''}>
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span class="menu-ico">${ico}</span><span class="menu-label-text">${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
-    </nav>
-    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
-      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
-      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+s.me.rating:''}</b></div>
-      ${onlineDurFull(s.me)}
-      <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
-      <div class="row" style="align-items:center">${s.me.photo ? `<img class="avatar" style="width:56px;height:56px" src="${esc(s.me.photo)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
-      ${photoField('pphoto')}
-      <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')} — ${s.me.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
-      <div class="row" style="align-items:center">${s.me.vehiclePhoto ? `<img class="avatar" style="width:56px;height:56px" src="${esc(s.me.vehiclePhoto)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">🚗</span>`}<span class="muted">${
+    <div class="row"><div><label>${L('தொடக்க எண் km', 'Start km')}</label><input id="odoStartOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startO

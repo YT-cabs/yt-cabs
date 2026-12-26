@@ -1,4 +1,10 @@
-ess basemap
+yle.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
+    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
+    let tileErrors = 0, fellBack = false;
+    // Full satellite view (Esri World Imagery) + place/road labels overlay.
+    // Route polyline (black casing + yellow core) and markers draw above.
+    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
+    // Labels: Esri reference layers (keyless). CARTO keyless basemap
     // tiles now return an "API KEY REQUIRED" watermark image (final11).
     const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' }),
       Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' })];
@@ -15,7 +21,11 @@ ess basemap
     // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
     // restored from cache - they reappear only from a fresh server poll,
     // so an offline cab can never resurrect after refresh/re-render.
-    const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop']);
+    // final57: restore ONLY markers owned by the current view — drv*
+    // (Admin) must not resurrect in Book/Driver, cab (Book/Admin-trip)
+    // not in Driver, me (Driver) not in Book/Admin, and a pickup/drop
+    // from another view's trip must not appear here.
+    const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop'].filter(k => markerView[k] === view));
     restoreKeys.forEach(k => { const pos = markerPos[k]; if (!pos) return;
       const car = markerCarState[k] || {};
       markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(pos.label || k);
@@ -23,10 +33,10 @@ ess basemap
       if (short && markers[k].bindTooltip) markers[k].bindTooltip(short, { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
     });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
-    if (routePts.length >= 2) drawRouteLine();
-    if (navState && navState.pts.length >= 2) drawNavLine();
-    if (prevNavHtml && navState) showNavBanner(prevNavHtml); // nav chip back inside new map
-    else if (navState) navChipEl();
+    if (routePts.length >= 2 && markerView.pickup === view && markerView.drop === view) drawRouteLine();
+    if (view === 'driver' && navState && navState.pts.length >= 2) drawNavLine(); // final57 nav is Driver-only
+    if (view === 'driver' && prevNavHtml && navState) showNavBanner(prevNavHtml); // nav chip back inside new map
+    else if (view === 'driver' && navState) navChipEl();
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
   } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
@@ -35,6 +45,14 @@ window.addEventListener('resize', () => refreshMapSize(false));
 window.addEventListener('orientationchange', () => refreshMapSize(true));
 function setMarker(key, pos, label, opts) {
   if (!pos || pos.lat == null || pos.lng == null) return;
+  // final57: a stale poll/GPS callback from another view must not plant
+  // its marker in the view now on screen (drv=Admin, me=Driver,
+  // cab=Book/Admin-trip; pickup/drop belong to whichever view set them).
+  const markerAllowed = key.startsWith('drv') ? view === 'admin'
+    : key === 'me' ? view === 'driver'
+    : key === 'cab' ? (view === 'book' || view === 'admin') : true;
+  if (!markerAllowed) return;
+  markerView[key] = view;
   opts = opts || {};
   // final37: customer cab marker snapped to road route, heading along road
   if (key === 'cab' && routePts.length >= 2) {
@@ -60,7 +78,7 @@ function setMarker(key, pos, label, opts) {
   if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
   refreshMapSize(false);
 }
-function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
+function removeMarker(key) { delete markerPos[key]; delete markerView[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
 // Round Trip fare is on up+down total km (pickup->drop->pickup);
 // estKm is the one-way route km, Drop Taxi stays one-way.
 const tripKm = () => (tripType === 'round' && estKm ? estKm * 2 : estKm);
@@ -99,27 +117,37 @@ function sosAdminPhone() {
 function sosTap(b, by) {
   ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
   let phone = sosAdminPhone();
-  // final37: SOS phone is not public; fetch with login session, 112 shows instantly regardless
-  api('/api/sos-contact', { timeoutMs: 4000 }, by).then(r => { if (r) { settings.sosPhone = r.sosPhone || settings.sosPhone; settings.whatsappPhone = r.whatsappPhone || settings.whatsappPhone; phone = sosAdminPhone(); const sh = document.querySelector('#sosShare'); if (sh) sh.innerHTML = shareHtml(); } }).catch(() => {});
+  // final37/57: SOS phone is not public; fetch with login session, keep
+  // it ONLY in this closure (never settings/DOM href), 112 shows instantly
+  api('/api/sos-contact', { timeoutMs: 4000 }, by).then(r => { if (r) { let d = String(r.sosPhone || r.whatsappPhone || '').replace(/\D/g, ''); if (d.length === 10) d = '91' + d; if (d.length >= 11) phone = d; const sh = document.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); } } }).catch(() => {});
   let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
     : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
   const shareText = () => {
     const loc = pos ? `https://maps.google.com/?q=${pos.lat},${pos.lng}` : (b ? b.pickup : '');
     return encodeURIComponent(`🆘 YT Cabs SOS! ${by === 'driver' ? 'Driver' : 'Customer'} emergency. Trip ${b ? b.code || ('YT' + b.id) : ''} ${b ? b.pickup + ' -> ' + b.drop : ''} Location: ${loc}`);
   };
+  // final57: no phone in any href/DOM — URL is built only on tap.
   const shareHtml = () => phone ? `
-    <p><a href="https://wa.me/${phone}?text=${shareText()}" target="_blank" rel="noopener"><button class="big green">💬 WhatsApp ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
-    <p><a href="sms:+${phone}?&body=${shareText()}"><button class="big">✉️ SMS ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
-    <p><a href="tel:+${phone}"><button class="big">📞 ${L('நிர்வாகியை அழை', 'Call Admin')}</button></a></p>` : '';
+    <p><button type="button" class="big green" data-sos-share="wa">💬 WhatsApp ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></p>
+    <p><button type="button" class="big" data-sos-share="sms">✉️ SMS ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></p>
+    <p><button type="button" class="big" data-sos-share="tel">📞 ${L('நிர்வாகியை அழை', 'Call Admin')}</button></p>` : '';
+  const wireShare = root => { if (!root) return; root.querySelectorAll('[data-sos-share]').forEach(btn => btn.onclick = () => {
+    if (!phone) return;
+    const kind = btn.dataset.sosShare;
+    if (kind === 'wa') window.open('https://wa.me/' + phone + '?text=' + shareText(), '_blank', 'noopener');
+    else if (kind === 'sms') location.href = 'sms:+' + phone + '?&body=' + shareText();
+    else location.href = 'tel:+' + phone;
+  }); };
   const m = showModal(`<h3>🆘 ${L('அவசரம்!', 'Emergency!')}</h3>
     <p id="sosStatus">${L('நிர்வாகிக்கு அவசரச் செய்தி அனுப்புகிறது…', 'Sending SOS to Admin…')}</p>
     <p><a href="tel:112"><button class="danger big">📞 112 ${L('காவல்துறை / அவசரம்', 'Police / Emergency')}</button></a></p>
     <div id="sosShare">${shareHtml()}</div>`);
+  wireShare(m);
   const done = ok => {
     const st = m.querySelector('#sosStatus');
     if (st) st.textContent = ok ? L('✅ அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', '✅ SOS sent to Admin')
       : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
-    const sh = m.querySelector('#sosShare'); if (sh) sh.innerHTML = shareHtml();
+    const sh = m.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); }
   };
   const send = () => api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
     .then(() => done(true)).catch(() => done(false));
@@ -205,39 +233,9 @@ function maybeShowTripThanks(b, force = false) {
   if (!Array.isArray(seen)) seen = [];
   if (seen.includes(b.id)) return false;
   if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
-  // final56: do NOT mark seen yet. Unpaid (cash / online unavailable /
+  // final57: do NOT mark seen yet. Unpaid (cash / online unavailable /
   // online pending) popup must stay until dismissed or paid; only then
   // is it marked seen, so it can never vanish unpaid and never reappear.
   thanksPopupFor = b.id;
   const bill = b.bill;
-  // Rotate 12 celebration designs every time (flower/heart/star/sun/moon/
-  // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
-  // The last design is remembered, so the same design never repeats back-to-back.
-  const thanksDesigns = [
-    { name: 'flower', center: '❤', ring: '', float: '✿' },
-    { name: 'heart', center: '❤', ring: '♥', float: '♥' },
-    { name: 'star', center: '★', ring: '★', float: '★' },
-    { name: 'sun', center: '☀', ring: '', float: '✦' },
-    { name: 'moon', center: '☾', ring: '✦', float: '✦' },
-    { name: 'lotus', center: '🪷', ring: '', float: '❀' },
-    { name: 'butterfly', center: '🦋', ring: '🦋', float: '✿' },
-    { name: 'diya', center: '🪔', ring: '✦', float: '✦' },
-    { name: 'balloon', center: '🎈', ring: '●', float: '●' },
-    { name: 'crown', center: '♛', ring: '◆', float: '◆' },
-    { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
-    { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
-    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
-  ];
-  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
-  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
-    ? (lastDesign + 1) % thanksDesigns.length
-    : Math.floor(Math.random() * thanksDesigns.length);
-  store.set('yt_thanks_design', String(designIdx));
-  const design = thanksDesigns[designIdx];
-  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${i}">${design.ring}</span>`).join('');
-  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${i}">${design.float}</span>`).join('');
-  const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
-    <div class="thanks-bg" aria-hidden="true">${floats}</div>
-    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
-    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
-    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்
+  // Rota

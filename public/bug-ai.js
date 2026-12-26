@@ -1,4 +1,4 @@
-// YT Cabs Option/Bug Check AI (final56) — client watchdog.
+// YT Cabs Option/Bug Check AI (final57) — client watchdog.
 // Owner: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
 // check பண்ணி bug அப்பவே clear பண்ணணும்.
 // - global error / unhandledrejection capture
@@ -12,7 +12,7 @@
 //   No personal data: emails / long digit runs stripped client + server.
 (function () {
   'use strict';
-  var VERSION = 'final56';
+  var VERSION = 'final57';
 
   // ---------- pure logic (unit-tested in watchdog-test.js) ----------
   function sanitizeBugText(s) {
@@ -41,6 +41,20 @@
     if (sig === lastSig && now - lastAt < 10 * 60 * 1000) return false;
     return true;
   }
+  // final57: links whose tap already leaves/downloads must never be
+  // watchdogged or fallback-navigated again — a second navigation would
+  // re-download the APK / re-open geo:/maps/WhatsApp. Buttons INSIDE
+  // such anchors count too (their own href is null).
+  function noRepeatHref(href, hasDownload, target) {
+    var h = String(href || '');
+    if (!h || h.charAt(0) === '#') return false;
+    if (hasDownload || target === '_blank') return true;
+    if (/^(tel:|sms:|mailto:|geo:|intent:|whatsapp:)/i.test(h)) return true;
+    if (/\.apk(\?|#|$)/i.test(h)) return true;
+    if (/^https?:\/\/(wa\.me|maps\.google\.|www\.google\.[^/]+\/maps)/i.test(h)) return true;
+    if (/^https?:\/\//i.test(h) && typeof location !== 'undefined' && h.indexOf(location.origin) !== 0) return true;
+    return false;
+  }
   function optionLabel(el) {
     if (!el) return 'unknown';
     var t = (el.getAttribute && (el.getAttribute('data-bug-label') || el.getAttribute('aria-label'))) ||
@@ -48,7 +62,7 @@
     return sanitizeBugText(t) || 'option';
   }
 
-  var api = { sanitizeBugText: sanitizeBugText, classifyBug: classifyBug, tapVerdict: tapVerdict, shouldReloadStale: shouldReloadStale, optionLabel: optionLabel, VERSION: VERSION };
+  var api = { sanitizeBugText: sanitizeBugText, classifyBug: classifyBug, tapVerdict: tapVerdict, shouldReloadStale: shouldReloadStale, optionLabel: optionLabel, noRepeatHref: noRepeatHref, VERSION: VERSION };
   if (typeof module !== 'undefined' && module.exports) { module.exports = api; return; }
   if (typeof window === 'undefined' || window.__ytBugAI) return;
   window.__ytBugAI = api;
@@ -110,7 +124,7 @@
             '🔧 Found possible old code — clearing cache and fixing it…'));
     logBug(option, error, 'cache_clear_sw_update_reload', 'reloading');
     var done = function () { setTimeout(function () {
-      // final56: preserve ?app/mode so an APK reload stays in its own view
+      // final57: preserve ?app/mode so an APK reload stays in its own view
       var q = new URLSearchParams(location.search), p = new URLSearchParams();
       ['app', 'mode'].forEach(function (k) { if (q.get(k)) p.set(k, q.get(k)); });
       p.set('r', Date.now());
@@ -173,15 +187,23 @@
     }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, characterData: true });
   } catch (e) {}
 
+  function isNoRepeatLink(el) {
+    try {
+      var a = el && el.closest ? el.closest('a[href]') : null;
+      if (!a) return false;
+      return noRepeatHref(a.getAttribute('href'), a.hasAttribute && a.hasAttribute('download'), a.getAttribute && a.getAttribute('target'));
+    } catch (e) { return false; }
+  }
   function fallback(el, label) {
     // fallback handler so the option still works where safely possible
     try {
       var a = el.closest ? el.closest('a[href]') : null;
+      if (a && isNoRepeatLink(el)) return false; // final57 never repeat APK/geo/maps/external navigation
       if (a && a.getAttribute('href') && a.getAttribute('href').charAt(0) !== '#') {
         logBug(label, 'tap_no_response', 'fallback_link_navigate', 'fallback_ok');
         location.href = a.href; return true;
       }
-      // final56: NEVER auto-submit a form / re-click a button: the first
+      // final57: NEVER auto-submit a form / re-click a button: the first
       // tap may already have sent the booking/payment, a second submit
       // would double it. Only safe navigation fallbacks below.
       var tab = el.getAttribute && (el.getAttribute('data-view') || el.getAttribute('data-tab'));
@@ -209,7 +231,7 @@
       return;
     }
     if (verdict === 'retry') {
-      // final56: no auto re-click (double booking/payment risk). Fall
+      // final57: no auto re-click (double booking/payment risk). Fall
       // through to the safe fallback / report stage instead.
       checkTap(el, label, snap, true, hrefBefore);
       return;
@@ -236,8 +258,7 @@
         : null;
       if (!el || el.id === 'ytBugToast' || el.closest('#ytBugToast')) return;
       if (el.getAttribute && el.getAttribute('data-no-watchdog') != null) return;
-      var href = el.getAttribute && el.getAttribute('href');
-      if (href && /^(tel:|mailto:|https?:\/\/)/.test(href)) return; // external app/link
+      if (isNoRepeatLink(el)) return; // final57 APK download / geo: / maps / external: tap already acted
       if (el.disabled) return;
       var label = optionLabel(el);
       var snap = { mutations: counters.mutations, fetches: counters.fetches, alerts: counters.alerts };
@@ -252,7 +273,7 @@
     if (pending && Date.now() - pending.at < 120000) {
       sessionStorage.removeItem('yt_bug_pending');
       setTimeout(function () {
-        // final56: never auto re-tap after reload (could double-submit a
+        // final57: never auto re-tap after reload (could double-submit a
         // booking/payment the first tap already sent). User taps again.
         toast(L('✅ சரி பண்ணிட்டோம் — option-ஐ மீண்டும் தட்டுங்கள்.', '✅ Fixed — please tap the option again.'));
         logBug(pending.option, 'stale_code_reload', 'cache_clear_sw_update_reload', 'reload_ok_user_retap');

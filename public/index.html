@@ -44,7 +44,7 @@
 }
 </script>
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="/icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
-<script>/* final56 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
+<script>/* final57 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
 <header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs</h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
 <div id="offlineBar" hidden role="status"></div><div id="banner"></div>
@@ -118,13 +118,13 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
   +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final56"></script>
+<script src="bug-ai.js?v=final57"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final56',S=7,A=19;
+var V='final57',S=7,A=19;
 function get(u,tries){
   return new Promise(function(res,rej){
     var attempt=0;
@@ -133,7 +133,16 @@ function get(u,tries){
       var ctl=('AbortController' in window)?new AbortController():null;
       var to=setTimeout(function(){if(ctl)try{ctl.abort();}catch(e){}},12000);
       fetch(u+(attempt>1?'&r='+attempt:''),ctl?{signal:ctl.signal}:undefined)
-        .then(function(r){clearTimeout(to);if(!r.ok)throw new Error(u+' '+r.status);var ct=(r.headers.get('content-type')||'').toLowerCase();if(/\.js(\?|$)/.test(u)&&ct.indexOf('javascript')<0&&ct.indexOf('ecmascript')<0)throw new Error(u+' bad type '+ct);if(/\.css(\?|$)/.test(u)&&ct.indexOf('text/css')<0)throw new Error(u+' bad type '+ct);return r.text();})
+        .then(function(r){clearTimeout(to);if(!r.ok)throw new Error(u+' '+r.status);var ct=(r.headers.get('content-type')||'').toLowerCase();if(/\.js(\?|$)/.test(u)&&ct.indexOf('javascript')<0&&ct.indexOf('ecmascript')<0)throw new Error(u+' bad type '+ct);if(/\.css(\?|$)/.test(u)&&ct.indexOf('text/css')<0)throw new Error(u+' bad type '+ct);
+          // final57 truncation check: received bytes must match
+          // content-length when not content-encoded (gzip length is
+          // compressed, decoded bytes differ — never compare those).
+          var cl=r.headers.get('content-length'),enc=(r.headers.get('content-encoding')||'').toLowerCase();
+          return r.arrayBuffer().then(function(buf){
+            if(cl&&(!enc||enc==='identity')&&buf.byteLength!==Number(cl))throw new Error(u+' truncated '+buf.byteLength+'/'+cl);
+            if(!buf.byteLength)throw new Error(u+' empty');
+            return new TextDecoder().decode(buf);
+          });})
         .then(res)
         .catch(function(e){clearTimeout(to);if(attempt<tries)setTimeout(go,400*attempt);else rej(e);});
     })();
@@ -180,7 +189,28 @@ function reloadForDirectAppJs(){
 }
 var useDirect=false;
 try{useDirect=!!sessionStorage.getItem('yt_chunk_fallback');if(useDirect)sessionStorage.removeItem('yt_chunk_fallback');}catch(e){}
-all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);}).catch(function(){});
+// final57: style chunk failure must be VISIBLE, never a silent unstyled
+// page. Fall back to the single style.css and show a banner (inline
+// styles, so it is readable even with no stylesheet at all) until the
+// fallback loads; if that fails too, banner stays with Retry.
+function styleFallback(){
+  if(document.getElementById('ytStyleFallback'))return;
+  var bar=document.createElement('div');bar.id='ytStyleFallback';bar.setAttribute('role','status');
+  bar.style.cssText='position:fixed;left:12px;right:12px;bottom:84px;z-index:99999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:14px;padding:12px 14px;font:600 15px system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.35)';
+  bar.innerHTML='⚠️ வடிவமைப்பு வரவில்லை — மாற்று வழியில் முயல்கிறோம்… / Design could not load — trying another way… ';
+  var btn=document.createElement('button');btn.type='button';btn.textContent='மீண்டும் முயல் / Retry';
+  btn.style.cssText='background:#f5c518;color:#111;border:0;border-radius:10px;padding:8px 14px;font-weight:800;margin-left:8px';
+  btn.onclick=function(){location.replace(window.__ytRetryUrl());};
+  bar.appendChild(btn);document.body.appendChild(bar);
+  var link=document.createElement('link');link.rel='stylesheet';link.href='style.css?v='+V+'&r='+Date.now();
+  link.onload=function(){var b=document.getElementById('ytStyleFallback');if(b)b.remove();};
+  link.onerror=function(){bar.firstChild.textContent='⚠️ வடிவமைப்பு வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள். / Design could not load — check connection and retry. ';};
+  document.head.appendChild(link);
+}
+all('c-style-',S,'css').then(function(css){
+  if(!css||css.length<1000||css.indexOf('}')<0)throw new Error('style chunks incomplete');
+  var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);
+}).catch(styleFallback);
 if(useDirect){directAppJs();}
 else all('c-app-',A,'js').then(function(js){
   var threw=false;

@@ -443,7 +443,7 @@ fn http_bytes(status: u64, ctype: str, payload: Vec<u8>) -> Vec<u8> {
 }
 
 fn http_bytes_named(status: u64, ctype: str, payload: Vec<u8>, fname: str) -> Vec<u8> {
-    let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 405 { "Method Not Allowed" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 429 { "Too Many Requests" } else if status == 503 { "Service Unavailable" } else { "Bad Request" }
+    let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 405 { "Method Not Allowed" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 429 { "Too Many Requests" } else if status == 503 { "Service Unavailable" } else if status == 500 { "Internal Server Error" } else if status == 408 { "Request Timeout" } else { "Bad Request" }
     // Security headers on every response. HSTS pins browsers/apps to HTTPS
     // for this host; no CSP yet (map tiles + inline loader would break -
     // add only after a tested policy). API JSON is never stored by caches.
@@ -456,56 +456,231 @@ fn http_bytes_named(status: u64, ctype: str, payload: Vec<u8>, fname: str) -> Ve
     out
 }
 
-pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
-    let lines = raw.lines()
-    if lines.len() == 0 { return http_bytes(400, "application/json", std.bytes.of_str("{}")) }
-    let parts = lines[0].split(" ")
-    let method = if parts.len() > 0 { parts[0].clone() } else { "GET" }
-    let target = if parts.len() > 1 { parts[1].clone() } else { "/" }
-    let path = target.split("?")[0].clone()
-    let token = ""
-    let webhook_sig = ""
-    let client_ip = ""
-    let user_agent = ""
-    let body = ""
-    let in_body = false
+// final57 transport helpers: header names/values are case-insensitive
+// (RFC 9110), optional whitespace around the colon value is tolerated,
+// and duplicate security headers are rejected by the caller.
+fn lower_ascii(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b >= 65 && b <= 90 {
+            let one: Vec<u8> = [b + 32]
+            out.push(try { std.text.from_utf8(one)? } catch { std.Malformed => " " })
+            i = i + 1
+        } else {
+            let run = i
+            while i < s.len() && !(s.byte(i) >= 65 && s.byte(i) <= 90) { i = i + 1 }
+            out.push(s[run..i])
+        }
+    }
+    out
+}
+
+// Returns "value" for the first header `name` (lowercase), "" if absent,
+// and sets dup via the returned pair encoded as value + "\x01dup" is NOT
+// used; callers needing duplicate detection use header_count below.
+fn header_value(lines: Vec<str>, name: str) -> str {
     let i: u64 = 1
     while i < lines.len() {
-        let line = lines[i].clone()
-        if in_body {
-            if body.len() > 0 { body.push("\n") }
-            body.push(line)
-        } else if line.len() == 0 {
-            in_body = true
-        } else if line.starts_with("Authorization: Bearer ") {
-            token = line[22..line.len()].trim()
-        } else if line.starts_with("authorization: Bearer ") {
-            token = line[22..line.len()].trim()
-        } else if line.starts_with("X-Razorpay-Signature: ") {
-            webhook_sig = line[22..line.len()].trim()
-        } else if line.starts_with("x-razorpay-signature: ") {
-            webhook_sig = line[22..line.len()].trim()
-        } else if line.starts_with("X-Forwarded-For: ") {
-            // TRUSTED PROXY ASSUMPTION: Railway terminates TLS and appends
-            // the real client IP as the LAST XFF hop (waf_ip uses only
-            // that). If this origin is ever exposed directly, XFF must be
-            // ignored or every IP rate limit becomes spoofable.
-            client_ip = line[17..line.len()].trim()
-        } else if line.starts_with("x-forwarded-for: ") {
-            client_ip = line[17..line.len()].trim()
-        } else if line.starts_with("User-Agent: ") {
-            user_agent = line[12..line.len()].trim()
-        } else if line.starts_with("user-agent: ") {
-            user_agent = line[12..line.len()].trim()
+        let line = lines[i]
+        if line.len() == 0 { return "" }
+        let colon = try { line.find(":")? } catch { NotFound => line.len() }
+        if colon < line.len() && lower_ascii(line[0..colon].trim()) == name {
+            return line[colon + 1..line.len()].trim().clone()
         }
         i = i + 1
     }
-    // final55 preserve exact raw body (webhook signature)
-    let sep4 = try { raw.find("\r\n\r\n")? } catch { NotFound => 0 }
-    if sep4 > 0 { body = raw[sep4 + 4..raw.len()].clone() }
+    ""
+}
+
+fn header_count(lines: Vec<str>, name: str) -> u64 {
+    let n: u64 = 0
+    let i: u64 = 1
+    while i < lines.len() {
+        let line = lines[i]
+        if line.len() == 0 { return n }
+        let colon = try { line.find(":")? } catch { NotFound => line.len() }
+        if colon < line.len() && lower_ascii(line[0..colon].trim()) == name { n = n + 1 }
+        i = i + 1
+    }
+    n
+}
+
+// final57: db.waf (rate counters + auth lockouts) lives in api.blood and
+// is NOT part of db_encode, so it used to vanish on restart. The serve
+// layer mirrors it into extra_top as "wafState" (unknown top-level fields
+// round-trip through db_decode/db_encode verbatim, inside the same
+// encrypted/atomic data file) and restores it at boot. Bounded: at most
+// 4000 records; active blocks and auth-failure lockouts are kept first,
+// so a flood of fresh counter keys cannot evict a lockout or grow memory.
+fn waf_rec_until(rec: str) -> u64 {
+    let parts = rec.split("|")
+    if parts.len() < 4 { return 0 }
+    try { std.num.parse_u64(parts[3])? } catch { std.Malformed => 0, std.Overflow => 0 }
+}
+
+fn waf_rec_window(rec: str) -> u64 {
+    let parts = rec.split("|")
+    if parts.len() < 4 { return 0 }
+    try { std.num.parse_u64(parts[1])? } catch { std.Malformed => 0, std.Overflow => 0 }
+}
+
+fn waf_rec_key(rec: str) -> str {
+    let parts = rec.split("|")
+    if parts.len() == 0 { "" } else { parts[0].clone() }
+}
+
+fn waf_is_security_key(key: str) -> bool {
+    key.starts_with("authfail:") || key.starts_with("authfailip:")
+}
+
+pub fn waf_bound(mut db: Db, now_epoch: u64) {
+    if db.waf.len() <= 4000 { return }
+    let kept: Vec<str> = []
+    // pass 1: active blocks, pass 2: auth lockout counters,
+    // pass 3: most recent other counters up to the cap
+    let pass: u64 = 0
+    while pass < 3 {
+        let i: u64 = 0
+        while i < db.waf.len() && kept.len() < 4000 {
+            let rec = db.waf[i]
+            let key = waf_rec_key(rec)
+            let blocked = waf_rec_until(rec) > now_epoch
+            let take = if pass == 0 { blocked } else if pass == 1 { !blocked && waf_is_security_key(key) } else { !blocked && !waf_is_security_key(key) }
+            if take { kept.push(rec.clone()) }
+            i = i + 1
+        }
+        pass = pass + 1
+    }
+    db.waf = kept
+}
+
+fn sync_waf_state(mut db: Db) {
+    waf_bound(mut db, 0)
+    let joined = ""
+    let i: u64 = 0
+    while i < db.waf.len() {
+        if i > 0 { joined.push("\n") }
+        joined.push(db.waf[i])
+        i = i + 1
+    }
+    let field = "\"wafState\":\"${esc(joined)}\""
+    let out: Vec<str> = []
+    let replaced = false
+    i = 0
+    while i < db.extra_top.len() {
+        if db.extra_top[i].starts_with("\"wafState\"") {
+            if !replaced { out.push(field.clone()); replaced = true }
+        } else {
+            out.push(db.extra_top[i].clone())
+        }
+        i = i + 1
+    }
+    if !replaced && db.waf.len() > 0 { out.push(field) }
+    db.extra_top = out
+}
+
+fn restore_waf_state(mut db: Db, now_epoch: u64) {
+    if db.waf.len() > 0 { return }
+    let i: u64 = 0
+    while i < db.extra_top.len() {
+        if db.extra_top[i].starts_with("\"wafState\"") {
+            let joined = jstr("{${db.extra_top[i]}}", "wafState")
+            for rec in joined.split("\n") {
+                let parts = rec.split("|")
+                if parts.len() == 4 && db.waf.len() < 4000 {
+                    let win = waf_rec_window(rec)
+                    let until = waf_rec_until(rec)
+                    // keep live blocks and counters still inside any
+                    // window the WAF uses (max 3600 s); drop the rest
+                    if until > now_epoch || (now_epoch >= win && now_epoch - win < 3600) {
+                        db.waf.push(rec.clone())
+                    }
+                }
+            }
+            return
+        }
+        i = i + 1
+    }
+}
+
+// final57 external-call budget hook (serve layer, before execute_ext):
+// per-IP and per-token caps on every kind that leaves the box, so one
+// client cannot serially block the single-threaded loop with AI/vision/
+// place/route/Razorpay calls. Returns false when over budget; caller
+// then answers from the local fallback (AI/place/vision) or 429 (pay).
+fn ext_budget_ok(mut db: Db, kind: str, ip: str, token: str, now_epoch: u64) -> bool {
+    let th = if token.len() > 0 { sha256_hex(token)[0..16].clone() } else { ip.clone() }
+    if kind == "ai_support" || kind == "ai_daily" {
+        return waf_hit(mut db, "extai:$ip", 20, 60, 60, now_epoch)
+    }
+    if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" || kind == "odo_start" || kind == "odo_end" || kind == "vision_wallet" {
+        if !waf_hit(mut db, "vision:$ip", 20, 600, 300, now_epoch) { return false }
+        return waf_hit(mut db, "visiontok:$th", 20, 600, 300, now_epoch)
+    }
+    if kind == "place_search" {
+        return waf_hit(mut db, "place:$ip", 40, 60, 60, now_epoch)
+    }
+    if kind == "route" {
+        return waf_hit(mut db, "route:$ip", 40, 60, 60, now_epoch)
+    }
+    if kind == "razp_order_wallet" || kind == "razp_order_customer" {
+        if !waf_hit(mut db, "razp:$ip", 20, 600, 300, now_epoch) { return false }
+        return waf_hit(mut db, "razptok:$th", 10, 600, 300, now_epoch)
+    }
+    if kind == "razp_account" {
+        if !waf_hit(mut db, "bank:$ip", 10, 3600, 900, now_epoch) { return false }
+        return waf_hit(mut db, "banktok:$th", 5, 3600, 900, now_epoch)
+    }
+    false
+}
+
+pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+    // final57: bound the WAF key list on entry (api.blood waf_hit only
+    // prunes opportunistically and keeps every recent key, so a key flood
+    // could grow it without bound and make every lookup O(n)).
+    waf_bound(mut db, now_epoch)
+    let lines = raw.lines()
+    if lines.len() == 0 { return http_bytes(400, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"bad request\"}")) }
+    let parts = lines[0].split(" ")
+    if parts.len() != 3 || !(parts[2] == "HTTP/1.1" || parts[2] == "HTTP/1.0") || parts[1].len() == 0 || parts[1].len() > 4096 {
+        return http_bytes(400, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"bad request\"}"))
+    }
+    let method = parts[0].clone()
+    let target = parts[1].clone()
+    let path = target.split("?")[0].clone()
+    // header bounds: count and per-line length (head bytes capped in
+    // transport); duplicate Authorization/signature/CL/TE is smuggling
+    // surface and is rejected, never first/last-wins.
+    let head_lines: u64 = 0
+    while head_lines < lines.len() && lines[head_lines].len() > 0 { head_lines = head_lines + 1 }
+    if head_lines > 101 || header_count(lines, "authorization") > 1 || header_count(lines, "x-razorpay-signature") > 1 || header_count(lines, "content-length") > 1 || header_count(lines, "transfer-encoding") > 1 {
+        return http_bytes(400, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"bad request\"}"))
+    }
+    let hi: u64 = 1
+    while hi < lines.len() && lines[hi].len() > 0 {
+        if lines[hi].len() > 8192 { return http_bytes(400, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"bad request\"}")) }
+        hi = hi + 1
+    }
+    let auth = header_value(lines, "authorization")
+    let token = if lower_ascii(auth).starts_with("bearer ") { auth[7..auth.len()].trim().clone() } else { "" }
+    let webhook_sig = header_value(lines, "x-razorpay-signature")
+    // TRUSTED PROXY ASSUMPTION: Railway terminates TLS and appends the
+    // real client IP as the LAST XFF hop (waf_ip uses only that). If this
+    // origin is ever exposed directly, XFF must be ignored or every IP
+    // rate limit becomes spoofable.
+    let client_ip = header_value(lines, "x-forwarded-for")
+    let user_agent = header_value(lines, "user-agent")
+    // exact raw body after the header separator (Razorpay webhook HMAC
+    // is over these bytes; chunked bodies arrive already dechunked by
+    // the transport, which is the body the sender signed)
+    let body = ""
+    let sep4 = try { raw.find("\r\n\r\n")? } catch { NotFound => raw.len() }
+    if sep4 < raw.len() { body = raw[sep4 + 4..raw.len()].clone() }
     else {
-        let sep2 = try { raw.find("\n\n")? } catch { NotFound => 0 }
-        if sep2 > 0 { body = raw[sep2 + 2..raw.len()].clone() }
+        let sep2 = try { raw.find("\n\n")? } catch { NotFound => raw.len() }
+        if sep2 < raw.len() { body = raw[sep2 + 2..raw.len()].clone() }
     }
     // WAF probe/method check also covers static paths
     if !path.starts_with("/api/") {
@@ -514,10 +689,20 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
             return http_bytes(sgate.status, "application/json", std.bytes.of_str(sgate.json))
         }
     }
-    // static frontend (GET, non-API)
+    // static frontend (GET, non-API), rate-limited per client IP:
+    // general assets generously (CGNAT-safe), APK downloads tightly
+    // (large file, slow-reader and bandwidth abuse surface).
     if method == "GET" && !path.starts_with("/api/") {
         let rel = safe_static_path(path)
         if rel.len() == 0 { return http_bytes(404, "text/plain", std.bytes.of_str("not found")) }
+        let ip = waf_ip(client_ip)
+        if rel.ends_with(".apk") {
+            if !waf_hit(mut db, "apk:$ip", 30, 3600, 900, now_epoch) {
+                return http_bytes(429, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too many downloads, please wait\"}"))
+            }
+        } else if !waf_hit(mut db, "static:$ip", 600, 60, 60, now_epoch) {
+            return http_bytes(429, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too many requests, please wait a minute\"}"))
+        }
         let full = "$public_dir/$rel"
         let data = try { std.sys.Fs.read(full)? } catch { std.sys.IoError => return http_bytes(404, "text/plain", std.bytes.of_str("not found")) }
         let seg = rel.split("/")
@@ -529,11 +714,36 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
     if gate.status != 0 {
         return http_bytes(gate.status, "application/json", std.bytes.of_str(gate.json))
     }
+    // unauthenticated record-writing routes get a tighter serve-layer
+    // cap than the shared api ping bucket: each accepted record is a
+    // persisted DB mutation (device/security/bug), so their rate is
+    // also the disk-rewrite rate an attacker can force.
+    if path == "/api/device-ping" || path == "/api/security-report" || path == "/api/bug-report" {
+        let ip = waf_ip(client_ip)
+        if !waf_hit(mut db, "record:$ip", 30, 60, 60, now_epoch) {
+            return http_bytes(429, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too many requests\"}"))
+        }
+    }
     if !turnstile_gate(db, path, effective_body) {
         return http_bytes(403, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"verification failed, please try again\"}"))
     }
     let r = handle(mut db, method, path, effective_body, effective_token, now_epoch)
     if r.ext.len() > 0 {
+        let kind = jstr(r.ext, "kind")
+        let ip = waf_ip(client_ip)
+        if !ext_budget_ok(mut db, kind, ip, token, now_epoch) {
+            // Over external-call budget: never queue another blocking
+            // call. AI/place/vision answer from local fallbacks via an
+            // empty result; payment order/bank-link must not fake
+            // success, so they get an honest 429 to retry later.
+            if kind == "razp_order_wallet" || kind == "razp_order_customer" || kind == "razp_account" {
+                waf_after_auth(mut db, path, effective_body, client_ip, 429, now_epoch)
+                return http_bytes(429, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too many payment attempts, please wait a few minutes\"}"))
+            }
+            let r2 = handle_ext_result(mut db, r.ext, "", now_epoch)
+            waf_after_auth(mut db, path, effective_body, client_ip, r2.status, now_epoch)
+            return http_bytes(r2.status, "application/json", std.bytes.of_str(r2.json))
+        }
         let result = execute_ext(db, r.ext)
         let r2 = handle_ext_result(mut db, r.ext, result, now_epoch)
         waf_after_auth(mut db, path, effective_body, client_ip, r2.status, now_epoch)
@@ -552,35 +762,292 @@ test "static path safety and content types" {
     assert content_type("app.js").contains("javascript")
     assert query_to_json("/api/place-search?q=Karur%20Town&latE6=10960100").contains("\"q\":\"Karur Town\"")
     assert query_to_json("/api/place-search?q=Karur&latE6=10960100").contains("\"latE6\":10960100")
-    assert !persist_needed("POST /api/estimate HTTP/1.1", "HTTP/1.1 200")
-    assert !persist_needed("POST /api/device-ping HTTP/1.1", "HTTP/1.1 200")
-    assert persist_needed("POST /api/book HTTP/1.1", "HTTP/1.1 200")
-    assert persist_needed("POST /api/driver/start HTTP/1.1", "HTTP/1.1 401")
-    assert !persist_needed("POST /api/book HTTP/1.1", "HTTP/1.1 409")
-    assert request_complete("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n") == 2
+}
+
+test "persist decision parsed path method status only" {
+    // read-only / external-read routes never persist by route alone;
+    // a booking whose pickup text contains /api/estimate is still a
+    // booking because the parsed path is /api/book, not the body
+    assert !persist_needed("POST", "/api/estimate", 200)
+    assert !persist_needed("POST", "/api/support-chat", 200)
+    assert !persist_needed("POST", "/api/place-search", 200)
+    assert !persist_needed("POST", "/api/route", 200)
+    assert persist_needed("POST", "/api/book", 200)
+    assert !persist_needed("POST", "/api/book", 409)
+    // failure mutations persist: code attempts, current-password
+    // failures, login lockout counters
+    assert persist_needed("POST", "/api/driver/start", 403)
+    assert persist_needed("POST", "/api/customer/profile-update", 401)
+    assert persist_needed("POST", "/api/driver/profile-update", 401)
+    assert persist_needed("POST", "/api/driver/bank-link", 401)
+    assert persist_needed("POST", "/api/login-customer", 401)
+    assert persist_needed("POST", "/api/login-admin", 401)
+    // device/security/bug records persist on success
+    assert persist_needed("POST", "/api/device-ping", 200)
+    assert persist_needed("POST", "/api/security-report", 200)
+    assert persist_needed("POST", "/api/bug-report", 200)
+    // junk logout must not force a rewrite: logout is mutation-gated
+    // by core fingerprint in serve, never by route alone
+    assert !persist_needed("POST", "/api/logout", 200)
+    // GET dispatch expiry is mutation-gated too (core fingerprint)
+    assert !persist_needed("GET", "/api/driver/poll", 200)
+    assert !persist_needed("GET", "/api/my-bookings", 200)
+    assert !persist_needed("GET", "/index.html", 200)
+    assert persist_needed("POST", "/api/razorpay/webhook", 200)
+    assert persist_needed("POST", "/api/admin/settings", 200)
+    assert !persist_needed("POST", "/api/admin/settings", 401)
+    // location-only pings are batched, not a rewrite per ping
+    assert !persist_needed("POST", "/api/driver/location", 200)
+}
+
+test "transport headers chunked utf8 bounds" {
+    let lines = "POST /api/book HTTP/1.1\r\nAUTHORIZATION: bearer tok123\r\nX-FORWARDED-FOR: 1.2.3.4, 5.6.7.8\r\n\r\n{}".lines()
+    assert header_value(lines, "authorization") == "bearer tok123"
+    assert header_value(lines, "x-forwarded-for") == "1.2.3.4, 5.6.7.8"
+    assert header_count(lines, "authorization") == 1
+    assert lower_ascii("AbC-XYZ") == "abc-xyz"
+    // absurd Content-Length is too-large immediately, never wraps
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n")) == 2
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\ncontent-length: 2\r\n\r\n{}")) == 1
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nContent-Length: 5\r\n\r\n{}")) == 0
+    // duplicate / conflicting length headers rejected
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nContent-Length: 2\r\nContent-Length: 2\r\n\r\n{}")) == 3
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nContent-Length: 2\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n")) == 3
+    // chunked: complete, incomplete, malformed, oversize chunk
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: Chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")) == 1
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{")) == 0
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n")) == 3
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n200001\r\n")) == 2
+    let de = dechunk_body(std.bytes.of_str("4\r\n{\"a\"\r\n3\r\n:1}\r\n0\r\nX-Trailer: t\r\n\r\n"))
+    assert de == "{\"a\":1}"
+    // UTF-8 split across reads: bytes accumulate, decode only whole
+    let tamil = std.bytes.of_str("கரூர்")
+    let part: Vec<u8> = [tamil[0], tamil[1]]
+    assert !utf8_valid(part)
+    assert utf8_valid(tamil)
+}
+
+test "waf state bound sync restore core fingerprint" {
+    let db = empty_db()
+    let fp0 = core_fp(db)
+    // junk logout (no session change) leaves fingerprint unchanged
+    assert core_fp(db) == fp0
+    db.sessions.push(Sess { token: "abc", role: "revoked", user_id: 9999999999 })
+    assert core_fp(db) != fp0
+    // lockout + counter records survive sync -> encode -> decode -> restore
+    db.waf.push("authfail:1.2.3.4:9000000001|1798214400|9|1798214700")
+    db.waf.push("api:1.2.3.4|1798214400|42|0")
+    sync_waf_state(mut db)
+    let text = db_encode(db)
+    assert text.contains("wafState")
+    let db2 = db_decode(text)
+    restore_waf_state(mut db2, 1798214450)
+    assert db2.waf.len() == 2
+    assert waf_blocked(db2, "authfail:1.2.3.4:9000000001", 1798214450)
+    // bound keeps blocked/authfail, drops excess counters
+    let db3 = empty_db()
+    db3.waf.push("authfail:9.9.9.9:9000000002|1000|9|9999999999")
+    let i: u64 = 0
+    while i < 5000 { db3.waf.push("api:10.0.0.$i|1000|1|0"); i = i + 1 }
+    waf_bound(mut db3, 1000)
+    assert db3.waf.len() == 4000
+    assert waf_blocked(db3, "authfail:9.9.9.9:9000000002", 1000)
 }
 
 pub struct Client {
     fd: i32,
-    buf: str,
+    buf: Vec<u8>,
+    born: u64,
     last: u64,
+    peer: str,
+    out: Vec<u8>,
+    out_sent: u64,
+    out_born: u64,
+    out_last: u64,
 }
 
-fn request_complete(raw: str) -> u64 {
-    // 0 = incomplete, 1 = complete, 2 = too large
-    if raw.len() > 2097152 { return 2 }
-    // final56: absurd Content-Length is too-large immediately, never wraps
-    let head_end = try { raw.find("\r\n\r\n")? } catch { NotFound => return 0 }
-    let head = raw[0..head_end]
-    let clen: u64 = 0
-    for line in head.lines() {
-        if line.starts_with("Content-Length: ") || line.starts_with("content-length: ") {
-            clen = try { std.num.parse_u64(line[16..line.len()].trim())? } catch { std.Malformed => 0, std.Overflow => 2097153 }
+fn find_bytes(buf: Vec<u8>, pat: Vec<u8>) -> u64 {
+    if pat.len() == 0 || buf.len() < pat.len() { return buf.len() }
+    let i: u64 = 0
+    while i + pat.len() <= buf.len() {
+        let ok = true
+        let j: u64 = 0
+        while j < pat.len() {
+            if buf[i + j] != pat[j] { ok = false }
+            j = j + 1
         }
+        if ok { return i }
+        i = i + 1
+    }
+    buf.len()
+}
+
+fn head_end_bytes(buf: Vec<u8>) -> u64 {
+    // index just past the header separator, or buf.len()+1 if absent;
+    // separator length is recoverable from the bytes before it
+    let crlf = find_bytes(buf, std.bytes.of_str("\r\n\r\n"))
+    if crlf < buf.len() { return crlf + 4 }
+    let lf = find_bytes(buf, std.bytes.of_str("\n\n"))
+    if lf < buf.len() { return lf + 2 }
+    buf.len() + 1
+}
+
+fn hex_digit(b: u8) -> u64 {
+    if b >= 48 && b <= 57 { (b - 48).to_u64() }
+    else if b >= 97 && b <= 102 { (b - 87).to_u64() }
+    else if b >= 65 && b <= 70 { (b - 55).to_u64() }
+    else { 99 }
+}
+
+// Walk a chunked body. Returns total bytes consumed including final
+// trailers, 0 = incomplete, buf.len()+2 = malformed, buf.len()+3 =
+// too large. Chunk extensions and trailers are accepted and ignored.
+fn chunked_consumed(buf: Vec<u8>, start: u64) -> u64 {
+    let pos = start
+    let total: u64 = 0
+    while true {
+        // chunk-size line
+        let line_end = pos
+        while line_end < buf.len() && buf[line_end] != 10 { line_end = line_end + 1 }
+        if line_end >= buf.len() { return 0 }
+        if line_end - pos > 64 { return buf.len() + 2 }
+        let size: u64 = 0
+        let digits: u64 = 0
+        let i = pos
+        while i < line_end && buf[i] != 59 && buf[i] != 13 && buf[i] != 32 {
+            let d = hex_digit(buf[i])
+            if d > 15 { return buf.len() + 2 }
+            size = size * 16 + d
+            if size > 2097152 { return buf.len() + 3 }
+            digits = digits + 1
+            i = i + 1
+        }
+        if digits == 0 { return buf.len() + 2 }
+        pos = line_end + 1
+        if size == 0 {
+            // trailers until an empty line
+            while true {
+                let te = pos
+                while te < buf.len() && buf[te] != 10 { te = te + 1 }
+                if te >= buf.len() { return 0 }
+                let llen = te - pos
+                pos = te + 1
+                if llen == 0 || (llen == 1 && buf[te - 1] == 13) { return pos - start }
+                if pos - start > 65536 { return buf.len() + 2 }
+            }
+        }
+        total = total + size
+        if total > 2097152 { return buf.len() + 3 }
+        if buf.len() < pos + size { return 0 }
+        pos = pos + size
+        // chunk data must be followed by CRLF (bare LF tolerated)
+        if pos < buf.len() && buf[pos] == 13 { pos = pos + 1 }
+        if pos >= buf.len() { return 0 }
+        if buf[pos] != 10 { return buf.len() + 2 }
+        pos = pos + 1
+    }
+    0
+}
+
+fn dechunk_body(buf: Vec<u8>) -> str {
+    // Caller has validated with chunked_consumed; decode data only.
+    let out: Vec<u8> = []
+    let pos: u64 = 0
+    while pos < buf.len() {
+        let line_end = pos
+        while line_end < buf.len() && buf[line_end] != 10 { line_end = line_end + 1 }
+        if line_end >= buf.len() { break }
+        let size: u64 = 0
+        let i = pos
+        while i < line_end && buf[i] != 59 && buf[i] != 13 && buf[i] != 32 {
+            let d = hex_digit(buf[i])
+            if d > 15 { break }
+            size = size * 16 + d
+            i = i + 1
+        }
+        pos = line_end + 1
+        if size == 0 { break }
+        let j: u64 = 0
+        while j < size && pos + j < buf.len() { out.push(buf[pos + j]); j = j + 1 }
+        pos = pos + size
+        if pos < buf.len() && buf[pos] == 13 { pos = pos + 1 }
+        if pos < buf.len() && buf[pos] == 10 { pos = pos + 1 }
+    }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => "" }
+}
+
+fn utf8_valid(buf: Vec<u8>) -> bool {
+    let ok = try { std.text.from_utf8(buf)?; true } catch { std.Malformed => false }
+    ok
+}
+
+// 0 = incomplete, 1 = complete, 2 = too large, 3 = malformed.
+// final57: byte-level (UTF-8 may split across reads), case-insensitive
+// headers, duplicate CL / CL+TE rejected, chunked validated, head cap.
+fn request_complete_bytes(buf: Vec<u8>) -> u64 {
+    if buf.len() > 2097152 + 32768 { return 2 }
+    let hend = head_end_bytes(buf)
+    if hend > buf.len() {
+        if buf.len() > 32768 { return 3 }
+        return 0
+    }
+    if hend > 32768 { return 3 }
+    let head = try { std.text.from_utf8_slice(buf[0..hend])? } catch { std.Malformed => return 3 }
+    let lines = head.lines()
+    if lines.len() > 101 { return 3 }
+    if header_count(lines, "content-length") > 1 || header_count(lines, "transfer-encoding") > 1 { return 3 }
+    let te = lower_ascii(header_value(lines, "transfer-encoding"))
+    let cl_raw = header_value(lines, "content-length")
+    if te.len() > 0 {
+        if cl_raw.len() > 0 { return 3 }
+        if te != "chunked" { return 3 }
+        let used = chunked_consumed(buf, hend)
+        if used == 0 { return 0 }
+        if used == buf.len() + 3 { return 2 }
+        if used > buf.len() { return 3 }
+        return 1
+    }
+    let clen: u64 = 0
+    if cl_raw.len() > 0 {
+        // digits only; absurd values are too-large, never wrap
+        let i: u64 = 0
+        while i < cl_raw.len() {
+            let b = cl_raw.byte(i)
+            if b < 48 || b > 57 { return 3 }
+            i = i + 1
+        }
+        clen = try { std.num.parse_u64(cl_raw)? } catch { std.Malformed => return 3, std.Overflow => 2097153 }
     }
     if clen > 2097152 { return 2 }
-    if raw.len() >= head_end + 4 + clen { 1 } else { 0 }
+    if buf.len() >= hend + clen { 1 } else { 0 }
 }
+
+// Decode a complete request to the raw string http_respond consumes,
+// dechunking the body. "" = malformed / invalid UTF-8 (400 upstream).
+fn decode_request(buf: Vec<u8>) -> str {
+    let hend = head_end_bytes(buf)
+    if hend > buf.len() { return "" }
+    let head = try { std.text.from_utf8_slice(buf[0..hend])? } catch { std.Malformed => return "" }
+    let lines = head.lines()
+    let te = lower_ascii(header_value(lines, "transfer-encoding"))
+    if te == "chunked" {
+        let body_bytes: Vec<u8> = []
+        let i = hend
+        while i < buf.len() { body_bytes.push(buf[i]); i = i + 1 }
+        // dechunk first, then UTF-8 is validated on the joined body:
+        // a multi-byte character may split across chunk boundaries.
+        // Invalid UTF-8 yields an empty body here, which JSON routes
+        // and the webhook HMAC then reject; it never corrupts text.
+        let out = head.clone()
+        out.push(dechunk_body(body_bytes))
+        return out
+    }
+    let cl_raw = header_value(lines, "content-length")
+    let clen = if cl_raw.len() > 0 { try { std.num.parse_u64(cl_raw)? } catch { std.Malformed => 0, std.Overflow => 0 } } else { 0 }
+    let end = if hend + clen <= buf.len() { hend + clen } else { buf.len() }
+    try { std.text.from_utf8_slice(buf[0..end])? } catch { std.Malformed => "" }
+}
+
 
 fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
     let v = std.sys.Env.var(name)
@@ -630,6 +1097,9 @@ fn random_nonce(mut db: Db, plaintext: str) -> Vec<u8> needs { std.sys.Process }
 }
 
 pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    // final57: mirror WAF counters/lockouts into the encoded file
+    // (db_encode does not include db.waf) before every write
+    sync_waf_state(mut db)
     let plaintext = db_encode(db)
     let encrypted = db.data_enc_key.len() > 0
     let content = if encrypted {
@@ -710,34 +1180,190 @@ fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, st
     }
 }
 
-fn write_bounded(fd: i32, resp: Vec<u8>) needs { Net } {
-    // final56: a client that never reads cannot stall the loop forever.
-    // Max ~2s of would-block retries (2000 x 1ms), then close upstream.
-    let sent: u64 = 0
-    let stalls: u64 = 0
-    while sent < resp.len() && stalls < 2000 {
-        let w = Net.write(fd, resp[sent..resp.len()], resp.len() - sent)
-        if w < 0 { stalls = stalls + 1; let _ = Net.usleep(1000) }
-        else if w == 0 { break }
-        else { sent = sent + w.to_u64(); stalls = 0 }
-    }
-}
-fn persist_needed(raw: str, resp_head: str) -> bool {
-    // final56 persistence-amplification guard: read-only / high-frequency
-    // unauth routes do not rewrite the whole DB file. Successful
-    // mutations persist; driver start attempts persist (codeAttempts);
-    // logout persists (denylist). 4xx/429/403 generally do not.
-    if !raw.starts_with("POST") { return false }
-    if resp_head.contains(" 403") || resp_head.contains(" 429") { return false }
-    let skip: Vec<str> = ["/api/estimate", "/api/support-chat", "/api/daily-ad", "/api/place-search", "/api/route", "/api/device-ping", "/api/security-report", "/api/bug-report", "/api/lookup", "/api/driver/poll", "/api/health", "/api/public-settings", "/api/app-version"]
+// final57 persistence decision. Three independent signals, none of
+// them a body substring (a pickup address containing "/api/estimate"
+// must not suppress a booking write, and junk in a logout body must
+// not force one):
+//  1. persist_needed(method, path, status): parsed route table.
+//  2. core_fp(db) before/after: catches mutations on routes the table
+//     deliberately leaves mutation-gated (GET dispatch expiry, real
+//     logout revocation, repair sweep, deduped security reports).
+//  3. WAF snapshot diff: auth-failure/lockout changes persist at once;
+//     pure rate-counter increments are batched (30 s) so a flood cannot
+//     turn every request into a full DB rewrite.
+// Driver GPS location is excluded from core_fp: location pings update
+// it constantly and are batched with the counters instead.
+
+fn core_fp(db: Db) -> str {
+    let out = "n=${db.next_id};w=${db.waiting_rate};c=${db.customers.len()};d=${db.drivers.len()};b=${db.bookings.len()};s=${db.sessions.len()};r=${db.recharges.len()};p=${db.payments.len()};dev=${db.devices.len()};sec=${db.sec_events.len()};blk=${db.sec_blocks.len()};set=${db.settings_extra.len()};"
     let i: u64 = 0
-    while i < skip.len() {
-        if raw.contains(" ${skip[i]} ") || raw.contains(" ${skip[i]}?") { return false }
+    while i < db.customers.len() {
+        let c = db.customers[i]
+        out.push("C${c.id}:${c.name.len()}:${c.phone}:${c.pass.len()}:${c.extra.len()};")
         i = i + 1
     }
-    if raw.contains(" /api/driver/start ") || raw.contains(" /api/logout ") { return true }
-    resp_head.contains(" 200") || resp_head.contains(" 201")
+    i = 0
+    while i < db.drivers.len() {
+        let d = db.drivers[i]
+        // lat/lng/gps_at excluded on purpose (batched location pings)
+        out.push("D${d.id}:${d.approved}:${d.online}:${d.wallet}:${d.vehicle}:${d.pass.len()}:${d.rzp_account}:${d.bank_last4}:${d.doc_verdict.len()}:${d.extra.len()};")
+        i = i + 1
+    }
+    i = 0
+    while i < db.bookings.len() {
+        let b = db.bookings[i]
+        out.push("B${b.id}:${b.status}:${b.driver_id}:${b.customer_id}:${b.code_attempts}:${b.total}:${b.commission}:${b.driver_net}:${b.rating}:${b.sos}:${b.refunded}:${b.wallet_refunded}:${b.extra.len()};")
+        i = i + 1
+    }
+    i = 0
+    while i < db.sessions.len() {
+        let s = db.sessions[i]
+        out.push("S${s.token.len()}:${s.role}:${s.user_id};")
+        i = i + 1
+    }
+    i = 0
+    while i < db.recharges.len() {
+        let r = db.recharges[i]
+        out.push("R${r.id}:${r.status}:${r.amount}:${r.order_id}:${r.extra.len()};")
+        i = i + 1
+    }
+    i = 0
+    while i < db.payments.len() {
+        let p = db.payments[i]
+        out.push("P${p.id}:${p.status}:${p.amount}:${p.order_id}:${p.extra.len()};")
+        i = i + 1
+    }
+    i = 0
+    while i < db.devices.len() { out.push("v${db.devices[i].len()};"); i = i + 1 }
+    i = 0
+    while i < db.sec_events.len() { out.push("e${db.sec_events[i].len()};"); i = i + 1 }
+    i = 0
+    while i < db.sec_blocks.len() { out.push("k${db.sec_blocks[i].len()};"); i = i + 1 }
+    i = 0
+    while i < db.extra_top.len() {
+        // wafState is the counter mirror; its changes are signal 3
+        if !db.extra_top[i].starts_with("\"wafState\"") {
+            out.push("x${db.extra_top[i].len()};")
+        }
+        i = i + 1
+    }
+    out
 }
+
+fn loc_fp(db: Db) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < db.drivers.len() {
+        let d = db.drivers[i]
+        out.push("${d.id}:${d.lat_e6}:${d.lng_e6}:${d.gps_at};")
+        i = i + 1
+    }
+    out
+}
+
+// Parsed route/status table only. Success on a mutating route persists;
+// known failure mutations persist; read-only, external-read, logout and
+// GET routes return false here and rely on the fingerprint/WAF signals.
+fn persist_needed(method: str, path: str, status: u64) -> bool {
+    if method != "POST" { return false }
+    // failure mutations: start-code attempts, current-password failure
+    // counters, login lockout counters (also caught by signals 2/3)
+    if path == "/api/driver/start" && status == 403 { return true }
+    if status == 401 && (path == "/api/customer/profile-update" || path == "/api/driver/profile-update" || path == "/api/driver/bank-link" || path == "/api/driver/payout-account" || path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin") { return true }
+    if status != 200 && status != 201 { return false }
+    // read-only / external-read successes: no record of their own
+    // (dispatch/repair side effects are caught by core_fp)
+    let readonly: Vec<str> = ["/api/estimate", "/api/support-chat", "/api/daily-ad", "/api/place-search", "/api/route", "/api/lookup", "/api/bill", "/api/health", "/api/public-settings", "/api/app-version", "/api/me", "/api/document-check", "/api/odometer-check", "/api/wallet-screenshot-check", "/api/sos-contact"]
+    let i: u64 = 0
+    while i < readonly.len() {
+        if path == readonly[i] { return false }
+        i = i + 1
+    }
+    // mutation-gated: real revocation changes core_fp, junk does not
+    if path == "/api/logout" { return false }
+    // batched: GPS pings persist with the 30 s counter flush
+    if path == "/api/driver/location" { return false }
+    true
+}
+
+// Classify a WAF snapshot diff: 2 = security change (auth-failure
+// counter added/changed/cleared, or a block started), 1 = pure rate
+// counters, 0 = unchanged.
+fn waf_is_volumetric_key(key: str) -> bool {
+    // Pure volume counters (health checks, estimates, searches, static
+    // assets) do not by themselves schedule a DB write; they ride along
+    // with the next real persist. Security-relevant counters (auth,
+    // register, ai, book, record, vision, razp, bank, apk) do.
+    key.starts_with("api:") || key.starts_with("static:") || key.starts_with("estimate:") || key.starts_with("search:") || key.starts_with("place:") || key.starts_with("route:") || key.starts_with("extai:") || key.starts_with("ping:")
+}
+
+fn waf_change_class(before: Vec<str>, after: Vec<str>, now_epoch: u64) -> u64 {
+    // O(n) index-aligned diff: waf_hit updates in place or appends, so
+    // alignment holds on the normal path. A removal/reorder (login
+    // success clearing a counter, bound trimming) falls back to a
+    // security-key presence check only.
+    let cls: u64 = 0
+    let shared = if before.len() < after.len() { before.len() } else { after.len() }
+    let i: u64 = 0
+    while i < shared {
+        if before[i] != after[i] {
+            if waf_rec_key(before[i]) != waf_rec_key(after[i]) {
+                // misaligned: only lockout presence matters here
+                let j: u64 = 0
+                while j < before.len() {
+                    if waf_is_security_key(waf_rec_key(before[j])) {
+                        let still = false
+                        let k: u64 = 0
+                        while k < after.len() {
+                            if after[k] == before[j] { still = true }
+                            k = k + 1
+                        }
+                        if !still { return 2 }
+                    }
+                    j = j + 1
+                }
+                return 1
+            }
+            let key = waf_rec_key(after[i])
+            if waf_is_security_key(key) || waf_rec_until(after[i]) > now_epoch { return 2 }
+            if !waf_is_volumetric_key(key) { cls = 1 }
+        }
+        i = i + 1
+    }
+    // appended / removed tail records
+    i = shared
+    while i < after.len() {
+        let key = waf_rec_key(after[i])
+        if waf_is_security_key(key) || waf_rec_until(after[i]) > now_epoch { return 2 }
+        if !waf_is_volumetric_key(key) { cls = 1 }
+        i = i + 1
+    }
+    i = shared
+    while i < before.len() {
+        if waf_is_security_key(waf_rec_key(before[i])) { return 2 }
+        if !waf_is_volumetric_key(waf_rec_key(before[i])) { cls = 1 }
+        i = i + 1
+    }
+    cls
+}
+
+fn resp_status(resp: Vec<u8>) -> u64 {
+    // "HTTP/1.1 NNN ..." parsed, never substring-searched
+    if resp.len() < 12 { return 0 }
+    let head = try { std.text.from_utf8_slice(resp[0..12])? } catch { std.Malformed => return 0 }
+    let parts = head.split(" ")
+    if parts.len() < 2 { return 0 }
+    try { std.num.parse_u64(parts[1])? } catch { std.Malformed => 0, std.Overflow => 0 }
+}
+
+fn req_method_path(raw: str) -> Vec<str> {
+    let lines = raw.lines()
+    if lines.len() == 0 { return ["", ""] }
+    let parts = lines[0].split(" ")
+    if parts.len() < 2 { return ["", ""] }
+    [parts[0].clone(), parts[1].split("?")[0].clone()]
+}
+
 pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let db = empty_db()
     // Data-at-rest encryption key (Railway env only, never in code/chat/file)
@@ -803,6 +1429,10 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
             std.sys.Stdio.write_out("WARN encryption migration failed; plaintext file kept, will retry on next write\n")?
         }
     }
+    // final57: restore persisted WAF counters/lockouts (see sync_waf_state)
+    let boot_dummy: [u8; 8] = [0; 8]
+    let boot_now_i = Net.time_now(mut boot_dummy)
+    restore_waf_state(mut db, if boot_now_i > 0 { boot_now_i.to_u64() } else { 0 })
     db.admin_pass = env_or("ADMIN_PASSWORD", db.admin_pass)
     db.session_secret = env_or("SESSION_SECRET", "")
     db.gemini_key = env_or("GEMINI_API_KEY", "")
@@ -842,78 +1472,210 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     if Net.listen(fd, 128) != 0 { std.sys.Stdio.write_out("BUG listen failed\n")?; return }
     let _ = Net.fcntl(fd, 4, 2048)
     std.sys.Stdio.write_out("yt-cabs-blood serving port=$port data=$data_file public=$public_dir ai=${ai_configured(db)} groq=${db.groq_key.len() > 0} openrouter=${db.openrouter_key.len() > 0} cerebras=${db.cerebras_key.len() > 0} mistral=${db.mistral_key.len() > 0} hf=${db.hf_key.len() > 0} cloudflare=${db.cf_key.len() > 0 && db.cf_account.len() > 0} cohere=${db.cohere_key.len() > 0} together=${db.together_key.len() > 0} turnstile=${turnstile_enabled(db)} razorpay=${razorpay_enabled(db)} dataEncryption=${db.data_enc_key.len() > 0} dataAtRest=${db.data_at_rest} waf=true\n")?
-    // Concurrency: non-blocking round-robin event loop. Slow/idle clients
-    // never block others; only an external AI/gateway call (curl, capped
-    // timeout) pauses the loop. (poll() FFI write-back did not work in
-    // Blood 0.0.23, verified by smoke test; this needs no write-back.)
+    // Concurrency: non-blocking round-robin event loop. Slow/idle
+    // readers and writers never block others; only an external call
+    // (curl, capped timeout in ext_exec) or a DB persist pauses the
+    // loop. final57 bounds: 128 clients, 96 per peer address (the
+    // Railway edge is a shared peer, so this is a flood ceiling, not a
+    // per-user limit; per-user limits use XFF in the WAF), 30 s total
+    // request deadline, 10 s idle, trickle floor, bounded write queue
+    // with slow-reader deadline/rate floor, capped concurrent large
+    // (APK) responses and total queued bytes.
     let clients: Vec<Client> = []
+    let counter_dirty = false
+    let last_counter_persist: u64 = 0
     while true {
         let dummy: [u8; 8] = [0; 8]
         let now_i = Net.time_now(mut dummy)
         let now = if now_i > 0 { now_i.to_u64() } else { 0 }
-        // accept all pending connections
+        if last_counter_persist == 0 { last_counter_persist = now }
+        // batched flush of pure counter/location changes (30 s)
+        if counter_dirty && now >= last_counter_persist && now - last_counter_persist >= 30 {
+            if persist_db(mut db, data_file) {
+                counter_dirty = false
+            } else {
+                std.sys.Stdio.write_out("WARN counter persist failed data=$data_file (will retry)\n")?
+            }
+            last_counter_persist = now
+        }
+        // accept pending connections, capped per round; excess over the
+        // client/peer ceilings is accepted and closed at once instead
+        // of queueing in the backlog until it times out
+        let accepted: u64 = 0
         let accepting = true
-        while accepting && clients.len() < 128 {
+        while accepting && accepted < 32 {
             let caddr = SockAddr { family: 0, port: 0, addr: 0, zero: [0, 0, 0, 0, 0, 0, 0, 0] }
             let clen: [u8; 4] = [16, 0, 0, 0]
             let cfd = Net.accept(fd, mut caddr, mut clen)
             if cfd < 0 {
                 accepting = false
             } else {
-                let _ = Net.fcntl(cfd, 4, 2048)
-                clients.push(Client { fd: cfd, buf: "", last: now })
+                accepted = accepted + 1
+                let peer = "${caddr.addr % 256}.${(caddr.addr / 256) % 256}.${(caddr.addr / 65536) % 256}.${(caddr.addr / 16777216) % 256}"
+                let live: u64 = 0
+                let peer_live: u64 = 0
+                let pi: u64 = 0
+                while pi < clients.len() {
+                    if clients[pi].fd >= 0 {
+                        live = live + 1
+                        if clients[pi].peer == peer { peer_live = peer_live + 1 }
+                    }
+                    pi = pi + 1
+                }
+                if live >= 128 || peer_live >= 96 {
+                    let _ = Net.close(cfd)
+                } else {
+                    let _ = Net.fcntl(cfd, 4, 2048)
+                    clients.push(Client { fd: cfd, buf: [], born: now, last: now, peer: peer, out: [], out_sent: 0, out_born: 0, out_last: 0 })
+                }
             }
+        }
+        // queued-write totals for large-response admission
+        let queued_bytes: u64 = 0
+        let large_writers: u64 = 0
+        let qi: u64 = 0
+        while qi < clients.len() {
+            if clients[qi].fd >= 0 && clients[qi].out.len() > clients[qi].out_sent {
+                queued_bytes = queued_bytes + (clients[qi].out.len() - clients[qi].out_sent)
+                if clients[qi].out.len() > 1048576 { large_writers = large_writers + 1 }
+            }
+            qi = qi + 1
         }
         // service each client once per round
         let ci: u64 = 0
         while ci < clients.len() {
             if clients[ci].fd >= 0 {
-                let chunk: [u8; 16384] = [0; 16384]
-                let n = Net.read(clients[ci].fd, mut chunk, 16384)
-                if n == 0 {
-                    let _ = Net.close(clients[ci].fd)
-                    clients[ci] = Client { fd: -1, buf: "", last: 0 }
-                } else if n > 0 {
-                    let piece = try { std.text.from_utf8_slice(chunk[0..n.to_u64()])? } catch { std.Malformed => "" }
-                    let c = clients[ci].clone()
-                    c.buf.push(piece)
-                    c.last = now
-                    clients[ci] = c.clone()
-                    let state = request_complete(c.buf)
-                    if state == 2 {
-                        let resp = http_bytes(413, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too large\"}"))
-                        write_bounded(c.fd, resp)
+                let c = clients[ci].clone()
+                if c.out.len() > c.out_sent {
+                    // writing: one non-blocking write per round, with a
+                    // total deadline and a minimum drain rate so a slow
+                    // reader cannot hold a slot (or an APK copy) forever
+                    let age = if now >= c.out_born { now - c.out_born } else { 0 }
+                    let deadline = if c.out.len() > 1048576 { 60 } else { 20 }
+                    if age > deadline || (age >= 10 && c.out_sent < age * 8192) {
                         let _ = Net.close(c.fd)
-                        clients[ci] = Client { fd: -1, buf: "", last: 0 }
-                    } else if state == 1 {
-                        let resp = http_respond(mut db, c.buf, now, public_dir)
-                        // persist BEFORE answering: an acknowledged booking/
-                        // login is already on disk (encrypted if key set)
-                        let resp_head = try { std.text.from_utf8_slice(resp[0..12])? } catch { std.Malformed => "" }
-                        if persist_needed(c.buf, resp_head) {
-                            if !persist_db(mut db, data_file) {
-                                std.sys.Stdio.write_out("WARN persist failed data=$data_file (previous file kept)\n")?
+                        clients[ci] = Client { fd: -1, buf: [], born: 0, last: 0, peer: "", out: [], out_sent: 0, out_born: 0, out_last: 0 }
+                    } else {
+                        let w = Net.write(c.fd, c.out[c.out_sent..c.out.len()], c.out.len() - c.out_sent)
+                        if w > 0 {
+                            c.out_sent = c.out_sent + w.to_u64()
+                            c.out_last = now
+                            if c.out_sent >= c.out.len() {
+                                let _ = Net.close(c.fd)
+                                clients[ci] = Client { fd: -1, buf: [], born: 0, last: 0, peer: "", out: [], out_sent: 0, out_born: 0, out_last: 0 }
+                            } else {
+                                clients[ci] = c.clone()
+                            }
+                        } else if w == 0 {
+                            let _ = Net.close(c.fd)
+                            clients[ci] = Client { fd: -1, buf: [], born: 0, last: 0, peer: "", out: [], out_sent: 0, out_born: 0, out_last: 0 }
+                        }
+                        // w < 0: would-block; deadline/rate floor above
+                        // bounds how long this can continue
+                    }
+                } else {
+                    // reading: total deadline + idle + trickle floor.
+                    // A 1-byte-per-9s sender dies on all three; a real
+                    // document upload on a slow link clears 1 KB/s.
+                    let age = if now >= c.born { now - c.born } else { 0 }
+                    let idle = if now >= c.last { now - c.last } else { 0 }
+                    if age > 45 || idle > 10 || (age >= 10 && c.buf.len() < age * 512) {
+                        let _ = Net.close(c.fd)
+                        clients[ci] = Client { fd: -1, buf: [], born: 0, last: 0, peer: "", out: [], out_sent: 0, out_born: 0, out_last: 0 }
+                    } else {
+                        let chunk: [u8; 16384] = [0; 16384]
+                        let n = Net.read(c.fd, mut chunk, 16384)
+                        if n == 0 {
+                            let _ = Net.close(c.fd)
+                            clients[ci] = Client { fd: -1, buf: [], born: 0, last: 0, peer: "", out: [], out_sent: 0, out_born: 0, out_last: 0 }
+                        } else if n > 0 {
+                            // bytes accumulate raw: a multi-byte UTF-8
+                            // character split across reads is decoded
+                            // only once the request is complete
+                            let bi: u64 = 0
+                            while bi < n.to_u64() { c.buf.push(chunk[bi]); bi = bi + 1 }
+                            c.last = now
+                            let state = request_complete_bytes(c.buf)
+                            if state == 2 || state == 3 {
+                                let st = if state == 2 { 413 } else { 400 }
+                                let msg = if state == 2 { "{\"ok\":false,\"error\":\"too large\"}" } else { "{\"ok\":false,\"error\":\"bad request\"}" }
+                                c.out = http_bytes(st, "application/json", std.bytes.of_str(msg))
+                                c.out_sent = 0
+                                c.out_born = now
+                                c.out_last = now
+                                c.buf = []
+                                clients[ci] = c.clone()
+                            } else if state == 1 {
+                                let raw = decode_request(c.buf)
+                                if raw.len() == 0 {
+                                    c.out = http_bytes(400, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"bad request\"}"))
+                                    c.out_sent = 0
+                                    c.out_born = now
+                                    c.out_last = now
+                                    c.buf = []
+                                    clients[ci] = c.clone()
+                                } else {
+                                    let mp = req_method_path(raw)
+                                    let fp_before = core_fp(db)
+                                    let loc_before = loc_fp(db)
+                                    let waf_before = db.waf.clone()
+                                    let resp = http_respond(mut db, raw, now, public_dir)
+                                    let status = resp_status(resp)
+                                    let core_changed = core_fp(db) != fp_before
+                                    let loc_changed = loc_fp(db) != loc_before
+                                    let waf_class = waf_change_class(waf_before, db.waf, now)
+                                    // security-record routes are gated by
+                                    // an actual record change so a deduped
+                                    // report does not rewrite the DB
+                                    let record_route = mp[1] == "/api/device-ping" || mp[1] == "/api/security-report" || mp[1] == "/api/bug-report"
+                                    let route_persist = persist_needed(mp[0], mp[1], status) && (!record_route || core_changed)
+                                    let immediate = route_persist || core_changed || waf_class == 2
+                                    if immediate {
+                                        // persist BEFORE answering: an
+                                        // acknowledged booking/login/
+                                        // lockout is already on disk. If
+                                        // the write fails the client must
+                                        // not see success (webhook senders
+                                        // retry on 500; users can retry).
+                                        if persist_db(mut db, data_file) {
+                                            counter_dirty = false
+                                            last_counter_persist = now
+                                        } else {
+                                            std.sys.Stdio.write_out("WARN persist failed data=$data_file (previous file kept)\n")?
+                                            if status < 500 {
+                                                resp = http_bytes(500, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"could not save, please try again\"}"))
+                                            }
+                                        }
+                                    } else if waf_class == 1 || loc_changed {
+                                        counter_dirty = true
+                                    }
+                                    // large-response admission: bound
+                                    // concurrent APK copies + queued bytes
+                                    if resp.len() > 1048576 && (large_writers >= 8 || queued_bytes + resp.len() > 67108864) {
+                                        resp = http_bytes(503, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"busy, please retry\"}"))
+                                    }
+                                    c.out = resp
+                                    c.out_sent = 0
+                                    c.out_born = now
+                                    c.out_last = now
+                                    c.buf = []
+                                    clients[ci] = c.clone()
+                                }
+                            } else {
+                                clients[ci] = c.clone()
                             }
                         }
-                        write_bounded(c.fd, resp)
-                        let _ = Net.close(c.fd)
-                        clients[ci] = Client { fd: -1, buf: "", last: 0 }
                     }
                 }
             }
             ci = ci + 1
         }
         let _ = Net.usleep(5000)
-        // drop closed + idle (>30s) clients
+        // drop closed clients (deadlines handled in the service loop)
         let kept: Vec<Client> = []
         ci = 0
         while ci < clients.len() {
-            let c = clients[ci]
-            if c.fd >= 0 && now >= c.last && now - c.last <= 30 {
-                kept.push(c.clone())
-            } else if c.fd >= 0 {
-                let _ = Net.close(c.fd)
-            }
+            if clients[ci].fd >= 0 { kept.push(clients[ci].clone()) }
             ci = ci + 1
         }
         clients = kept

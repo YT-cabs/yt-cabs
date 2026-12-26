@@ -1,5 +1,15 @@
-markerPos.pickup, b = markerPos.drop;
-  if (!a || !b) { clearRouteLine(); return; }
+    } catch {}
+    const R = 6371, rad = x => x * Math.PI / 180;
+    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+    const fkm = 2 * R * Math.asin(Math.sqrt(h)) * 1.3; return { km: fkm, dur: fkm / 30 * 3600, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] }; // final42 fallback ETA ~30km/h
+  })();
+  routeFetch = { key, promise };
+  return promise;
+}
+async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
+function ensurePickupDropRoute() {
+  const a = markerPos.pickup, b = markerPos.drop;
+  if (!a || !b || markerView.pickup !== view || markerView.drop !== view) { clearRouteLayers(); return; } // final57 route only for current view's pair
   const key = routeKeyFor(a, b);
   if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
     routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
@@ -202,7 +212,7 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
 }
 function fitMapMarkers() {
   if (!map || !Leaf()) return;
-  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv')));
+  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && markerView[k] === view); // final57 only current view
   let pts = entries.map(([, x]) => [x.lat, x.lng]);
   if (view !== 'admin' && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts);
   try {
@@ -256,7 +266,7 @@ function initMap(center) {
       else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
     return;
   }
-  // final56: remember what THIS map instance was showing so a re-init
+  // final57: remember what THIS map instance was showing so a re-init
   // (re-render/theme/tab) restores markers+tooltips+nav chip. A fresh
   // page load has markers={} so stale cab/driver markers never resurrect.
   const prevMarkerKeys = Object.keys(markers);
@@ -266,11 +276,5 @@ function initMap(center) {
     if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
     el.innerHTML = '';
     map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
-    // final56 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
-    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
-    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
-    let tileErrors = 0, fellBack = false;
-    // Full satellite view (Esri World Imagery) + place/road labels overlay.
-    // Route polyline (black casing + yellow core) and markers draw above.
-    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
-    // Labels: Esri reference layers (keyless). CARTO keyl
+    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
+    map.createPane('labelsPane'); map.getPane('labelsPane').st

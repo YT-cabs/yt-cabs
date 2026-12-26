@@ -1,4 +1,76 @@
-nt]);
+.', 'No wallet transactions yet.')}</p>`}`);
+}
+function wireWallet(s) {
+  const msg = t => { const m = $('#rechMsg'); if (m) m.textContent = t || ''; };
+  const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
+  const syncChips = () => document.querySelectorAll('.rechQuick').forEach(b => { const on = String(amt()) === b.dataset.amt; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  syncChips();
+  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); });
+  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
+  const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
+  if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
+    if (rechargeInFlight) return; // final57 double-tap / re-rendered button
+    if (!needAmt()) return;
+    rechargeInFlight = true;
+    const rechAmt = amt(); // captured: later edits/re-renders cannot change it
+    const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
+    let released = false;
+    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
+    try {
+      const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt } }, 'driver');
+      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+      const rz = new window.Razorpay({
+        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
+        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
+        method: { upi: true, card: true, netbanking: true, wallet: true },
+        config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
+        handler: async resp => {
+          try {
+            const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId } }, 'driver');
+            window.__rechAmtDraft = '';
+            alert(L('✅ ₹' + rechAmt + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + rechAmt + ' credited! Balance ₹' + v.balance));
+          } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
+          releaseRecharge(); refreshDriver();
+        },
+        modal: { ondismiss: () => { releaseRecharge(); msg(''); refreshDriver(); } },
+      });
+      rz.on('payment.failed', () => { releaseRecharge(); msg(L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள்.', 'Payment failed — please retry.')); });
+      rz.open();
+    } catch (e) { releaseRecharge(); msg(e.message); }
+  };
+}
+let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
+let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
+async function sendDriverGps(pos, force) {
+  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
+  const now = Date.now();
+  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
+  if (!force && !moved && now - gpsLastSentAt < 4000) return;
+  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
+    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
+  } catch {}
+  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
+  navOnGps(pos); // final37 follow + banner + off-route re-route
+}
+function gpsError(e) {
+  const m = $('#gpsMsg');
+  // final35: code 1 right after tapping ONLINE / granting permission in
+  // the APK is usually the permission race, not permission really being
+  // off. Retry quietly a few times (native also fires
+  // 'yt-location-granted' on grant / return from Settings); only after
+  // the retries still fail do we say permission is off.
+  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
+    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
+    if (!gpsRetryTimer) {
+      const delays = [1500, 3000, 5000, 8000, 12000];
+      gpsRetryTimer = setTimeout(() => {
+        gpsRetryTimer = null; gpsRetryCount++;
+        if (driverOnlineIntent) startWatch();
+      }, delays[gpsRetryCount]);
     }
     return;
   }
@@ -67,22 +139,34 @@ function findAdminField(key) {
   const box = $('#adminBox'); if (!box) return null;
   return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
 }
+// final57: file inputs can never be restored by value (setting a
+// fakepath throws / loses the pick — adminFormBusy already blocks redraw
+// while a file is picked); checkbox/radio state is `checked`, not value
+// (restoring value="on" corrupted the field and lost the tick).
+const adminFieldValue = el => (el.type === 'checkbox' || el.type === 'radio') ? el.checked : el.value;
+function setAdminField(el, v) {
+  if (el.type === 'file') { try { el.value = ''; } catch {} return; }
+  if (el.type === 'checkbox' || el.type === 'radio') { el.checked = !!v; return; }
+  el.value = v ?? '';
+}
 function captureAdminForm() {
   const box = $('#adminBox'); if (!box) return;
   box.querySelectorAll('input,select,textarea').forEach(el => {
+    if (el.type === 'file') return; // never cache a fakepath
     const k = adminFieldKey(el);
-    if (!adminClearKeys.has(k)) adminFormCache[k] = el.value;
+    if (!adminClearKeys.has(k)) adminFormCache[k] = adminFieldValue(el);
   });
 }
 function restoreAdminForm(focusKey, selStart, selEnd) {
   const box = $('#adminBox'); if (!box) return;
   box.querySelectorAll('input,select,textarea').forEach(el => {
+    if (el.type === 'file') return; // leave the fresh empty picker alone
     const k = adminFieldKey(el);
-    if (adminClearKeys.has(k)) { el.value = ''; delete adminFormCache[k]; adminDirty.delete(k); }
-    else if (k in adminFormCache) el.value = adminFormCache[k];
+    if (adminClearKeys.has(k)) { setAdminField(el, (el.type === 'checkbox' || el.type === 'radio') ? false : ''); delete adminFormCache[k]; adminDirty.delete(k); }
+    else if (k in adminFormCache) setAdminField(el, adminFormCache[k]);
   });
   adminClearKeys.clear();
-  if (focusKey) { const el = findAdminField(focusKey); if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} } }
+  if (focusKey) { const el = findAdminField(focusKey); if (el && el.type !== 'file') { el.focus(); try { if ((typeof el.setSelectionRange === 'function' && /^(text|search|tel|url|password)$/.test(el.type || '')) || el.tagName === 'TEXTAREA') el.setSelectionRange(selStart, selEnd); } catch {} } }
 }
 function adminFormBusy() {
   if (document.querySelector('.modal')) return true; // never redraw under an open modal
@@ -91,16 +175,16 @@ function adminFormBusy() {
   if ([...document.querySelectorAll('#adminBox input[type=file]')].some(el => el.files && el.files.length)) return true; // photo/doc picked, not saved yet
   return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
 }
-function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
+function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) setAdminField(el, (el.type === 'checkbox' || el.type === 'radio') ? false : ''); }); } // final57 file/checkbox safe
 // Edit-form fields share ids across drivers: drop cached values when opening/
 // leaving an edit so one driver's typed values never prefill another's form.
 function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
-document.addEventListener('input', e => {
-  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
-});
-document.addEventListener('change', e => {
-  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
-});
+const adminFieldTouched = e => { // final57: file -> busy-check only, checkbox -> checked
+  if (!e.target.closest || !e.target.closest('#adminBox') || e.target.type === 'file') return;
+  const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = adminFieldValue(e.target);
+};
+document.addEventListener('input', adminFieldTouched);
+document.addEventListener('change', adminFieldTouched);
 // Every Admin action: Tamil error in a modal (form stays open behind it,
 // nothing is wiped), Tamil success notice, refresh only on success.
 async function adminAction(btn, fn, successMsg, clearKeys) {
@@ -183,81 +267,4 @@ function adminErrorBox(e) {
     <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
     <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
   const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = async () => { try { await api('/api/logout', { body: { role: 'admin' } }, 'admin'); } catch {} clearToken('admin'); adminState = null; renderAdmin(); };
-}
-
-// final31: loud repeating Admin SOS alert (sound + vibration) until OK.
-let seenSosKeys = null;
-function checkAdminSosAlert() {
-  const list = (adminState && adminState.sos) || [];
-  const keys = list.map(x => x.id + ':' + (x.sosAt || x.at || 0));
-  if (seenSosKeys === null) { seenSosKeys = new Set(keys); return; } // seed: no blast for old SOS on open
-  const fresh = list.filter((x, i) => !seenSosKeys.has(keys[i]));
-  keys.forEach(k => seenSosKeys.add(k));
-  if (!fresh.length) return;
-  const x = fresh[0];
-  ensureAudio(); startAlert('sos-' + x.id + '-' + (x.sosAt || ''));
-  const m = showModal(`<h3>🆘 ${L('அவசர SOS!', 'Emergency SOS!')}</h3>
-    <p><b>${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))}</b> · ${esc(x.name || '')} · ${esc(x.phone || '')}</p>
-    <p>${esc(x.pickup || '')} → ${esc(x.drop || '')} · ${x.sosAt || x.at ? fmtTime(x.sosAt || x.at) : ''}</p>
-    ${x.lat ? `<p><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${x.lat},${x.lng}"><button class="danger big">📍 ${L('இருப்பிடம் வரைபடம்', 'Location map')}</button></a></p>` : ''}
-    ${x.phone ? `<p><a href="tel:${esc(x.phone)}"><button class="big green">📞 ${L('அழை', 'Call')} ${esc(x.phone)}</button></a></p>` : ''}`);
-  const ok = m.querySelector('button.big:last-child') || m.querySelector('.card > button');
-  m.querySelectorAll('button').forEach(btn => { if (btn.textContent.trim() === L('சரி', 'OK')) btn.onclick = () => { stopAlert(); m.remove(); }; });
-}
-let adminRefreshBusy = false;
-async function refreshAdmin() {
-  if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
-  adminRefreshBusy = true;
-  try {
-    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
-    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final56
-    checkAdminSosAlert(); // final31 loud alert for new SOS
-    if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
-    if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
-  } catch (e) {
-    // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
-    // "Loading…" forever because this catch was empty. Go back to login.
-    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      clearToken('admin'); adminState = null;
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return;
-    }
-    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
-  } finally { adminRefreshBusy = false; }
-}
-function drawAdmin() {
-  const box = $('#adminBox'); if (!box) return;
-  // Defensive defaults: render even if server returns empty/partial/old-shape data
-  const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final56
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.payments = s.payments || [];
-  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
-  captureAdminForm();
-  const a = document.activeElement;
-  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
-  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
-  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
-  box.querySelectorAll('.claimDecide').forEach(b => b.onclick = async () => { b.disabled = true; try { await api('/api/admin/claim-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { alert(e.message || e); b.disabled = false; } });
-  if (adminNotice) {
-    box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
-    const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
-  }
-  restoreAdminForm(focusKey, selStart, selEnd);
-  window.scrollTo(0, scrollY);
-}
-function drawAdminInner(s, box) {
-  if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
-  if (adminTab === 'today') { const dayDone = s.bookings.filter(b => b.status === 'completed' && onHistDay(adminHistDate, b.completedAt || b.createdAt));
-    const dayStats = adminHistDate ? { trips: dayDone.length, revenue: dayDone.reduce((a, b) => a + (b.bill?.total || 0), 0), commission: dayDone.reduce((a, b) => a + (b.bill?.commission || 0), 0) } : s.today;
-    box.innerHTML = `<div class="card"><h3>${adminHistDate ? '📅 ' + adminHistDate : L('இன்று', 'Today')}</h3>
-    ${histFilterHtml(adminHistDate, 'admin-hist-input')}
-    <div class="stat-grid">
-      <div class="stat"><b>${dayStats.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
-      <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
-      <div class="stat"><b>₹${dayStats.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
-    <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
-    ${(s.claims||[]).map(c => `<p>🔐 ${L('கணக்கு மீட்பு ஒப்புதல்','Account claim approval')}: ${esc(c.role)} · ${esc(c.name)} · ${esc(c.phone)} <button class="green claimDecide" data-role="${esc(c.role)}" data-id="${c.id}" data-ok="1">${L('ஒப்புதல்','Approve')}</button> <button class="danger claimDecide" data-role="${esc(c.role)}" data-id="${c.id}" data-ok="0">${L('நிராகரி','Reject')}</button></p>`).join('')}
-    ${(s.payments||[]).filter(x=>x.refundNeeded||x.adminAlert).map(x => `<p>⚠️ ${L('பணம் திருப்ப வேண்டும்','Refund needed')}: ${L('பயணம்','Trip')} ${x.bookingId} · ₹${x.amount} · ${esc(x.txnId||x.orderId||'')} · ${esc(x.adminAlert||'')}</p>`).join('')}
-  
+  const lo = $('#alogout'); if (lo) lo.onclick = async () => { try { await api('/api/logout', { body: { role: 'admin' } }, 'admin'); 

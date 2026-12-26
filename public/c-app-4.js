@@ -1,4 +1,34 @@
-புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
+te 12 celebration designs every time (flower/heart/star/sun/moon/
+  // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
+  // The last design is remembered, so the same design never repeats back-to-back.
+  const thanksDesigns = [
+    { name: 'flower', center: '❤', ring: '', float: '✿' },
+    { name: 'heart', center: '❤', ring: '♥', float: '♥' },
+    { name: 'star', center: '★', ring: '★', float: '★' },
+    { name: 'sun', center: '☀', ring: '', float: '✦' },
+    { name: 'moon', center: '☾', ring: '✦', float: '✦' },
+    { name: 'lotus', center: '🪷', ring: '', float: '❀' },
+    { name: 'butterfly', center: '🦋', ring: '🦋', float: '✿' },
+    { name: 'diya', center: '🪔', ring: '✦', float: '✦' },
+    { name: 'balloon', center: '🎈', ring: '●', float: '●' },
+    { name: 'crown', center: '♛', ring: '◆', float: '◆' },
+    { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
+    { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
+    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
+  ];
+  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
+  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
+    ? (lastDesign + 1) % thanksDesigns.length
+    : Math.floor(Math.random() * thanksDesigns.length);
+  store.set('yt_thanks_design', String(designIdx));
+  const design = thanksDesigns[designIdx];
+  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${i}">${design.ring}</span>`).join('');
+  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${i}">${design.float}</span>`).join('');
+  const modal = showModal(`<div class="thanks-popup thanks-${design.name}" data-design="${design.name}">
+    <div class="thanks-bg" aria-hidden="true">${floats}</div>
+    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${design.center}</div></div>
+    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
+    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
     <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
     <p class="bill-total">₹${bill.total}</p>
     <div class="kv"><span>${bill.km} km · ${L('கட்டணம்', 'Fare')}</span><b>₹${bill.distanceFare}</b></div>
@@ -137,6 +167,7 @@ function custAuthForm() {
 }
 function wireCustAuth() {
   const custAuth = async path => {
+    if (path.includes('register') && newPasswordBad($('#cpass').value, 6)) { $('#authMsg').textContent = newPasswordMsg(6); return; } // final57
     try {
       const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
       if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
@@ -230,21 +261,4 @@ function renderBook() {
   document.querySelectorAll('.cust-back').forEach(b => b.onclick = () => setCustSection(''));
   $('#allowLoc').onclick = () => getLocation(async pos => {
     pickupPos = pos; setMarker('pickup', pos, t('pickup')); if (dropPos) refreshMapSize(true); else if (map) map.setView([pos.lat, pos.lng], 15);
-    try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${lang}&lat=${pos.lat}&lon=${pos.lng}`); const j = await r.json(); if (j.display_name) $('#pickup').value = j.display_name.split(',').slice(0, 3).join(','); } catch {}
-    updateFare();
-  });
-  document.querySelectorAll('.tripTypeBtn').forEach(btn => btn.onclick = () => {
-    if (btn.dataset.trip === 'drop' && estKm && estKm <= (settings.dropMinKm || 50)) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L(`ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். இந்தப் பயணம் ${estKm.toFixed(1)} km — சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.`, `Drop Taxi is only for trips over 50 km. This trip is ${estKm.toFixed(1)} km — choose Round Trip.`)}</p>`); return; }
-    tripType = btn.dataset.trip; document.querySelectorAll('.tripTypeBtn').forEach(x => x.classList.toggle('ghost', x.dataset.trip !== tripType)); refreshEstimate(); });
-  renderCatCards();
-  wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
-  const upd = () => updateFare();
-  $('#pickup').onchange = upd; $('#drop').onchange = upd;
-  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled) return; bb.disabled = true; try {
-    await updateFare(); // ensure typed pickup/drop coords + distance are fresh
-    if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
-    try {
-      const r = await api('/api/book', { body: { pickup: $('#pickup').value, drop: $('#drop').value, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, vehicleCategory, pickupLat: pickupPos?.lat, pickupLng: pickupPos?.lng, dropLat: dropPos?.lat, dropLng: dropPos?.lng, estKm: tripKm() } }, 'customer');
-      store.del('yt_booking_draft'); // booked for real now — draft gone
-      localStorage.setItem('yt_track', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
-      $('#bookMsg').innerHTML = `✅ ${L('முன்பதிவு முடிந்தது! குறியீடு', 'Booked! Code')}: <b>${r.booking.code}</b> — ${L('மேலே உங்கள் வாகனம் நேரடியாகத் தெரியும்.', 'Your cab is shown live above.'
+    try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${lang}&lat=
