@@ -1,6 +1,4 @@
-nsurePickupDropRoute(); // route line survives re-render / late Leaflet load
-    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
-    refreshMapSize(true);
+ize(true);
   } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
 }
 window.addEventListener('resize', () => refreshMapSize(false));
@@ -36,7 +34,7 @@ function fareInfo() {
   ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
   <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
   <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ${L('கூடுதல் கட்டணம் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra charge applies (exact charge shown once a driver accepts)')}</p>
-  ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண்டு.', 'Applied automatically on trips above 5 km; waiting charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
+  
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${L('இறுதிக் கட்டணம் GPS பயண தூரத்தின்படி.', 'Final fare is by GPS trip distance.')}</p>`);
 }
 const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
@@ -187,7 +185,7 @@ function maybeShowTripThanks(b, force = false) {
     ${bill.emptyCharge ? `<div class="kv"><span>${L('கூடுதல் தூரம்', 'Empty')}</span><b>₹${bill.emptyCharge}</b></div>` : ''}
     ${bill.toll ? `<div class="kv"><span>${L('சுங்கம்', 'Toll')}</span><b>₹${bill.toll}</b></div>` : ''}
     ${bill.parking ? `<div class="kv"><span>${L('நிறுத்தம்', 'Parking')}</span><b>₹${bill.parking}</b></div>` : ''}
-    ${bill.discount > 0 ? `<div class="kv"><span>🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${bill.offerPct}%</span><b>−₹${bill.discount}</b></div>` : ''}
+    
     ${onlinePayHtml(b)}
     <button class="ghost thanks-bill" id="thanksBill">🧾 ${t('bill')}</button>
     <p class="thanks-rate">${L('ஓட்டுநருக்கு மதிப்பீடு கொடுங்கள்', 'Rate your driver')}</p>
@@ -249,4 +247,31 @@ function mountTurnstile() {
   };
   if (window.turnstile) { renderAll(); return; }
   if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
-  tur
+  turnstileScriptLoading = true;
+  const sc = document.createElement('script');
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  sc.async = true; sc.defer = true;
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (el.dataset.token) return el.dataset.token;
+  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
+  return hidden ? hidden.value : '';
+}
+function resetTurnstile(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.dataset.token = '';
+  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+}
+
+// ---------- customer booking ----------
+function custAuthForm() {
+  return `<div class="card sheet"><div class="grab"></div>
+    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
+    <p class="hero-sub">${L('

@@ -1115,8 +1115,8 @@ fn muse_ai_check_json(db: Db, now_epoch: u64) -> str {
     }
     let card = rate_card(db, "sedan")
     let q1 = quote_category(card, false, 40, 4, 0, 0, 0, commission_pct_x10(db), empty_rate(db), empty_free_x10(db))
-    let q2 = quote_category(card, false, 190, 4, 0, 0, 0, commission_pct_x10(db), empty_rate(db), empty_free_x10(db))
-    let fare_ok = q1.total == card.first5 && q1.commission == 0 && q2.commission > 0 && q2.discount > 0
+    let q2 = quote_category(card, false, 190, offer_pct((now_epoch + 19800) / 86400), 0, 0, 0, commission_pct_x10(db), empty_rate(db), empty_free_x10(db))
+    let fare_ok = q1.total == card.first5 && q1.commission == 0 && q2.commission > 0 && q2.discount == 0 && q2.total == 570
     let pub = public_settings_json(db, offer_pct((now_epoch + 19800) / 86400))
     let privacy_ok = !pub.contains("commissionPct") && !pub.contains("upiId") && !pub.contains("sosPhone")
     let issues = stuck_offer + waiting_old + stale + dup + if fare_ok { 0 } else { 1 } + if privacy_ok { 0 } else { 1 }
@@ -1734,7 +1734,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     }
     if route == "/api/daily-ad" {
         if ai_configured(db) {
-            let prompt = "Write one short daily advertisement for YT Cabs. Must say first 5 km Rs.100 and today $offer% offer above 5 km only. No other discount, no phone, no URL, no commission. Reply ONLY JSON {\"text\":\"...\"}"
+            let prompt = "Write one short advertisement for YT Cabs. Must say first 5 km Rs.100. No offer, no discount, no percentage, no phone, no URL, no commission. Reply ONLY JSON {\"text\":\"...\"}"
             return ext_resp("{\"kind\":\"ai_daily\",\"offer\":$offer,\"prompt\":\"${esc(prompt)}\"}")
         }
         let fb = esc(daily_ad_fallback(offer))
@@ -2021,7 +2021,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     if route == "/api/support-chat" {
         let msg = jstr(body, "message")
         let low = msg.clone()
-        let reply = "YT Cabs: first 5 km Rs.100. Today $offer% offer above 5 km. Login and book in the app; toll/parking extra. Final fare by trip distance."
+        let reply = "YT Cabs: first 5 km Rs.100. Login and book in the app; toll/parking extra. Final fare by trip distance."
         if low.contains("driver") || low.contains("join") {
             reply = "Driver joining: register in Driver section with licence, RC, permit, insurance, pollution documents. No joining fees. Admin approves after document check."
         }
@@ -3306,11 +3306,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v4.7/code51, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v4.8/code52, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "4.7" }
-pub fn app_version_code() -> u64 { 51 }
+pub fn app_version_name() -> str { "4.8" }
+pub fn app_version_code() -> u64 { 52 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -3622,8 +3622,8 @@ pub fn reply_leak_free(reply: str, offer: u64) -> bool {
     if low.contains("commission") || low.contains("Commission") { return false }
     if low.contains("50 km") || low.contains("50km") { return false }
     if low.contains("oksbi") || low.contains("@gmail") { return false }
-    // any % mentioned must be today's exact offer
-    if low.contains("%") && !low.contains("$offer%") { return false }
+    // final48: no offer/discount/percentage may be mentioned at all
+    if low.contains("%") || low.contains("offer") || low.contains("Offer") || low.contains("discount") || low.contains("Discount") { return false }
     reply.len() > 0 && reply.len() <= 2000
 }
 
@@ -3635,11 +3635,11 @@ fn support_prompt(db: Db, msg: str, offer: u64, now_epoch: u64) -> str {
         if d.approved && d.online && d.wallet > 0 && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30 { online = online + 1 }
         i = i + 1
     }
-    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; today $offer% offer above 5 km only; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
+    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
 }
 
 fn daily_ad_fallback(offer: u64) -> str {
-    "YT Cabs - first 5 km Rs.100, today $offer% offer above 5 km. Book. Ride. Relax."
+    "YT Cabs - first 5 km Rs.100. Book. Ride. Relax."
 }
 
 pub fn odometer_verdict_json(result: str, typed_x10: i64) -> str {
@@ -3992,9 +3992,9 @@ test "api health estimate settings" {
     assert h.status == 200
     assert h.json.contains("\"engine\":\"blood\"")
     let e = handle(mut db, "POST", "/api/estimate", "{\"km_x10\":1000}", "", 1798214400)
-    assert e.json.contains("\"total\":1470")
+    assert e.json.contains("\"total\":1500")
     let s = handle(mut db, "GET", "/api/public-settings", "", "", 1798214400)
-    assert s.json.contains("\"offerPct\":2")
+    assert s.json.contains("\"offerPct\":0")
 }
 
 test "api full trip flow wallet commission" {
@@ -4022,7 +4022,7 @@ test "api full trip flow wallet commission" {
     assert loc.status == 200
     let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"km_x10\":1000,\"pickupLatE6\":10959500,\"pickupLngE6\":78076000,\"dropLatE6\":11341000,\"dropLngE6\":77717000}", ctok, now)
     assert bk.status == 200
-    assert bk.json.contains("\"total\":1470")
+    assert bk.json.contains("\"total\":1500")
     let bid = jnum(bk.json, "id")
     let code = jnum(bk.json, "startCode")
     assert code >= 1000 && code <= 9999
@@ -4036,7 +4036,7 @@ test "api full trip flow wallet commission" {
     assert st.json.contains("\"balance\":425")
     assert handle(mut db, "POST", "/api/rate", "{\"bookingId\":$bid,\"stars\":5}", ctok, now).status == 200
     let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
-    assert adm.json.contains("\"revenue\":1470")
+    assert adm.json.contains("\"revenue\":1500")
     assert adm.json.contains("\"commission\":75")
 }
 
@@ -4178,7 +4178,9 @@ test "ext ai leak fallback odo places route verdicts" {
     let leaked = handle_ext_result(mut db, chat.ext, "commission is 5% and radius 50 km", now)
     assert leaked.json.contains("\"ai\":false")
     assert !leaked.json.contains("commission is")
-    let good = handle_ext_result(mut db, chat.ext, "First 5 km Rs.100, today 2% offer above 5 km.", now)
+    let good = handle_ext_result(mut db, chat.ext, "First 5 km Rs.100. Login and book in the app.", now)
+    let offer_reply = handle_ext_result(mut db, chat.ext, "Today 2% offer above 5 km.", now)
+    assert offer_reply.json.contains("\"ai\":false")
     assert good.json.contains("\"ai\":true")
     // odometer verdicts
     assert odometer_verdict_json("{\"isOdometer\":true,\"clear\":true,\"reading\":12345.6,\"reason\":\"ok\"}", 123456).contains("\"match\"")
@@ -4520,9 +4522,9 @@ test "vehicle categories mini suv disabled until admin rates" {
     assert quote_category(rate_card(db, "suv"), false, 1000, 0, 0, 0, 0, 50, 10, 20).distance_fare == 2200
     assert quote_category(card_m, false, 50, 5, 0, 0, 0, 50, 10, 20).total == 80
     assert quote_category(card_m, false, 50, 5, 0, 0, 0, 50, 10, 20).commission == 0
-    // final14 offer customer-only: mini 100km offer2 -> discount26, full 5% commission65
-    let qm = quote_category(card_m, false, 1000, 2, 0, 0, 0, 50, 10, 20)
-    assert qm.discount == 26 && qm.commission == 65 && qm.total == 1274
+    // final48 no offer: mini 100km full fare, full 5% commission65
+    let qm = quote_category(card_m, false, 1000, offer_pct(20812), 0, 0, 0, 50, 10, 20)
+    assert qm.discount == 0 && qm.commission == 65 && qm.total == 1300
     // drop per category
     assert quote_category(card_m, true, 1000, 0, 0, 0, 0, 50, 10, 20).distance_fare == 1200
     // drivers: one mini, one sedan, both online near pickup
@@ -5228,9 +5230,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"4.7\",\"versionCode\":51")
-    assert r.json.contains("\"driver\":{\"versionName\":\"4.7\",\"versionCode\":51")
-    assert r.json.contains("\"admin\":{\"versionName\":\"4.7\",\"versionCode\":51")
+    assert r.json.contains("\"customer\":{\"versionName\":\"4.8\",\"versionCode\":52")
+    assert r.json.contains("\"driver\":{\"versionName\":\"4.8\",\"versionCode\":52")
+    assert r.json.contains("\"admin\":{\"versionName\":\"4.8\",\"versionCode\":52")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5238,7 +5240,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "4.7" && app_version_code() == 51
+    assert app_version_name() == "4.8" && app_version_code() == 52
 }
 
 test "final23 offline driver off every map instantly" {

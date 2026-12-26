@@ -23,10 +23,8 @@ for (const q of ['கட்டணம் எவ்வளவு?', 'fare evlo', 'o
 assert(offlineHelpReply('கட்டணம்').includes('₹100'), 'first5 fare');
 assert(offlineHelpReply('book').includes('முன்பதிவு ஆகாது'), 'draft is not booking');
 assert(offlineHelpReply('cab irukka').includes('முடியாது'), 'availability needs internet');
-settings.offerPct = 4; settings.offerDate = istToday();
-assert(offlineHelpReply('offer').includes('4%'), 'today offer from cache');
-settings.offerDate = '2000-01-01';
-assert(!offlineHelpReply('offer').includes('4%'), 'stale offer never shown');
+assert(offlineHelpReply('offer').includes('சலுகை எதுவும் இல்லை'), 'offer removed answer');
+assert(!offlineHelpReply('offer').includes('%'), 'no percentage shown');
 langCode = 'en';
 assert(offlineHelpReply('fare?').includes('₹100'), 'en fare');
 assert(offlineHelpReply('unknown thing').includes('112'), 'en fallback emergency 112');

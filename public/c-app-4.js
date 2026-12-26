@@ -1,31 +1,4 @@
-nstileScriptLoading = true;
-  const sc = document.createElement('script');
-  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  sc.async = true; sc.defer = true;
-  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
-  sc.onerror = () => { turnstileScriptLoading = false; };
-  document.head.appendChild(sc);
-}
-function turnstileToken(id) {
-  if (!settings.turnstileSiteKey) return '';
-  const el = document.getElementById(id);
-  if (!el) return '';
-  if (el.dataset.token) return el.dataset.token;
-  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
-  return hidden ? hidden.value : '';
-}
-function resetTurnstile(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.dataset.token = '';
-  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
-}
-
-// ---------- customer booking ----------
-function custAuthForm() {
-  return `<div class="card sheet"><div class="grab"></div>
-    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
-    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
+முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
     <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
     <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
     <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
@@ -216,4 +189,17 @@ async function loadCustProfile() {
       ${home || work ? `<div class="row">${home ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home')}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
       <h4>🔑 ${L('கடவுச்சொல் மாற்று (விருப்பம்)', 'Change password (optional)')}</h4>
       <label>${L('இப்போதைய கடவுச்சொல்', 'Current password')}</label><input id="custCurPass" type="password" autocomplete="current-password">
-      <label>${
+      <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
+      <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
+      <p class="muted" id="custProfileMsg"></p>`;
+    box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
+      custMenuOpen = false; custMenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
+      const pk = $('#pickup'); if (pk) pk.value = btn.dataset.addr; pickupPos = null; window.scrollTo(0, 0); updateFare(); });
+    $('#custProfileSave').onclick = async e => {
+      const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
+      try {
+        const savedPlaces = [];
+        if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
+        if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
+        const r = await api('/api/customer/profile-update', { body: {
+          name: $('

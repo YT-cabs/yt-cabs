@@ -1,68 +1,4 @@
-rtListening = false; restartSupportListening(800); }
-    return;
-  }
-  if (!SR) {
-    supportVoiceMode = false;
-    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
-    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
-  }
-  if (!supportSpeaking) stopSupportSpeech();
-  const rec = new SR();
-  supportRecog = rec;
-  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
-  let finalText = '', fatal = false;
-  rec.onresult = e => {
-    let interim = '';
-    for (const r of e.results) {
-      // pick clearest alternative: confidence + native-script match for chat language
-      let best = r[0], bestScore = -1;
-      for (let ai = 0; ai < r.length; ai++) { const a = r[ai]; let sc = (a.confidence || 0.5);
-        if (/[\u0900-\u0D7F\u0600-\u06FF]/.test(a.transcript || '')) sc += 0.15;
-        if (sc > bestScore) { bestScore = sc; best = a; } }
-      if (r.isFinal) finalText += best.transcript; else interim += best.transcript;
-    }
-    supportDraft = (finalText || interim).trim();
-    const i = $('#supInput'); if (i) i.value = supportDraft;
-  };
-  rec.onerror = e => {
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-      fatal = true; supportVoiceMode = false;
-      supportMsgs.push({ role: 'bot', text: supT('noMic') });
-    }
-    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
-  };
-  rec.onend = () => {
-    supportListening = false; if (supportRecog === rec) supportRecog = null;
-    const q = finalText.trim();
-    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-    if (q) {
-      if (supportPendingVoice) { // user answering yes/no to repeat-confirm
-        const low = q.toLowerCase(), c = supConfirm();
-        if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
-        else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
-        else { supportPendingVoice = null; confirmVoiceQuestion(q); } // said a new question instead
-      } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
-        const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
-        if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
-      } else confirmVoiceQuestion(q); // always repeat + confirm voice questions
-    }
-    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
-  };
-  try { rec.start(); supportListening = true; drawSupport(); }
-  catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
-}
-
-// ---------- final30: animated AI robot (Help FAB + login welcome) ----------
-function robotSvg(cls) {
-  return `<svg class="yt-robot ${cls || ''}${supportSpeaking ? ' speaking' : ''}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-    <line x1="32" y1="6" x2="32" y2="14" stroke="#111" stroke-width="3" stroke-linecap="round"/>
-    <circle class="robot-antenna" cx="32" cy="5" r="4" fill="#f5c518" stroke="#111" stroke-width="2"/>
-    <rect x="4" y="26" width="7" height="14" rx="3.5" fill="#111"/>
-    <rect x="53" y="26" width="7" height="14" rx="3.5" fill="#111"/>
-    <rect x="10" y="13" width="44" height="40" rx="13" fill="#f5c518" stroke="#111" stroke-width="3"/>
-    <rect x="16" y="20" width="32" height="24" rx="9" fill="#111"/>
-    <circle class="robot-eye" cx="25" cy="30" r="3.4" fill="#fff"/>
-    <circle class="robot-eye" cx="39" cy="30" r="3.4" fill="#fff"/>
+ cx="39" cy="30" r="3.4" fill="#fff"/>
     <rect class="robot-mouth" x="26" y="38" width="12" height="3" rx="1.5" fill="#f5c518"/>
     <circle cx="20" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
     <circle cx="44" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
@@ -242,7 +178,7 @@ async function verifyRememberedLogin() { // background, all roles in parallel;
 }
 // INSTANT first render with built-in defaults; settings/login-verify/ad all
 // load in the background and update the page when they arrive.
-safeSettingsCacheLoad(); dailyAdCacheLoad();
+safeSettingsCacheLoad(); try { store.set('yt_daily_ad_cache',''); } catch {}
 applyLang(); render(); drawSupport(); drawOfflineBar(); drawDailyAd();
 pingDevice(true);
 loadSettings();

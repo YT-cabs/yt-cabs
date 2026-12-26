@@ -1,10 +1,4 @@
-rn '🔄';
-  if (m.includes('uturn')) return '↩️';
-  if (m === 'sharp left' || m === 'left') return '⬅️';
-  if (m === 'slight left') return '↖️';
-  if (m === 'sharp right' || m === 'right') return '➡️';
-  if (m === 'slight right') return '↗️';
-  return '⬆️';
+turn '⬆️';
 }
 function navInstruction(step, destLabel) {
   if (!step) return destLabel;
@@ -261,4 +255,6 @@ function initMap(center) {
     // restored from cache - they reappear only from a fresh server poll,
     // so an offline cab can never resurrect after refresh/re-render.
     Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
-    e
+    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
+    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
+    refreshMapS

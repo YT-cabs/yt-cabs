@@ -1,11 +1,4 @@
-.platform || '',
-        platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
-  } catch {}
-}
-
-async function api(path, opts = {}, role) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
+s.timeoutMs || 12000); // never hang forever
   let r, j;
   try {
     r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -292,4 +285,10 @@ function navArrow(step) {
   if (!step) return '⬆️';
   const m = step.modifier || '', t = step.type || '';
   if (t === 'arrive') return '🏁';
-  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') retu
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
+  if (m.includes('uturn')) return '↩️';
+  if (m === 'sharp left' || m === 'left') return '⬅️';
+  if (m === 'slight left') return '↖️';
+  if (m === 'sharp right' || m === 'right') return '➡️';
+  if (m === 'slight right') return '↗️';
+  re

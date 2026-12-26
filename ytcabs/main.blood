@@ -4,10 +4,9 @@ namespace ytcabs
 // Live remains Node/Railway; Rust+Svelte remain main rebuild.
 // Distances are tenths of a km (km_x10) so money maths is exact integer rupees.
 
-pub fn offer_pct(epoch_day: u64) -> u64 {
-    let cycle: [u64; 5] = [3, 5, 2, 4, 1]
-    cycle[epoch_day % 5]
-}
+// final48: daily offer removed completely (owner 26 Dec 2026).
+// Always 0: no discount anywhere, fare is full, commission unchanged.
+pub fn offer_pct(epoch_day: u64) -> u64 { 0 }
 
 pub struct Quote {
     distance_fare: u64,
@@ -57,7 +56,7 @@ pub fn quote_round(km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64,
     let wait = waiting_charge(waiting_min, km_x10, true)
     let empty = empty_charge(empty_km_x10)
     let first5 = km_x10 <= 50
-    let applied_offer = if first5 { 0 } else { offer }
+    let applied_offer = 0 // final48: offer removed, full fare
     let base = dist + wait
     let discount = pct_of(base, applied_offer)
     let eff_comm_pct = if first5 { 0 } else { 5 } // final14: offer is customer-only; commission full 5%
@@ -71,11 +70,11 @@ pub fn quote_drop(km_x10: u64, offer: u64, waiting_min: u64, empty_km_x10: u64, 
     let wait = waiting_charge(waiting_min, km_x10, false)
     let empty = empty_charge(empty_km_x10)
     let base = dist + wait
-    let discount = pct_of(base, offer)
-    let eff_comm_pct = 5 // final14: offer customer-only
+    let discount = 0 // final48: offer removed, full fare
+    let eff_comm_pct = 5
     let commission = pct_of(base, eff_comm_pct)
     let total = base - discount + empty + toll
-    Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: offer }
+    Quote { distance_fare: dist, waiting_charge: wait, empty_charge: empty, discount: discount, toll_parking: toll, total: total, commission: commission, driver_net: total - commission, offer_pct: 0 }
 }
 
 @derive(Copy)
@@ -245,13 +244,13 @@ test "first 5 km fixed 100 no offer no commission" {
     assert q.driver_net == 100
 }
 
-test "100 km at 2 percent offer" {
-    let q = quote_round(1000, 2, 0, 0, 0)
+test "100 km full fare no offer" {
+    let q = quote_round(1000, offer_pct(20812), 0, 0, 0)
     assert q.distance_fare == 1500
-    assert q.discount == 30
-    assert q.total == 1470
+    assert q.discount == 0
+    assert q.total == 1500
     assert q.commission == 75
-    assert q.driver_net == 1395
+    assert q.driver_net == 1425
 }
 
 test "slab rate applies to all km" {
@@ -263,11 +262,12 @@ test "slab rate applies to all km" {
     assert round_distance_fare(1310) == 1703
 }
 
-test "drop only over 50 km, offer applies" {
+test "drop only over 50 km, full fare" {
     assert drop_distance_fare(500) == 0
-    let q = quote_drop(650, 2, 0, 0, 0)
+    let q = quote_drop(650, offer_pct(20812), 0, 0, 0)
     assert q.distance_fare == 910
-    assert q.total == 892
+    assert q.discount == 0
+    assert q.total == 910
 }
 
 test "waiting first hour free only over 50 km round" {
@@ -282,12 +282,10 @@ test "empty travel first 2 km free then 10 per km" {
     assert empty_charge(50) == 30
 }
 
-test "daily offer cycle matches live 25-29 Dec 2026" {
-    assert offer_pct(20812) == 2
-    assert offer_pct(20813) == 4
-    assert offer_pct(20814) == 1
-    assert offer_pct(20815) == 3
-    assert offer_pct(20816) == 5
+test "daily offer removed always zero" {
+    assert offer_pct(20812) == 0
+    assert offer_pct(20813) == 0
+    assert offer_pct(99999) == 0
 }
 
 test "booking gate needs eligible driver within 50 km" {

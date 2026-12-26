@@ -17,10 +17,10 @@ while :; do
     *'"ok":true'*) ;;
     *) echo "BUG $ts health bad: $health"; exit 1 ;;
   esac
-  fare=$("$BIN" fare 1000 2 2>&1) || { echo "BUG $ts fare exit non-zero: $fare"; exit 1; }
+  fare=$("$BIN" fare 1000 0 2>&1) || { echo "BUG $ts fare exit non-zero: $fare"; exit 1; }
   case "$fare" in
-    *"total=1470"*"driver_net=1395"*) ;;
-    *) echo "BUG $ts fare wrong (100km 2% must total 1470): $fare"; exit 1 ;;
+    *"discount=0"*"total=1500"*"driver_net=1425"*) ;;
+    *) echo "BUG $ts fare wrong (100km full fare must total 1500, no offer): $fare"; exit 1 ;;
   esac
   first5=$("$BIN" fare 50 5 2>&1)
   case "$first5" in
