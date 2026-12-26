@@ -51,7 +51,7 @@ function ytApplyAppTabs() {
   if (nav) nav.classList.add('app-single-tab');
 }
 const odoOn = () => settings.odometerEnabled === true;
-let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 70, dropMinKm: 50, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
@@ -225,4 +225,4 @@ function pingDevice(force) {
 
 async function api(path, opts = {}, role) {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), opt
+  const timer = setTimeout(() => ctl.abort(), opts

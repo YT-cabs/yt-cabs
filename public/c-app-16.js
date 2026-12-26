@@ -1,4 +1,4 @@
-ತ್ತೇನೆ.',noMic:'ಮೈಕ್ ಅನುಮತಿ ಕೊಟ್ಟು 🎤 ಒತ್ತಿ ಮಾತನಾಡಿ. ಅಥವಾ ಬರೆದು ಕೇಳಿ.'},
+ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮಾತನಾಡಿ · ನಿಲ್ಲಿಸಲು ⏹',think:'ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ…',speak:'ಉತ್ತರ ಹೇಳುತ್ತಿದ್ದೇನೆ…',voice:'ಧ್ವನಿ ಉತ್ತರ',hear:'ಕೇಳಿ',ask:'ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿ',stop:'ಧ್ವನಿ ಸಂಭಾಷಣೆ ನಿಲ್ಲಿಸಿ',noVoice:'ಈ ಫೋನ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸೌಲಭ್ಯವಿಲ್ಲ. ಪ್ರಶ್ನೆ ಬರೆದು ಕಳುಹಿಸಿ, ಉತ್ತರ ಹೇಳುತ್ತೇನೆ.',noMic:'ಮೈಕ್ ಅನುಮತಿ ಕೊಟ್ಟು 🎤 ಒತ್ತಿ ಮಾತನಾಡಿ. ಅಥವಾ ಬರೆದು ಕೇಳಿ.'},
   hi:{title:'YT Cabs सहायता',greet:'नमस्ते! किराया या बुकिंग के बारे में पूछिए। 🎤 एक बार दबाकर बात करते रहिए — रोकने के लिए ⏹ दबाइए।',ph:'आपका सवाल…',send:'भेजें',listen:'सुन रहा हूँ… बोलिए · रोकने के लिए ⏹',think:'सोच रहा हूँ…',speak:'जवाब दे रहा हूँ…',voice:'आवाज़ जवाब',hear:'सुनिए',ask:'आवाज़ में पूछिए',stop:'आवाज़ बातचीत रोकें',noVoice:'इस फोन में आवाज़ सुविधा नहीं है। सवाल लिखकर भेजिए, मैं जवाब दूँगा।',noMic:'माइक अनुमति देकर 🎤 दबाकर बोलिए। या लिखकर पूछिए।'},
   bn:{title:'YT Cabs সহায়তা',greet:'নমস্কার! ভাড়া বা বুকিং সম্পর্কে জিজ্ঞাসা করুন। 🎤 একবার চাপ দিয়ে কথা বলতে থাকুন — থামাতে ⏹ চাপুন।',ph:'আপনার প্রশ্ন…',send:'পাঠান',listen:'শুনছি… বলুন · থামাতে ⏹',think:'ভাবছি…',speak:'উত্তর দিচ্ছি…',voice:'ভয়েস উত্তর',hear:'শুনুন',ask:'ভয়েসে জিজ্ঞাসা করুন',stop:'ভয়েস কথোপকথন থামান',noVoice:'এই ফোনে ভয়েস সুবিধা নেই। প্রশ্ন লিখে পাঠান, উত্তর দেব।',noMic:'মাইক অনুমতি দিয়ে 🎤 চাপ দিয়ে বলুন। অথবা লিখে জিজ্ঞাসা করুন।'},
   mr:{title:'YT Cabs मदत',greet:'नमस्कार! भाडे किंवा बुकिंगबद्दल विचारा. 🎤 एकदा दाबून बोलत राहा — थांबवण्यासाठी ⏹ दाबा.',ph:'तुमचा प्रश्न…',send:'पाठवा',listen:'ऐकत आहे… बोला · थांबवण्यासाठी ⏹',think:'विचार करत आहे…',speak:'उत्तर देत आहे…',voice:'आवाज उत्तर',hear:'ऐका',ask:'आवाजात विचारा',stop:'आवाज संभाषण थांबवा',noVoice:'या फोनमध्ये आवाज सुविधा नाही. प्रश्न लिहून पाठवा, उत्तर देईन.',noMic:'माइक परवानगी देऊन 🎤 दाबून बोला. किंवा लिहून विचारा.'},
@@ -277,9 +277,4 @@ function startSupportListening() {
         else { supportPendingVoice = null; confirmVoiceQuestion(q); } // said a new question instead
       } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
         const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
-        if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
-      } else confirmVoiceQuestion(q); // always repeat + confirm voice questions
-    }
-    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
-  };
-  try { rec.start(); suppo
+        if (last) speakSupport(last.text, () => restartSupportListening(), true

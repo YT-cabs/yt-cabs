@@ -48,4 +48,5 @@ assert(idx.includes("serviceWorker.register('/sw.js')"), 'sw registered');
 assert(idx.includes('offlineBar') && !idx.includes('sideBtn'), 'offline bar, no sidebar');
 assert(app.includes('yt_booking_draft') && app.includes('NOT a booking'), 'draft queue wording');
 assert(!/offline.*\bAI\b.*(answer|reply).*(without|no) internet/i.test(app.replace(/needs internet/g, '')), 'no fake offline AI claim');
+assert(app.includes('estKm * 2') && app.includes('estKm: tripKm()'), 'round trip estimate/book on up+down km');
 console.log('OFFLINE TESTS PASSED');

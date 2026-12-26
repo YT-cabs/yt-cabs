@@ -1,4 +1,4 @@
-s.timeoutMs || 12000); // never hang forever
+.timeoutMs || 12000); // never hang forever
   let r, j;
   try {
     r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
@@ -291,4 +291,4 @@ function navArrow(step) {
   if (m === 'slight left') return '↖️';
   if (m === 'sharp right' || m === 'right') return '➡️';
   if (m === 'slight right') return '↗️';
-  re
+  ret

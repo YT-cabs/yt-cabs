@@ -21,7 +21,7 @@ pub struct Db { customers: Vec<Cust>, drivers: Vec<Drv>, bookings: Vec<Book>, se
 pub struct Resp { status: u64, json: str, ext: str }
 
 pub fn empty_db() -> Db {
-    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 100, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-helium", gemini_text_model: "gemini-helium", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [], data_enc_key: "", data_mac_key: "", data_at_rest: false, write_counter: 0, waf: [] }
+    Db { customers: [], drivers: [], bookings: [], sessions: [], recharges: [], payments: [], next_id: 1, waiting_rate: 70, admin_pass: "", session_secret: "", gemini_key: "", groq_key: "", openrouter_key: "", cerebras_key: "", mistral_key: "", hf_key: "", cf_key: "", cf_account: "", cohere_key: "", together_key: "", turnstile_site: "", turnstile_secret: "", gemini_model: "gemini-helium", gemini_text_model: "gemini-helium", groq_model: "openai/gpt-oss-120b", openrouter_model: "openrouter/free", cerebras_model: "gpt-oss-120b", mistral_model: "mistral-small-latest", hf_model: "openai/gpt-oss-120b:cheapest", cf_model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", cohere_model: "command-a-03-2025", together_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", rzp_key_id: "", rzp_key_secret: "", rzp_webhook_secret: "", route_enabled: false, extra_top: [], settings_extra: "", devices: [], sec_events: [], sec_blocks: [], data_enc_key: "", data_mac_key: "", data_at_rest: false, write_counter: 0, waf: [] }
 }
 
 pub fn ai_configured(db: Db) -> bool { db.gemini_key.len() > 0 || db.groq_key.len() > 0 || db.openrouter_key.len() > 0 || db.cerebras_key.len() > 0 || db.mistral_key.len() > 0 || db.hf_key.len() > 0 || (db.cf_key.len() > 0 && db.cf_account.len() > 0) || db.cohere_key.len() > 0 || db.together_key.len() > 0 }
@@ -4860,10 +4860,10 @@ test "final14 commission box offer customer only audit history edit gps" {
     assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid3}", dtok, now).status == 200
     assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid3,\"pin\":\"$pin3\"}", dtok, now).status == 200
     let end3 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid3,\"waitingHrs\":\"1\",\"toll\":\"50\",\"parking\":\"20\"}", dtok, now)
-    assert jnum(end3.json, "total") == 270
+    assert jnum(end3.json, "total") == 240
     assert jnum(end3.json, "commission") == 0
     assert db.drivers[0].wallet == 431
-    // audit 20 km + 1h waiting + toll 50: base 700, commission 35
+    // audit 20 km + 1h waiting (Rs.70) + toll 50: base 670, commission 34
     let bk4 = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.14,\"dropLng\":78.076,\"estKm\":20,\"tripType\":\"round\"}", ctok, now)
     let bid4 = jnum(bk4.json, "id")
     let pin4 = jnum(bk4.json, "startPin")
@@ -4871,10 +4871,10 @@ test "final14 commission box offer customer only audit history edit gps" {
     assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid4}", dtok, now).status == 200
     assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid4,\"pin\":\"$pin4\"}", dtok, now).status == 200
     let end4 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid4,\"waitingHrs\":\"1\",\"toll\":\"50\",\"parking\":\"0\"}", dtok, now)
-    assert jnum(end4.json, "commission") == 35
-    assert jnum(end4.json, "total") == 700 - (700 * offer + 50) / 100 + 50
-    assert db.drivers[0].wallet == 396
-    // audit 100 km + 2h waiting (first hour free) + toll/parking: base 1600, commission 80
+    assert jnum(end4.json, "commission") == 34
+    assert jnum(end4.json, "total") == 670 - (670 * offer + 50) / 100 + 50
+    assert db.drivers[0].wallet == 397
+    // audit 100 km + 2h waiting (first hour free, Rs.70) + toll/parking: base 1570, commission 79
     let bk5 = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Far\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.86,\"dropLng\":78.076,\"estKm\":100,\"tripType\":\"round\"}", ctok, now)
     let bid5 = jnum(bk5.json, "id")
     let pin5 = jnum(bk5.json, "startPin")
@@ -4882,13 +4882,13 @@ test "final14 commission box offer customer only audit history edit gps" {
     assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid5}", dtok, now).status == 200
     assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid5,\"pin\":\"$pin5\"}", dtok, now).status == 200
     let end5 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid5,\"waitingHrs\":\"2\",\"toll\":\"100\",\"parking\":\"50\"}", dtok, now)
-    assert jnum(end5.json, "commission") == 80
-    assert jnum(end5.json, "total") == 1600 - (1600 * offer + 50) / 100 + 150
-    assert db.drivers[0].wallet == 316
+    assert jnum(end5.json, "commission") == 79
+    assert jnum(end5.json, "total") == 1570 - (1570 * offer + 50) / 100 + 150
+    assert db.drivers[0].wallet == 318
     // driver wallet history + Admin commission history show entries
     let dst = handle(mut db, "GET", "/api/driver/state", "", dtok, now)
     assert dst.json.contains("\"type\":\"commission\"")
-    assert dst.json.contains("\"balanceAfter\":316")
+    assert dst.json.contains("\"balanceAfter\":318")
     let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
     assert adm.json.contains("\"commissionHistory\":[{")
     assert adm.json.contains("\"type\":\"adjust\"")
@@ -4897,20 +4897,20 @@ test "final14 commission box offer customer only audit history edit gps" {
     // commission edit: 29 -> 6 refunds 23, 6 -> 29 deducts 23 once, repeat no-op
     assert handle(mut db, "POST", "/api/admin/commission-edit", "{\"bookingId\":$bid2,\"amount\":6}", ctok, now).status == 401
     assert handle(mut db, "POST", "/api/admin/commission-edit", "{\"bookingId\":$bid2,\"amount\":6}", atok, now).status == 200
-    assert db.drivers[0].wallet == 339
+    assert db.drivers[0].wallet == 341
     assert handle(mut db, "POST", "/api/admin/commission-edit", "{\"bookingId\":$bid2,\"amount\":29}", atok, now).status == 200
-    assert db.drivers[0].wallet == 316
+    assert db.drivers[0].wallet == 318
     assert handle(mut db, "POST", "/api/admin/commission-edit", "{\"bookingId\":$bid2,\"amount\":29}", atok, now).status == 200
-    assert db.drivers[0].wallet == 316
+    assert db.drivers[0].wallet == 318
     let adm2 = handle(mut db, "GET", "/api/admin/state", "", atok, now)
     assert adm2.json.contains("\"edited\":true")
     assert adm2.json.contains("\"originalAmount\":29")
     assert adm2.json.contains("commission_edit")
     // delete completed booking refunds commission exactly once
     assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":$bid4}", atok, now).status == 200
-    assert db.drivers[0].wallet == 351
+    assert db.drivers[0].wallet == 352
     assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":$bid4}", atok, now).status == 200
-    assert db.drivers[0].wallet == 351
+    assert db.drivers[0].wallet == 352
     let adm3 = handle(mut db, "GET", "/api/admin/state", "", atok, now)
     assert adm3.json.contains("\"type\":\"commission_refund\"")
     // Sedan rate box persists + applies, then restore
@@ -4919,7 +4919,7 @@ test "final14 commission box offer customer only audit history edit gps" {
     assert jnum(est.json, "distanceFare") == 310
     assert handle(mut db, "POST", "/api/admin/settings", "{\"rateUpto30\":30}", atok, now).status == 200
     // zero wallet blocks new orders
-    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"-351\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"-352\"}", atok, now).status == 200
     assert db.drivers[0].wallet == 0
     let bkz = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.13,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", ctok, now)
     assert bkz.status == 409
@@ -4974,8 +4974,8 @@ test "final14 gps odometer accuracy waiting deviation fallback" {
     assert end.json.contains("\"gpsKm\":2.0")
     assert end.json.contains("\"fareKmSource\":\"gps\"")
     assert jnum(end.json, "waitingMin") == 6
-    assert jnum(end.json, "waitingCharge") == 100
-    assert jnum(end.json, "total") == 200
+    assert jnum(end.json, "waitingCharge") == 70
+    assert jnum(end.json, "total") == 170
     // deviation: map 20 km but GPS only ~2 km -> flag, fare on map km
     let t2 = now + 800
     assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10}", dtok, t2).status == 200

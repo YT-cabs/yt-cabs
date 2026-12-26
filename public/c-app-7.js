@@ -1,4 +1,7 @@
-leToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); robotWelcome('driver', r.name || ''); }
+v>` + driverApkCard();
+    mountTurnstile();
+    $('#dlogin').onclick = async () => {
+      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value.trim(), password: $('#dpass').value.trim(), turnstileToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); robotWelcome('driver', r.name || ''); }
       catch (e) { resetTurnstile('ts-dlogin'); alert(e.message); }
     };
     $('#dreg').onclick = async () => {
@@ -256,6 +259,4 @@ function drawDriver() {
   const cancAll = [...(s.cancelled || [])].sort((a, b) => (b.cancelledAt || b.createdAt || 0) - (a.cancelledAt || a.createdAt || 0));
   const doneF = tripStatus === 'cancelled' ? [] : doneAll.filter(b => inPeriod(b.completedAt || b.startedAt || b.createdAt) && tripMatch(b));
   const cancF = tripStatus === 'completed' ? [] : cancAll.filter(b => inPeriod(b.cancelledAt || b.createdAt) && tripMatch(b));
-  const earnedTotal = doneF.reduce((a, b) => a + (b.bill?.total || 0), 0);
-  const commissionTotal = doneF.reduce((a, b) => a + (b.bill?.commission || 0), 0);
-  const netTotal = doneF.reduce((a, b) => a + (b.bill?.driverNet ?? ((b.bill?.total || 0) - (b.bill?.commission
+  const earnedTotal = doneF.reduce((a, b) =>

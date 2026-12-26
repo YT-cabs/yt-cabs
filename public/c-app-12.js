@@ -1,4 +1,5 @@
-.','Tap 📍 on an online driver and the map goes straight to where they are. Tap the name to edit the profile.')}</p>
+ுத்த ஓட்டுநரைத் தட்டுங்கள்.','Tap a driver to edit their profile.')}</p>
+      <p class="muted">📍 ${L('இயங்கும் ஓட்டுநரின் 📍 அழுத்தினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போகும். பெயரைத் தட்டினால் சுயவிவரம் திருத்தலாம்.','Tap 📍 on an online driver and the map goes straight to where they are. Tap the name to edit the profile.')}</p>
       ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
       ${s.drivers.map(d => `<div class="admin-driver-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}">
         <button type="button" class="admin-driver-main" data-edit-driver="${d.id}">
@@ -94,7 +95,7 @@
     box.innerHTML =
     `<div class="card comm-hero"><h3>💸 ${L('தரகு அமைப்பு', 'Commission setting')}</h3>
       <p class="muted">${L('இந்த பெட்டியில் நீங்கள் வைக்கும் % தான் ஒவ்வொரு பயணம் முடிந்ததும் ஓட்டுநர் பணப்பையிலிருந்து முழுமையாகக் குறையும். முதல் 5 km தரகு இல்லை. கட்டணம் + காத்திருப்புக்கு மட்டும் தரகு; சுங்கம் / நிறுத்தம் / கூடுதல் தூரத்திற்கு இல்லை.',
-        'The % you set in this box is deducted in full from the driver wallet at trip end. Offer is for the customer only — it never reduces commission. No commission on the first 5 km. Commission is on fare + waiting only, not toll / parking / empty travel.')}</p>
+        'The % you set in this box is deducted in full from the driver wallet at trip end. There is no offer — customers pay the full fare, and commission is exactly the % set here. No commission on the first 5 km. Commission is on fare + waiting only, not toll / parking / empty travel.')}</p>
       <div class="comm-pct-row"><label>${L('தரகு %', 'Commission %')}</label>
       <input id="commPctInput" type="number" step="0.1" min="0" max="50" inputmode="decimal" value="${curPct}">
       <button class="big" id="commPctSave">${L('சேமி', 'Save')}</button></div>
@@ -131,5 +132,4 @@
       <p class="muted">${histDate('தேதி', 'Date', r.createdAt)} · ${L('பரிவர்த்தனை எண்', 'txn')} ${esc(r.txnId)}</p>
       ${r.ai ? `<p>${aiBadge(r.ai.verdict)} ${L('நிரப்பல் கட்டணப் படம்', 'recharge screenshot')}${r.ai.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(r.ai.extracted.txnId) + (r.ai.extracted.amount ? ' · ₹' + esc(r.ai.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
       ${r.proofImg ? `<img class="doc" src="${r.proofImg}">` : ''}
-      ${r.autoApproved ? `<span class="pill on">${L('தானியங்கி ஒப்புதல்', 'AI auto-approved')}</span>` : ''}${r.status === 'pending' ? `<div class="row"><button class="green rechDecide" data-id="${r.id}" data-dec="approved">${L('ஒப்புதல் + சேர்', 'Approve + credit')}</button><button class="danger rechDecide" data-id="${r.id}" data-dec="rejected">${L('நிராகரி', 'Reject')}</button></div>` : ''}</div>`).join('') +
-    `<div class="card"><h3>${L('ஓட்டுநர் பணப
+      ${r.autoApproved ? `<span class="pill on">${L('தானியங்கி ஒப்புதல்', 'AI auto-approved')}</span>` : ''}${r.status === 'pending' ? `<div class="row"><button class="green rechDecide" data-id="${r.id}" 

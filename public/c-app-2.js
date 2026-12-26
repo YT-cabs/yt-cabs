@@ -1,4 +1,4 @@
-turn '⬆️';
+urn '⬆️';
 }
 function navInstruction(step, destLabel) {
   if (!step) return destLabel;
@@ -257,4 +257,4 @@ function initMap(center) {
     Object.entries(markerPos).forEach(([k, pos]) => { if (pos && (k === 'pickup' || k === 'drop')) markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k) }).addTo(map).bindPopup(pos.label || k); });
     ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
-    refreshMapS
+    refreshMapSi

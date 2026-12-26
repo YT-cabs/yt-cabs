@@ -1,4 +1,6 @@
-'#custProfileSave').onclick = async e => {
+MenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
+      const pk = $('#pickup'); if (pk) pk.value = btn.dataset.addr; pickupPos = null; window.scrollTo(0, 0); updateFare(); });
+    $('#custProfileSave').onclick = async e => {
       const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
       try {
         const savedPlaces = [];
@@ -85,11 +87,11 @@ function renderCatCards() {
 async function refreshEstimate() {
   if (!estKm) return;
   if (!navigator.onLine) { const box = $('#fareBox');
-    if (box) box.innerHTML = (tripType === 'round' && estKm <= 5)
-      ? `${t('roundTrip')} · ${estKm.toFixed(1)} km · ₹${settings.first5Fare || 100}`
+    if (box) box.innerHTML = (tripType === 'round' && tripKm() <= 5)
+      ? `${t('roundTrip')} · ${tripKm().toFixed(1)} km · ₹${settings.first5Fare || 100}`
       : L('📴 கட்டணம் தெரிய இணையம் வேணும்', '📴 Internet needed to see the fare');
     return; }
-  const est = await api('/api/estimate?km=' + estKm.toFixed(2) + '&tripType=' + tripType + '&vehicleCategory=' + vehicleCategory + (pickupPos ? '&pickupLat=' + pickupPos.lat + '&pickupLng=' + pickupPos.lng : ''));
+  const est = await api('/api/estimate?km=' + tripKm().toFixed(2) + '&tripType=' + tripType + '&vehicleCategory=' + vehicleCategory + (pickupPos ? '&pickupLat=' + pickupPos.lat + '&pickupLng=' + pickupPos.lng : ''));
   lastEstimate = est;
   if (est.categories) { catEstimates = est.categories; renderCatCards(); }
   if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
@@ -103,7 +105,7 @@ async function refreshEstimate() {
     return refreshEstimate();
   }
   const box = $('#fareBox');
-  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${estKm.toFixed(1)} km · ₹${est.fare} <button type="button" class="info" id="fareInfo" aria-label="${L('கட்டண விவரம்', 'Fare details')}">i</button>`;
+  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${tripKm().toFixed(1)} km · ₹${est.fare} <button type="button" class="info" id="fareInfo" aria-label="${L('கட்டண விவரம்', 'Fare details')}">i</button>`;
   const fi = $('#fareInfo'); if (fi) fi.onclick = fareInfo;
 }
 
@@ -222,6 +224,4 @@ function drawTrack() {
 function gpsTripHtml(b) {
   if (!b || b.status !== 'started') return '';
   const still = Math.floor((b.gpsStillSec || 0) / 60);
-  return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.startedAt || ''}">--:--</b> · ${L('காத்திருப்பு', 'Waiting')} <b>${b.gpsWaitMin || 0} ${L('நிமிடம்', 'min')}</b>${still >= 1 ? ` · ${L('இப்போது நிற்கிறது', 'stopped now')} ${still} ${L('நிமிடம்', 'min')}` : ''}</p>`;
-}
-setInterval(
+  return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.start

@@ -1,4 +1,9 @@
-rtListening = true; drawSupport(); }
+, null, true); else restartSupportListening(400);
+      } else confirmVoiceQuestion(q); // always repeat + confirm voice questions
+    }
+    else { drawSupport(); restartSupportListening(600); } // silence: keep listening
+  };
+  try { rec.start(); supportListening = true; drawSupport(); }
   catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
 }
 
