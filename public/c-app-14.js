@@ -1,4 +1,22 @@
- { body: { commissionPct: v } }, 'admin'); adminDirty.delete('#commPctInput'); loadSettings(); },
+ry { map.setView([+foc.lat, +foc.lng], Math.max(map.getZoom() || 16, 15), { animate: false }); } catch {} } // stay on clicked driver, follow live
+    else if (pts.length && map) { try { map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 }); } catch {} }
+    setTimeout(() => { try { map && map.invalidateSize(); } catch {} }, 300);
+  }
+  if (!['map', 'drivers'].includes(adminTab)) (s.drivers || []).forEach(d => removeMarker('drv' + d.id));
+  wireHistFilter('admin-hist-input', v => { adminHistDate = v; }, drawAdmin);
+  const acs = $('#adminCommSearch');
+  if (acs) acs.oninput = () => { adminCommSearch = acs.value; const pos = acs.selectionStart; drawAdmin(); const n = $('#adminCommSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
+  document.querySelectorAll('.commPeriodBtn').forEach(b => b.onclick = () => { adminCommPeriod = b.dataset.period; drawAdmin(); });
+  document.querySelectorAll('.commTypeBtn').forEach(b => b.onclick = () => { adminCommType = b.dataset.type; drawAdmin(); });
+  document.querySelectorAll('[data-comm-driver]').forEach(b => b.onclick = () => { adminCommSearch = b.dataset.commDriver; drawAdmin(); });
+  const cpi = $('#commPctInput');
+  if (cpi) cpi.oninput = () => { const v = Number(cpi.value); const ex = $('#commPctExAmt'), xp = $('#commPctExPct');
+    if (ex && isFinite(v)) ex.textContent = '₹' + Math.round(570 * v / 100); if (xp) xp.textContent = cpi.value + '%'; };
+  const cps = $('#commPctSave');
+  if (cps) cps.onclick = () => { const v = Number($('#commPctInput').value);
+    if (!isFinite(v) || v < 0 || v > 50) return alert(L('0 முதல் 50 வரை சரியான % போடுங்கள்', 'Enter a valid % between 0 and 50'));
+    if (!confirm(L('தரகு ' + v + '% ஆக சேமிக்கவா? அடுத்த பயணங்களில் இந்த % தான் பணப்பையிலிருந்து குறையும்.', 'Save commission as ' + v + '%? This % will be deducted from driver wallets on new trips.'))) return;
+    adminAction(cps, async () => { await api('/api/admin/settings', { body: { commissionPct: v } }, 'admin'); adminDirty.delete('#commPctInput'); loadSettings(); },
       L('✅ தரகு ' + v + '% சேமிக்கப்பட்டது', '✅ Commission ' + v + '% saved')); };
   document.querySelectorAll('.commEditBtn').forEach(btn => btn.onclick = () => {
     const oldAmt = Number(btn.dataset.amt || 0);
@@ -148,17 +166,4 @@ const FESTIVAL_FIXED = [ // [month, dayFrom, dayTo, emoji, taTitle, enTitle, taT
 // Movable festivals, Tamil Nadu dates (refresh yearly): [date, emoji, ta, en, taText, enText]
 const FESTIVAL_MOVABLE = [
   ['2026-03-21', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
-  ['2027-03-10', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
-  ['2028-02-26', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
-  ['2026-05-28', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
-  ['2027-05-17', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
-  ['2028-05-05', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
-  ['2026-04-03', '✝️', 'புனித வெள்ளி', 'Good Friday', 'புனித வெள்ளி நினைவுகூரல் — YT Cabs', 'Good Friday blessings — YT Cabs'],
-  ['2027-03-26', '✝️', 'புனித வெள்ளி', 'Good Friday', 'புனித வெள்ளி நினைவுகூரல் — YT Cabs', 'Good Friday blessings — YT Cabs'],
-  ['2026-09-14', '🐘', 'விநாயகர் சதுர்த்தி வாழ்த்துகள்!', 'Happy Vinayagar Chaturthi!', 'இனிய விநாயகர் சதுர்த்தி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vinayagar Chaturthi wishes — YT Cabs'],
-  ['2027-09-04', '🐘', 'விநாயகர் சதுர்த்தி வாழ்த்துகள்!', 'Happy Vinayagar Chaturthi!', 'இனிய விநாயகர் சதுர்த்தி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vinayagar Chaturthi wishes — YT Cabs'],
-  ['2026-10-19', '🪔', 'ஆயுத பூஜை வாழ்த்துகள்!', 'Happy Ayudha Pooja!', 'இனிய ஆயுத பூஜை நல்வாழ்த்துகள் — YT Cabs', 'Happy Ayudha Pooja wishes — YT Cabs'],
-  ['2027-10-08', '🪔', 'ஆயுத பூஜை வாழ்த்துகள்!', 'Happy Ayudha Pooja!', 'இனிய ஆயுத பூஜை நல்வாழ்த்துகள் — YT Cabs', 'Happy Ayudha Pooja wishes — YT Cabs'],
-  ['2026-10-20', '🏹', 'விஜயதசமி வாழ்த்துகள்!', 'Happy Vijayadashami!', 'இனிய விஜயதசமி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vijayadashami wishes — YT Cabs'],
-  ['2027-10-09', '🏹', 'விஜயதசமி வாழ்த்துகள்!', 'Happy Vijayadashami!', 'இனிய விஜயதசமி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vijayadashami wishes — YT Cabs'],
-  ['2026-11-08', '🪔', 'தீபாவளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில்
+  ['2027-03-10', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT C

@@ -3306,11 +3306,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v4.4/code48, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v4.5/code49, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "4.4" }
-pub fn app_version_code() -> u64 { 48 }
+pub fn app_version_name() -> str { "4.5" }
+pub fn app_version_code() -> u64 { 49 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -5228,9 +5228,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"4.4\",\"versionCode\":48")
-    assert r.json.contains("\"driver\":{\"versionName\":\"4.4\",\"versionCode\":48")
-    assert r.json.contains("\"admin\":{\"versionName\":\"4.4\",\"versionCode\":48")
+    assert r.json.contains("\"customer\":{\"versionName\":\"4.5\",\"versionCode\":49")
+    assert r.json.contains("\"driver\":{\"versionName\":\"4.5\",\"versionCode\":49")
+    assert r.json.contains("\"admin\":{\"versionName\":\"4.5\",\"versionCode\":49")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5238,7 +5238,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "4.4" && app_version_code() == 48
+    assert app_version_name() == "4.5" && app_version_code() == 49
 }
 
 test "final23 offline driver off every map instantly" {

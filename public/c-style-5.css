@@ -46,3 +46,69 @@ img{height:auto}
   nav{background:#fff}
   @media(prefers-color-scheme:dark){header,nav{background:#121215}}
 }
+
+/* ---------- final45 wallet recharge: clean single-colour (yellow) glass,
+   one clear path: balance -> amount -> pay. Other views: safe polish only. */
+.wallet-section{padding:18px}
+.wallet-hero{background:linear-gradient(150deg,rgba(255,246,214,.92),rgba(255,255,255,.88));
+  border:1px solid rgba(245,197,24,.55);border-radius:20px;padding:16px;
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.wallet-hero.low{background:linear-gradient(150deg,rgba(255,246,214,.95),rgba(255,255,255,.9));border-color:var(--yellow)}
+.wallet-hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.wallet-hero-top h3{margin:0}
+.wallet-status{flex:none;background:var(--ink);color:var(--yellow);border-radius:999px;
+  padding:5px 12px;font-size:12.5px;font-weight:850}
+.wallet-hero .wallet-balance{font-size:40px!important;line-height:1.1;margin:6px 0 2px;color:var(--ink)}
+.wallet-hero-note{margin:0;color:var(--muted);font-size:14px;font-weight:650}
+.rech-step{display:flex;gap:12px;margin-top:16px}
+.rech-step-no{flex:none;width:28px;height:28px;border-radius:50%;background:var(--yellow);color:#111;
+  display:flex;align-items:center;justify-content:center;font-weight:900;font-size:14px;margin-top:2px}
+.rech-step-body{flex:1;min-width:0}
+.rech-step-body label{margin-top:0}
+.rech-step-title{font-weight:850;margin:2px 0 10px}
+.rech-chips{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0 10px}
+.rechQuick{min-height:48px;border-radius:14px;background:var(--field);color:var(--ink);
+  border:1.5px solid var(--line);font-size:15.5px;font-weight:850;box-shadow:none;padding:8px 2px}
+.rechQuick.on{background:var(--yellow);border-color:var(--ink);color:#111}
+.rech-amt-wrap{display:flex;align-items:center;gap:6px;background:var(--field);
+  border:1.5px solid var(--line);border-radius:16px;padding:0 14px}
+.rech-amt-wrap span{font-size:20px;font-weight:900;color:var(--muted)}
+.rech-amt-wrap input{flex:1;min-width:0;background:transparent;border:0;box-shadow:none!important;
+  font-size:22px;font-weight:850;padding:13px 0;min-height:54px}
+.rech-amt-wrap:focus-within{border-color:var(--yellow);box-shadow:0 0 0 3px rgba(245,197,24,.35)}
+.rech-primary{width:100%;min-height:58px;font-size:16.5px;border-radius:17px;
+  background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111;border:1.5px solid var(--ink)}
+.rech-note{margin:8px 2px 0;font-size:13.5px}
+.rech-alt{margin-top:14px;border:1px solid var(--line);border-radius:16px;padding:4px 14px 14px;background:rgba(255,255,255,.6)}
+.rech-alt summary{font-weight:800;cursor:pointer}
+.rech-alt-body{padding-top:6px}
+.rech-apps{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.payBtn{min-height:48px;border-radius:14px;background:var(--field);color:var(--ink);
+  border:1.5px solid var(--line);font-weight:800;box-shadow:none;padding:8px 2px}
+.rech-qr{width:150px;max-width:60%;margin:10px auto;display:block;border-radius:14px}
+.rech-submit{width:100%;min-height:54px;border-radius:16px;margin-top:12px}
+.rech-msg{min-height:20px;margin:10px 2px 0;font-weight:750;color:var(--red);font-size:14px}
+.rech-status-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;
+  padding:10px 0;border-bottom:1px solid var(--line)}
+.rech-status-row:last-child{border-bottom:0}
+button:disabled{opacity:.55;pointer-events:none}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid rgba(245,197,24,.75);outline-offset:2px}
+img{max-width:100%}
+@media(max-width:360px){.rech-chips{grid-template-columns:repeat(2,1fr)}.rech-apps{grid-template-columns:1fr}}
+@media(prefers-color-scheme:dark){
+  .wallet-hero{background:linear-gradient(150deg,rgba(58,48,8,.92),rgba(36,36,38,.94));border-color:rgba(245,197,24,.5)}
+  .wallet-hero .wallet-balance{color:#fff}
+  .wallet-hero-note{color:#c9c9ce}
+  .rechQuick,.payBtn{background:#242426;color:#fff;border-color:rgba(255,255,255,.14)}
+  .rechQuick.on{background:var(--yellow);color:#111;border-color:var(--yellow)}
+  .rech-amt-wrap{background:#242426;border-color:rgba(255,255,255,.14)}
+  .rech-amt-wrap input{color:#fff}
+  .rech-alt{background:rgba(36,36,38,.7);border-color:rgba(255,255,255,.12)}
+}
+
+/* final45 patterns (Rapido/Uber-style, own design): one primary CTA per
+   screen, big tap targets, status pills, bottom-sheet cards, clear hierarchy */
+button.big{min-height:56px;border-radius:17px;font-size:16.5px;font-weight:850}
+.driver-menu-item,.cust-menu-item{min-height:56px}
+.pill{font-weight:800}
+input,select,textarea{font-size:16px}
