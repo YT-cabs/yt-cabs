@@ -1445,3 +1445,37 @@ button{min-height:44px}
 .odo-box{border:2px solid #f5c518;border-radius:16px;padding:14px;margin:12px 0}
 .odo-input{font-size:26px!important;font-weight:800;text-align:center;padding:14px!important}
 .odo-km{font-size:20px;font-weight:800;text-align:center}
+
+/* ---------- Interface AI polish 4 (2026-12-26): small-phone safety,
+   visual only; no fare/commission/data/privacy/flow change ---------- */
+/* Accept/offer/support sheets can never grow past the phone screen:
+   content scrolls inside the sheet, buttons stay reachable. */
+.modal .card,.offer-card{max-height:92vh;max-height:92dvh;overflow-y:auto;
+  overscroll-behavior:contain;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+.support-panel{max-height:calc(100vh - 168px - env(safe-area-inset-bottom));
+  max-height:calc(100dvh - 168px - env(safe-area-inset-bottom));
+  display:flex;flex-direction:column}
+.support-msgs{flex:1 1 auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin}
+.drawer{overscroll-behavior:contain;scrollbar-width:thin}
+/* Long Tamil/English words, IDs and links wrap inside Admin/bill tables
+   instead of pushing the page sideways. */
+td,th{overflow-wrap:anywhere}
+table{max-width:100%}
+/* Collapsible rows get a full finger-size tap area. */
+details summary{min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+details summary:after{float:none;flex:none}
+/* Odometer / PIN number fields: no spinner arrows eating width. */
+input[type=number]::-webkit-outer-spin-button,
+input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+/* Photos keep their shape while loading (no layout jump). */
+img{height:auto}
+.avatar,.logo img{height:84px}
+.logo img{height:auto}
+/* If the phone browser cannot blur glass, keep header/tabs solid and
+   readable instead of see-through (dark-mode words stay visible). */
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  header{background:#fff}
+  nav{background:#fff}
+  @media(prefers-color-scheme:dark){header,nav{background:#121215}}
+}
