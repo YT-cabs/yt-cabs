@@ -1,0 +1,41 @@
+name: Deploy final43
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final43.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack final43
+        run: |
+          set -eux
+          test "$(stat -c%s yt-cabs-live-blood-final43.tar.gz)" = "1225113"
+          echo "ebe0db265df367b71c8ec4d662fcfc4a01ca8e8878e73919c536e64e8b988326  yt-cabs-live-blood-final43.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/final43
+          tar -tzf yt-cabs-live-blood-final43.tar.gz | head -100
+          tar -xzf yt-cabs-live-blood-final43.tar.gz -C /tmp/final43
+          find /tmp/final43 -maxdepth 2 -type f | sort | head -100
+          cat /tmp/final43/public/app-version.json
+          grep -R "4.3" /tmp/final43/public/app-version.json
+          grep -R "47" /tmp/final43/public/app-version.json /tmp/final43/public/sw.js /tmp/final43/public/index.html | head -50
+          test -f /tmp/final43/ytcabs-blood
+          grep -R "/data" /tmp/final43/Dockerfile /tmp/final43/railway.json || true
+      - name: Apply final43 preserving runtime data
+        run: |
+          set -eux
+          rsync -a --exclude='.git/' --exclude='data/' --exclude='*.db' --exclude='*.db-shm' --exclude='*.db-wal' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='uploads/' --exclude='backups/' /tmp/final43/ ./
+          chmod +x ytcabs-blood
+          test -x ytcabs-blood
+          cat public/app-version.json
+          rm -f yt-cabs-live-blood-final43.tar.gz .github/workflows/deploy-final43.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy final43 live blood 4.3/47"
+          git push
