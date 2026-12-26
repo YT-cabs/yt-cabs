@@ -1,4 +1,22 @@
-;
+re any booking (watchPosition first fix can be slow)
+  navigator.geolocation.getCurrentPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, true),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  watchId = navigator.geolocation.watchPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
+  gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
+  setTimeout(refreshDriver, 1500);
+}
+function stopWatch() {
+  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) startWatch();
+});
 
 // ---------- admin ----------
 let adminMsg = '';
@@ -108,7 +126,7 @@ function renderAdmin() {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 ${L('நிர்வாகி', 'Admin')} ${t('login')}</h3>
     ${adminMsg ? `<p><b>${esc(adminMsg)}</b></p>` : ''}<label>${t('password')}</label><input id="apass" type="password" autocomplete="current-password">
     ${turnstileSlot('ts-admin')}
-    <button class="big" id="alogin">${t('login')}</button></div>`;
+    <button class="big" id="alogin">${t('login')}</button></div>` + adminApkCard();
     mountTurnstile();
     $('#alogin').onclick = async () => {
       try { const r = await api('/api/login-admin', { body: { password: $('#apass').value.trim(), turnstileToken: turnstileToken('ts-admin') } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
@@ -119,7 +137,7 @@ function renderAdmin() {
   captureAdminForm(); // keep half-typed form across tab switches too
   const tabLabels = { today: L('இன்று', 'Today'), customers: L('வாடிக்கையாளர்கள்', 'Customers'), drivers: L('ஓட்டுநர்கள்', 'Drivers'), bookings: L('முன்பதிவுகள்', 'Bookings'), commission: L('தரகு', 'Commission'), devices: L('📱 சாதனங்கள்', '📱 Devices'), security: L('🛡️ AI பாதுகாப்பு', '🛡️ AI Security'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
   app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
-    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>`;
+    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>` + adminApkCard();
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; if (!['map','drivers'].includes(adminTab)) adminFocusDriverId = ''; renderAdmin(); });
   if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
   initMap(); refreshAdmin();
@@ -226,12 +244,4 @@ function drawAdminInner(s, box) {
       box.innerHTML = `<button type="button" class="ghost" id="adpBack">← ${L('பின்','Back')}</button>
       <div class="card admin-edit-card"><h3>👤 ${L('ஓட்டுநர் சுயவிவரம்','Driver profile')} · ${L('திருத்து','Edit')}</h3>
       <div class="row" style="align-items:center">${d.photo ? `<img class="avatar" style="width:56px;height:56px" src="${d.photo}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(d.name)}</b><br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.profileUpdatedAt ? `<br><span class="muted">${L('கடைசியாகத் திருத்தியது','Last edited')}: ${fmtDate(d.profileUpdatedAt)}</span>` : ''}</div></div>
-      ${onlineDurFull(d)}
-      <label>🖼 ${docLabel('profile')} — ${d.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${photoField('adpPhoto')}
-      <label>🚗 ${L('வாகனப் படம்','Vehicle photo')} — ${d.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${d.vehiclePhoto ? `<img class="doc admin-doc-thumb" src="${d.vehiclePhoto}">` : ''}${photoField('adpVehPhoto')}
-      <label>${t('name')}</label><input id="adpName" value="${esc(d.name)}">
-      <label>${t('phone')}</label><input id="adpPhone" inputmode="tel" value="${esc(d.phone || '')}">
-      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="adpPass" type="password" autocomplete="new-password">
-      <label>${L('வாகன எண்','Vehicle number')}</label><input id="adpVeh" value="${esc(d.vehicleNo || '')}">
-  
+      <div class="grow"><b>${esc(d.name)}</b><br><span class="pill ${

@@ -4,13 +4,30 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
-try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
-  // already the right view (no waiting for native injectMode tab click).
-  const qMode = new URLSearchParams(location.search).get('mode');
-  if (qMode === 'driver' || qMode === 'customer') localStorage.setItem('yt_app_mode', qMode);
-  const appMode0 = qMode || localStorage.getItem('yt_app_mode');
-  if (appMode0 === 'driver') view = 'driver';
-} catch {}
+// final28: each APK shows ONLY its own view. Customer APK = book only,
+// Driver APK = driver only, Admin APK = admin only; other bottom tabs
+// hidden and view locked. Website (no app marker) keeps all 3 tabs.
+// App marker = ?app= param or YTCabsApp UA (old APKs have both); a bare
+// ?mode= on the website does NOT lock (website keeps all tabs).
+const ytAppMode = (() => { try {
+  const q = new URLSearchParams(location.search);
+  const ua = (navigator.userAgent.match(/YTCabsApp\/[\d.]+\s+(driver|customer|admin)/) || [])[1] || '';
+  const mode = q.get('mode') || ua;
+  if ((q.get('app') || ua) && ['driver','customer','admin'].includes(mode)) {
+    localStorage.setItem('yt_app_mode', mode); return mode;
+  }
+  return '';
+} catch { return ''; } })();
+const ytLockedView = ytAppMode === 'driver' ? 'driver' : ytAppMode === 'admin' ? 'admin' : ytAppMode === 'customer' ? 'book' : '';
+if (ytLockedView) view = ytLockedView;
+function ytApplyAppTabs() {
+  if (!ytLockedView) return; // website: all tabs
+  document.querySelectorAll('#tabs button').forEach(b => {
+    if (b.dataset.view !== ytLockedView) b.style.display = 'none';
+  });
+  const nav = document.querySelector('#tabs');
+  if (nav) nav.classList.add('app-single-tab');
+}
 const odoOn = () => settings.odometerEnabled === true;
 let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
@@ -42,10 +59,10 @@ const t = k => T[lang][k] || k;
 const ytAppUpdateCheck = async () => {
   try {
     const q = new URLSearchParams(location.search);
-    const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer)/) || []);
+    const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer|admin)/) || []);
     const curName = q.get('app') || ua[1] || '';
     const mode = q.get('mode') || ua[2] || localStorage.getItem('yt_app_mode') || '';
-    if (!curName || (mode !== 'driver' && mode !== 'customer')) return; // browser/PWA: no banner
+    if (!curName || !['driver','customer','admin'].includes(mode)) return; // browser/PWA: no banner
     const r = await fetch('/api/app-version', { cache: 'no-store' });
     if (!r.ok) return;
     const info = (await r.json())[mode];
@@ -1405,10 +1422,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.7</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v2.8</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v2.8)</button></a>
+  <p class="muted">Android · v2.8 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.8</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.7)</button></a>
-  <p class="muted">Android · v2.7</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.8)</button></a>
+  <p class="muted">Android · v2.8</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -2073,7 +2093,7 @@ function renderAdmin() {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🛠 ${L('நிர்வாகி', 'Admin')} ${t('login')}</h3>
     ${adminMsg ? `<p><b>${esc(adminMsg)}</b></p>` : ''}<label>${t('password')}</label><input id="apass" type="password" autocomplete="current-password">
     ${turnstileSlot('ts-admin')}
-    <button class="big" id="alogin">${t('login')}</button></div>`;
+    <button class="big" id="alogin">${t('login')}</button></div>` + adminApkCard();
     mountTurnstile();
     $('#alogin').onclick = async () => {
       try { const r = await api('/api/login-admin', { body: { password: $('#apass').value.trim(), turnstileToken: turnstileToken('ts-admin') } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
@@ -2084,7 +2104,7 @@ function renderAdmin() {
   captureAdminForm(); // keep half-typed form across tab switches too
   const tabLabels = { today: L('இன்று', 'Today'), customers: L('வாடிக்கையாளர்கள்', 'Customers'), drivers: L('ஓட்டுநர்கள்', 'Drivers'), bookings: L('முன்பதிவுகள்', 'Bookings'), commission: L('தரகு', 'Commission'), devices: L('📱 சாதனங்கள்', '📱 Devices'), security: L('🛡️ AI பாதுகாப்பு', '🛡️ AI Security'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
   app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
-    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>`;
+    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>` + adminApkCard();
   document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; if (!['map','drivers'].includes(adminTab)) adminFocusDriverId = ''; renderAdmin(); });
   if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
   initMap(); refreshAdmin();
@@ -3119,8 +3139,9 @@ function syncPromoVisibility() {
   else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
 }
 
-function syncTabs() { document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
+function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
 function render() {
+  if (ytLockedView) view = ytLockedView; // app: never leave own view
   if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
   if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
   syncTabs();
@@ -3133,7 +3154,7 @@ function render() {
   }
   window.__ytRendered = true; // boot watchdog + APK overlay: real render done
 }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
   document.documentElement.lang = lang;

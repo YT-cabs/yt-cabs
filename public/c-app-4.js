@@ -1,4 +1,9 @@
-ton type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home')}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
+ value="${esc(custProfile.email || '')}" placeholder="you@example.com">
+      <label>${t('phone')}</label><input id="custPhone" value="${esc(custProfile.phone || '')}" disabled>
+      <p class="muted">${L('கைபேசி எண்ணை இங்கே மாற்ற முடியாது — மாற்ற வேண்டுமெனில் YT Cabs நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்.', 'Phone number cannot be changed here — contact YT Cabs Admin to change it.')}</p>
+      <label>🏠 ${L('வீடு (சேமித்த இடம்)', 'Home (saved place)')}</label><input id="custHome" value="${esc(home)}" placeholder="${L('வீட்டு முகவரி / இடம்', 'Home address / place')}">
+      <label>💼 ${L('வேலை இடம் (சேமித்த இடம்)', 'Work (saved place)')}</label><input id="custWork" value="${esc(work)}" placeholder="${L('வேலை இடம் / முகவரி', 'Work place / address')}">
+      ${home || work ? `<div class="row">${home ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home')}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
       <h4>🔑 ${L('கடவுச்சொல் மாற்று (விருப்பம்)', 'Change password (optional)')}</h4>
       <label>${L('இப்போதைய கடவுச்சொல்', 'Current password')}</label><input id="custCurPass" type="password" autocomplete="current-password">
       <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
@@ -209,14 +214,4 @@ function drawTrack() {
   });
   const sos = $('#sosBtn'); if (sos) sos.onclick = () => getLocation(async pos => {
     await api('/api/sos', { body: { bookingId: b.id, by: 'customer', lat: pos.lat, lng: pos.lng } });
-    showModal(`<h3>🆘 ${L('அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', 'SOS sent to Admin')}</h3><p><a href="tel:112"><button class="danger big">📞 112</button></a></p>${settings.sosPhone ? `<p><a href="tel:${settings.sosPhone}"><button class="big">📞 ${L('உரிமையாளர்', 'Owner')}</button></a></p>` : ''}`);
-  });
-}
-// Professional invoice (final14): A4-ratio PNG, yellow/black/white.
-// Customer copy never shows commission/driver net; driver/Admin copy has a
-// clearly separated commission section. Owner personal name never shown.
-// final14 live GPS odometer + waiting timer (server accuracy engine)
-function gpsTripHtml(b) {
-  if (!b || b.status !== 'started') return '';
-  const still = Math.floor((b.gpsStillSec || 0) / 60);
-  return `<p class="gps-trip">🛰 ${L('GPS தூரமானி', 'GPS odometer')}: <b>${Number(b.gpsKm || 0).toFixed(1)} km</b> · ⏱ ${L('பயண நேரம்', 'Trip time')} <b data-trip-start="${b.startedAt || ''}">--:--</b> · ${L('காத்திருப்பு', 'Waiting')} <b>${b.gpsWaitMin || 0}
+    showModal(`<h3>🆘 ${L('அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', 'SOS sent to Admin')}</h3><p><a href="tel:112"><button class="danger big">📞 112</button></a></p>${settings.s

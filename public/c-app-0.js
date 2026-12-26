@@ -4,13 +4,30 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
-try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
-  // already the right view (no waiting for native injectMode tab click).
-  const qMode = new URLSearchParams(location.search).get('mode');
-  if (qMode === 'driver' || qMode === 'customer') localStorage.setItem('yt_app_mode', qMode);
-  const appMode0 = qMode || localStorage.getItem('yt_app_mode');
-  if (appMode0 === 'driver') view = 'driver';
-} catch {}
+// final28: each APK shows ONLY its own view. Customer APK = book only,
+// Driver APK = driver only, Admin APK = admin only; other bottom tabs
+// hidden and view locked. Website (no app marker) keeps all 3 tabs.
+// App marker = ?app= param or YTCabsApp UA (old APKs have both); a bare
+// ?mode= on the website does NOT lock (website keeps all tabs).
+const ytAppMode = (() => { try {
+  const q = new URLSearchParams(location.search);
+  const ua = (navigator.userAgent.match(/YTCabsApp\/[\d.]+\s+(driver|customer|admin)/) || [])[1] || '';
+  const mode = q.get('mode') || ua;
+  if ((q.get('app') || ua) && ['driver','customer','admin'].includes(mode)) {
+    localStorage.setItem('yt_app_mode', mode); return mode;
+  }
+  return '';
+} catch { return ''; } })();
+const ytLockedView = ytAppMode === 'driver' ? 'driver' : ytAppMode === 'admin' ? 'admin' : ytAppMode === 'customer' ? 'book' : '';
+if (ytLockedView) view = ytLockedView;
+function ytApplyAppTabs() {
+  if (!ytLockedView) return; // website: all tabs
+  document.querySelectorAll('#tabs button').forEach(b => {
+    if (b.dataset.view !== ytLockedView) b.style.display = 'none';
+  });
+  const nav = document.querySelector('#tabs');
+  if (nav) nav.classList.add('app-single-tab');
+}
 const odoOn = () => settings.odometerEnabled === true;
 let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
@@ -42,10 +59,10 @@ const t = k => T[lang][k] || k;
 const ytAppUpdateCheck = async () => {
   try {
     const q = new URLSearchParams(location.search);
-    const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer)/) || []);
+    const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer|admin)/) || []);
     const curName = q.get('app') || ua[1] || '';
     const mode = q.get('mode') || ua[2] || localStorage.getItem('yt_app_mode') || '';
-    if (!curName || (mode !== 'driver' && mode !== 'customer')) return; // browser/PWA: no banner
+    if (!curName || !['driver','customer','admin'].includes(mode)) return; // browser/PWA: no banner
     const r = await fetch('/api/app-version', { cache: 'no-store' });
     if (!r.ok) return;
     const info = (await r.json())[mode];
@@ -207,14 +224,4 @@ function fileToDataUrl(input) {
     const f = pickedFile(input); if (!f) return res('');
     if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
     if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
-    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
-    // Compress phone photos so uploads never fail on size
-    if (f.size < 150000) return done();
-    const url = URL.createObjectURL(f), img = new Image();
-    img.onload = () => { try {
-      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-      res(c.toDataURL('image/jpeg', 0.82));
-    } catch { URL.revokeObjectURL(url); done(); } };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not
+    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Co

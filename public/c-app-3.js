@@ -1,4 +1,15 @@
-lineMsg')); };
+Auto-close after 5s only if untouched. Any interaction — rating stars,
+  // bill button, or a tap anywhere on the popup — cancels the timer and
+  // keeps it open until the customer taps OK.
+  const keepThanksPopupOpen = () => {
+    if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
+    const hint = $('#thanksAutoClose'); if (hint) hint.remove();
+  };
+  if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
+  thanksPopupTimer = setTimeout(() => { thanksPopupTimer = null; modal.remove(); }, 5000);
+  modal.addEventListener('pointerdown', keepThanksPopupOpen);
+  const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b); };
+  const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { keepThanksPopupOpen(); payTripOnline(b, $('#payOnlineMsg')); };
   document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
     keepThanksPopupOpen();
     try {
@@ -240,9 +251,4 @@ async function loadCustProfile() {
       <div class="grow"><b>${esc(custProfile.name || '')}</b><br><span class="muted">${esc(custProfile.phone || '')}</span></div></div>
       <label>${L('புகைப்படம்', 'Photo')}</label>${photoField('custPhoto')}
       <label>${t('name')}</label><input id="custName" autocomplete="name" value="${esc(custProfile.name || '')}">
-      <label>${L('மின்னஞ்சல் (விருப்பம்)', 'Email (optional)')}</label><input id="custEmail" type="email" autocomplete="email" value="${esc(custProfile.email || '')}" placeholder="you@example.com">
-      <label>${t('phone')}</label><input id="custPhone" value="${esc(custProfile.phone || '')}" disabled>
-      <p class="muted">${L('கைபேசி எண்ணை இங்கே மாற்ற முடியாது — மாற்ற வேண்டுமெனில் YT Cabs நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்.', 'Phone number cannot be changed here — contact YT Cabs Admin to change it.')}</p>
-      <label>🏠 ${L('வீடு (சேமித்த இடம்)', 'Home (saved place)')}</label><input id="custHome" value="${esc(home)}" placeholder="${L('வீட்டு முகவரி / இடம்', 'Home address / place')}">
-      <label>💼 ${L('வேலை இடம் (சேமித்த இடம்)', 'Work (saved place)')}</label><input id="custWork" value="${esc(work)}" placeholder="${L('வேலை இடம் / முகவரி', 'Work place / address')}">
-      ${home || work ? `<div class="row">${home ? `<but
+      <label>${L('மின்னஞ்சல் (விருப்பம்)', 'Email (optional)')}</label><input id="custEmail" type="email" autocomplete="email"

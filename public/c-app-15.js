@@ -1,5 +1,29 @@
-yncPromoVisibility(); }
+= () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true));
+  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
+  const input = $('#supInput');
+  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
+  const mic = $('#supMic');
+  if (mic) mic.onclick = () => {
+    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
+    supportVoiceMode = true; supportVoiceReply = true;
+    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
+    startSupportListening();
+  };
+}
+
+// ---------- shell ----------
+// City-limits banner + today's-offer ad: customer booking view only.
+// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
+function syncPromoVisibility() {
+  const show = view === 'book';
+  const banner = $('#banner'); if (banner) banner.hidden = !show;
+  if (show) drawDailyAd();
+  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
+}
+
+function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
 function render() {
+  if (ytLockedView) view = ytLockedView; // app: never leave own view
   if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
   if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
   syncTabs();
@@ -12,7 +36,7 @@ function render() {
   }
   window.__ytRendered = true; // boot watchdog + APK overlay: real render done
 }
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { view = b.dataset.view; render(); });
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
 $('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
 function applyLang() {
   document.documentElement.lang = lang;
