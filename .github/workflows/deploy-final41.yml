@@ -23,8 +23,9 @@ jobs:
           test -d "$SRC"
           ls -la "$SRC"
           rsync -a --exclude='.git' --exclude='.github' --exclude='data' --exclude='uploads' --exclude='node_modules' --exclude='*.tar.gz' --exclude='data.json' "$SRC" ./
-          chmod +x yt-cabs-server-linux-amd64
-          test -x yt-cabs-server-linux-amd64
+          chmod +x ytcabs-blood
+          test -x ytcabs-blood
+          ls -l ytcabs-blood
           rm -f yt-cabs-live-blood-final41.tar.gz .github/workflows/deploy-final41.yml
           git status --short
       - name: Commit deployed files
