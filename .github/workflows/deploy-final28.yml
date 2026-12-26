@@ -21,7 +21,7 @@ jobs:
           echo "f91904b447380e4467a9d62448c9e2eb0014b3b9aac604551318ece95cca2d45  $archive" | sha256sum -c -
           rm -rf /tmp/unpacked
           mkdir -p /tmp/unpacked
-          tar -xzf "$archive" -C /tmp/unpacked
+          tar -xzf "$archive" -C /tmp/unpacked --strip-components=1
           ls -la /tmp/unpacked
           test -f /tmp/unpacked/Cargo.toml
           test -f /tmp/unpacked/public/index.html
