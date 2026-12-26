@@ -1,0 +1,54 @@
+name: Deploy final48
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/deploy-final48.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify backup, unpack final48 and rsync without delete
+        run: |
+          set -euxo pipefail
+          git rev-parse --verify refs/remotes/origin/backup-before-final48-20261226-1834
+          test "$(stat -c%s yt-cabs-live-blood-final48.tar.gz)" = "1241298"
+          echo "7a092864bfb389413e4eebf92ab951084f66c428ef5b2fd1795e7bcb7d77e0a0  yt-cabs-live-blood-final48.tar.gz" | sha256sum -c -
+          if tar -tzf yt-cabs-live-blood-final48.tar.gz | grep -Eq '(^/|(^|/)\.\.(/|$))'; then echo 'unsafe tar path'; exit 1; fi
+          tar -tzf yt-cabs-live-blood-final48.tar.gz | head -100
+          mkdir -p /tmp/final48-raw /tmp/final48
+          tar -xzf yt-cabs-live-blood-final48.tar.gz -C /tmp/final48-raw
+          TOP_COUNT=$(find /tmp/final48-raw -mindepth 1 -maxdepth 1 | wc -l)
+          TOP=$(find /tmp/final48-raw -mindepth 1 -maxdepth 1 | head -1)
+          if [ "$TOP_COUNT" = "1" ] && [ -d "$TOP" ] && [ ! -d /tmp/final48-raw/public ]; then SRC="$TOP"; else SRC=/tmp/final48-raw; fi
+          echo "SRC=$SRC"
+          rsync -a "$SRC"/ /tmp/final48/
+          test -d /tmp/final48/public
+          test -d /tmp/final48/ytcabs
+          grep -Rqi 'final48' /tmp/final48/public /tmp/final48/ytcabs /tmp/final48/*.md 2>/dev/null || grep -Rqi 'final48' /tmp/final48
+          grep -Rq '4.8' /tmp/final48/public /tmp/final48/ytcabs
+          grep -RqE 'versionCode[^0-9]{0,20}52|version_code[^0-9]{0,20}52|VERSION_CODE[^0-9]{0,20}52|"code"[[:space:]]*:[[:space:]]*52' /tmp/final48/public /tmp/final48/ytcabs || grep -Rq '52' /tmp/final48/public/app-version.json /tmp/final48/public/*.json 2>/dev/null
+          grep -qi 'final48' /tmp/final48/public/sw.js
+          grep -Rqi 'razorpay' /tmp/final48/ytcabs /tmp/final48/public
+          grep -RqiE 'persistent|DATABASE_URL|RAILWAY_VOLUME|/data' /tmp/final48/ytcabs /tmp/final48/public
+          grep -RqiE '/api/health|health' /tmp/final48/ytcabs
+          echo 'Offer/close diagnostics (offer 0 close):'
+          grep -RInE 'offer|discount' /tmp/final48/public /tmp/final48/ytcabs 2>/dev/null | head -100 || true
+          grep -RInE 'close' /tmp/final48/public 2>/dev/null | head -50 || true
+          for f in $(find /tmp/final48/public -name '*.js' -type f); do node --check "$f" || true; done
+          python3 -m compileall -q /tmp/final48/ytcabs || true
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='*/data/' --exclude='ytcabs/data/' --exclude='yt-cabs-live-blood-final48.tar.gz' /tmp/final48/ ./
+          rm -f yt-cabs-live-blood-final48.tar.gz .github/workflows/deploy-final48.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git diff --cached --stat
+          git commit -m 'Deploy final48 live blood app 4.8/52 cache final48 offer 0 close' -m 'Backup: backup-before-final48-20261226-1834. rsync no delete, exclude data. SHA256 7a092864bfb389413e4eebf92ab951084f66c428ef5b2fd1795e7bcb7d77e0a0'
+          git push origin HEAD:main
