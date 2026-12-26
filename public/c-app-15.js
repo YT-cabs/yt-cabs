@@ -1,4 +1,5 @@
-வளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில் ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
+ ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
+  ['2027-10-28', '🪔', 'தீபாவளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில் ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
   ['2028-10-17', '🪔', 'தீபாவளி வாழ்த்துகள்!', 'Happy Deepavali!', 'இனிய தீபாவளி நல்வாழ்த்துகள்! உங்கள் வாழ்வில் ஒளி பெருகட்டும் — YT Cabs', 'Happy Deepavali! May your life be filled with light — YT Cabs'],
 ];
 const nthSunday = (year, month, n) => { // month 1-12; returns day-of-month
@@ -42,7 +43,6 @@ function drawFestivalGreeting() {
 // again when online (no idempotency key on /api/book, so auto-retry could
 // double-book; fare/offer/cab availability also change while offline).
 const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-const PUBLIC_PHONE = '7904802980'; // already public in index.html JSON-LD + Contact
 function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commission/UPI)
   try { store.set('yt_settings_cache', JSON.stringify({
     first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
@@ -86,7 +86,6 @@ function offlineHelpReply(q) {
   const m = ' ' + String(q || '').toLowerCase() + ' ';
   const has = (...ws) => ws.some(w => m.includes(w));
   const first5 = settings.first5Fare || 100;
-  const phone = PUBLIC_PHONE; // final37: SOS/WhatsApp phone never cached/public
   const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
                   : 'No internet — AI help needs internet. Saved answer: ';
   let a = '';
@@ -115,12 +114,12 @@ function offlineHelpReply(q) {
   else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
     a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
   else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
-    a = ta ? `YT Cabs-ஐ அழைக்க: ${phone}` : `Call YT Cabs: ${phone}`;
+    a = ta ? 'YT Cabs தொடர்புக்கு இணையம் வந்ததும் website-ல் உள்ள Help-ஐப் பயன்படுத்துங்கள்.' : 'To contact YT Cabs, use the Help option on the website when you are back online.';
   else if (has('airport', 'விமான'))
     a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
   if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
-  if (!a) a = ta ? `இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் அழையுங்கள்: ${phone}`
-                 : `AI help will answer this when internet is back. For urgent help, call ${phone}.`;
+  if (!a) a = ta ? 'இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் 112-ஐ அழையுங்கள்.'
+                 : 'AI help will answer this when internet is back. In an emergency, call 112.';
   return head + a;
 }
 // OFFLINE-HELP-END
@@ -213,4 +212,4 @@ const SUPPORT_UI = {
   kn:{title:'YT Cabs ಸಹಾಯ',greet:'ನಮಸ್ಕಾರ! ದರ ಅಥವಾ ಬುಕಿಂಗ್ ಬಗ್ಗೆ ಕೇಳಿ. 🎤 ಒಮ್ಮೆ ಒತ್ತಿ ಮಾತನಾಡುತ್ತಿರಿ — ನಿಲ್ಲಿಸಲು ⏹ ಒತ್ತಿ.',ph:'ನಿಮ್ಮ ಪ್ರಶ್ನೆ…',send:'ಕಳುಹಿಸಿ',listen:'ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮಾತನಾಡಿ · ನಿಲ್ಲಿಸಲು ⏹',think:'ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ…',speak:'ಉತ್ತರ ಹೇಳುತ್ತಿದ್ದೇನೆ…',voice:'ಧ್ವನಿ ಉತ್ತರ',hear:'ಕೇಳಿ',ask:'ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿ',stop:'ಧ್ವನಿ ಸಂಭಾಷಣೆ ನಿಲ್ಲಿಸಿ',noVoice:'ಈ ಫೋನ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸೌಲಭ್ಯವಿಲ್ಲ. ಪ್ರಶ್ನೆ ಬರೆದು ಕಳುಹಿಸಿ, ಉತ್ತರ ಹೇಳುತ್ತೇನೆ.',noMic:'ಮೈಕ್ ಅನುಮತಿ ಕೊಟ್ಟು 🎤 ಒತ್ತಿ ಮಾತನಾಡಿ. ಅಥವಾ ಬರೆದು ಕೇಳಿ.'},
   hi:{title:'YT Cabs सहायता',greet:'नमस्ते! किराया या बुकिंग के बारे में पूछिए। 🎤 एक बार दबाकर बात करते रहिए — रोकने के लिए ⏹ दबाइए।',ph:'आपका सवाल…',send:'भेजें',listen:'सुन रहा हूँ… बोलिए · रोकने के लिए ⏹',think:'सोच रहा हूँ…',speak:'जवाब दे रहा हूँ…',voice:'आवाज़ जवाब',hear:'सुनिए',ask:'आवाज़ में पूछिए',stop:'आवाज़ बातचीत रोकें',noVoice:'इस फोन में आवाज़ सुविधा नहीं है। सवाल लिखकर भेजिए, मैं जवाब दूँगा।',noMic:'माइक अनुमति देकर 🎤 दबाकर बोलिए। या लिखकर पूछिए।'},
   bn:{title:'YT Cabs সহায়তা',greet:'নমস্কার! ভাড়া বা বুকিং সম্পর্কে জিজ্ঞাসা করুন। 🎤 একবার চাপ দিয়ে কথা বলতে থাকুন — থামাতে ⏹ চাপুন।',ph:'আপনার প্রশ্ন…',send:'পাঠান',listen:'শুনছি… বলুন · থামাতে ⏹',think:'ভাবছি…',speak:'উত্তর দিচ্ছি…',voice:'ভয়েস উত্তর',hear:'শুনুন',ask:'ভয়েসে জিজ্ঞাসা করুন',stop:'ভয়েস কথোপকথন থামান',noVoice:'এই ফোনে ভয়েস সুবিধা নেই। প্রশ্ন লিখে পাঠান, উত্তর দেব।',noMic:'মাইক অনুমতি দিয়ে 🎤 চাপ দিয়ে বলুন। অথবা লিখে জিজ্ঞাসা করুন।'},
-  mr:{title:'YT Cabs मदत',greet:'नमस्कार! भाडे किंवा बुकिंगबद्दल विचारा. 🎤 एकदा दाबून बोलत राहा — थांबवण्यासाठी ⏹ दाबा.',ph:'तुमचा प्रश्न…',send:'पाठवा',listen:'ऐकत आहे… बोला · थांबवण्यासाठी ⏹',think:'विचार करत आहे…',speak:'उत्तर देत आहे…',voice:'आवाज उत्तर',hear:'ऐका',ask:'आवाजात विचारा',stop:'आवाज संभाषण थांबवा',noVoice:'या फोनमध्ये आवाज सुविधा नाही. प्रश्न लिहून पाठवा, उत्तर देईन.',noMic:'माइक परवानगी देऊन 🎤 दाबू
+  mr:{title:'YT Cabs मदत',greet:'नमस्कार! भाडे किंवा बुकिंगबद्दल विचारा. 🎤 एकदा दाबून बोलत राहा — थांबवण्यासाठी ⏹ दाबा.',ph:'तुमचा प्रश्न…',send:'पाठवा',listen:'ऐकत आहे… बोला · थांबवण्यासाठी ⏹',think:'विचार करत आहे…',speak:'उत्तर देत आहे…',voice:'आवाज उत्तर',hear:'ऐका',ask:'आवाजात विचारा',stop:'आवाज संभाषण थांबवा',noVoice:'या फोनमध्ये आवाज सुविधा नाही. प्रश्न

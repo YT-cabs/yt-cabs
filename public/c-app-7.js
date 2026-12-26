@@ -1,4 +1,6 @@
-   $('#dreg').onclick = async () => {
+ert(e.message); }
+    };
+    $('#dreg').onclick = async () => {
       try {
         const docs = {};
         for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value };
@@ -93,7 +95,7 @@ function assignedChime() { // short two-tone: driver assigned (customer)
 }
 let driverFormCache = {};
 const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', ...PROFILE_FIELDS];
+const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
@@ -257,5 +259,4 @@ function drawDriver() {
   const commissionTotal = doneF.reduce((a, b) => a + (b.bill?.commission || 0), 0);
   const netTotal = doneF.reduce((a, b) => a + (b.bill?.driverNet ?? ((b.bill?.total || 0) - (b.bill?.commission || 0))), 0);
   const kmTotal = doneF.reduce((a, b) => a + Number(b.bill?.km || b.km || 0), 0);
-  const tripDetail = tripDetailId ? [...doneAll, ...cancAll].find(b => String(b.id) === String(tripDetailId)) : null;
-  box.innerHTML = `<div cla
+  const tripDetail = tripDetailId ? [...doneAll, ...cancAll].find(b => String(b.id

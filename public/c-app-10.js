@@ -1,4 +1,6 @@
-     detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
+ed to wallet')}</b>`;
+    } else if (h.type === 'recharge') {
+      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
     }
     return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
   }).join('');
@@ -47,11 +49,11 @@ function wireWallet(s) {
       const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
       const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
         prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
         handler: async resp => {
           try {
-            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
+            const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId } }, 'driver');
             alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
           } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
           refreshDriver();
@@ -257,4 +259,4 @@ async function syncAdminMapMarkers() { // final23: 1.5 s light poll, server excl
     const live = new Set((r.drivers || []).map(d => 'drv' + d.id));
     Object.keys(markerPos).filter(k => k.startsWith('drv') && !live.has(k)).forEach(removeMarker); // offline: gone + popup closed
     if (adminFocusDriverId && !live.has('drv' + adminFocusDriverId)) adminFocusDriverId = ''; // focus cleared
-    (r.drivers || []).forEach(d => { if (driverFreshOnMap(d)) setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType |
+    (r.drivers || []).forEach(d

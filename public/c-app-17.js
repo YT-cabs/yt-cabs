@@ -1,4 +1,4 @@
-enna" cx="32" cy="5" r="4" fill="#f5c518" stroke="#111" stroke-width="2"/>
+"#f5c518" stroke="#111" stroke-width="2"/>
     <rect x="4" y="26" width="7" height="14" rx="3.5" fill="#111"/>
     <rect x="53" y="26" width="7" height="14" rx="3.5" fill="#111"/>
     <rect x="10" y="13" width="44" height="40" rx="13" fill="#f5c518" stroke="#111" stroke-width="3"/>

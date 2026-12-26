@@ -885,7 +885,7 @@ async function payTripOnline(b, msgEl) {
     const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code } }, 'customer');
     if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
     const rz = new window.Razorpay({
-      key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
       prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
       handler: async resp => {
         try {
@@ -1810,7 +1810,7 @@ function assignedChime() { // short two-tone: driver assigned (customer)
 }
 let driverFormCache = {};
 const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', ...PROFILE_FIELDS];
+const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#rechAmt', '#rechTxn', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
@@ -2345,11 +2345,11 @@ function wireWallet(s) {
       const o = await api('/api/driver/razorpay-order', { body: { amount: amt() } }, 'driver');
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
       const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
         prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
         handler: async resp => {
           try {
-            const v = await api('/api/driver/razorpay-verify', { body: resp }, 'driver');
+            const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId } }, 'driver');
             alert(L('✅ ₹' + amt() + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + amt() + ' credited! Balance ₹' + v.balance));
           } catch (e) { alert(L('கட்டணம் முடிந்தது; இருப்பு சிறிது நேரத்தில் தானாக ஏறும்.', 'Payment done; balance will update automatically shortly.')); }
           refreshDriver();
@@ -3224,7 +3224,6 @@ function drawFestivalGreeting() {
 // again when online (no idempotency key on /api/book, so auto-retry could
 // double-book; fare/offer/cab availability also change while offline).
 const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-const PUBLIC_PHONE = '7904802980'; // already public in index.html JSON-LD + Contact
 function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commission/UPI)
   try { store.set('yt_settings_cache', JSON.stringify({
     first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
@@ -3268,7 +3267,6 @@ function offlineHelpReply(q) {
   const m = ' ' + String(q || '').toLowerCase() + ' ';
   const has = (...ws) => ws.some(w => m.includes(w));
   const first5 = settings.first5Fare || 100;
-  const phone = PUBLIC_PHONE; // final37: SOS/WhatsApp phone never cached/public
   const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
                   : 'No internet — AI help needs internet. Saved answer: ';
   let a = '';
@@ -3297,12 +3295,12 @@ function offlineHelpReply(q) {
   else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
     a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
   else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
-    a = ta ? `YT Cabs-ஐ அழைக்க: ${phone}` : `Call YT Cabs: ${phone}`;
+    a = ta ? 'YT Cabs தொடர்புக்கு இணையம் வந்ததும் website-ல் உள்ள Help-ஐப் பயன்படுத்துங்கள்.' : 'To contact YT Cabs, use the Help option on the website when you are back online.';
   else if (has('airport', 'விமான'))
     a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
   if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
-  if (!a) a = ta ? `இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் அழையுங்கள்: ${phone}`
-                 : `AI help will answer this when internet is back. For urgent help, call ${phone}.`;
+  if (!a) a = ta ? 'இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் 112-ஐ அழையுங்கள்.'
+                 : 'AI help will answer this when internet is back. In an emergency, call 112.';
   return head + a;
 }
 // OFFLINE-HELP-END
@@ -3535,9 +3533,7 @@ function restartSupportListening(delay = 350) {
 function waShareLink() {
   const ad = dailyAdData || {};
   const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
-  const num = PUBLIC_PHONE; // public business number only
-  const full = num.length === 10 ? '91' + num : num;
-  return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
+  return 'https://wa.me/?text=' + encodeURIComponent(text); // generic share, no number shown
 }
 function drawDailyAd() {
   const box = $('#dailyAd'); if (!box) return;

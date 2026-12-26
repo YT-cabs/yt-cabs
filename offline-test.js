@@ -9,7 +9,6 @@ assert(block && block.includes('function offlineHelpReply'), 'offline block pres
 let langCode = 'ta';
 const settings = { first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, whatsappPhone: '', sosPhone: '', offerPct: null, offerDate: '' };
 const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-const PUBLIC_PHONE = '7904802980';
 const helpCacheFind = () => '';
 const supportChatLang = () => langCode;
 eval(block); // defines offlineHelpReply
@@ -30,7 +29,9 @@ settings.offerDate = '2000-01-01';
 assert(!offlineHelpReply('offer').includes('4%'), 'stale offer never shown');
 langCode = 'en';
 assert(offlineHelpReply('fare?').includes('₹100'), 'en fare');
-assert(offlineHelpReply('unknown thing').includes('7904802980'), 'en fallback phone');
+assert(offlineHelpReply('unknown thing').includes('112'), 'en fallback emergency 112');
+assert(!/\d{10}/.test(offlineHelpReply('contact number')), 'no public phone in offline contact reply');
+assert(offlineHelpReply('contact number').includes('Help'), 'offline contact directs to Help');
 
 // SW precache: every shell entry exists on disk
 const sw = fs.readFileSync(path.join(pub, 'sw.js'), 'utf8');

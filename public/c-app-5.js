@@ -1,4 +1,4 @@
-', { body: {
+pi/customer/profile-update', { body: {
           name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
           photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
           currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
@@ -222,4 +222,4 @@ setInterval(() => {
   document.querySelectorAll('[data-trip-start]').forEach(el => {
     const t0 = +el.dataset.tripStart; if (!t0) return;
     const sec = Math.max(0, Math.floor((Date.now() - t0) / 1000));
-    el.textContent = String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor(sec % 3600 / 60)).padStar
+    el.textContent = String(Math.floor(sec / 3600)).padStart(2, '0') + ':' + String(Math.floor

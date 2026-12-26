@@ -4,7 +4,7 @@ le-colour (no rainbow) */
 .thanks-rainbow .thanks-center{background:linear-gradient(160deg,#ffe95c,var(--yellow))}
 
 /* ---------- Bright2: Muse-like separate clean screens (2026-12-25) ----------
-   Owner: not only menu/settings — everything like Muse UI, each click
+   Ponnuvel: not only menu/settings — everything like Muse UI, each click
    opens a separate clean screen/page, attractive menu/settings options.
    VISUAL ONLY: flows already separate per tab/driver-section/admin-tab;
    this layer makes every screen feel like its own clean page. Single
@@ -121,7 +121,7 @@ footer{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 #tabs button{touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}
 
 /* ---------- final12: black-and-white both modes (2026-12-26) ----------
-   Owner: at night interface turns black and some words are not
+   Ponnuvel: at night interface turns black and some words are not
    visible; bring EVERYTHING into black-and-white properly.
    Light: white background, black words. Dark: black background,
    white words. Yellow accent stays. No white patches in dark,

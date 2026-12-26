@@ -1,4 +1,4 @@
-| 'Sedan' }); });
+ => { if (driverFreshOnMap(d)) setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }); });
   } catch {} finally { adminMapSyncBusy = false; }
 }
 function renderAdmin() {
@@ -192,5 +192,4 @@ function drawAdminInner(s, box) {
       const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
       box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
       <div class="card"><p><span class="pill dark">${esc(statusLabel(b.status))}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
-      <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
-      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.ph
+      <p class="

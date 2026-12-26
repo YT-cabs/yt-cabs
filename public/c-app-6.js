@@ -1,4 +1,4 @@
-t(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+(sec % 3600 / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
   });
 }, 1000);
 function amountInWordsTa(n) {
@@ -236,6 +236,4 @@ function renderDriver() {
     mountTurnstile();
     $('#dlogin').onclick = async () => {
       try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value.trim(), password: $('#dpass').value.trim(), turnstileToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); robotWelcome('driver', r.name || ''); }
-      catch (e) { resetTurnstile('ts-dlogin'); alert(e.message); }
-    };
- 
+      catch (e) { resetTurnstile('ts-dlogin'); al

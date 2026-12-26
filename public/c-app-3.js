@@ -100,7 +100,7 @@ async function payTripOnline(b, msgEl) {
     const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code } }, 'customer');
     if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
     const rz = new window.Razorpay({
-      key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
+      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
       prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
       handler: async resp => {
         try {
@@ -256,4 +256,4 @@ function resetTurnstile(id) {
   const el = document.getElementById(id);
   if (!el) return;
   el.dataset.token = '';
-  try { if (window.turnstile && el.dataset.widget
+  try { if (window.turn

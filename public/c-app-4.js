@@ -1,4 +1,4 @@
-Id !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+stile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
 }
 
 // ---------- customer booking ----------
@@ -208,4 +208,4 @@ async function loadCustProfile() {
         const savedPlaces = [];
         if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
         if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
-        const r = await api('/api/customer/profile-update
+        const r = await api('/a
