@@ -1,4 +1,30 @@
- (5s refresh)
+')), vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
+        alert(L('✅ பதிவு முடிந்தது. நிர்வாகி ஒப்புதலுக்காகக் காத்திருங்கள்.', '✅ Registered. Please wait for Admin approval.'));
+      } catch (e) { resetTurnstile('ts-dreg'); alert(e.message); }
+    };
+    return;
+  }
+  app.innerHTML = `<div id="map" class="hero-map driver-map"></div><div class="card sheet driver-sheet" id="driverBox"><div class="grab"></div><p class="muted" style="text-align:center">${L('வருகிறது…', 'Loading…')}</p></div>` + driverApkCard();
+  initMap();
+  if (!driverState) { // instant home from last known state; fresh state
+    // replaces it in background. Offer/active trip are NEVER cached (stale
+    // trip actions would be dangerous); only identity/wallet/online status.
+    try { const c = JSON.parse(store.get('yt_driver_cache') || 'null');
+      if (c && c.me && c.me.name) { driverState = { ...c, offer: null, active: null, done: [], cancelled: [], __cached: true }; drawDriver(); } } catch {}
+  } else drawDriver();
+  refreshDriver();
+}
+let driverRefreshBusy = false;
+async function refreshDriver() {
+  if (view !== 'driver' || !token('driver') || driverRefreshBusy) return;
+  driverRefreshBusy = true;
+  try { driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+    driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final24
+    try { const m = { ...driverState.me }; delete m.photo; // photo data-URL too big for localStorage
+      store.set('yt_driver_cache', JSON.stringify({ me: m, wallet: { balance: driverState.wallet?.balance ?? m.walletBalance ?? 0, history: [], recharges: [] }, upiId: driverState.upiId || '' })); } catch {}
+    if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
+    else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
+    if (!driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
@@ -134,18 +160,4 @@ function drawDriver() {
       <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
       <button class="drawer-close" id="drvDrawerClose" aria-label="Close">✕</button></div>
     <nav class="driver-menu" id="drvMenuList" aria-label="Driver menu"${driverMenuSection?' hidden':''}>
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
-    </nav>
-    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
-      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
-      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+s.me.rating:''}</b></div>
-      ${onlineDurFull(s.me)}
-      <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
-      <div class="row" style="align-items:center">${s.me.photo ? `<img class="avatar" style="width:56px;height:56px" src="${s.me.photo}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
-      ${photoField('pphoto')}
-      <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')} — ${s.me.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
-      <div class="row" style="align-items:center">${s.me.vehiclePhoto ? `<img class="avatar" style="width:56px;height:56px" src="${s.me.vehiclePhoto}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">🚗</span>`}<span class="muted">${s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் படம்.','Current vehicle picture.') : L('இன்னும் வாகனப் படம் இல்லை — கீழே சேருங்கள்.','No vehicle picture yet — add one below.')}</span></div>
-      ${photoField('pvehPhoto')}
-      <label>${t('name')}</label><input id="pName" value="${esc(s.me.name)}">
-      <label>${t('phone')}</label><input id="pPhone" inputmode="tel" value="${esc(s.me.phone||'')}">
-      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="pP
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip H

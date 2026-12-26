@@ -36,6 +36,40 @@ const T = {
   en: { book: 'Book', track: 'View cab', banner: f => `City limits: First 5 km ₹${f} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
 };
 const t = k => T[lang][k] || k;
+// final27 in-app direct APK update: old APKs load this live page, so the
+// banner appears INSIDE the installed app. Tap -> downloads new APK ->
+// Android install prompt. No chat/file hunting.
+const ytAppUpdateCheck = async () => {
+  try {
+    const q = new URLSearchParams(location.search);
+    const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer)/) || []);
+    const curName = q.get('app') || ua[1] || '';
+    const mode = q.get('mode') || ua[2] || localStorage.getItem('yt_app_mode') || '';
+    if (!curName || (mode !== 'driver' && mode !== 'customer')) return; // browser/PWA: no banner
+    const r = await fetch('/api/app-version', { cache: 'no-store' });
+    if (!r.ok) return;
+    const info = (await r.json())[mode];
+    if (!info || !info.versionName) return;
+    const cmp = (a,b)=>{const x=a.split('.').map(Number),y=b.split('.').map(Number);for(let i=0;i<3;i++){if((x[i]||0)!==(y[i]||0))return (x[i]||0)-(y[i]||0);}return 0;};
+    if (cmp(info.versionName, curName) <= 0) return;
+    if (document.getElementById('yt-update-banner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'yt-update-banner';
+    bar.setAttribute('style','position:fixed;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:15px');
+    bar.innerHTML = `<span style="flex:1">📱 ${L('புது update v'+info.versionName+' வந்திருக்கு','New update v'+info.versionName+' available')}</span>`;
+    const btn = document.createElement('button');
+    btn.type='button'; btn.textContent = L('Update செய்','Update');
+    btn.setAttribute('style','background:#f5c518;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:800;font-size:16px;min-height:48px');
+    btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); location.href = info.apkUrl || ('/downloads/yt-cabs-'+mode+'.apk'); };
+    const x = document.createElement('button');
+    x.type='button'; x.textContent='✕'; x.setAttribute('aria-label','close');
+    x.setAttribute('style','background:transparent;color:#fff;border:0;font-size:18px;padding:10px');
+    x.onclick=()=>bar.remove();
+    bar.appendChild(btn); bar.appendChild(x); document.body.appendChild(bar);
+  } catch {}
+};
+setTimeout(ytAppUpdateCheck, 1500);
+
 const tripLabel = b => (b && b.tripType === 'drop') ? t('dropTaxi') : t('roundTrip');
 const emptyLine = b => { // empty/pickup distance breakup (bill first, else accept-time fields)
   const km = b?.bill?.emptyKm ?? b?.emptyKm, ch = b?.bill?.emptyCharge ?? b?.emptyCharge;
@@ -183,33 +217,4 @@ function fileToDataUrl(input) {
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
       res(c.toDataURL('image/jpeg', 0.82));
     } catch { URL.revokeObjectURL(url); done(); } };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not open this photo. Please choose another photo.'))); };
-    img.src = url;
-  });
-}
-// Styled Take Photo (camera) + Choose File fallback for every photo upload.
-// iPhone Safari shows only "Choose File" without capture="environment".
-function photoField(id) {
-  return `<div class="photo-field"><label class="photo-btn" for="${id}Cam">📷 ${L('புகைப்படம் எடு', 'Take Photo')}</label><input id="${id}Cam" class="photo-input" type="file" accept="image/*" capture="environment"><label class="photo-btn photo-ghost" for="${id}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${id}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${id}Name"></span></div>`;
-}
-document.addEventListener('change', e => {
-  if (!e.target.classList || !e.target.classList.contains('photo-input')) return;
-  const base = e.target.id.replace(/Cam$/, ''), nameEl = document.getElementById(base + 'Name');
-  if (nameEl && e.target.files && e.target.files[0]) {
-    const f = e.target.files[0];
-    if (/^image\//.test(f.type)) { const u = URL.createObjectURL(f); nameEl.innerHTML = `<img class="photo-preview" src="${u}" alt=""> ✅ ` + esc(f.name); }
-    else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
-  }
-});
-function getLocation(cb) { // must be called from a tap
-  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
-    e => alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it for this page.')), { enableHighAccuracy: true, timeout: 15000 });
-}
-// ---- Place search: as close to Google Maps as free allows ----
-// Two free OpenStreetMap sources merged + locally re-ranked (no API key, no
-// card): Nominatim (Tamil names, address details, importance) + Photon
-// (autocomplete-tuned, location bias). Ranking = name relevance + place type
-// + Tamil Nadu bias + distance from anchor (nearby first for generic searches
-// like "bus stand"/"hospital", exact town names still win from far away).
-// Results deduped across sources; cached 5 
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not

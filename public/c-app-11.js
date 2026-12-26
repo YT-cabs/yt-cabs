@@ -1,4 +1,19 @@
- : ''}
+0] === adminCommPeriod)?.[1] || ''})</span></h3>
+    ${driverCards.length ? `<div class="comm-driver-grid">${driverCards.map(({ d, comm, rech, trips }) => `
+      <button type="button" class="comm-driver-card" data-comm-driver="${esc(d.name)}">
+      ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}</span>
+      <span>${L('தரகு', 'Commission')} <b>₹${comm}</b> · ${trips} ${L('பயணம்', 'trips')}</span>
+      <span>${L('நிரப்பல்', 'Recharge')} ₹${rech}</span>
+      <span>👛 ${L('இருப்பு', 'Balance')} <b>₹${d.walletBalance ?? 0}</b>${(d.walletBalance ?? 0) <= 0 ? ` <span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</span>
+      </button>`).join('')}</div><p class="muted">${L('ஓட்டுநர் அட்டையைத் தட்டினால் அவர் பதிவுகள் மட்டும் தெரியும்.', 'Tap a driver card to see only that driver\u2019s entries.')}</p>`
+      : `<p class="muted">${L('ஓட்டுநர் யாரும் இல்லை.', 'No drivers yet.')}</p>`}</div>` +
+    `<div class="card"><h3>🧾 ${L('தரகு வரலாறு', 'Commission History')}</h3>${allHistF.length ? allHistF.slice(0, 200).map(commEntryHtml).join('') : `<p class="muted">${L('தரகு பதிவு எதுவும் இல்லை. பயணம் முடிந்ததும் தரகு, நிரப்பல், திரும்ப வந்தது எல்லாம் இங்கே தெரியும்.', 'No commission entries yet. Commission deductions, refunds and recharges will appear here after trips complete.')}</p>`}</div>` +
+    `<div class="card"><h3>👛 ${L('பணப்பை நிரப்பல் கோரிக்கைகள்', 'Wallet recharge requests')}</h3>${rechF.length ? '' : `<p class="muted">${adminHistDate ? L('அந்தத் தேதியில் நிரப்பல் இல்லை', 'No recharges on that date') : L('நிரப்பல் கோரிக்கை இல்லை', 'No recharge requests')}</p>`}</div>` +
+    rechF.map(r => `<div class="card"><p><b>${esc(r.driverName)}</b> ${esc(r.driverPhone)} · ₹${r.amount} · <span class="pill">${esc(stateLabel(r.status))}</span></p>
+      <p class="muted">${histDate('தேதி', 'Date', r.createdAt)} · ${L('பரிவர்த்தனை எண்', 'txn')} ${esc(r.txnId)}</p>
+      ${r.ai ? `<p>${aiBadge(r.ai.verdict)} ${L('நிரப்பல் கட்டணப் படம்', 'recharge screenshot')}${r.ai.extracted?.txnId ? '<br><span class="muted">' + L('பரிவர்த்தனை எண்: ', 'txn: ') + esc(r.ai.extracted.txnId) + (r.ai.extracted.amount ? ' · ₹' + esc(r.ai.extracted.amount) : '') + '</span>' : ''}</p>` : ''}
+      ${r.proofImg ? `<img class="doc" src="${r.proofImg}">` : ''}
       ${r.autoApproved ? `<span class="pill on">${L('தானியங்கி ஒப்புதல்', 'AI auto-approved')}</span>` : ''}${r.status === 'pending' ? `<div class="row"><button class="green rechDecide" data-id="${r.id}" data-dec="approved">${L('ஒப்புதல் + சேர்', 'Approve + credit')}</button><button class="danger rechDecide" data-id="${r.id}" data-dec="rejected">${L('நிராகரி', 'Reject')}</button></div>` : ''}</div>`).join('') +
     `<div class="card"><h3>${L('ஓட்டுநர் பணப்பை இருப்பு', 'Driver wallet balances')}</h3>${s.drivers.map(d => `<p><b>${esc(d.name)}</b> · 👛 ₹${d.walletBalance ?? 0} ${d.blocked ? `<span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</p>
       <div class="row"><input class="adjAmt" data-id="${d.id}" type="number" placeholder="+500 / -100"><input class="adjNote" data-id="${d.id}" placeholder="${L('குறிப்பு', 'note')}"><button class="ghost adjBtn" data-id="${d.id}">${L('சரிசெய்', 'Adjust')}</button></div>
@@ -114,25 +129,4 @@
       adminAction(e.currentTarget, async () => {
         await api('/api/admin/settings', { body }, 'admin'); loadSettings();
         keys.concat(['upiId', 'sosPhone', 'whatsappPhone']).forEach(k => adminDirty.delete('#set_' + k)); // saved: values stay shown, refresh can resume
-      }, L('✅ அமைப்புகள் சேமிக்கப்பட்டன', '✅ Settings saved'));
-    };
-  }
-  if (adminTab === 'map') {
-    const online = s.drivers.filter(d => d.online), offline = s.drivers.filter(d => !d.online);
-    const mapRow = d => `<button type="button" class="admin-map-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}" data-locate-driver="${d.id}">
-      ${d.photo ? `<img class="avatar" src="${d.photo}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})${d.locAt ? ' · 📍 ' + fmtTime(d.locAt) : ' · ' + L('இருப்பிடம் வரவில்லை','no location yet')}</span>${onlineDurLine(d)}</span>
-      <span class="pill on">${L('இயங்குகிறது', 'ONLINE')}</span><span class="admin-locate-ico">📍</span></button>`;
-    box.innerHTML = `<div class="card"><h3>🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')} (${online.length})</h3>
-    <p class="muted">${L('ஓட்டுநரைத் தட்டினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போய்க் காட்டும்.','Tap a driver and the map goes straight to where they are.')}</p>
-    ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
-    ${online.map(mapRow).join('') || `<p class="muted">${L('இப்போது யாரும் இயங்கவில்லை.','Nobody is online now.')}</p>`}
-    ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}${onlineDurLine(d)}</p>`).join('')}` : ''}</div>`;
-  }
-  if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
-    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤30 s) only
-    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }));
-    s.drivers.filter(d => !driverFreshOnMap(d)).forEach(d => removeMarker('drv' + d.id)); // offline/stale: marker gone immediately on refresh
-    const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
-    if (adminFocusDriverId && !foc) adminFocusDriverId = ''; // went offline / location lost
-    if (foc && map) { try { map.setView([+foc.lat, +foc.lng], Math.max(m
+      }, L('✅ அமைப்புகள் சேமிக்கப்பட்டன', '✅ Sett

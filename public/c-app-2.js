@@ -1,4 +1,34 @@
-(ok && $('#map') === el) initMap(center);
+"2.7"/><path d="M9 19 Q19 14 29 19 L28 25 L10 25 Z" fill="#111"/><rect x="10" y="26" width="18" height="11" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M10 39 L28 39 L29 46 Q19 50 9 46 Z" fill="#111"/><circle cx="11" cy="7" r="2.7" fill="#fff" stroke="#111"/><circle cx="27" cy="7" r="2.7" fill="#fff" stroke="#111"/><rect x="1" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="1" y="36" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="36" width="4.5" height="9" rx="2" fill="#111"/></svg>` };
+}
+const markerCarState = {};
+function markerIcon(k, opts) {
+  opts = opts || {};
+  if (k === 'pickup' || k === 'drop') { // round point dots, distinct colours
+    const col = k === 'pickup' ? '#0a8a5c' : '#d92d20';
+    return Leaf().divIcon({ className: 'yt-marker yt-point', html: `<span class="yt-dot" style="background:${col}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  if (k === 'cab' || k === 'me' || k.startsWith('drv')) {
+    const car = carSvg(opts.car || 'Sedan');
+    const rot = Number.isFinite(opts.heading) ? Math.round(opts.heading) : 0;
+    return Leaf().divIcon({ className: 'yt-marker yt-car', html: `<span class="yt-car-wrap" style="transform:rotate(${rot}deg)">${car.svg}</span>`, iconSize: [car.w, car.h], iconAnchor: [car.w / 2, car.h / 2] });
+  }
+  return Leaf().divIcon({ className: 'yt-marker', html: `<span>📍</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
+}
+function bearingDeg(a, b) {
+  const rad = x => x * Math.PI / 180;
+  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
+  const c = center || markerPos.cab || markerPos.pickup || { lat: 10.9601, lng: 78.0766 };
+  el.innerHTML = `<iframe class="gmap" title="map" loading="lazy" src="https://maps.google.com/maps?q=${c.lat},${c.lng}&z=13&output=embed"></iframe>`;
+}
+function initMap(center) {
+  const el = $('#map'); if (!el) return;
+  if (!Leaf()) { // show loading, retry with fallback CDN, never blank grey box
+    el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
+    ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
       else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
     return;
   }
@@ -188,54 +218,4 @@ function maybeShowTripThanks(b, force = false) {
   thanksPopupTimer = setTimeout(() => { thanksPopupTimer = null; modal.remove(); }, 5000);
   modal.addEventListener('pointerdown', keepThanksPopupOpen);
   const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b); };
-  const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { keepThanksPopupOpen(); payTripOnline(b, $('#payOnlineMsg')); };
-  document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
-    keepThanksPopupOpen();
-    try {
-      await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +st.dataset.n } }, 'customer');
-      b.rating = +st.dataset.n;
-      if (trackBooking && trackBooking.id === b.id) { trackBooking.rating = b.rating; drawTrack(); }
-      document.querySelectorAll('#thanksStars button').forEach(x => x.classList.toggle('on', +x.dataset.n <= b.rating));
-      const m = $('#thanksMsg'); if (m) m.textContent = L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!');
-    } catch (e) { const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
-  });
-  return true;
-}
-
-// ---------- Cloudflare Turnstile (optional bot check) ----------
-// Only active when the server sends a site key via /api/public-settings
-// (both TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY set). No key = no widget,
-// no script loaded, login/register behave exactly as before.
-let turnstileScriptLoading = false;
-function turnstileSlot(id) { return `<div class="cf-turnstile-slot" id="${id}" style="margin:8px 0"></div>`; }
-function mountTurnstile() {
-  const key = settings.turnstileSiteKey;
-  if (!key) return;
-  const slots = [...document.querySelectorAll('.cf-turnstile-slot')].filter(el => !el.dataset.rendered);
-  if (!slots.length) return;
-  const renderAll = () => {
-    if (!window.turnstile) return;
-    slots.forEach(el => {
-      if (el.dataset.rendered || !document.body.contains(el)) return;
-      el.dataset.rendered = '1';
-      try {
-        el.dataset.widgetId = window.turnstile.render(el, {
-          sitekey: key, theme: 'auto', size: 'flexible',
-          callback: tok => { el.dataset.token = tok; },
-          'expired-callback': () => { el.dataset.token = ''; },
-          'error-callback': () => { el.dataset.token = ''; },
-        });
-      } catch { el.dataset.rendered = ''; }
-    });
-  };
-  if (window.turnstile) { renderAll(); return; }
-  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
-  turnstileScriptLoading = true;
-  const sc = document.createElement('script');
-  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  sc.async = true; sc.defer = true;
-  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
-  sc.onerror = () => { turnstileScriptLoading = false; };
-  document.head.appendChild(sc);
-}
-function turn
+  const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { keepThanksPopupOpen(); payTripOnline(b, $('#payOn

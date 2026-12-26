@@ -3035,11 +3035,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v2.6/code30, both apps).
+// App version is authoritative from CODE (APK v2.7/code31, both apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "2.6" }
-pub fn app_version_code() -> u64 { 30 }
+pub fn app_version_name() -> str { "2.7" }
+pub fn app_version_code() -> u64 { 31 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"}}"
 }
@@ -4946,8 +4946,8 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"2.6\",\"versionCode\":30")
-    assert r.json.contains("\"driver\":{\"versionName\":\"2.6\",\"versionCode\":30")
+    assert r.json.contains("\"customer\":{\"versionName\":\"2.7\",\"versionCode\":31")
+    assert r.json.contains("\"driver\":{\"versionName\":\"2.7\",\"versionCode\":31")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -4955,7 +4955,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "2.6" && app_version_code() == 30
+    assert app_version_name() == "2.7" && app_version_code() == 31
 }
 
 test "final23 offline driver off every map instantly" {

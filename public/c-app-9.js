@@ -1,4 +1,46 @@
-arKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
+;
+
+// ---------- admin ----------
+let adminMsg = '';
+// Admin form preservation: the 5s auto-refresh used to replace #adminBox
+// innerHTML and wipe half-typed Add-driver / wallet-adjust / settings
+// inputs (form "closed" while typing). Cache every field value, skip the
+// redraw while a field is focused/dirty or a modal is open, and restore
+// values+focus after any redraw that does happen.
+let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
+let adminEditDriverId = ''; let adminBookingDetailId = ''; // '' = drivers list only; else that driver alone, edit form separate with Back
+let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
+const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
+const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
+function findAdminField(key) {
+  const box = $('#adminBox'); if (!box) return null;
+  return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
+}
+function captureAdminForm() {
+  const box = $('#adminBox'); if (!box) return;
+  box.querySelectorAll('input,select,textarea').forEach(el => {
+    const k = adminFieldKey(el);
+    if (!adminClearKeys.has(k)) adminFormCache[k] = el.value;
+  });
+}
+function restoreAdminForm(focusKey, selStart, selEnd) {
+  const box = $('#adminBox'); if (!box) return;
+  box.querySelectorAll('input,select,textarea').forEach(el => {
+    const k = adminFieldKey(el);
+    if (adminClearKeys.has(k)) { el.value = ''; delete adminFormCache[k]; adminDirty.delete(k); }
+    else if (k in adminFormCache) el.value = adminFormCache[k];
+  });
+  adminClearKeys.clear();
+  if (focusKey) { const el = findAdminField(focusKey); if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} } }
+}
+function adminFormBusy() {
+  if (document.querySelector('.modal')) return true; // never redraw under an open modal
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#adminBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
+  if ([...document.querySelectorAll('#adminBox input[type=file]')].some(el => el.files && el.files.length)) return true; // photo/doc picked, not saved yet
+  return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
+}
+function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
 // Edit-form fields share ids across drivers: drop cached values when opening/
 // leaving an edit so one driver's typed values never prefill another's form.
 function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
@@ -192,18 +234,4 @@ function drawAdminInner(s, box) {
       <label>${t('phone')}</label><input id="adpPhone" inputmode="tel" value="${esc(d.phone || '')}">
       <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="adpPass" type="password" autocomplete="new-password">
       <label>${L('வாகன எண்','Vehicle number')}</label><input id="adpVeh" value="${esc(d.vehicleNo || '')}">
-      <label>${L('வாகன மாதிரி','Car model')}</label><input id="adpModel" value="${esc(d.carModel || '')}">
-      <label>${L('வாகன வகை','Car type')}</label><select id="adpType">${['Mini','Sedan','SUV'].map(v => `<option value="${v}"${v === d.carType ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
-      <label>${L('நிலை','Status')}</label><select id="adpStatus">${['approved','pending','blocked'].map(v => `<option value="${v}"${v === d.status ? ' selected' : ''}>${stateLabel(v)}</option>`).join('')}</select>
-      <div class="row"><button class="green drvStatus" data-id="${d.id}" data-st="approved">${L('ஒப்புதல் கொடு','Approve')}</button>
-      <button class="danger drvStatus" data-id="${d.id}" data-st="blocked">${L('தடு','Block')}</button>
-      <a href="tel:${esc(d.phone)}"><button class="ghost">📞 ${esc(d.phone)}</button></a></div>
-      ${aiDocHtml(d)}
-      ${['licence','rc','permit','insurance','pollution'].map(k => { const doc = (d.docs || {})[k] || {}; const v = d.aiDocs?.docs?.[k]?.verdict;
-        return `<label>${docLabel(k)} ${doc.img ? '✅' : ''}${v ? ' · ' + (v === 'correct' ? '✅' : v === 'wrong' ? '❌' : '⚠️') : ''} — ${doc.img ? L('படத்தை மாற்று','Change photo') : L('படம் சேர்','Add photo')}</label>${doc.img ? `<img class="doc admin-doc-thumb" src="${doc.img}">` : ''}${photoField('adDoc_' + k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="adExp_${k}" type="date" value="${esc(doc.expiry || '')}">`; }).join('')}
-      <label>👛 ${L('பணப்பை சரிசெய் (+ சேர் / − குறை, வேண்டுமெனில் மட்டும்)','Wallet adjust (+ add / − deduct, optional)')} · ${L('இருப்பு','Balance')} ₹${d.walletBalance ?? 0}</label>
-      <div class="row"><input id="adpWalletAmt" type="number" placeholder="+500 / -100"><input id="adpWalletNote" placeholder="${L('குறிப்பு','note')}"></div>
-      <button class="big" id="adpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
-      <button type="button" class="big danger" id="adpRemoveBtn">🗑 ${L('ஓட்டுநரை நீக்கு','Remove driver')}</button>
-      <p class="muted">${L('நீக்கினால் ஓட்டுநர் login செய்ய முடியாது. பழைய பயணம், வருவாய், தரகு, பணப்பை வரலாறு அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் நீக்க முடியாது.','Removing stops this driver logging in. Past trips, revenue, commission and wallet history stay. A driver on an active trip cannot be removed.')}</p>
-      <p class="muted">${L('ஆவணம்/படம் மாறினால் மீண்டும் சரிபார்க்கப்படும். காலியாக வி
+  

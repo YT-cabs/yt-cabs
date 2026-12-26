@@ -1,4 +1,54 @@
-stileToken(id) {
+lineMsg')); };
+  document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
+    keepThanksPopupOpen();
+    try {
+      await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +st.dataset.n } }, 'customer');
+      b.rating = +st.dataset.n;
+      if (trackBooking && trackBooking.id === b.id) { trackBooking.rating = b.rating; drawTrack(); }
+      document.querySelectorAll('#thanksStars button').forEach(x => x.classList.toggle('on', +x.dataset.n <= b.rating));
+      const m = $('#thanksMsg'); if (m) m.textContent = L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!');
+    } catch (e) { const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
+  });
+  return true;
+}
+
+// ---------- Cloudflare Turnstile (optional bot check) ----------
+// Only active when the server sends a site key via /api/public-settings
+// (both TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY set). No key = no widget,
+// no script loaded, login/register behave exactly as before.
+let turnstileScriptLoading = false;
+function turnstileSlot(id) { return `<div class="cf-turnstile-slot" id="${id}" style="margin:8px 0"></div>`; }
+function mountTurnstile() {
+  const key = settings.turnstileSiteKey;
+  if (!key) return;
+  const slots = [...document.querySelectorAll('.cf-turnstile-slot')].filter(el => !el.dataset.rendered);
+  if (!slots.length) return;
+  const renderAll = () => {
+    if (!window.turnstile) return;
+    slots.forEach(el => {
+      if (el.dataset.rendered || !document.body.contains(el)) return;
+      el.dataset.rendered = '1';
+      try {
+        el.dataset.widgetId = window.turnstile.render(el, {
+          sitekey: key, theme: 'auto', size: 'flexible',
+          callback: tok => { el.dataset.token = tok; },
+          'expired-callback': () => { el.dataset.token = ''; },
+          'error-callback': () => { el.dataset.token = ''; },
+        });
+      } catch { el.dataset.rendered = ''; }
+    });
+  };
+  if (window.turnstile) { renderAll(); return; }
+  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
+  turnstileScriptLoading = true;
+  const sc = document.createElement('script');
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  sc.async = true; sc.defer = true;
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
   if (!settings.turnstileSiteKey) return '';
   const el = document.getElementById(id);
   if (!el) return '';
@@ -195,34 +245,4 @@ async function loadCustProfile() {
       <p class="muted">${L('கைபேசி எண்ணை இங்கே மாற்ற முடியாது — மாற்ற வேண்டுமெனில் YT Cabs நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்.', 'Phone number cannot be changed here — contact YT Cabs Admin to change it.')}</p>
       <label>🏠 ${L('வீடு (சேமித்த இடம்)', 'Home (saved place)')}</label><input id="custHome" value="${esc(home)}" placeholder="${L('வீட்டு முகவரி / இடம்', 'Home address / place')}">
       <label>💼 ${L('வேலை இடம் (சேமித்த இடம்)', 'Work (saved place)')}</label><input id="custWork" value="${esc(work)}" placeholder="${L('வேலை இடம் / முகவரி', 'Work place / address')}">
-      ${home || work ? `<div class="row">${home ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home')}</button>` : ''}${work ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(work)}">💼 ${L('வேலை இடத்திலிருந்து', 'From Work')}</button>` : ''}</div>` : ''}
-      <h4>🔑 ${L('கடவுச்சொல் மாற்று (விருப்பம்)', 'Change password (optional)')}</h4>
-      <label>${L('இப்போதைய கடவுச்சொல்', 'Current password')}</label><input id="custCurPass" type="password" autocomplete="current-password">
-      <label>${L('புதிய கடவுச்சொல் (குறைந்தது 6 எழுத்துகள்)', 'New password (at least 6 characters)')}</label><input id="custNewPass" type="password" autocomplete="new-password">
-      <button class="big" id="custProfileSave">💾 ${L('சேமி', 'Save profile')}</button>
-      <p class="muted" id="custProfileMsg"></p>`;
-    box.querySelectorAll('.custSavedPlace').forEach(btn => btn.onclick = () => {
-      custMenuOpen = false; custMenuSection = ''; const d = $('#custDrawer'); if (d) d.classList.remove('open');
-      const pk = $('#pickup'); if (pk) pk.value = btn.dataset.addr; pickupPos = null; window.scrollTo(0, 0); updateFare(); });
-    $('#custProfileSave').onclick = async e => {
-      const btn = e.currentTarget, msg = $('#custProfileMsg'); btn.disabled = true;
-      try {
-        const savedPlaces = [];
-        if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
-        if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
-        const r = await api('/api/customer/profile-update', { body: {
-          name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
-          photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
-          currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
-        custProfile = r.profile || custProfile;
-        store.set('yt_cust_name', custProfile.name || ''); store.set('yt_cust_phone', custProfile.phone || '');
-        msg.textContent = L('✅ சுயவிவரம் சேமிக்கப்பட்டது', '✅ Profile saved');
-        loadCustProfile();
-      } catch (err) { msg.textContent = '⚠️ ' + err.message; }
-      finally { btn.disabled = false; }
-    };
-  } catch (e) {
-    if (e.status === 401) { clearToken('customer'); if (view === 'book') renderBook(); }
-    else box.innerHTML = '<p class="muted">⚠️ ' + esc(e.message) + '</p>';
-  }
-}
+      ${home || work ? `<div class="row">${home ? `<but

@@ -1,7 +1,7 @@
-// YT Cabs PWA cache (final26). Cached UI opens offline; booking, live
+// YT Cabs PWA cache (final27). Cached UI opens offline; booking, live
 // tracking and AI help still need internet. /api/ is NEVER cached.
-const CACHE = 'yt-cabs-final26';
-const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final26", "/contact.html", "/icons/icon-192.png", "/icons/icon-512.png", "/c-style-0.css?v=final26", "/c-style-1.css?v=final26", "/c-style-2.css?v=final26", "/c-style-3.css?v=final26", "/c-style-4.css?v=final26", "/c-app-0.js?v=final26", "/c-app-1.js?v=final26", "/c-app-2.js?v=final26", "/c-app-3.js?v=final26", "/c-app-4.js?v=final26", "/c-app-5.js?v=final26", "/c-app-6.js?v=final26", "/c-app-7.js?v=final26", "/c-app-8.js?v=final26", "/c-app-9.js?v=final26", "/c-app-10.js?v=final26", "/c-app-11.js?v=final26", "/c-app-12.js?v=final26", "/c-app-13.js?v=final26", "/c-app-14.js?v=final26", "/c-app-15.js?v=final26"];
+const CACHE = 'yt-cabs-final27';
+const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final27", "/contact.html", "/icons/icon-192.png", "/icons/icon-512.png", "/c-style-0.css?v=final27", "/c-style-1.css?v=final27", "/c-style-2.css?v=final27", "/c-style-3.css?v=final27", "/c-style-4.css?v=final27", "/c-app-0.js?v=final27", "/c-app-1.js?v=final27", "/c-app-2.js?v=final27", "/c-app-3.js?v=final27", "/c-app-4.js?v=final27", "/c-app-5.js?v=final27", "/c-app-6.js?v=final27", "/c-app-7.js?v=final27", "/c-app-8.js?v=final27", "/c-app-9.js?v=final27", "/c-app-10.js?v=final27", "/c-app-11.js?v=final27", "/c-app-12.js?v=final27", "/c-app-13.js?v=final27", "/c-app-14.js?v=final27", "/c-app-15.js?v=final27"];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });

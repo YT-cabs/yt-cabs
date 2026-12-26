@@ -1,4 +1,29 @@
-''));
+ne.drop)} · ${done.bill.km} km</p>`); }
+    catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  if ($('#dSos')) $('#dSos').onclick = () => getLocation(async pos => { await api('/api/sos', { body: { bookingId: active.id, by: 'driver', lat: pos.lat, lng: pos.lng } }); alert(L('🆘 அவசரச் செய்தி அனுப்பப்பட்டது', '🆘 SOS sent')); });
+  wireWallet(s);
+  wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
+  if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
+    e.currentTarget.disabled = true;
+    const msg = $('#profileMsg');
+    try {
+      const docs = {};
+      for (const k of ['licence','rc','permit','insurance','pollution']) docs[k] = { img: await fileToDataUrl($('#pdoc_' + k)), expiry: $('#pexp_' + k).value };
+      const r = await api('/api/driver/profile-update', { body: { name: $('#pName').value.trim(), phone: $('#pPhone').value.trim(), password: $('#pPass').value, photo: await fileToDataUrl($('#pphoto')), vehiclePhoto: await fileToDataUrl($('#pvehPhoto')), vehicleNo: $('#pVeh').value.trim(), carModel: $('#pModel').value.trim(), carType: $('#pType').value, docs } }, 'driver');
+      PROFILE_FIELDS.forEach(sel => delete driverFormCache[sel]);
+      alert(r.reverified ? L('✅ சுயவிவரம் சேமிக்கப்பட்டது. ஆவணங்கள் மீண்டும் சரிபார்க்கப்பட்டது.', '✅ Profile saved. Documents re-checked.') : L('✅ சுயவிவரம் சேமிக்கப்பட்டது.', '✅ Profile saved.'));
+      await refreshDriver();
+    } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
+  };
+  if ($('#payoutSaveBtn')) $('#payoutSaveBtn').onclick = async e => {
+    const msg = $('#payoutMsg');
+    if ($('#payAcct').value.trim() !== $('#payAcct2').value.trim()) { if (msg) msg.textContent = L('இரண்டு கணக்கு எண்ணும் ஒன்றாக இல்லை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
+    e.currentTarget.disabled = true;
+    try {
+      const r = await api('/api/driver/payout-account', { body: { beneficiaryName: $('#payName').value.trim(), accountNumber: $('#payAcct').value.trim(), ifsc: $('#payIfsc').value.trim(), email: $('#payEmail').value.trim(), tncAccepted: $('#payTnc').checked } }, 'driver');
+      $('#payAcct').value = ''; $('#payAcct2').value = '';
+      alert(L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது', '✅ Bank account linked') + ' ****' + (r.payout?.bankLast4 || ''));
       await refreshDriver();
     } catch (err) { e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
   };
@@ -188,46 +213,4 @@ function stopWatch() {
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) startWatch();
-});
-
-// ---------- admin ----------
-let adminMsg = '';
-// Admin form preservation: the 5s auto-refresh used to replace #adminBox
-// innerHTML and wipe half-typed Add-driver / wallet-adjust / settings
-// inputs (form "closed" while typing). Cache every field value, skip the
-// redraw while a field is focused/dirty or a modal is open, and restore
-// values+focus after any redraw that does happen.
-let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
-let adminEditDriverId = ''; let adminBookingDetailId = ''; // '' = drivers list only; else that driver alone, edit form separate with Back
-let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
-const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
-const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
-function findAdminField(key) {
-  const box = $('#adminBox'); if (!box) return null;
-  return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
-}
-function captureAdminForm() {
-  const box = $('#adminBox'); if (!box) return;
-  box.querySelectorAll('input,select,textarea').forEach(el => {
-    const k = adminFieldKey(el);
-    if (!adminClearKeys.has(k)) adminFormCache[k] = el.value;
-  });
-}
-function restoreAdminForm(focusKey, selStart, selEnd) {
-  const box = $('#adminBox'); if (!box) return;
-  box.querySelectorAll('input,select,textarea').forEach(el => {
-    const k = adminFieldKey(el);
-    if (adminClearKeys.has(k)) { el.value = ''; delete adminFormCache[k]; adminDirty.delete(k); }
-    else if (k in adminFormCache) el.value = adminFormCache[k];
-  });
-  adminClearKeys.clear();
-  if (focusKey) { const el = findAdminField(focusKey); if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} } }
-}
-function adminFormBusy() {
-  if (document.querySelector('.modal')) return true; // never redraw under an open modal
-  const a = document.activeElement;
-  if (a && a.closest && a.closest('#adminBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  if ([...document.querySelectorAll('#adminBox input[type=file]')].some(el => el.files && el.files.length)) return true; // photo/doc picked, not saved yet
-  return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
-}
-function clearAdminFields(keys) { keys.forEach(k => { adminCle
+})
