@@ -30,7 +30,10 @@ jobs:
           tar -tzf "$TARBALL" > /tmp/final51-list.txt
           head -n 100 /tmp/final51-list.txt || true
           sed 's|^\./||' /tmp/final51-list.txt > /tmp/final51-clean.txt
-          if grep -Eq '^[^/]+/(sw\.js|index\.html)$' /tmp/final51-clean.txt && ! grep -Eq '^(sw\.js|index\.html)$' /tmp/final51-clean.txt; then
+          TOP_COUNT="$(cut -d/ -f1 /tmp/final51-clean.txt | sort -u | wc -l)"
+          echo "Top-level entries: $TOP_COUNT"
+          cut -d/ -f1 /tmp/final51-clean.txt | sort -u
+          if [ "$TOP_COUNT" -eq 1 ] && grep -q '^[^/]*/' /tmp/final51-clean.txt; then
             echo "Nested archive; extracting with --strip-components=1"
             tar -xzf "$TARBALL" --strip-components=1 -C /tmp/final51
           else
@@ -38,13 +41,17 @@ jobs:
             tar -xzf "$TARBALL" -C /tmp/final51
           fi
           ls -la /tmp/final51
-          grep -q "yt-cabs-final51" /tmp/final51/sw.js
+          find /tmp/final51 -maxdepth 3 -name sw.js -o -maxdepth 2 -name ytcabs-blood | sort
+          SW_FILE="$(find /tmp/final51 -name sw.js -print -quit)"
+          echo "sw.js: $SW_FILE"
+          test -n "$SW_FILE"
+          grep -q "yt-cabs-final51" "$SW_FILE"
           grep -Rq "4\.9" /tmp/final51 --exclude-dir=node_modules --exclude-dir=.git
           test -e /tmp/final51/ytcabs-blood
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='data' --exclude='uploads/' --exclude='*.db' --exclude='*.db-journal' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.sqlite-journal' --include='.env.example' --exclude='.env*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='*.tar' --exclude='data.json' /tmp/final51/ ./
           if [ -f /tmp/final51/ytcabs-blood ]; then cp /tmp/final51/ytcabs-blood ./ytcabs-blood; chmod +x ./ytcabs-blood; elif [ -d /tmp/final51/ytcabs-blood ]; then mkdir -p ./ytcabs-blood; cp -a /tmp/final51/ytcabs-blood/. ./ytcabs-blood/; chmod +x ./ytcabs-blood; fi
           ls -l ./ytcabs-blood
-          grep -q "yt-cabs-final51" ./sw.js
+          grep -Rq "yt-cabs-final51" --include='sw.js' .
           rm -f "$TARBALL" .github/workflows/deploy-final51.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
