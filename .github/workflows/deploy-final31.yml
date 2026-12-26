@@ -1,0 +1,52 @@
+name: Deploy final31
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final31.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Backup, verify and extract final31
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE=yt-cabs-live-blood-final31.tar.gz
+          test "$(stat -c%s "$ARCHIVE")" = "1106221"
+          echo "967aacff6796a9f7d3c206833940f3eb51756b95f2173cdb17b331a1d6d68a1a  $ARCHIVE" | sha256sum -c -
+          BACKUP="backup-before-final31-${GITHUB_RUN_ID}"
+          git branch "$BACKUP"
+          git push origin "$BACKUP"
+          echo "Backup branch: $BACKUP"
+          find data -type f -exec sha256sum {} + 2>/dev/null | sort > /tmp/data-before.txt || true
+          mkdir -p /tmp/final31
+          tar -xzf "$ARCHIVE" -C /tmp/final31
+          SRC=/tmp/final31
+          if [ ! -f "$SRC/package.json" ]; then
+            FOUND=$(find /tmp/final31 -maxdepth 3 -name package.json -print -quit)
+            test -n "$FOUND"
+            SRC=$(dirname "$FOUND")
+          fi
+          echo "Archive source root: $SRC"
+          find "$SRC" -maxdepth 2 -type f | sort | head -100
+          grep -RInE "appVersion[^0-9]*3\.1|version[^0-9]*3\.1" "$SRC" --exclude-dir=node_modules | head -20 || true
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='yt-cabs-live-blood-final31.tar.gz' "$SRC/" ./
+          find data -type f -exec sha256sum {} + 2>/dev/null | sort > /tmp/data-after.txt || true
+          diff /tmp/data-before.txt /tmp/data-after.txt
+          echo "Existing data/ preserved unchanged"
+          if [ -f server.js ]; then node --check server.js; fi
+          rm -f "$ARCHIVE" .github/workflows/deploy-final31.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Extract final31 live blood app (backup $BACKUP, data preserved)"
+          git push origin main
