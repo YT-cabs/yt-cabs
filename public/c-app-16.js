@@ -1,4 +1,57 @@
-ORT_LANGS.en).speech : supportSpeechLang();
+(/\bSOS\b/g, lc==='ta' ? 'எஸ் ஓ எஸ்' : 'S O S')
+    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
+    .replace(/[*_#`>]/g, ' ')
+    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
+    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
+    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
+    .replace(/\s+/g, ' ').trim();
+  if (!t) return [];
+  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
+  const chunks = [];
+  for (const sent of sentences) {
+    let rest = sent.trim();
+    const MAXC = 55; // short chunks = clear, slow speech in every Indian language
+    while (rest.length > MAXC) {
+      let cut = rest.lastIndexOf(' ', MAXC);
+      if (cut < 20) cut = rest.indexOf(' ', 35);
+      if (cut < 0) break;
+      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  }
+  return chunks.filter(Boolean);
+}
+function stopSupportSpeech() {
+  supportSpeechGen++;
+  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+  supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
+  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+  try { const n = ytNative(); if (n && n.stopSpeak) n.stopSpeak(); } catch {}
+}
+function speakSupport(text, onDone, force, langOverride, slow) {
+  const gen = ++supportSpeechGen;
+  let finished = false;
+  const done = () => {
+    if (finished || gen !== supportSpeechGen) return;
+    finished = true; supportSpeaking = false; syncRobotSpeaking();
+    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
+    supportUtterances = [];
+    if (onDone) onDone();
+  };
+  try {
+    if ((!force && !supportVoiceReply) || !text) { done(); return; }
+    const nativeTts = ytNative();
+    if (nativeTts && nativeTts.speak && !window.speechSynthesis) {
+      const lang0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
+      supportSpeaking = true; syncRobotSpeaking();
+      window.__ytSpeakDone = () => { if (gen === supportSpeechGen) done(); };
+      try { nativeTts.speak(String(text), lang0, slow ? 0.68 : 0.8); }
+      catch { done(); return; }
+      setTimeout(() => { if (gen === supportSpeechGen && !finished) done(); }, 8000 + String(text).length * 420);
+      return;
+    }
+    if (!window.speechSynthesis) { done(); return; }
+    const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
     const chunks = supportSpeechChunks(text, langCode0);
     if (!chunks.length) { done(); return; }
     const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
@@ -53,6 +106,7 @@ function stopSupportVoice() { // user stop / panel close: end the continuous con
   supportVoiceMode = false; supportPendingVoice = null;
   clearTimeout(supportRestartTimer);
   try { if (supportRecog) supportRecog.stop(); } catch {}
+  try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
   supportListening = false; supportRecog = null;
   stopSupportSpeech();
 }
@@ -144,6 +198,35 @@ async function sendSupport(qOverride, viaVoice) {
 function startSupportListening() {
   if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const nativeMic = ytNative();
+  if (!SR && nativeMic && nativeMic.startVoiceInput) {
+    if (!supportSpeaking) stopSupportSpeech();
+    supportListening = true; drawSupport();
+    window.__ytVoiceResult = (text, err) => {
+      supportListening = false;
+      if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+      const q = String(text || '').trim();
+      if (err === 'not-allowed') {
+        supportVoiceMode = false;
+        supportMsgs.push({ role: 'bot', text: supT('noMic') }); drawSupport(); return;
+      }
+      if (q) {
+        supportDraft = q; const i = $('#supInput'); if (i) i.value = q;
+        if (supportPendingVoice) {
+          const low = q.toLowerCase(), c = supConfirm();
+          if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
+          else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
+          else { supportPendingVoice = null; confirmVoiceQuestion(q); }
+        } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
+          const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
+          if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
+        } else confirmVoiceQuestion(q);
+      } else { drawSupport(); restartSupportListening(600); }
+    };
+    try { nativeMic.startVoiceInput(supportSpeechLang()); }
+    catch { supportListening = false; restartSupportListening(800); }
+    return;
+  }
   if (!SR) {
     supportVoiceMode = false;
     supportMsgs.push({ role: 'bot', text: supT('noVoice') });
@@ -249,49 +332,4 @@ function robotHelpGreet() {
 
 function drawSupport() {
   const root = $('#supportRoot'); if (!root) return;
-  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
-  root.innerHTML = `
-    ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
-      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
-      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
-      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
-      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
-      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
-      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
-      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
-    </section>` : ''}
-    <button class="support-fab" id="supFab" aria-label="${L('AI உதவி', 'AI Help')}">${robotSvg('robot-fab')}<span>${L('உதவி', 'Help')}</span></button>`;
-  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };
-  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
-  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
-  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true, null, true));
-  const cy = $('#supConfirmYes'); if (cy) cy.onclick = () => resolveVoiceConfirm(true);
-  const cn = $('#supConfirmNo'); if (cn) cn.onclick = () => resolveVoiceConfirm(false);
-  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
-  const input = $('#supInput');
-  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
-  const mic = $('#supMic');
-  if (mic) mic.onclick = () => {
-    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
-    supportVoiceMode = true; supportVoiceReply = true;
-    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
-    startSupportListening();
-  };
-}
-
-// ---------- shell ----------
-// City-limits banner + today's-offer ad: customer booking view only.
-// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
-function syncPromoVisibility() {
-  const show = view === 'book';
-  const banner = $('#banner'); if (banner) banner.hidden = !show;
-  if (show) drawDailyAd();
-  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
-}
-
-function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
-function render() {
-  if (ytLockedView) view = ytLockedView; // app: never leave own view
-  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
-  if (view !== 'driver') { drive
+  const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT

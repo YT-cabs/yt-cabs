@@ -1,4 +1,30 @@
-f (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+கம் திரும்புங்கள்', 'Turn right') + road;
+  if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
+  if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
+  if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
+  if (t === 'end of road') return L('சாலை முடிவில் திரும்புங்கள்', 'Turn at end of road') + road;
+  return L('நேராகச் செல்லுங்கள்', 'Continue straight') + road;
+}
+function navFmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m'; }
+function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
+  if (!pts || pts.length < 2) return null;
+  let best = null, cum = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = { lat: pts[i][0], lng: pts[i][1] }, b = { lat: pts[i + 1][0], lng: pts[i + 1][1] };
+    const segLen = havKm(a, b) * 1000;
+    const dx = b.lng - a.lng, dy = b.lat - a.lat;
+    const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
+    const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
+    const d = havKm(pos, sp) * 1000;
+    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, heading: bearingDeg(a, b) };
+    cum += segLen;
+  }
+  if (best) best.total = cum;
+  return best;
+}
+function clearNav() {
+  navState = null;
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
   navLayers = [];
   const b = document.getElementById('navBanner'); if (b) b.remove();
 }
@@ -233,8 +259,4 @@ function setMarker(key, pos, label, opts) {
 function removeMarker(key) { delete markerPos[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
 function fareInfo() {
   const km = estKm ? estKm.toFixed(1) : '?';
-  showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
-  ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
-  <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
-  <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ${L('கூடுதல் கட்டணம் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra charge applies (exact charge shown once a driver accepts)')}</p>
-  ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்
+ 

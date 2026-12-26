@@ -20,6 +20,28 @@ const ytAppMode = (() => { try {
 } catch { return ''; } })();
 const ytLockedView = ytAppMode === 'driver' ? 'driver' : ytAppMode === 'admin' ? 'admin' : ytAppMode === 'customer' ? 'book' : '';
 if (ytLockedView) view = ytLockedView;
+// final40 APK parity: Android WebView has NO speechSynthesis, NO
+// SpeechRecognition, ignores target=_blank/window.open, and cannot
+// download data:/blob: anchors. Native bridge (YTCabsApp) provides
+// TTS, mic, file save, print, share inside the APKs; website unchanged.
+const ytNative = () => (window.YTCabsApp && ytAppMode) ? window.YTCabsApp : null;
+function ytSaveFile(name, mime, base64) {
+  const n = ytNative();
+  if (n && n.saveFile) { try { return !!n.saveFile(name, mime, base64); } catch { return false; } }
+  return false;
+}
+// Android back button: close topmost UI first, only then leave app.
+window.ytBack = () => {
+  const clickIf = sel => { const el = document.querySelector(sel); if (el && el.offsetParent !== null) { el.click(); return true; } return false; };
+  if (document.querySelector('#ytOfferOverlay')) return true; // offer: back must not lose it
+  try { if (supportOpen) { clickIf('#supClose'); return true; } } catch {}
+  if (clickIf('#drvDrawerClose') && document.querySelector('#drvDrawer.open')) return true;
+  const drawer = document.querySelector('#drvDrawer.open, .drawer-wrap.open');
+  if (drawer) { drawer.classList.remove('open'); try { driverMenuOpen = false; } catch {} return true; }
+  const modal = document.querySelector('.modal.open, .sheet.open, [data-yt-modal].open');
+  if (modal) { modal.classList.remove('open'); return true; }
+  return false;
+};
 function ytApplyAppTabs() {
   if (!ytLockedView) return; // website: all tabs
   document.querySelectorAll('#tabs button').forEach(b => {
@@ -204,20 +226,4 @@ async function api(path, opts = {}, role) {
     r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, ...(role && token(role) ? { Authorization: 'Bearer ' + token(role) } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined });
     j = await r.json().catch(() => ({})); // timeout also covers a stalled body
   } catch (e) {
-    const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
-    err.status = 0; throw err;
-  } finally { clearTimeout(timer); }
-  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null; throw err; }
-  return j;
-}
-function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
-  if (!input) return null;
-  const cam = document.getElementById(input.id + 'Cam');
-  return (cam && cam.files && cam.files[0]) || (input.files && input.files[0]) || null;
-}
-function fileToDataUrl(input) {
-  return new Promise((res, rej) => {
-    const f = pickedFile(input); if (!f) return res('');
-    if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
-    if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
-    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.rea
+    const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்

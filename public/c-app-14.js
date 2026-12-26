@@ -1,4 +1,18 @@
-ustomerId = ''; return r; },
+value.trim(), password: $('#acpPass').value } }, 'admin');
+    clearAdminEditCache(); adminEditCustomerId = ''; return r;
+  }, L('✅ வாடிக்கையாளர் சுயவிவரம் சேமிக்கப்பட்டது', '✅ Customer profile saved'));
+  const acpBlock = $('#acpBlockBtn'); if (acpBlock) acpBlock.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளரைத் தடுக்கவா? அவர் login செய்ய முடியாது, இப்போதைய login-ம் நின்றுவிடும்.', 'Block this customer? They cannot login and their current session stops.'))) return;
+    adminAction(acpBlock, async () => { const r = await api('/api/admin/customer-block', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('⛔ வாடிக்கையாளர் தடுக்கப்பட்டார்', '⛔ Customer blocked')); };
+  const acpUnblock = $('#acpUnblockBtn'); if (acpUnblock) acpUnblock.onclick = () => {
+    if (!confirm(L('தடையை நீக்கவா? அவர் மீண்டும் login செய்யலாம்.', 'Unblock this customer? They can login again.'))) return;
+    adminAction(acpUnblock, async () => { const r = await api('/api/admin/customer-unblock', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); return r; },
+      L('✅ தடை நீக்கப்பட்டது', '✅ Customer unblocked')); };
+  const acpRemove = $('#acpRemoveBtn'); if (acpRemove) acpRemove.onclick = () => {
+    if (!confirm(L('இந்த வாடிக்கையாளர் கணக்கை நீக்கவா? கணக்கு போய்விடும், login நின்றுவிடும். பழைய பயண வரலாறு நிர்வாகியிடம் இருக்கும்.', 'Remove this customer account? The account and its login are deleted. Past trip history stays with Admin.'))) return;
+    if (!confirm(L('உறுதியாக நீக்கவா? இதைத் திரும்பப் பெற முடியாது.', 'Really remove? This cannot be undone.'))) return;
+    adminAction(acpRemove, async () => { const r = await api('/api/admin/customer-remove', { body: { customerId: adminEditCustomerId } }, 'admin'); clearAdminEditCache(); adminEditCustomerId = ''; return r; },
       L('🗑 வாடிக்கையாளர் நீக்கப்பட்டார்', '🗑 Customer removed')); };
   document.querySelectorAll('[data-locate-driver]').forEach(b => b.onclick = e => { e.stopPropagation(); focusAdminDriver(b.dataset.locateDriver); });
   const showAll = $('#adminShowAll'); if (showAll) showAll.onclick = () => { adminFocusDriverId = ''; drawAdmin(); const m = $('#map'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
@@ -162,31 +176,4 @@ function drawFestivalGreeting() {
 
 // ---------- offline fallback (final5) ----------
 // Honest limits: the 9 AI providers + booking + live tracking all need
-// internet. Offline we only (1) open the cached UI, (2) answer from saved
-// help answers + fixed rules below, (3) keep a booking DRAFT on this phone.
-// A draft is NOT a booking and is never auto-sent: the customer taps Book
-// again when online (no idempotency key on /api/book, so auto-retry could
-// double-book; fare/offer/cab availability also change while offline).
-const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
-const PUBLIC_PHONE = '7904802980'; // already public in index.html JSON-LD + Contact
-function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commission/UPI)
-  try { store.set('yt_settings_cache', JSON.stringify({
-    first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
-    dropMinKm: settings.dropMinKm, emptyFreeKm: settings.emptyFreeKm,
-    customerOnlinePay: settings.customerOnlinePay, odometerEnabled: settings.odometerEnabled === true,
-    categories: (settings.categories || []).map(c => ({ id: c.id, name: c.name, enabled: !!c.enabled, first5Fare: c.first5Fare })),
-    offerPct: settings.offerDate === istToday() ? settings.offerPct : null,
-    offerDate: settings.offerDate === istToday() ? settings.offerDate : '', savedAt: Date.now() })); } catch {}
-}
-function safeSettingsCacheLoad() {
-  try { const c = JSON.parse(store.get('yt_settings_cache') || 'null'); if (!c) return;
-    const { savedAt, ...rest } = c;
-    if (rest.offerDate !== istToday()) { rest.offerPct = null; rest.offerDate = ''; } // stale offer never shown
-    settings = { ...settings, ...rest }; } catch {}
-}
-function dailyAdCacheSave() {
-  try { if (dailyAdData) store.set('yt_daily_ad_cache', JSON.stringify({ date: istToday(), ad: dailyAdData })); } catch {}
-}
-function dailyAdCacheLoad() {
-  try { const c = JSON.parse(store.get('yt_daily_ad_cache') || 'null');
-    if (c &
+// internet. Offline we 

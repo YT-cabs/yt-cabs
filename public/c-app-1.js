@@ -1,4 +1,20 @@
-dAsDataURL(f); };
+', 'No reply from server — check connection and try again'));
+    err.status = 0; throw err;
+  } finally { clearTimeout(timer); }
+  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null; throw err; }
+  return j;
+}
+function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
+  if (!input) return null;
+  const cam = document.getElementById(input.id + 'Cam');
+  return (cam && cam.files && cam.files[0]) || (input.files && input.files[0]) || null;
+}
+function fileToDataUrl(input) {
+  return new Promise((res, rej) => {
+    const f = pickedFile(input); if (!f) return res('');
+    if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
+    if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
+    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
     // Compress phone photos so uploads never fail on size
     if (f.size < 150000) return done();
     const url = URL.createObjectURL(f), img = new Image();
@@ -278,30 +294,4 @@ function navInstruction(step, destLabel) {
   if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
   if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
   if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
-  if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
-  if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
-  if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
-  if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
-  if (t === 'end of road') return L('சாலை முடிவில் திரும்புங்கள்', 'Turn at end of road') + road;
-  return L('நேராகச் செல்லுங்கள்', 'Continue straight') + road;
-}
-function navFmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m'; }
-function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
-  if (!pts || pts.length < 2) return null;
-  let best = null, cum = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = { lat: pts[i][0], lng: pts[i][1] }, b = { lat: pts[i + 1][0], lng: pts[i + 1][1] };
-    const segLen = havKm(a, b) * 1000;
-    const dx = b.lng - a.lng, dy = b.lat - a.lat;
-    const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
-    const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
-    const d = havKm(pos, sp) * 1000;
-    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, heading: bearingDeg(a, b) };
-    cum += segLen;
-  }
-  if (best) best.total = cum;
-  return best;
-}
-function clearNav() {
-  navState = null;
-  i
+  if (m.includes('right')) return L('வலது பக்

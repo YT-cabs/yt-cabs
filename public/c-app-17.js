@@ -1,4 +1,49 @@
-rMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
+('hear')}">🔊</button>` : ''}</div>`).join('');
+  root.innerHTML = `
+    ${supportOpen ? `<section class="support-panel" aria-label="Support">
+      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
+      <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
+      <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
+      <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
+      ${supportPendingVoice ? `<div class="sup-confirm"><span>${esc(supConfirm().heard(supportPendingVoice.q))}</span><span class="sup-confirm-btns"><button id="supConfirmYes">✅ ${esc(supConfirm().yes)}</button><button id="supConfirmNo">🔁 ${esc(supConfirm().no)}</button></span></div>` : ''}
+      ${supportVoiceMode ? `<div class="sup-status">${supportSpeaking ? '🔊 ' + supT('speak') : supportBusy ? '⏳ ' + supT('think') : '🎤 ' + supT('listen')}</div>` : ''}
+      <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
+      <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
+    </section>` : ''}
+    <button class="support-fab" id="supFab" aria-label="${L('AI உதவி', 'AI Help')}">${robotSvg('robot-fab')}<span>${L('உதவி', 'Help')}</span></button>`;
+  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };
+  const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
+  const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
+  root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true, null, true));
+  const cy = $('#supConfirmYes'); if (cy) cy.onclick = () => resolveVoiceConfirm(true);
+  const cn = $('#supConfirmNo'); if (cn) cn.onclick = () => resolveVoiceConfirm(false);
+  const btn = $('#supSend'); if (btn) btn.onclick = () => sendSupport();
+  const input = $('#supInput');
+  if (input) { input.onkeydown = e => { if (e.key === 'Enter') sendSupport(); }; input.oninput = () => { supportDraft = input.value; }; }
+  const mic = $('#supMic');
+  if (mic) mic.onclick = () => {
+    if (supportVoiceMode) { stopSupportVoice(); drawSupport(); return; } // user taps stop
+    supportVoiceMode = true; supportVoiceReply = true;
+    try { localStorage.setItem('yt_support_voice', '1'); } catch {}
+    startSupportListening();
+  };
+}
+
+// ---------- shell ----------
+// City-limits banner + today's-offer ad: customer booking view only.
+// Hidden on Driver/Admin (incl. their login/register screens), back on Book.
+function syncPromoVisibility() {
+  const show = view === 'book';
+  const banner = $('#banner'); if (banner) banner.hidden = !show;
+  if (show) drawDailyAd();
+  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
+}
+
+function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
+function render() {
+  if (ytLockedView) view = ytLockedView; // app: never leave own view
+  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
+  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
   syncTabs();
   try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
   catch (e) { // visible error + retry, never a silent loading screen
@@ -41,7 +86,7 @@ function driverPollNow() { // final36: ring FIRST, refresh second
     else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
     const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
-    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final39: poll active != shown active -> force redraw
+    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
   }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
 }

@@ -20,6 +20,28 @@ const ytAppMode = (() => { try {
 } catch { return ''; } })();
 const ytLockedView = ytAppMode === 'driver' ? 'driver' : ytAppMode === 'admin' ? 'admin' : ytAppMode === 'customer' ? 'book' : '';
 if (ytLockedView) view = ytLockedView;
+// final40 APK parity: Android WebView has NO speechSynthesis, NO
+// SpeechRecognition, ignores target=_blank/window.open, and cannot
+// download data:/blob: anchors. Native bridge (YTCabsApp) provides
+// TTS, mic, file save, print, share inside the APKs; website unchanged.
+const ytNative = () => (window.YTCabsApp && ytAppMode) ? window.YTCabsApp : null;
+function ytSaveFile(name, mime, base64) {
+  const n = ytNative();
+  if (n && n.saveFile) { try { return !!n.saveFile(name, mime, base64); } catch { return false; } }
+  return false;
+}
+// Android back button: close topmost UI first, only then leave app.
+window.ytBack = () => {
+  const clickIf = sel => { const el = document.querySelector(sel); if (el && el.offsetParent !== null) { el.click(); return true; } return false; };
+  if (document.querySelector('#ytOfferOverlay')) return true; // offer: back must not lose it
+  try { if (supportOpen) { clickIf('#supClose'); return true; } } catch {}
+  if (clickIf('#drvDrawerClose') && document.querySelector('#drvDrawer.open')) return true;
+  const drawer = document.querySelector('#drvDrawer.open, .drawer-wrap.open');
+  if (drawer) { drawer.classList.remove('open'); try { driverMenuOpen = false; } catch {} return true; }
+  const modal = document.querySelector('.modal.open, .sheet.open, [data-yt-modal].open');
+  if (modal) { modal.classList.remove('open'); return true; }
+  return false;
+};
 function ytApplyAppTabs() {
   if (!ytLockedView) return; // website: all tabs
   document.querySelectorAll('#tabs button').forEach(b => {
@@ -1031,10 +1053,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.9</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v4.0</h3>
   <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.9)</button></a>
-  <p class="muted">Android · v3.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v4.0)</button></a>
+  <p class="muted">Android · v4.0 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -1620,17 +1642,21 @@ async function downloadBill(b) {
   // Small footer only (final19/20): no website link, no long thank-you line
   x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(M, y + 6); x.lineTo(W - M, y + 6); x.stroke();
   text(L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs'), W / 2, y + 58, { w: 700, s: 30, c: GRY, a: 'center' });
-  const a = document.createElement('a'); a.download = 'yt-cabs-bill-' + billNo + '.png'; a.href = c.toDataURL('image/png'); a.click();
+  const billName = 'yt-cabs-bill-' + billNo + '.png';
+  const dataUrl = c.toDataURL('image/png');
+  if (!ytSaveFile(billName, 'image/png', dataUrl.split(',')[1] || '')) {
+    const a = document.createElement('a'); a.download = billName; a.href = dataUrl; a.click();
+  }
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.9</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.9)</button></a>
-  <p class="muted">Android · v3.9 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.9</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v4.0</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v4.0)</button></a>
+  <p class="muted">Android · v4.0 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v4.0</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.9)</button></a>
-  <p class="muted">Android · v3.9</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v4.0)</button></a>
+  <p class="muted">Android · v4.0</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1691,7 +1717,7 @@ async function refreshDriver(force) {
     else { if (offerOverlayId) showToast(L('பயணம் முடிந்தது / ரத்தானது', 'Trip closed / cancelled')); stopAllAlert(); renderOfferOverlay(null); } // final37/38
     const activeKey = driverState.active ? driverState.active.id + ':' + driverState.active.status : '';
     const activeChanged = activeKey !== prevActiveKey;
-    // final39: active-trip transition ALWAYS redraws (form values are
+    // final40: active-trip transition ALWAYS redraws (form values are
     // captured/restored by drawDriver). Before, driverFormBusy() could
     // stay true forever (#pType <select> has no defaultValue), so after
     // Accept the sheet never redrew and the trip "disappeared".
@@ -1755,7 +1781,7 @@ function driverFormBusy() {
   // so any-value = busy forever -> refresh never redrew -> Accept modal
   // never appeared while notification rang. Only CHANGED values are busy.
   if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el || !el.value || ['0'].includes(el.value)) return false;
-    // final39: <select> has no defaultValue (undefined) -> #pType value
+    // final40: <select> has no defaultValue (undefined) -> #pType value
     // "Sedan" counted busy FOREVER, blocking every redraw incl. active
     // trip after Accept. Compare against the default-selected option.
     if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
@@ -1785,11 +1811,11 @@ function driverServiceDiag() {
 function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
   t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
-function scrollActiveTrip() { // final39: bring active trip card into view
+function scrollActiveTrip() { // final40: bring active trip card into view
   setTimeout(() => { const el = document.querySelector('.active-trip');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
 }
-async function acceptOffer(offer) { // final39: show active trip IMMEDIATELY
+async function acceptOffer(offer) { // final40: show active trip IMMEDIATELY
   stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
   driverMenuOpen = false; driverMenuSection = '';
   const dr = document.getElementById('drvDrawer'); if (dr) dr.classList.remove('open');
@@ -1924,7 +1950,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.9)', '🔔 Alert service: update APK to v3.9'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v4.0)', '🔔 Alert service: update APK to v4.0'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
@@ -2161,21 +2187,27 @@ function drawDriver() {
   if ($('#stmtCsvBtn')) $('#stmtCsvBtn').onclick = () => {
     const head = ['Date IST','Booking','Pickup','Drop','Km','GPS Km','Fare','Waiting','Toll','Parking','Offer Discount','Total','Commission','Driver Net','Rating'];
     const csv = [head, ...stmtRows()].map(r => r.map(v => '"' + String(v ?? '').replace(/"/g, '""') + '"').join(',')).join('\n');
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
-    a.download = 'yt-cabs-statement-' + tripPeriod + '.csv'; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    const csvName = 'yt-cabs-statement-' + tripPeriod + '.csv';
+    const b64 = btoa(unescape(encodeURIComponent('\ufeff' + csv)));
+    if (!ytSaveFile(csvName, 'text/csv', b64)) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
+      a.download = csvName; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    }
   };
   if ($('#stmtPrintBtn')) $('#stmtPrintBtn').onclick = () => {
-    const w = window.open('', '_blank');
-    if (!w) return alert(L('அச்சு சாளரம் திறக்க முடியவில்லை — popup அனுமதி கொடுங்கள்', 'Could not open print window — allow popups'));
-    w.document.write('<html><head><title>YT Cabs Statement</title><style>body{font-family:sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px;font-size:12px}th{background:#111;color:#f5c518}</style></head><body>'
+    const stmtHtml = ('<html><head><title>YT Cabs Statement</title><style>body{font-family:sans-serif}table{border-collapse:collapse;width:100%}th,td{border:1px solid #999;padding:6px;font-size:12px}th{background:#111;color:#f5c518}</style></head><body>'
       + '<h2>YT Cabs — ' + L('பயண அறிக்கை','Trip Statement') + ' (' + tripPeriod + ')</h2>'
       + '<p>' + esc(s.me.name) + ' · ' + esc(s.me.vehicleNo || '') + '</p>'
       + '<table><tr><th>Date IST</th><th>Booking</th><th>Pickup</th><th>Drop</th><th>Km</th><th>Total</th><th>Commission</th><th>Net</th></tr>'
       + doneF.map(b => '<tr><td>' + esc(fmtDate(b.completedAt || b.createdAt)) + '</td><td>' + esc(b.code || '') + '</td><td>' + esc(b.pickup) + '</td><td>' + esc(b.drop) + '</td><td>' + b.bill.km + '</td><td>₹' + b.bill.total + '</td><td>₹' + b.bill.commission + '</td><td>₹' + (b.bill.driverNet ?? (b.bill.total - b.bill.commission)) + '</td></tr>').join('')
       + '</table><p><b>Total ₹' + earnedTotal + ' · Commission ₹' + commissionTotal + ' · Net ₹' + netTotal + '</b></p></body></html>');
-    w.document.close(); w.focus(); w.print();
+    const pn = ytNative();
+    if (pn && pn.printHtml) { try { pn.printHtml(stmtHtml); return; } catch {} }
+    const w = window.open('', '_blank');
+    if (!w) return alert(L('அச்சு சாளரம் திறக்க முடியவில்லை — popup அனுமதி கொடுங்கள்', 'Could not open print window — allow popups'));
+    w.document.write(stmtHtml); w.document.close(); w.focus(); w.print();
   };
   // Driver live map: own GPS + customer pickup + drop, fitted together
   if (s.me.lat != null) setMarker('me', { lat: s.me.lat, lng: s.me.lng }, '🧑‍✈️ ' + L('நீங்கள்', 'You') + ' · ' + carTypeLabel(s.me.carType || 'Sedan'), { car: s.me.carType || 'Sedan' });
@@ -3356,6 +3388,7 @@ function stopSupportSpeech() {
   clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
   supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
   try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
+  try { const n = ytNative(); if (n && n.stopSpeak) n.stopSpeak(); } catch {}
 }
 function speakSupport(text, onDone, force, langOverride, slow) {
   const gen = ++supportSpeechGen;
@@ -3368,7 +3401,18 @@ function speakSupport(text, onDone, force, langOverride, slow) {
     if (onDone) onDone();
   };
   try {
-    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
+    if ((!force && !supportVoiceReply) || !text) { done(); return; }
+    const nativeTts = ytNative();
+    if (nativeTts && nativeTts.speak && !window.speechSynthesis) {
+      const lang0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
+      supportSpeaking = true; syncRobotSpeaking();
+      window.__ytSpeakDone = () => { if (gen === supportSpeechGen) done(); };
+      try { nativeTts.speak(String(text), lang0, slow ? 0.68 : 0.8); }
+      catch { done(); return; }
+      setTimeout(() => { if (gen === supportSpeechGen && !finished) done(); }, 8000 + String(text).length * 420);
+      return;
+    }
+    if (!window.speechSynthesis) { done(); return; }
     const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : supportSpeechLang();
     const chunks = supportSpeechChunks(text, langCode0);
     if (!chunks.length) { done(); return; }
@@ -3424,6 +3468,7 @@ function stopSupportVoice() { // user stop / panel close: end the continuous con
   supportVoiceMode = false; supportPendingVoice = null;
   clearTimeout(supportRestartTimer);
   try { if (supportRecog) supportRecog.stop(); } catch {}
+  try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
   supportListening = false; supportRecog = null;
   stopSupportSpeech();
 }
@@ -3515,6 +3560,35 @@ async function sendSupport(qOverride, viaVoice) {
 function startSupportListening() {
   if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const nativeMic = ytNative();
+  if (!SR && nativeMic && nativeMic.startVoiceInput) {
+    if (!supportSpeaking) stopSupportSpeech();
+    supportListening = true; drawSupport();
+    window.__ytVoiceResult = (text, err) => {
+      supportListening = false;
+      if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+      const q = String(text || '').trim();
+      if (err === 'not-allowed') {
+        supportVoiceMode = false;
+        supportMsgs.push({ role: 'bot', text: supT('noMic') }); drawSupport(); return;
+      }
+      if (q) {
+        supportDraft = q; const i = $('#supInput'); if (i) i.value = q;
+        if (supportPendingVoice) {
+          const low = q.toLowerCase(), c = supConfirm();
+          if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
+          else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
+          else { supportPendingVoice = null; confirmVoiceQuestion(q); }
+        } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
+          const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
+          if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
+        } else confirmVoiceQuestion(q);
+      } else { drawSupport(); restartSupportListening(600); }
+    };
+    try { nativeMic.startVoiceInput(supportSpeechLang()); }
+    catch { supportListening = false; restartSupportListening(800); }
+    return;
+  }
   if (!SR) {
     supportVoiceMode = false;
     supportMsgs.push({ role: 'bot', text: supT('noVoice') });
@@ -3708,7 +3782,7 @@ function driverPollNow() { // final36: ring FIRST, refresh second
     else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
     const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
-    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final39: poll active != shown active -> force redraw
+    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
   }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
 }

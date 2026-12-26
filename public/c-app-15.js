@@ -1,4 +1,31 @@
-& c.date === istToday() && c.ad) dailyAdData = c.ad; } catch {} // yesterday's offer/ad never reused
+only (1) open the cached UI, (2) answer from saved
+// help answers + fixed rules below, (3) keep a booking DRAFT on this phone.
+// A draft is NOT a booking and is never auto-sent: the customer taps Book
+// again when online (no idempotency key on /api/book, so auto-retry could
+// double-book; fare/offer/cab availability also change while offline).
+const istToday = () => new Date(Date.now() + 19800000).toISOString().slice(0, 10);
+const PUBLIC_PHONE = '7904802980'; // already public in index.html JSON-LD + Contact
+function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commission/UPI)
+  try { store.set('yt_settings_cache', JSON.stringify({
+    first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
+    dropMinKm: settings.dropMinKm, emptyFreeKm: settings.emptyFreeKm,
+    customerOnlinePay: settings.customerOnlinePay, odometerEnabled: settings.odometerEnabled === true,
+    categories: (settings.categories || []).map(c => ({ id: c.id, name: c.name, enabled: !!c.enabled, first5Fare: c.first5Fare })),
+    offerPct: settings.offerDate === istToday() ? settings.offerPct : null,
+    offerDate: settings.offerDate === istToday() ? settings.offerDate : '', savedAt: Date.now() })); } catch {}
+}
+function safeSettingsCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_settings_cache') || 'null'); if (!c) return;
+    const { savedAt, ...rest } = c;
+    if (rest.offerDate !== istToday()) { rest.offerPct = null; rest.offerDate = ''; } // stale offer never shown
+    settings = { ...settings, ...rest }; } catch {}
+}
+function dailyAdCacheSave() {
+  try { if (dailyAdData) store.set('yt_daily_ad_cache', JSON.stringify({ date: istToday(), ad: dailyAdData })); } catch {}
+}
+function dailyAdCacheLoad() {
+  try { const c = JSON.parse(store.get('yt_daily_ad_cache') || 'null');
+    if (c && c.date === istToday() && c.ad) dailyAdData = c.ad; } catch {} // yesterday's offer/ad never reused
 }
 // Saved help answers (this phone only). Never cache questions carrying a
 // phone-like number, password or OTP — personal details stay out.
@@ -168,45 +195,4 @@ function supportSpeechChunks(text, langCode) {
   let t = String(text || '')
     .replace(/YT\s*Cabs/gi, SUPPORT_BRAND_SAY[lc] || 'Y T Cabs')
     .replace(/\bOnline\b/gi, lc==='ta' ? 'ஆன்லைன்' : 'online')
-    .replace(/\bSOS\b/g, lc==='ta' ? 'எஸ் ஓ எஸ்' : 'S O S')
-    .replace(/[\u{1F000}-\u{1FAFF}\u2600-\u27BF\uFE0F]/gu, ' ')
-    .replace(/[*_#`>]/g, ' ')
-    .replace(/₹\s*/g, supportChatLang() === 'ta' ? 'ரூபாய் ' : 'rupees ')
-    .replace(/(\d)\s*%/g, supportChatLang() === 'ta' ? '$1 சதவீதம்' : '$1 percent')
-    .replace(/(\d)\s*km\b/gi, supportChatLang() === 'ta' ? '$1 கிலோமீட்டர்' : '$1 kilometres')
-    .replace(/\s+/g, ' ').trim();
-  if (!t) return [];
-  const sentences = t.match(/[^.!?।\n]+[.!?।]?/g) || [t];
-  const chunks = [];
-  for (const sent of sentences) {
-    let rest = sent.trim();
-    const MAXC = 55; // short chunks = clear, slow speech in every Indian language
-    while (rest.length > MAXC) {
-      let cut = rest.lastIndexOf(' ', MAXC);
-      if (cut < 20) cut = rest.indexOf(' ', 35);
-      if (cut < 0) break;
-      chunks.push(rest.slice(0, cut).trim()); rest = rest.slice(cut).trim();
-    }
-    if (rest) chunks.push(rest);
-  }
-  return chunks.filter(Boolean);
-}
-function stopSupportSpeech() {
-  supportSpeechGen++;
-  clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-  supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
-  try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
-}
-function speakSupport(text, onDone, force, langOverride, slow) {
-  const gen = ++supportSpeechGen;
-  let finished = false;
-  const done = () => {
-    if (finished || gen !== supportSpeechGen) return;
-    finished = true; supportSpeaking = false; syncRobotSpeaking();
-    clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-    supportUtterances = [];
-    if (onDone) onDone();
-  };
-  try {
-    if ((!force && !supportVoiceReply) || !window.speechSynthesis || !text) { done(); return; }
-    const langCode0 = langOverride ? (SUPPORT_LANGS[langOverride] || SUPP
+    .replace
