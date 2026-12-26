@@ -1,0 +1,45 @@
+name: Deploy final54
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final54
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify, extract and deploy final54 preserving data
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAR="yt-cabs-live-blood-final54.tar.gz"
+          test -f "$TAR"
+          SIZE=$(stat -c%s "$TAR")
+          echo "size=$SIZE"
+          test "$SIZE" = "1257662"
+          echo "ea8ddb95ee4338b3583a566e7fcf9f60861b84dba1adb5f11a0501d53081d427  $TAR" | sha256sum -c -
+          rm -rf /tmp/extract54
+          mkdir -p /tmp/extract54
+          tar -tzf "$TAR" | head -n 200
+          tar -xzf "$TAR" -C /tmp/extract54
+          SRC=/tmp/extract54/yt-cabs-live-blood-final54
+          test -d "$SRC"
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          rsync -a --include='.env.example' --include='**/.env.example' --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='*.db-journal' --exclude='*.db-wal' --exclude='*.db-shm' --exclude='.env*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='*.tar' --exclude='data.json' "$SRC"/ ./
+          test -f "$SRC/ytcabs-blood"
+          cp -f "$SRC/ytcabs-blood" ./ytcabs-blood
+          chmod +x ./ytcabs-blood
+          ls -l ./ytcabs-blood
+          rm -f "$TAR"
+          rm -f .github/workflows/deploy-final54.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          if git diff --cached --quiet; then echo "No changes to commit"; exit 1; fi
+          git commit -m "Deploy YT Cabs final54 preserving data"
+          git push origin HEAD:main
