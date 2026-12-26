@@ -1,4 +1,15 @@
- change)')}</label><input id="pPass" type="password" autocomplete="new-password">
+abel])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span>${ico} ${label}</span>${k==='wallet'?`<b>₹${(s.wallet||{}).balance ?? s.me.walletBalance ?? 0}</b>`:''}<i>›</i></button>`).join('')}
+    </nav>
+    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
+      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+s.me.rating:''}</b></div>
+      ${onlineDurFull(s.me)}
+      <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
+      <div class="row" style="align-items:center">${s.me.photo ? `<img class="avatar" style="width:56px;height:56px" src="${s.me.photo}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
+      ${photoField('pphoto')}
+      <label>${t('name')}</label><input id="pName" value="${esc(s.me.name)}">
+      <label>${t('phone')}</label><input id="pPhone" inputmode="tel" value="${esc(s.me.phone||'')}">
+      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="pPass" type="password" autocomplete="new-password">
       <label>${L('வாகன எண்','Vehicle number')}</label><input id="pVeh" value="${esc(s.me.vehicleNo||'')}">
       <label>${L('வாகன மாதிரி','Car model')}</label><input id="pModel" value="${esc(s.me.carModel||'')}">
       <label>${L('வாகன வகை','Car type')}</label><select id="pType">${['Mini','Sedan','SUV'].map(v=>`<option value="${v}"${v===s.me.carType?' selected':''}>${carTypeLabel(v)}</option>`).join('')}</select>
@@ -100,22 +111,22 @@
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#startBtn')) $('#startBtn').onclick = async e => {
-    const odo = odoVal() || active.startOdo;
-    if (!(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('முதலில் தொடக்கத் தூரமானி km-ஐச் சேமியுங்கள்', 'Save the starting odometer km first'); $('#odo')?.focus(); return; }
+    const odo = odoOn() ? (odoVal() || active.startOdo) : 0;
+    if (odoOn() && !(odo > 0)) { const m = $('#odoMsg'); if (m) m.textContent = L('முதலில் தொடக்கத் தூரமானி km-ஐச் சேமியுங்கள்', 'Save the starting odometer km first'); $('#odo')?.focus(); return; }
     e.currentTarget.disabled = true;
     const pin = String($('#startPin')?.value || '').trim();
     if (!/^\d{4}$/.test(pin)) { const m = $('#odoMsg'); if (m) m.textContent = L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it"); $('#startPin')?.focus(); return; }
-    try { await api('/api/driver/start', { body: { bookingId: active.id, odo, pin } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
+    try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
   if ($('#endBtn')) $('#endBtn').onclick = async e => {
-    const odo = odoVal();
-    if (!(odo > 0) || (active.startOdo != null && odo <= active.startOdo)) { const m = $('#odoMsg'); if (m) m.textContent = L('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') + ' (' + (active.startOdo ?? '-') + ')'; $('#odo')?.focus(); return; }
-    const photo = await fileToDataUrl($('#odoPhoto'));
-    if (!photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
+    const odo = odoOn() ? odoVal() : 0;
+    if (odoOn() && (!(odo > 0) || (active.startOdo != null && odo <= active.startOdo))) { const m = $('#odoMsg'); if (m) m.textContent = L('முடிவு km தொடக்க km-ஐ விட அதிகமாக இருக்க வேண்டும்', 'Ending km must be more than starting km') + ' (' + (active.startOdo ?? '-') + ')'; $('#odo')?.focus(); return; }
+    const photo = odoOn() ? await fileToDataUrl($('#odoPhoto')) : null;
+    if (odoOn() && !photo) { const m = $('#odoMsg'); if (m) m.textContent = L('📸 தூரமானிப் படம் கட்டாயம் — படம் எடுத்துப் போடுங்கள்', '📸 Odometer photo is required — take a photo'); return; }
     e.currentTarget.disabled = true;
-    const m0 = $('#odoMsg'); if (m0) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
-    try { const r = await api('/api/driver/end', { body: { bookingId: active.id, odo, photo, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } }, 'driver'); driverFormCache = {}; await refreshDriver();
+    const m0 = $('#odoMsg'); if (m0 && odoOn()) m0.textContent = L('🤖 AI படத்தில் எண்ணைச் சரிபார்க்கிறது…', '🤖 AI is verifying the reading from the photo…');
+    try { const r = await api('/api/driver/end', { body: odoOn() ? { bookingId: active.id, odo, photo, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } : { bookingId: active.id, waitingHrs: $('#waitH').value, toll: $('#toll').value, parking: $('#park').value } }, 'driver'); driverFormCache = {}; await refreshDriver();
       const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">₹${done.bill.total}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${done.bill.km} km</p>`); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
@@ -157,26 +168,4 @@
     const rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(active.pickupLat - s.me.lat) / 2) ** 2 + Math.cos(rad(s.me.lat)) * Math.cos(rad(active.pickupLat)) * Math.sin(rad(active.pickupLng - s.me.lng) / 2) ** 2;
     const km = 2 * 6371 * Math.asin(Math.sqrt(h));
-    etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
-  } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
-  const scrollMap = () => { const m = $('#map'); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true); } };
-  if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
-  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
-}
-
-function walletHistoryHtml(history) {
-  return (history || []).map(h => {
-    const sign = h.amount >= 0 ? '+' : '−';
-    const amt = Math.abs(h.amount);
-    let detail = '';
-    if (h.type === 'commission') {
-      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
-        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ₹${h.fare ?? '—'} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}% = <b>₹${h.commission ?? amt} ${L('குறைக்கப்பட்டது', 'deducted')}</b>` +
-        (h.discount > 0 ? `<br><span class="offer-line">🎉 ${L('இன்றைய சலுகை', 'Daily offer')} ${h.offerPct}% −₹${h.discount}</span>` : '');
-    } else if (h.type === 'commission_refund') {
-      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
-        `<br>${L('தரகு', 'Commission')} <b>₹${h.commission ?? amt} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
-    } else if (h.type === 'recharge') {
-      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
-    }
-    return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${
+    etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வர

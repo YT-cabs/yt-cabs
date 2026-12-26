@@ -1,4 +1,26 @@
-L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
+ும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
+  } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
+  const scrollMap = () => { const m = $('#map'); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true); } };
+  if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
+  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
+}
+
+function walletHistoryHtml(history) {
+  return (history || []).map(h => {
+    const sign = h.amount >= 0 ? '+' : '−';
+    const amt = Math.abs(h.amount);
+    let detail = '';
+    if (h.type === 'commission') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ₹${h.fare ?? '—'} · ${L('தரகு கணக்கு', 'commission on')} ₹${h.commissionBase ?? '—'} × ${h.commissionPct ?? '—'}% = <b>₹${h.commission ?? amt} ${L('குறைக்கப்பட்டது', 'deducted')}</b>` +
+        (h.discount > 0 ? `<br><span class="offer-line">🎉 ${L('இன்றைய சலுகை', 'Daily offer')} ${h.offerPct}% −₹${h.discount}</span>` : '');
+    } else if (h.type === 'commission_refund') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + h.km + ' km' : ''}</span>` +
+        `<br>${L('தரகு', 'Commission')} <b>₹${h.commission ?? amt} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
+    } else if (h.type === 'recharge') {
+      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
+    }
+    return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}₹${amt}</span> · ${esc(walletNote(h.note) || h.type)}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ₹${h.balanceAfter}</span></div>`;
   }).join('');
 }
 function walletHtml(s, only) {
@@ -70,17 +92,47 @@ function wireWallet(s) {
     } catch (e) { alert(e.message); }
   };
 }
+let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+async function sendDriverGps(pos, force) {
+  const now = Date.now();
+  const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
+  if (!force && !moved && now - gpsLastSentAt < 4000) return;
+  gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
+  try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng } }, 'driver');
+    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
+  } catch {}
+  try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You')); } catch {}
+}
+function gpsError(e) {
+  const m = $('#gpsMsg');
+  const txt = e && e.code === 1
+    ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
+    : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
+  if (m) m.textContent = txt;
+  if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
+}
 function startWatch() {
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
   stopWatch();
-  watchId = navigator.geolocation.watchPosition(async p => {
-    myPos = { lat: p.coords.latitude, lng: p.coords.longitude };
-    try { await api('/api/driver/location', { body: myPos }, 'driver'); } catch {}
-    setMarker('me', myPos, '🧑‍✈️ ' + L('நீங்கள்', 'You')); refreshMapSize(true);
-  }, e => alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it.')), { enableHighAccuracy: true, maximumAge: 5000 });
+  // immediate high-accuracy fix first: online + visible on map at once,
+  // before any booking (watchPosition first fix can be slow)
+  navigator.geolocation.getCurrentPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude }, true),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  watchId = navigator.geolocation.watchPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude }, false),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  // heartbeat: stationary drivers still stay fresh for dispatch (120s window)
+  gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
   setTimeout(refreshDriver, 1500);
 }
-function stopWatch() { if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; }
+function stopWatch() {
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && token('driver') && (driverState?.me?.online || driverState?.active)) startWatch();
+});
 
 // ---------- admin ----------
 let adminMsg = '';
@@ -90,7 +142,7 @@ let adminMsg = '';
 // redraw while a field is focused/dirty or a modal is open, and restore
 // values+focus after any redraw that does happen.
 let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
-let adminEditDriverId = ''; // '' = drivers list only; else that driver alone, edit form separate with Back
+let adminEditDriverId = ''; let adminBookingDetailId = ''; // '' = drivers list only; else that driver alone, edit form separate with Back
 let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
 const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
 const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
@@ -195,57 +247,4 @@ function adminErrorBox(e) {
   const box = $('#adminBox'); if (!box) return;
   box.innerHTML = `<div class="card"><h3>⚠️ ${L('நிர்வாகிப் பக்கம் வரவில்லை', 'Admin could not load')}</h3>
     <p>${esc(e.message || e)}</p>
-    <p class="muted">${L('இணையப் பிரச்சினையாக இருக்கலாம். மீண்டும் முயலுங்கள்.', 'It may be a connection problem. Please try again.')}</p>
-    <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
-    <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
-  const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; renderAdmin(); };
-}
-let adminRefreshBusy = false;
-async function refreshAdmin() {
-  if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
-  adminRefreshBusy = true;
-  try {
-    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
-    if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
-  } catch (e) {
-    // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
-    // "Loading…" forever because this catch was empty. Go back to login.
-    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      clearToken('admin'); adminState = null;
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return;
-    }
-    if (!adminState) adminErrorBox(e); // error message + retry, not infinite Loading
-  } finally { adminRefreshBusy = false; }
-}
-function drawAdmin() {
-  const box = $('#adminBox'); if (!box) return;
-  // Defensive defaults: render even if server returns empty/partial/old-shape data
-  const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = s.bookings || [];
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
-  s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
-  captureAdminForm();
-  const a = document.activeElement;
-  const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
-  const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
-  try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
-  if (adminNotice) {
-    box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
-    const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
-  }
-  restoreAdminForm(focusKey, selStart, selEnd);
-  window.scrollTo(0, scrollY);
-}
-function drawAdminInner(s, box) {
-  if (s.sos.length && adminTab === 'today') box.dataset.sos = '1';
-  if (adminTab === 'today') { const dayDone = s.bookings.filter(b => b.status === 'completed' && onHistDay(adminHistDate, b.completedAt || b.createdAt));
-    const dayStats = adminHistDate ? { trips: dayDone.length, revenue: dayDone.reduce((a, b) => a + (b.bill?.total || 0), 0), commission: dayDone.reduce((a, b) => a + (b.bill?.commission || 0), 0) } : s.today;
-    box.innerHTML = `<div class="card"><h3>${adminHistDate ? '📅 ' + adminHistDate : L('இன்று', 'Today')}</h3>
-    ${histFilterHtml(adminHistDate, 'admin-hist-input')}
-    <div class="stat-grid">
-      <div class="stat"><b>${dayStats.trips ?? 0}</b><span>${L('பயணங்கள்', 'Trips')}</span></div>
-      <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
-      <div class="sta
+    <p class="muted">${L('இணையப் பிரச்ச

@@ -1,4 +1,6 @@
- <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
+((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>
+      <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
+      <button class="drawer-close" id="custDrawerClose" aria-label="Close">✕</button></div>
       <div class="menu-label">${L('என் பயணங்கள் / பழைய ரசீதுகள்', 'My trips / old bills')}</div>
       <div id="myTrips"><p class="muted">…</p></div>
       <div class="menu-label">${L('கணக்கு', 'Account')}</div>
@@ -237,5 +239,4 @@ function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.3</h3>
-  <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யு
+const driverApkCard = () => `<div class="card sheet

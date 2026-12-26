@@ -426,7 +426,7 @@ fn bill_json(db: Db, b: Book) -> str {
     let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
     let km = km_str(b.km_x10)
     let ekm = km_str(empty_x10)
-    "{\"km\":$km,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"total\":${b.total},\"commission\":${b.commission},\"driverNet\":${b.driver_net}}"
+    "{\"km\":$km,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyKm\":$ekm,\"emptyCharge\":${q.empty_charge},\"toll\":$toll,\"parking\":$parking,\"discount\":${q.discount},\"offerPct\":${q.offer_pct},\"waitingMin\":$wait_min,\"total\":${b.total},\"commission\":${b.commission},\"driverNet\":${b.driver_net}}"
 }
 fn book_json(db: Db, b: Book, show_code: bool) -> str {
     let code = if show_code { b.start_code } else { 0 }
@@ -483,6 +483,8 @@ pub fn norm_category(s: str) -> str {
 pub fn category_label(cat: str) -> str {
     if cat == "mini" { "Mini" } else if cat == "suv" { "SUV" } else { "Sedan" }
 }
+
+pub fn odometer_enabled(db: Db) -> bool { extra_num(db.settings_extra, "odometerEnabled") > 0 }
 
 fn setting_num(db: Db, key: str) -> u64 {
     let v = extra_num(db.settings_extra, key)
@@ -600,7 +602,7 @@ fn settings_json(db: Db, offer: u64) -> str {
     let sos = esc(jstr(db.settings_extra, "sosPhone"))
     let wa = esc(jstr(db.settings_extra, "whatsappPhone"))
     let upi = esc(jstr(db.settings_extra, "upiId"))
-    "{\"first5Fare\":100,\"rateUpto30\":30,\"rate31to50\":20,\"rate51to130\":15,\"rateAbove130\":13,\"waitingPerHour\":${db.waiting_rate},\"dropRate\":14,\"dropMinKm\":50,\"emptyRate\":10,\"emptyFreeKm\":2,\"commissionPct\":5,\"offerPct\":$offer,\"sosPhone\":\"$sos\",\"whatsappPhone\":\"$wa\",\"upiId\":\"$upi\",\"categories\":${categories_public_json(db)}}"
+    "{\"first5Fare\":100,\"rateUpto30\":30,\"rate31to50\":20,\"rate51to130\":15,\"rateAbove130\":13,\"waitingPerHour\":${db.waiting_rate},\"dropRate\":14,\"dropMinKm\":50,\"emptyRate\":10,\"emptyFreeKm\":2,\"commissionPct\":5,\"odometerEnabled\":${odometer_enabled(db)},\"offerPct\":$offer,\"sosPhone\":\"$sos\",\"whatsappPhone\":\"$wa\",\"upiId\":\"$upi\",\"categories\":${categories_public_json(db)}}"
 }
 fn devices_json(db: Db, now_epoch: u64) -> str {
     let total = db.devices.len()
@@ -928,12 +930,12 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     let ist_day = (now_epoch + 19800) / 86400
     let offer = offer_pct(ist_day)
     if route == "/api/health" {
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true,\"dataEncryptionConfigured\":${db.data_enc_key.len() > 0},\"dataEncryptedAtRest\":${db.data_at_rest}}")
+        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true,\"dataEncryptionConfigured\":${db.data_enc_key.len() > 0},\"dataEncryptedAtRest\":${db.data_at_rest},\"odometerEnabled\":${odometer_enabled(db)}}")
     }
     if route == "/api/public-settings" {
         let sj = settings_json(db, offer)
         let ts_key = if turnstile_enabled(db) { esc(db.turnstile_site) } else { "" }
-        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\",\"dropTaxi\":true,\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"turnstileEnabled\":${turnstile_enabled(db)},\"turnstileSiteKey\":\"$ts_key\"}")
+        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\",\"dropTaxi\":true,\"odometerEnabled\":${odometer_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"turnstileEnabled\":${turnstile_enabled(db)},\"turnstileSiteKey\":\"$ts_key\"}")
     }
     if route == "/api/daily-ad" {
         if ai_configured(db) {
@@ -1081,7 +1083,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return err(401, "login required")
     }
     if route == "/api/app-version" {
-        return ok_json("{\"ok\":true,\"customer\":{\"versionName\":\"2.3\",\"versionCode\":26},\"driver\":{\"versionName\":\"2.3\",\"versionCode\":27,\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"}}")
+        return ok_json("{\"ok\":true,\"customer\":{\"versionName\":\"2.4\",\"versionCode\":28,\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"2.4\",\"versionCode\":28,\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"}}")
     }
     if route == "/api/device-ping" {
         let install = jstr(body, "installId")
@@ -1148,7 +1150,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     if route == "/api/support-chat" {
         let msg = jstr(body, "message")
         let low = msg.clone()
-        let reply = "YT Cabs: first 5 km Rs.100. Today $offer% offer above 5 km. Login and book in the app; toll/parking extra. Final fare by odometer."
+        let reply = "YT Cabs: first 5 km Rs.100. Today $offer% offer above 5 km. Login and book in the app; toll/parking extra. Final fare by trip distance."
         if low.contains("driver") || low.contains("join") {
             reply = "Driver joining: register in Driver section with licence, RC, permit, insurance, pollution documents. No joining fees. Admin approves after document check."
         }
@@ -1339,7 +1341,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
         let b = db.bookings[i - 1].clone()
-        if (route == "/api/driver/start" || route == "/api/driver/end") && extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
+        if odometer_enabled(db) && (route == "/api/driver/start" || route == "/api/driver/end") && extract_data_urls(body).len() > 0 && db.gemini_key.len() > 0 {
             let typed = if jnum(body, "odoKm_x10") > 0 { jnum(body, "odoKm_x10") } else { jdec(body, "odo", 1) }
             let prompt = "This photo should show a car dashboard odometer (total km). Read ONLY main total odometer, not trip/clock/fuel/speed. Last digit may be decimal tenth. Reply ONLY JSON {\"isOdometer\":true/false,\"clear\":true/false,\"reading\":12345.6,\"reason\":\"short\"} clear only if every digit readable; never guess."
             let kind = if route == "/api/driver/start" { "odo_start" } else { "odo_end" }
@@ -1367,14 +1369,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 db.bookings[i - 1] = b
                 return err(403, "wrong start code")
             }
-            if jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
+            if odometer_enabled(db) && jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
             b.status = "started"
         } else {
             if b.status != "started" { return err(409, "trip not started") }
             let end_odo = jdec(body, "odo", 1)
             let start_odo = jdec("{${b.extra}}", "startOdo", 1)
-            if jnum(body, "km_x10") > 0 { b.km_x10 = jnum(body, "km_x10").to_u64() }
-            else if end_odo > start_odo && start_odo > 0 { b.km_x10 = (end_odo - start_odo).to_u64() }
+            if odometer_enabled(db) && jnum(body, "km_x10") > 0 { b.km_x10 = jnum(body, "km_x10").to_u64() }
+            else if odometer_enabled(db) && end_odo > start_odo && start_odo > 0 { b.km_x10 = (end_odo - start_odo).to_u64() }
             let wait_min = (jdec(body, "waitingHrs", 2) * 60 / 100).to_u64()
             let toll = jnum(body, "toll").to_u64()
             let parking = jnum(body, "parking").to_u64()
@@ -1386,7 +1388,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             b.extra = extra_set(b.extra, "waitingMin", "$wait_min")
             b.extra = extra_set(b.extra, "toll", "$toll")
             b.extra = extra_set(b.extra, "parking", "$parking")
-            if end_odo > 0 { b.extra = extra_set(b.extra, "endOdo", km_str(end_odo.to_u64())) }
+            if odometer_enabled(db) && end_odo > 0 { b.extra = extra_set(b.extra, "endOdo", km_str(end_odo.to_u64())) }
             b.extra = extra_set(b.extra, "completedAt", "${now_epoch * 1000}")
             b.status = "ended"
             let di = drv_by_id(db, did)
@@ -1427,6 +1429,10 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let i = book_idx(db, jnum(body, "bookingId").to_u64())
         if did == 0 || i == 0 || db.bookings[i - 1].driver_id != did { return err(404, "booking not found") }
         if db.bookings[i - 1].status != "reached" && db.bookings[i - 1].status != "accepted" && db.bookings[i - 1].status != "odo_saved" { return err(409, "tap Reached first") }
+        if !odometer_enabled(db) {
+            let bj0 = book_json(db, db.bookings[i - 1], false)
+            return ok_json("{\"ok\":true,\"status\":\"${db.bookings[i - 1].status}\",\"odometerEnabled\":false,\"booking\":$bj0}")
+        }
         let b = db.bookings[i - 1].clone()
         if jdec(body, "odo", 1) > 0 { b.extra = extra_set(b.extra, "startOdo", km_str(jdec(body, "odo", 1).to_u64())) }
         b.status = "odo_saved"
@@ -1477,6 +1483,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
     }
     if route == "/api/odometer-check" {
         if sess_user(db, token, "driver", now_epoch) == 0 { return err(401, "login required") }
+        if !odometer_enabled(db) { return ok_json("{\"ok\":true,\"verdict\":\"disabled\",\"odometerEnabled\":false,\"reason\":\"odometer check is off\"}") }
         let typed = jnum(body, "typedKm_x10")
         if extract_data_urls(body).len() == 0 { return ok_json("{\"ok\":true,\"verdict\":\"no_photo\",\"reason\":\"odometer photo missing\"}") }
         if db.gemini_key.len() == 0 { return ok_json(odometer_verdict_json("", typed)) }
@@ -1650,8 +1657,12 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 }
                 ri = ri + 1
             }
+            if body.contains("\"odometerEnabled\"") {
+                let ov: u64 = if jbool(body, "odometerEnabled") || jnum(body, "odometerEnabled") > 0 { 1 } else { 0 }
+                db.settings_extra = extra_set(db.settings_extra, "odometerEnabled", "$ov")
+            }
             let sj = settings_json(db, offer)
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"waitingPerHour\":${db.waiting_rate},\"rateCards\":${rate_cards_admin_json(db)}}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"waitingPerHour\":${db.waiting_rate},\"odometerEnabled\":${odometer_enabled(db)},\"rateCards\":${rate_cards_admin_json(db)}}")
         }
         if route == "/api/admin/add-driver" {
             let phone = jstr(body, "phone")
@@ -1906,6 +1917,43 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 i = i + 1
             }
             return err(404, "recharge not found")
+        }
+        if route == "/api/admin/booking-update" {
+            let i = book_idx(db, jnum(body, "bookingId").to_u64())
+            if i == 0 { return err(404, "booking not found") }
+            let b = db.bookings[i - 1].clone()
+            if b.status == "deleted" { return err(404, "booking not found") }
+            if jstr(body, "pickup").len() > 0 { b.pickup = jstr(body, "pickup") }
+            if jstr(body, "drop").len() > 0 { b.drop = jstr(body, "drop") }
+            let new_km = jdec(body, "km", 1)
+            if new_km > 0 { b.km_x10 = new_km.to_u64() }
+            if b.status == "ended" {
+                let wait_min = if body.contains("\"waitingHrs\"") { (jdec(body, "waitingHrs", 2) * 60 / 100).to_u64() } else { extra_num(b.extra, "waitingMin").to_u64() }
+                let toll = if body.contains("\"toll\"") { jnum(body, "toll").to_u64() } else { extra_num(b.extra, "toll").to_u64() }
+                let parking = if body.contains("\"parking\"") { jnum(body, "parking").to_u64() } else { extra_num(b.extra, "parking").to_u64() }
+                let empty_x10 = jdec("{${b.extra}}", "emptyKm", 1).to_u64()
+                let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
+                // commission delta settles in driver wallet exactly once per edit
+                let di = drv_by_id(db, b.driver_id)
+                if di > 0 && !b.refunded {
+                    let d = db.drivers[di - 1].clone()
+                    if q.commission > b.commission { d.wallet = wallet_deduct_commission(d.wallet, q.commission - b.commission) }
+                    else if b.commission > q.commission { d.wallet = wallet_refund(d.wallet, b.commission - q.commission, false) }
+                    db.drivers[di - 1] = d
+                }
+                b.total = q.total
+                b.commission = q.commission
+                b.driver_net = q.driver_net
+                b.extra = extra_set(b.extra, "waitingMin", "$wait_min")
+                b.extra = extra_set(b.extra, "toll", "$toll")
+                b.extra = extra_set(b.extra, "parking", "$parking")
+            } else {
+                let q = booking_quote(db, b, 0, 0, 0)
+                b.total = q.total
+            }
+            db.bookings[i - 1] = b.clone()
+            let bj = book_json(db, b, false)
+            return ok_json("{\"ok\":true,\"booking\":$bj}")
         }
         if route == "/api/admin/delete-booking" {
             let i = book_idx(db, jnum(body, "bookingId").to_u64())
@@ -2350,7 +2398,7 @@ fn support_prompt(db: Db, msg: str, offer: u64, now_epoch: u64) -> str {
         if d.approved && d.online && d.wallet > 0 && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 120 { online = online + 1 }
         i = i + 1
     }
-    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; today $offer% offer above 5 km only; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by odometer; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, start odometer photo AI check, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. Public contact page has business contact details. User: $msg"
+    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.100 fixed; today $offer% offer above 5 km only; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.${db.waiting_rate}/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount UPI screenshot+txn ID, duplicate txn rejected, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, UPI ID, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. Public contact page has business contact details. User: $msg"
 }
 
 fn daily_ad_fallback(offer: u64) -> str {
@@ -3378,4 +3426,103 @@ test "final9 legacy hex id + restored reclaim + driver status" {
     // encode/decode roundtrip keeps ids + approval + vehicle
     let db2 = db_decode(db_encode(db))
     assert db2.customers[0].id == db.customers[0].id && db2.drivers[0].approved && db2.drivers[0].vehicle == "TN47CW4388"
+}
+
+test "final12 odometer off default trip without odo and on restores" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    assert !odometer_enabled(db)
+    let ps = handle(mut db, "GET", "/api/public-settings", "", "", now)
+    assert ps.json.contains("\"odometerEnabled\":false")
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000031\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000032\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076}", dtok, now).status == 200
+    // trip with NO odometer fields at all
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.341,\"dropLng\":77.7172,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now)
+    assert bk.status == 200
+    let bid = jnum(bk.json, "id")
+    let pin = jnum(bk.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\"}", dtok, now).status == 200
+    let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now)
+    assert end.status == 200
+    assert end.json.contains("\"status\":\"completed\"")
+    assert end.json.contains("\"bill\":{")
+    assert end.json.contains("\"km\":65.1")
+    assert !end.json.contains("\"startOdo\":1")
+    // odometer-check disabled, no AI
+    let chk = handle(mut db, "POST", "/api/odometer-check", "{\"typedKm_x10\":100000}", dtok, now)
+    assert chk.json.contains("\"verdict\":\"disabled\"")
+    // Admin can re-enable; setting persists through encode/decode
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"odometerEnabled\":true}", atok, now).status == 200
+    assert odometer_enabled(db)
+    let db2 = db_decode(db_encode(db))
+    assert odometer_enabled(db2)
+    // with ON, start-odo saves again
+    let bk2 = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.341,\"dropLng\":77.7172,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now)
+    let bid2 = jnum(bk2.json, "id")
+    let pin2 = jnum(bk2.json, "startPin")
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid2}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid2}", dtok, now).status == 200
+    let so = handle(mut db, "POST", "/api/driver/start-odo", "{\"bookingId\":$bid2,\"odo\":\"10000.0\"}", dtok, now)
+    assert so.status == 200 && so.json.contains("odo_saved")
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid2,\"odo\":\"10000.0\",\"pin\":\"$pin2\"}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid2,\"odo\":\"10065.1\",\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now).status == 200
+    // Admin can turn back OFF
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"odometerEnabled\":false}", atok, now).status == 200
+    assert !odometer_enabled(db)
+}
+
+test "final12 admin booking update ongoing completed commission delta" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000051\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000052\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076}", dtok, now).status == 200
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.341,\"dropLng\":77.7172,\"estKm\":65.1,\"tripType\":\"round\"}", ctok, now)
+    let bid = jnum(bk.json, "id")
+    let pin = jnum(bk.json, "startPin")
+    // ongoing edit: pickup/drop/km, fare recalculated
+    let up1 = handle(mut db, "POST", "/api/admin/booking-update", "{\"bookingId\":$bid,\"pickup\":\"Karur Bus Stand\",\"drop\":\"Erode RS\",\"km\":\"70.0\"}", atok, now)
+    assert up1.status == 200 && up1.json.contains("Karur Bus Stand") && up1.json.contains("\"km\":70.0")
+    // non-admin cannot edit
+    assert handle(mut db, "POST", "/api/admin/booking-update", "{\"bookingId\":$bid,\"km\":\"1.0\"}", ctok, now).status == 401
+    assert handle(mut db, "POST", "/api/driver/accept", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/reached", "{\"bookingId\":$bid}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/start", "{\"bookingId\":$bid,\"pin\":\"$pin\"}", dtok, now).status == 200
+    let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":$bid,\"waitingHrs\":\"0\",\"toll\":\"0\",\"parking\":\"0\"}", dtok, now)
+    assert end.status == 200 && end.json.contains("\"bill\":{")
+    let wallet1 = db.drivers[0].wallet
+    // completed edit: add toll 100 -> total +100, commission unchanged (toll excluded)
+    let total1 = jnum(end.json, "total")
+    let up2 = handle(mut db, "POST", "/api/admin/booking-update", "{\"bookingId\":$bid,\"toll\":\"100\",\"parking\":\"0\",\"waitingHrs\":\"0\"}", atok, now)
+    assert up2.status == 200
+    assert jnum(up2.json, "total") == total1 + 100
+    assert db.drivers[0].wallet == wallet1
+    // completed edit km down -> commission drops, difference refunded once
+    let up3 = handle(mut db, "POST", "/api/admin/booking-update", "{\"bookingId\":$bid,\"km\":\"10.0\",\"toll\":\"100\",\"parking\":\"0\",\"waitingHrs\":\"0\"}", atok, now)
+    assert up3.status == 200
+    assert db.drivers[0].wallet > wallet1
+    let wallet2 = db.drivers[0].wallet
+    // same edit again: no double refund
+    assert handle(mut db, "POST", "/api/admin/booking-update", "{\"bookingId\":$bid,\"km\":\"10.0\",\"toll\":\"100\",\"parking\":\"0\",\"waitingHrs\":\"0\"}", atok, now).status == 200
+    assert db.drivers[0].wallet == wallet2
+    // delete refunds remaining commission once
+    assert handle(mut db, "POST", "/api/admin/delete-booking", "{\"bookingId\":$bid}", atok, now).status == 200
+    assert db.drivers[0].wallet >= wallet2
 }

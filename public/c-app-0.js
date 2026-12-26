@@ -11,7 +11,8 @@ try { // APK passes ?mode=driver|customer; remember it so the FIRST render is
   const appMode0 = qMode || localStorage.getItem('yt_app_mode');
   if (appMode0 === 'driver') view = 'driver';
 } catch {}
-let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false };
+const odoOn = () => settings.odometerEnabled === true;
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
@@ -217,5 +218,4 @@ function rankPlaces(results, q, anchor) {
     const nn = normPlace(r.name), nl = normPlace(r.label);
     let s = (r.importance || 0) * 22 + Math.max(0, 8 - idx); // source order/importance
     if (nn === nq) s += 90; else if (nn.startsWith(nq)) s += 40;
-    else if (nn.includes(nq)) s += 34;
-    else if (tokens.length) s += 30 * tokens.filter(w => nn.incl
+    else if (nn.includes

@@ -1257,3 +1257,88 @@ input,select,textarea,button{scroll-margin-bottom:calc(150px + env(safe-area-ins
 footer{margin-bottom:calc(24px + env(safe-area-inset-bottom))}
 #tabs{touch-action:manipulation}
 #tabs button{touch-action:manipulation;cursor:pointer;-webkit-user-select:none;user-select:none}
+
+/* ---------- final12: black-and-white both modes (2026-12-26) ----------
+   Ponnuvel: at night interface turns black and some words are not
+   visible; bring EVERYTHING into black-and-white properly.
+   Light: white background, black words. Dark: black background,
+   white words. Yellow accent stays. No white patches in dark,
+   no invisible words in either mode. */
+@media(prefers-color-scheme:dark){
+  :root{color-scheme:dark;--bg:#0b0b0c;--card:#1c1c1e;--ink:#ffffff;--ink2:#e8e8ea;
+    --muted:#c7c7cc;--faint:#aeaeb2;--field:#242426;--line:rgba(255,255,255,.16)}
+  html,body{background:#0b0b0c;color:#fff}
+  body::before{background:radial-gradient(52vmax 34vmax at 92% -10%,rgba(255,214,10,.16),transparent 62%)}
+  header,nav,#tabs,.admin-tabs{background:rgba(24,24,26,.96)!important;color:#fff;border-color:rgba(255,255,255,.14)}
+  .brand h1,.hero-title,.card-title,.section-title,h1,h2,h3,h4,b,strong{color:#fff}
+  .sub,.hero-sub,.muted,.menu-label,.footer-note{color:#c7c7cc}
+  .card,.sheet,.modal .card{background:linear-gradient(160deg,rgba(36,36,38,.98),rgba(26,26,28,.97));color:#fff;border-color:rgba(255,255,255,.12)}
+  .card .card{background:#242426;color:#fff}
+  .route-box,.profile-chip,.place-suggest,.place-item,.drawer,.support-panel{background:#1c1c1e!important;color:#fff;border-color:rgba(255,255,255,.14)}
+  .place-item:active{background:#2c2c2e}
+  input,select,textarea{background:#242426!important;color:#fff!important;border-color:rgba(255,255,255,.2)}
+  input:focus,select:focus,textarea:focus{background:#2c2c2e!important;border-color:var(--yellow)}
+  ::placeholder{color:#aeaeb2;opacity:1}
+  label{color:#e8e8ea}
+  button{background:#fff;color:#111}
+  button.yellow,button.green{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
+  button.ghost,.burger.light,.drawer-close{background:#242426;color:#fff;border-color:rgba(255,255,255,.16)}
+  button.danger{background:#242426;color:#fff;border:1.5px solid #fff}
+  .segmented{background:#242426}
+  .segmented button{color:#c7c7cc}
+  .segmented button:not(.ghost){background:var(--yellow);color:#111}
+  .pill{background:#2c2c2e;color:#fff;border-color:rgba(255,255,255,.14)}
+  .pill.on{background:var(--yellow);color:#111}
+  .pill.off{background:#242426;color:#c7c7cc}
+  .pill.dark{background:var(--yellow);color:#111}
+  .fare-bar,.daily-ad,.festival-greeting,.blocked-note,.offer-card,.modal .card.thanks-card-rainbow{
+    background:#2a250f!important;color:#fff;border-color:rgba(255,214,10,.45)}
+  .festival-greeting p{color:#ffe9a8}
+  .festival-close{background:#242426;color:#fff;border-color:rgba(255,255,255,.3)}
+  .stat{background:#1c1c1e!important;color:#fff!important;border-color:rgba(255,255,255,.14)}
+  .stat:nth-child(2),.stat:nth-child(4){background:#2a250f!important}
+  .stat span{color:#c7c7cc!important}
+  .driver-menu-item,.menu-actions button,.wallet-tab{background:#242426;color:#fff;border-color:rgba(255,255,255,.12)}
+  .driver-menu-item i,.wallet-tab b{background:#333336;color:#e8e8ea}
+  .driver-menu-item.on,.wallet-tab.on{background:linear-gradient(150deg,#ffe95c,var(--yellow));color:#111}
+  .driver-menu-item.on i{background:rgba(0,0,0,.12);color:#111}
+  .admin-tabs button{background:#242426;color:#c7c7cc}
+  .admin-tabs button:not(.ghost){background:var(--yellow);color:#111}
+  .admin-driver-row,.admin-map-row,.list-row{color:#fff}
+  .admin-driver-row:hover,.admin-map-row:hover,.admin-driver-row.focused,.admin-map-row.focused{background:#2a250f;color:#fff}
+  .dev-bar{background:#2c2c2e}
+  .online-hero{background:linear-gradient(160deg,#2a250f,#1c1c1e);color:#fff}
+  .online-hero h2{color:#fff}.online-hero .muted{color:#c7c7cc}
+  .online-hero .state-ico{background:#242426;border-color:rgba(255,255,255,.25);color:#fff}
+  .wallet-balance{color:#fff}
+  .support-msgs{background:#141416}
+  .sup-msg.bot{background:#2a250f;color:#fff;border-color:rgba(255,214,10,.4)}
+  .sup-msg.user{background:var(--yellow);color:#111}
+  .support-head{background:#000;color:#fff}
+  .pin-card{background:#000!important;color:#fff}
+  #banner{background:linear-gradient(135deg,#3a3205,#574a06);color:#fff}
+  #map{border-color:#2c2c2e;background:#1c1c1e}
+  .leaflet-bar a{background:#242426!important;color:#fff!important}
+  .leaflet-popup-content-wrapper,.leaflet-popup-tip{background:#242426;color:#fff}
+  .leaflet-control-attribution{background:rgba(20,20,22,.85)!important;color:#c7c7cc!important}
+  .leaflet-control-attribution a{color:#e8e8ea!important}
+  footer{color:#c7c7cc}
+  .footer-links a{background:#1c1c1e;color:#fff;border-color:rgba(255,255,255,.16)}
+  .business-contact a{color:#fff}
+  a{color:#fff}
+  .kv,.txn-amt.plus{color:#fff}.txn-amt.minus{color:#c7c7cc}
+  .stars button{color:#48484a}.stars button.on{color:var(--yellow)}
+  .info{background:var(--yellow);color:#111}
+  .photo-btn{background:var(--yellow);color:#111}
+  .photo-ghost{background:#242426;color:#fff}
+  .hero-chips span{background:#242426;color:#fff;border-color:rgba(255,214,10,.5)}
+  .offer-line{color:#7ee2a8}
+  select option{background:#242426;color:#fff}
+}
+@media(prefers-color-scheme:light){
+  :root{color-scheme:light}
+  html,body{background:#ffffff;color:#111113}
+  .card,.sheet,.route-box,.place-suggest,.drawer,.support-panel{color:#111113}
+  input,select,textarea{color:#111113}
+  ::placeholder{color:#6e6e73;opacity:1}
+}

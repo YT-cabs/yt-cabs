@@ -438,12 +438,16 @@ fn query_to_json(target: str) -> str {
 }
 
 fn http_bytes(status: u64, ctype: str, payload: Vec<u8>) -> Vec<u8> {
+    http_bytes_named(status, ctype, payload, "yt-cabs-driver.apk")
+}
+
+fn http_bytes_named(status: u64, ctype: str, payload: Vec<u8>, fname: str) -> Vec<u8> {
     let reason = if status == 200 { "OK" } else if status == 401 { "Unauthorized" } else if status == 403 { "Forbidden" } else if status == 404 { "Not Found" } else if status == 405 { "Method Not Allowed" } else if status == 409 { "Conflict" } else if status == 413 { "Payload Too Large" } else if status == 429 { "Too Many Requests" } else if status == 503 { "Service Unavailable" } else { "Bad Request" }
     // Security headers on every response. HSTS pins browsers/apps to HTTPS
     // for this host; no CSP yet (map tiles + inline loader would break -
     // add only after a tested policy). API JSON is never stored by caches.
     let cache = if ctype == "application/json" { "no-store" } else { "no-cache" }
-    let disp = if ctype == "application/vnd.android.package-archive" { "Content-Disposition: attachment; filename=\"yt-cabs-driver.apk\"\r\n" } else { "" }
+    let disp = if ctype == "application/vnd.android.package-archive" { "Content-Disposition: attachment; filename=\"$fname\"\r\n" } else { "" }
     let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}Strict-Transport-Security: max-age=31536000\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\n\r\n"
     let out = std.bytes.of_str(head)
     let i: u64 = 0
@@ -504,7 +508,8 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
         if rel.len() == 0 { return http_bytes(404, "text/plain", std.bytes.of_str("not found")) }
         let full = "$public_dir/$rel"
         let data = try { std.sys.Fs.read(full)? } catch { std.sys.IoError => return http_bytes(404, "text/plain", std.bytes.of_str("not found")) }
-        return http_bytes(200, content_type(rel), data)
+        let seg = rel.split("/")
+        return http_bytes_named(200, content_type(rel), data, seg[seg.len() - 1].clone())
     }
     let effective_body = if method == "GET" && body.len() == 0 { query_to_json(target) } else { body }
     let effective_token = if path == "/api/razorpay/webhook" { webhook_sig } else { token }
