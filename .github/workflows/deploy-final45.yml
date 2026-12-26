@@ -23,7 +23,7 @@ jobs:
           echo "855b239c48905eb4a1471f209ff5a134271a2a802261ea9a178056eb8bf9389c  yt-cabs-live-blood-final45.tar.gz" | sha256sum -c -
           rm -rf /tmp/final45
           mkdir -p /tmp/final45
-          tar -xzf yt-cabs-live-blood-final45.tar.gz -C /tmp/final45
+          tar -xzf yt-cabs-live-blood-final45.tar.gz -C /tmp/final45 --strip-components=1
           find /tmp/final45 -maxdepth 2 -type f | sort | head -100
           test -f /tmp/final45/package.json
           test -f /tmp/final45/server/server.js
