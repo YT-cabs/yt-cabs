@@ -60,7 +60,7 @@ fn curl_call(method: str, url: str, headers: Vec<str>, body: str, timeout_s: u64
     out.stdout.clone()
 }
 
-fn gemini_text(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool) -> str needs { std.sys.Process } {
+fn gemini_call(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool) -> str needs { std.sys.Process } {
     if db.gemini_key.len() == 0 { return "" }
     let parts = "[{\"text\":\"${esc(prompt)}\"}"
     let i: u64 = 0
@@ -91,6 +91,13 @@ fn gemini_text(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: boo
         pos = rel + 6
     }
     out.trim()
+}
+
+fn gemini_text(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: bool) -> str needs { std.sys.Process } {
+    let out = gemini_call(db, prompt, images, model, json_mode)
+    if out.len() > 0 || model != "gemini-helium" { return out }
+    // Helium unavailable on this key/free tier: fall back to previous models.
+    gemini_call(db, prompt, images, if images.len() > 0 { "gemini-3.8-flash" } else { "gemini-3.5-flash-lite" }, json_mode)
 }
 
 fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Process } {
