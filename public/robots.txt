@@ -2,4 +2,4 @@ User-agent: *
 Allow: /
 Disallow: /api/
 
-Sitemap: https://yt-cabs-production.up.railway.app/sitemap.xml
+Sitemap: https://yt-cabs.islive.here/sitemap.xml

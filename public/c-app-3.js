@@ -1,4 +1,4 @@
-ach(l => l.addTo(map));
+h(l => l.addTo(map));
     // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
     // restored from cache - they reappear only from a fresh server poll,
     // so an offline cab can never resurrect after refresh/re-render.
@@ -214,7 +214,7 @@ function maybeShowTripThanks(b, force = false) {
     const hint = $('#thanksAutoClose'); if (hint) hint.remove();
   };
   if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
-  thanksPopupTimer = setTimeout(() => { thanksPopupTimer = null; modal.remove(); }, 5000);
+  if (!(b.onlinePayment?.onlinePayAvailable)) thanksPopupTimer = setTimeout(() => { thanksPopupTimer = null; modal.remove(); }, 5000); else { const h=$('#thanksAutoClose'); if(h) h.textContent=L('Pay Online அல்லது Cash — My Trips-லயும் செலுத்தலாம்','Pay Online or Cash — also available in My Trips'); }
   modal.addEventListener('pointerdown', keepThanksPopupOpen);
   const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b); };
   const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { keepThanksPopupOpen(); payTripOnline(b, $('#payOnlineMsg')); };
@@ -244,9 +244,4 @@ function mountTurnstile() {
   if (!slots.length) return;
   const renderAll = () => {
     if (!window.turnstile) return;
-    slots.forEach(el => {
-      if (el.dataset.rendered || !document.body.contains(el)) return;
-      el.dataset.rendered = '1';
-      try {
-        el.dataset.widgetId = window.turnstile.render(el, {
-          sitekey: key, theme:
+    slots.forEach(el 

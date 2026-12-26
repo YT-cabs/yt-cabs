@@ -115,3 +115,6 @@ footer{background:var(--card)!important;color:var(--ink)!important;border-color:
 /* final54 map layers: labels/nav panes never block marker clicks */
 .leaflet-labels-pane,.leaflet-nav-pane{pointer-events:none!important}
 #map{position:relative;isolation:isolate}
+/* final55 dark white-on-white rows */
+html[data-theme="dark"] .list-row,html[data-theme="dark"] .admin-driver-row,html[data-theme="dark"] .admin-map-row,html[data-theme="dark"] .driver-row,html[data-theme="dark"] .txn,html[data-theme="dark"] .rech-status-row,html[data-theme="dark"] .cat-card,html[data-theme="dark"] .comm-driver-card{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+@media (prefers-color-scheme:dark){.list-row,.admin-driver-row,.admin-map-row,.driver-row,.txn,.rech-status-row,.cat-card,.comm-driver-card{background:#1c1c1e!important;color:#fff!important;border-color:#333!important}}

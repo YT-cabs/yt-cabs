@@ -1,4 +1,16 @@
-  <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
+p></div>`;
+function renderDriver() {
+  if (!token('driver')) {
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
+    <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
+    ${turnstileSlot('ts-dlogin')}
+    <button class="big" id="dlogin">${t('login')}</button></div>
+    <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
+    <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
+    <label>${t('password')}</label><input id="rpass" type="password">
+    <label>${docLabel('profile')}</label>${photoField('rphoto')}
+    <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')}</label>${photoField('rvehPhoto')}
+    <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
     <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
     ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
     ${turnstileSlot('ts-dreg')}
@@ -235,24 +247,4 @@ function wireNotifItems() {
     // open related trip/offer if still active
     if (bid && driverState?.offer && String(driverState.offer.id) === String(bid)) { renderOfferOverlay(driverState.offer); return; }
     if (bid && driverState?.active && String(driverState.active.id) === String(bid)) {
-      driverMenuOpen = false; driverMenuSection = ''; const d = document.getElementById('drvDrawer'); if (d) d.classList.remove('open');
-      drawDriver(); scrollActiveTrip(); return;
-    }
-    refreshDriver();
-  });
-  const all = document.getElementById('notifReadAll');
-  if (all) all.onclick = async () => { await markNotifRead(0); drawDriver(); };
-}
-
-function drawDriver() {
-  captureDriverForm();
-  const prevDrawer = document.querySelector('#drvDrawer .drawer');
-  const drawerScroll = prevDrawer ? prevDrawer.scrollTop : 0;
-  const s = driverState; if (!s) return;
-  syncBubbleOnline(!!s.me.online);
-  const box = $('#driverBox'); if (!box) return;
-  const offer = s.offer, active = s.active;
-  if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
-  const inPeriod = v => { if (tripPeriod === 'all') return true; const day = istDay(v); if (!day) return false;
-    if (tripPeriod === 'today') return day === istDay(Date.now());
-    if (tripPeriod === 'yesterday') return day === istDay(Date.now()
+      driverMenuOpen = false; driverMenuSection = ''; const d = document.getElementById('drvDrawer'); if (d) d.classLis

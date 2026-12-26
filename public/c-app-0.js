@@ -33,7 +33,7 @@ function ytSaveFile(name, mime, base64) {
 // Android back button: close topmost UI first, only then leave app.
 window.ytBack = () => {
   const clickIf = sel => { const el = document.querySelector(sel); if (el && el.offsetParent !== null) { el.click(); return true; } return false; };
-  if (document.querySelector('#ytOfferOverlay')) return true; // offer: back must not lose it
+  if (document.querySelector('#offerOverlay')) return true; // offer: back must not lose it
   try { if (supportOpen) { clickIf('#supClose'); return true; } } catch {}
   if (clickIf('#drvDrawerClose') && document.querySelector('#drvDrawer.open')) return true;
   const drawer = document.querySelector('#drvDrawer.open, .drawer-wrap.open');
@@ -219,4 +219,4 @@ function pingDevice(force) {
     lastDevicePingSig = sig;
     fetch('/api/device-ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ flavor: appMode || 'web', installId, versionName: appMode ? '' : 'web',
-        model: (navigator.userAgentData && navigator
+        model: (navigator.userAgentData && navigator.u

@@ -1,4 +1,9 @@
- 'auto', size: 'flexible',
+=> {
+      if (el.dataset.rendered || !document.body.contains(el)) return;
+      el.dataset.rendered = '1';
+      try {
+        el.dataset.widgetId = window.turnstile.render(el, {
+          sitekey: key, theme: 'auto', size: 'flexible',
           callback: tok => { el.dataset.token = tok; },
           'expired-callback': () => { el.dataset.token = ''; },
           'error-callback': () => { el.dataset.token = ''; },
@@ -172,7 +177,7 @@ function renderBook() {
     }
     } catch (e) { alert(e.message); } finally { bb.disabled = false; }
   };
-  $('#logout').onclick = () => { clearToken('customer'); api('/api/logout', { body: { role: 'customer' } }).catch(() => {}); store.del('yt_track'); trackBooking = null; renderBook(); };
+  $('#logout').onclick = async () => { try { await api('/api/logout', { body: { role: 'customer' } }, 'customer'); } catch {} clearToken('customer'); store.del('yt_track'); trackBooking = null; renderBook(); };
 }
 
 const cancellable = b => b && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved'].includes(b.status);
@@ -193,9 +198,11 @@ function custTripDetail(b) { // completed/cancelled: bill/detail only, NO View C
     <p>🟢 <b>${L('ஏறும் இடம் (Pickup)', 'Pickup point')}:</b> ${esc(b.pickup)}<br>🔴 <b>${L('இறங்கும் இடம் (Drop)', 'Drop / end point')}:</b> ${esc(b.drop)}</p>
     <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.driver?.name ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}</p>
     ${b.bill ? `<p>${b.bill.km} km${b.bill.gpsKm ? ' · 🛰 GPS ' + Number(b.bill.gpsKm).toFixed(1) + ' km' : ''} · ${L('கட்டணம்', 'fare')} ₹${b.bill.distanceFare} · ${L('காத்திருப்பு', 'waiting')} ₹${b.bill.waitingCharge} · ${L('சுங்கம்', 'toll')} ₹${b.bill.toll} · ${L('நிறுத்தம்', 'parking')} ₹${b.bill.parking}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}<br><b>${L('மொத்தம்', 'Total')} ₹${b.bill.total}</b></p>` : ''}
+    ${onlinePayHtml(b).replace('id="payOnlineBtn"','id="ctdPay"').replace('id="payOnlineMsg"','id="ctdPayMsg"')}
     <div class="row">${b.bill ? `<button class="ghost" id="ctdBill">⬇️ ${t('bill')}</button>` : ''}
     <button class="ghost" id="ctdRebook">🔁 ${L('மீண்டும் முன்பதிவு', 'Rebook')}</button>
     <button class="ghost" id="ctdClose">${L('மூடு', 'Close')}</button></div>`);
+  const cp=m.querySelector('#ctdPay'); if(cp) cp.onclick=()=>payTripOnline(b,m.querySelector('#ctdPayMsg'));
   const bb = m.querySelector('#ctdBill'); if (bb) bb.onclick = () => downloadBill(b);
   m.querySelector('#ctdClose').onclick = () => m.remove();
   m.querySelector('#ctdRebook').onclick = () => { m.remove(); custMenuOpen = false; custMenuSection = '';
@@ -221,6 +228,4 @@ async function loadCustProfile() {
       <label>${L('மின்னஞ்சல் (விருப்பம்)', 'Email (optional)')}</label><input id="custEmail" type="email" autocomplete="email" value="${esc(custProfile.email || '')}" placeholder="you@example.com">
       <label>${t('phone')}</label><input id="custPhone" value="${esc(custProfile.phone || '')}" disabled>
       <p class="muted">${L('கைபேசி எண்ணை இங்கே மாற்ற முடியாது — மாற்ற வேண்டுமெனில் YT Cabs நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்.', 'Phone number cannot be changed here — contact YT Cabs Admin to change it.')}</p>
-      <label>🏠 ${L('வீடு (சேமித்த இடம்)', 'Home (saved place)')}</label><input id="custHome" value="${esc(home)}" placeholder="${L('வீட்டு முகவரி / இடம்', 'Home address / place')}">
-      <label>💼 ${L('வேலை இடம் (சேமித்த இடம்)', 'Work (saved place)')}</label><input id="custWork" value="${esc(work)}" placeholder="${L('வேலை இடம் / முகவரி', 'Work place / address')}">
-      ${home || work ? `<div class="row">${home ? `<button type="button" class="ghost custSavedPlace" data-addr="${esc(home)}">🏠 ${L('வீட்டிலிருந்து', 'From Home'
+      <label>🏠 ${L('வீடு (சேமித்த இடம்)', 'Home (saved place)')}</label>

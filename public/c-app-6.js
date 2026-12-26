@@ -1,4 +1,14 @@
-.id, code: b.code, stars: +s.dataset.n } }, 'customer');
+= '🚕 ' + L('வாகன இருப்பிடம் மேலே வரைபடத்தில் நேரடியாகத் தெரிகிறது', 'Cab location is live on the map above') + (d.locAt ? ' · ' + fmtTime(d.locAt) : '');
+  } else if (['accepted', 'reached', 'odo_saved', 'started'].includes(b.status)) {
+    removeMarker('cab');
+    const note = $('#cabLiveNote'); if (note) note.textContent = L('வாகன இருப்பிடம் இப்போது வரவில்லை — ஓட்டுநர் இயங்கி இருப்பிடம் வந்ததும் வரைபடத்தில் தெரியும்', 'Cab location not received now — it will show on the map when the driver is online with fresh location');
+  } else removeMarker('cab');
+  refreshMapSize(true); // fit pickup+drop+cab in view on every 5s refresh
+  const bb = $('#billBtn'); if (bb) bb.onclick = () => downloadBill(b);
+  const ptb = $('#payOnlineBtnTrack'); if (ptb) ptb.onclick = () => payTripOnline(b, $('#payOnlineMsgTrack'));
+  const cb = $('#cancelBtn'); if (cb) cb.onclick = () => cancelBooking(b);
+  document.querySelectorAll('#stars button').forEach(s => s.onclick = async () => {
+    await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +s.dataset.n } }, 'customer');
     b.rating = +s.dataset.n; drawTrack(); alert(L('⭐ நன்றி!', '⭐ Thanks!'));
   });
   const sos = $('#sosBtn'); if (sos) sos.onclick = () => sosTap(b, 'customer'); // final31 immediate, no password
@@ -114,8 +124,7 @@ async function downloadBill(b) {
   y1 = meta(L('தேதி / நேரம் (IST)', 'Date / Time (IST)'), billDate, M, y1 + 26);
   y1 = meta(L('முன்பதிவு எண்', 'Booking ID'), (b.code || ('YT' + b.id)) + ' · ' + tripLabel(b).replace(/^[🔁➡️ ]+/, ''), M, y1 + 26);
   let y2 = meta(L('வாடிக்கையாளர்', 'Customer'), b.name || '-', M + CW / 2, y);
-  y2 = meta(L('கைபேசி', 'Phone'), b.phone || '-', M + CW / 2, y2 + 26);
-  y2 = meta(L('ஓட்டுநர்', 'Driver'), d.name || '-', M + CW / 2, y2 + 26);
+  // final55: no customer phone / driver name on bill
   y = Math.max(y1, y2) + 34;
   // Vehicle strip with small category car image (final17): drawn side-view car,
   // Mini = small hatchback, Sedan = long low, SUV = tall boxy + roof rails.
@@ -233,16 +242,4 @@ const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 
 const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v4.9</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
   <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9</p></div>`;
-function renderDriver() {
-  if (!token('driver')) {
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
-    <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
-    ${turnstileSlot('ts-dlogin')}
-    <button class="big" id="dlogin">${t('login')}</button></div>
-    <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
-    <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
-    <label>${t('password')}</label><input id="rpass" type="password">
-    <label>${docLabel('profile')}</label>${photoField('rphoto')}
-    <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')}</label>${photoField('rvehPhoto')}
-  
+  <p class="muted">Android · v4.9</

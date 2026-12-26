@@ -1,4 +1,4 @@
-.userAgentData.platform) || navigator.platform || '',
+serAgentData.platform) || navigator.platform || '',
         platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
   } catch {}
 }
@@ -292,4 +292,4 @@ function navArrow(step) {
   if (!step) return '⬆️';
   const m = step.modifier || '', t = step.type || '';
   if (t === 'arrive') return '🏁';
-  if (t === 'roundabout' || t === 'rot
+  if (t === 'roundabout' || t === 'rotar

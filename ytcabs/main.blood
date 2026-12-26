@@ -378,6 +378,9 @@ pub fn safe_static_path(path: str) -> str {
     if path == "/" || path.len() == 0 { return "index.html" }
     let rel = if path.starts_with("/") { path[1..path.len()].clone() } else { path.clone() }
     if rel.len() == 0 { return "index.html" }
+    // final55 static allowlist extensions only
+    if !(rel.ends_with(".html") || rel.ends_with(".js") || rel.ends_with(".css") || rel.ends_with(".png") || rel.ends_with(".jpg") || rel.ends_with(".jpeg") || rel.ends_with(".svg") || rel.ends_with(".xml") || rel.ends_with(".txt") || rel.ends_with(".ico") || rel.ends_with(".apk") || rel.ends_with(".webmanifest") || rel.ends_with(".json")) { return "" }
+    if rel.contains("data.json") || rel.ends_with(".md") { return "" }
     rel
 }
 
@@ -492,6 +495,13 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
             user_agent = line[12..line.len()].trim()
         }
         i = i + 1
+    }
+    // final55 preserve exact raw body (webhook signature)
+    let sep4 = try { raw.find("\r\n\r\n")? } catch { NotFound => 0 }
+    if sep4 > 0 { body = raw[sep4 + 4..raw.len()].clone() }
+    else {
+        let sep2 = try { raw.find("\n\n")? } catch { NotFound => 0 }
+        if sep2 > 0 { body = raw[sep2 + 2..raw.len()].clone() }
     }
     // WAF probe/method check also covers static paths
     if !path.starts_with("/api/") {

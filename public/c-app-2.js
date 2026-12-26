@@ -1,4 +1,4 @@
-ary' || t === 'roundabout turn') return '🔄';
+y' || t === 'roundabout turn') return '🔄';
   if (m.includes('uturn')) return '↩️';
   if (m === 'sharp left' || m === 'left') return '⬅️';
   if (m === 'slight left') return '↖️';
@@ -259,4 +259,4 @@ function initMap(center) {
         ct.addTo(map); refreshMapSize(true); }
     });
     setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
-    tiles.addTo(map); labels.forE
+    tiles.addTo(map); labels.forEac
