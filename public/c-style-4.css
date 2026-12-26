@@ -275,3 +275,22 @@ button{min-height:44px}
 /* final28 app single-tab */
 #tabs.app-single-tab{justify-content:center}
 #tabs.app-single-tab button{flex:0 1 220px}
+
+/* final30: animated AI robot */
+.yt-robot{display:block;flex:none;transform-origin:50% 60%;animation:robotBob 2.6s ease-in-out infinite}
+.robot-fab{width:34px;height:34px}
+.robot-small{width:30px;height:30px}
+.robot-big{width:64px;height:64px}
+.support-fab{padding:9px 16px 9px 11px;gap:8px}
+.support-head-title{display:flex;align-items:center;gap:9px}
+@keyframes robotBob{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-3px) rotate(1.5deg)}}
+.robot-eye{transform-origin:center;transform-box:fill-box;animation:robotBlink 4.2s infinite}
+@keyframes robotBlink{0%,92%,100%{transform:scaleY(1)}95%{transform:scaleY(.12)}}
+.robot-antenna{transform-origin:center;transform-box:fill-box;animation:robotPulse 1.8s ease-in-out infinite}
+@keyframes robotPulse{0%,100%{transform:scale(1)}50%{transform:scale(1.35)}}
+.robot-mouth{transform-origin:center;transform-box:fill-box}
+.yt-robot.speaking{animation:robotTalkBob .45s ease-in-out infinite}
+.yt-robot.speaking .robot-mouth{animation:robotMouth .28s ease-in-out infinite alternate}
+@keyframes robotMouth{from{transform:scaleY(.5)}to{transform:scaleY(2.6)}}
+@keyframes robotTalkBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.yt-welcome{position:fixed;left:12px;right:12px;bottom:calc(152px + env(safe-area-inset-bottom));z-index:1300;max-width:420px;margin-left:auto;display:

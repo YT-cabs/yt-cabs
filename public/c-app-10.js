@@ -1,4 +1,5 @@
-d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.profileUpdatedAt ? `<br><span class="muted">${L('கடைசியாகத் திருத்தியது','Last edited')}: ${fmtDate(d.profileUpdatedAt)}</span>` : ''}</div></div>
+px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <div class="grow"><b>${esc(d.name)}</b><br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.profileUpdatedAt ? `<br><span class="muted">${L('கடைசியாகத் திருத்தியது','Last edited')}: ${fmtDate(d.profileUpdatedAt)}</span>` : ''}</div></div>
       ${onlineDurFull(d)}
       <label>🖼 ${docLabel('profile')} — ${d.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${photoField('adpPhoto')}
       <label>🚗 ${L('வாகனப் படம்','Vehicle photo')} — ${d.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${d.vehiclePhoto ? `<img class="doc admin-doc-thumb" src="${d.vehiclePhoto}">` : ''}${photoField('adpVehPhoto')}
@@ -130,6 +131,4 @@ d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ON
     <div class="stat-grid comm-stats">
       <div class="stat"><b>₹${commNet(todayH)}</b><span>${L('இன்று', 'Today')}</span></div>
       <div class="stat"><b>₹${commNet(ydayH)}</b><span>${L('நேற்று', 'Yesterday')}</span></div>
-      <div class="stat"><b>₹${commNet(weekH)}</b><span>${L('இந்த வாரம்', 'This week')}</span></div>
-      <div class="stat"><b>₹${commNet(allHist)}</b><span>${L('மொத்தம் (எல்லாம்)', 'All time')}</span></div>
-      <div class="stat"><
+      <div class="stat"><b>₹${commNet(weekH)}</b><span>${L('இந்த வாரம்', 'This week')}</span></div

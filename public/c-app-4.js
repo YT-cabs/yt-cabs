@@ -1,4 +1,4 @@
- value="${esc(custProfile.email || '')}" placeholder="you@example.com">
+(விருப்பம்)', 'Email (optional)')}</label><input id="custEmail" type="email" autocomplete="email" value="${esc(custProfile.email || '')}" placeholder="you@example.com">
       <label>${t('phone')}</label><input id="custPhone" value="${esc(custProfile.phone || '')}" disabled>
       <p class="muted">${L('கைபேசி எண்ணை இங்கே மாற்ற முடியாது — மாற்ற வேண்டுமெனில் YT Cabs நிர்வாகியைத் தொடர்பு கொள்ளுங்கள்.', 'Phone number cannot be changed here — contact YT Cabs Admin to change it.')}</p>
       <label>🏠 ${L('வீடு (சேமித்த இடம்)', 'Home (saved place)')}</label><input id="custHome" value="${esc(home)}" placeholder="${L('வீட்டு முகவரி / இடம்', 'Home address / place')}">
@@ -214,4 +214,4 @@ function drawTrack() {
   });
   const sos = $('#sosBtn'); if (sos) sos.onclick = () => getLocation(async pos => {
     await api('/api/sos', { body: { bookingId: b.id, by: 'customer', lat: pos.lat, lng: pos.lng } });
-    showModal(`<h3>🆘 ${L('அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', 'SOS sent to Admin')}</h3><p><a href="tel:112"><button class="danger big">📞 112</button></a></p>${settings.s
+    showModal(`<h3>🆘 ${L('அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', 'SOS sent t

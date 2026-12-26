@@ -1,4 +1,5 @@
-ion(add, () => api('/api/admin/add-driver', { body }, 'admin'),
+வம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேருங்கள்.', 'The form is kept as-is — fix it and add again.')}</p>`); return; }
+    adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
       L('✅ ஓட்டுநர் சேர்க்கப்பட்டார் — கைபேசி எண் + கடவுச்சொல்லால் உள்நுழையலாம்', '✅ Driver added — they can login with phone + password'), ['#adName', '#adPhone', '#adPass', '#adVeh']);
   };
   const lo = $('#alogout'); if (lo) lo.onclick = () => { clearToken('admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; adminEditDriverId = ''; renderAdmin(); };
@@ -224,6 +225,4 @@ const SUPPORT_LANGS = {
   sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
   sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
   ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
-  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
-};
-const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollu
+  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤ

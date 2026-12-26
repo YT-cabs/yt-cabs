@@ -1,4 +1,6 @@
-b>₹${rechTot(allHist)}</b><span>${L('மொத்த நிரப்பல்', 'Total recharge')}</span></div>
+>
+      <div class="stat"><b>₹${commNet(allHist)}</b><span>${L('மொத்தம் (எல்லாம்)', 'All time')}</span></div>
+      <div class="stat"><b>₹${rechTot(allHist)}</b><span>${L('மொத்த நிரப்பல்', 'Total recharge')}</span></div>
       <div class="stat"><b>₹${s.drivers.reduce((a, d) => a + (d.walletBalance || 0), 0)}</b><span>${L('பணப்பை இருப்பு மொத்தம்', 'Wallet balances total')}</span></div>
     </div>
     <div class="row comm-chips">${periodBtns.map(([k, l]) => `<button type="button" class="${adminCommPeriod === k ? '' : 'ghost'} commPeriodBtn" data-period="${k}">${l}</button>`).join('')}</div>
@@ -128,4 +130,4 @@ b>₹${rechTot(allHist)}</b><span>${L('மொத்த நிரப்பல்'
       const body = {};
       for (const k of keys) {
         const v = $('#set_' + k).value.trim();
-        if (v === '' || !Number.isFinite(+v) || +v < 0) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரியான எண்ணைக் கொடுங்கள் (0 அல்லது அத
+        if (v === '' || !Numb

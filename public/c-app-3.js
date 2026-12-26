@@ -93,7 +93,7 @@ function wireCustAuth() {
     try {
       const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value.trim(), turnstileToken: turnstileToken('ts-cust') } });
       saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
-      view = 'book'; syncTabs(); renderBook();
+      view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || $('#cname')?.value || store.get('yt_cust_name'));
     } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
   };
   mountTurnstile();
@@ -251,4 +251,4 @@ async function loadCustProfile() {
       <div class="grow"><b>${esc(custProfile.name || '')}</b><br><span class="muted">${esc(custProfile.phone || '')}</span></div></div>
       <label>${L('புகைப்படம்', 'Photo')}</label>${photoField('custPhoto')}
       <label>${t('name')}</label><input id="custName" autocomplete="name" value="${esc(custProfile.name || '')}">
-      <label>${L('மின்னஞ்சல் (விருப்பம்)', 'Email (optional)')}</label><input id="custEmail" type="email" autocomplete="email"
+      <label>${L('மின்னஞ்சல் 

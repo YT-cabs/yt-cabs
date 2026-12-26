@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
-// final28: each APK shows ONLY its own view. Customer APK = book only,
+// final29: each APK shows ONLY its own view. Customer APK = book only,
 // Driver APK = driver only, Admin APK = admin only; other bottom tabs
 // hidden and view locked. Website (no app marker) keeps all 3 tabs.
 // App marker = ?app= param or YTCabsApp UA (old APKs have both); a bare

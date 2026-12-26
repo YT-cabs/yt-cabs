@@ -72,7 +72,7 @@
 <div id="supportRoot"></div>
 <footer id="footer"><nav class="footer-links" aria-label="Contact"><a href="/contact.html">Contact</a></nav></footer>
 <script>
-// final28: in APK (app marker) hide other tabs immediately, no flash.
+// final29: in APK (app marker) hide other tabs immediately, no flash.
 // Website (no marker) keeps Book/Driver/Admin all.
 (function(){try{var q=new URLSearchParams(location.search);
 var ua=(navigator.userAgent.match(/YTCabsApp\/[\d.]+\s+(driver|customer|admin)/)||[])[1]||'';
@@ -127,13 +127,13 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
   +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final28"></script>
+<script src="bug-ai.js?v=final30"></script>
 <script>
-// final28 chunk loader: retry each chunk, cap parallelism (17 parallel
+// final30 chunk loader: retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final28',S=5,A=16;
+var V='final30',S=6,A=16;
 function get(u,tries){
   return new Promise(function(res,rej){
     var attempt=0;

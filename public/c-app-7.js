@@ -1,4 +1,5 @@
-danger big" id="rejectBtn2">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
+|| 0}</p>` : ''}
+    <div class="row"><button class="green big" id="acceptBtn2">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
     ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${offer.pickupLat},${offer.pickupLng}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
     </div></div>` : ''}
   <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
@@ -151,6 +152,4 @@ danger big" id="rejectBtn2">❌ ${L('வேண்டாம்', 'Reject')}</butt
     try { await api('/api/driver/start', { body: odoOn() ? { bookingId: active.id, odo, pin } : { bookingId: active.id, pin } }, 'driver'); driverFormCache = {}; await refreshDriver(); }
     catch (err) { e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
   };
-  if ($('#endBtn')) $('#endBtn').onclick = async e => {
-    const odo = odoOn() ? odoVal() : 0;
-    if (odoOn() && (!(odo > 0) || (active.start
+  if ($(

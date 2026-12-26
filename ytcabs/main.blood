@@ -448,7 +448,7 @@ fn http_bytes_named(status: u64, ctype: str, payload: Vec<u8>, fname: str) -> Ve
     // add only after a tested policy). API JSON is never stored by caches.
     let cache = if ctype == "application/json" { "no-store" } else { "no-cache" }
     let disp = if ctype == "application/vnd.android.package-archive" { "Content-Disposition: attachment; filename=\"$fname\"\r\n" } else { "" }
-    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}Strict-Transport-Security: max-age=31536000\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\n\r\n"
+    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}Strict-Transport-Security: max-age=31536000\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\nContent-Security-Policy: default-src 'self' https: data: blob:; script-src 'self' 'unsafe-inline' https:; style-src 'self' 'unsafe-inline' https:; img-src 'self' https: data: blob:; connect-src 'self' https: wss:; frame-ancestors 'self'; base-uri 'self'; form-action 'self' https:\r\n\r\n"
     let out = std.bytes.of_str(head)
     let i: u64 = 0
     while i < payload.len() { out.push(payload[i]); i = i + 1 }

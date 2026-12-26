@@ -4,7 +4,7 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 let lang = (() => { try { return localStorage.getItem('yt_lang'); } catch { return null; } })() || 'ta';
 let view = (window.__ytView === 'driver' || window.__ytView === 'admin') ? window.__ytView : 'book'; // tab tapped before app.js finished loading
-// final28: each APK shows ONLY its own view. Customer APK = book only,
+// final29: each APK shows ONLY its own view. Customer APK = book only,
 // Driver APK = driver only, Admin APK = admin only; other bottom tabs
 // hidden and view locked. Website (no app marker) keeps all 3 tabs.
 // App marker = ?app= param or YTCabsApp UA (old APKs have both); a bare
@@ -824,7 +824,7 @@ function wireCustAuth() {
     try {
       const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value.trim(), turnstileToken: turnstileToken('ts-cust') } });
       saveToken('customer', r.token); store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
-      view = 'book'; syncTabs(); renderBook();
+      view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || $('#cname')?.value || store.get('yt_cust_name'));
     } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
   };
   mountTurnstile();
@@ -1422,13 +1422,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v2.8</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v2.8)</button></a>
-  <p class="muted">Android · v2.8 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.8</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.0</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.0)</button></a>
+  <p class="muted">Android · v3.0 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.0</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.8)</button></a>
-  <p class="muted">Android · v2.8</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.0)</button></a>
+  <p class="muted">Android · v3.0</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1447,7 +1447,7 @@ function renderDriver() {
     <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>` + driverApkCard();
     mountTurnstile();
     $('#dlogin').onclick = async () => {
-      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value.trim(), password: $('#dpass').value.trim(), turnstileToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); }
+      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value.trim(), password: $('#dpass').value.trim(), turnstileToken: turnstileToken('ts-dlogin') } }); saveToken('driver', r.token); renderDriver(); robotWelcome('driver', r.name || ''); }
       catch (e) { resetTurnstile('ts-dlogin'); alert(e.message); }
     };
     $('#dreg').onclick = async () => {
@@ -2943,15 +2943,15 @@ function supportSpeechChunks(text) {
 function stopSupportSpeech() {
   supportSpeechGen++;
   clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
-  supportUtterances = []; supportSpeaking = false;
+  supportUtterances = []; supportSpeaking = false; syncRobotSpeaking();
   try { if (window.speechSynthesis) speechSynthesis.cancel(); } catch {}
 }
-function speakSupport(text, onDone, force) {
+function speakSupport(text, onDone, force, langOverride) {
   const gen = ++supportSpeechGen;
   let finished = false;
   const done = () => {
     if (finished || gen !== supportSpeechGen) return;
-    finished = true; supportSpeaking = false;
+    finished = true; supportSpeaking = false; syncRobotSpeaking();
     clearInterval(supportSpeechKeepalive); supportSpeechKeepalive = null;
     supportUtterances = [];
     if (onDone) onDone();
@@ -2962,14 +2962,14 @@ function speakSupport(text, onDone, force) {
     if (!chunks.length) { done(); return; }
     const wasSpeaking = speechSynthesis.speaking || speechSynthesis.pending;
     if (wasSpeaking) speechSynthesis.cancel();
-    supportSpeaking = true;
+    supportSpeaking = true; syncRobotSpeaking();
     // Chrome keepalive: long speech silently pauses; resume() revives it.
     clearInterval(supportSpeechKeepalive);
     supportSpeechKeepalive = setInterval(() => {
       if (gen !== supportSpeechGen) return;
       try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
     }, 4000);
-    const langCode = /[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang();
+    const langCode = langOverride ? (SUPPORT_LANGS[langOverride] || SUPPORT_LANGS.en).speech : (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' ? 'ta-IN' : supportSpeechLang());
     const pickVoice = () => {
       const voices = speechSynthesis.getVoices() || [];
       return voices.find(v => v.lang && v.lang.toLowerCase() === langCode.toLowerCase())
@@ -3099,12 +3099,65 @@ function startSupportListening() {
   try { rec.start(); supportListening = true; drawSupport(); }
   catch { supportListening = false; supportRecog = null; restartSupportListening(800); }
 }
+
+// ---------- final30: animated AI robot (Help FAB + login welcome) ----------
+function robotSvg(cls) {
+  return `<svg class="yt-robot ${cls || ''}${supportSpeaking ? ' speaking' : ''}" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+    <line x1="32" y1="6" x2="32" y2="14" stroke="#111" stroke-width="3" stroke-linecap="round"/>
+    <circle class="robot-antenna" cx="32" cy="5" r="4" fill="#f5c518" stroke="#111" stroke-width="2"/>
+    <rect x="4" y="26" width="7" height="14" rx="3.5" fill="#111"/>
+    <rect x="53" y="26" width="7" height="14" rx="3.5" fill="#111"/>
+    <rect x="10" y="13" width="44" height="40" rx="13" fill="#f5c518" stroke="#111" stroke-width="3"/>
+    <rect x="16" y="20" width="32" height="24" rx="9" fill="#111"/>
+    <circle class="robot-eye" cx="25" cy="30" r="3.4" fill="#fff"/>
+    <circle class="robot-eye" cx="39" cy="30" r="3.4" fill="#fff"/>
+    <rect class="robot-mouth" x="26" y="38" width="12" height="3" rx="1.5" fill="#f5c518"/>
+    <circle cx="20" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
+    <circle cx="44" cy="38" r="2.4" fill="#ff9d9d" opacity=".85"/>
+  </svg>`;
+}
+function syncRobotSpeaking() {
+  document.querySelectorAll('.yt-robot').forEach(el => el.classList.toggle('speaking', !!supportSpeaking));
+}
+const speakName = n => String(n || '').replace(/[^\p{L}\p{M}\s.'-]/gu, ' ').replace(/\s+/g, ' ').trim().split(' ').slice(0, 2).join(' ').slice(0, 40);
+let welcomeTimer = null;
+function robotWelcome(role, name) {
+  const nm = speakName(name);
+  const ta = lang === 'ta';
+  const text = role === 'driver'
+    ? (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். நல்ல பயணங்கள் கிடைக்கட்டும். Online போக தயாரா?`
+          : `Hello ${nm}! Welcome to YT Cabs. Wishing you good trips. Ready to go online?`)
+    : (ta ? `வணக்கம் ${nm}! YT Cabs-க்கு வரவேற்கிறோம். எங்கே போக வேண்டும்?`
+          : `Hello ${nm}! Welcome to YT Cabs. Where would you like to go?`);
+  document.querySelectorAll('#ytWelcome').forEach(el => el.remove());
+  const card = document.createElement('div');
+  card.id = 'ytWelcome'; card.className = 'yt-welcome'; card.setAttribute('role', 'status');
+  card.innerHTML = `${robotSvg('robot-big')}<div class="yt-welcome-text">${esc(text)}</div>`;
+  card.onclick = () => { stopSupportSpeech(); card.remove(); };
+  document.body.appendChild(card);
+  requestAnimationFrame(() => card.classList.add('show'));
+  clearTimeout(welcomeTimer);
+  const hide = () => { card.classList.remove('show'); setTimeout(() => card.remove(), 350); };
+  welcomeTimer = setTimeout(hide, 9000);
+  speakSupport(text, () => { clearTimeout(welcomeTimer); welcomeTimer = setTimeout(hide, 1200); }, true, ta ? 'ta' : 'en');
+}
+function robotHelpGreet() {
+  const nm = speakName(store.get('yt_cust_name') || (driverState && driverState.me && driverState.me.name) || '');
+  const c = supportChatLang();
+  const text = c === 'ta'
+    ? `வணக்கம்${nm ? ' ' + nm : ''}! நான் YT Cabs AI உதவி. கட்டணம், முன்பதிவு பற்றி கேளுங்கள்.`
+    : c === 'en'
+    ? `Hello${nm ? ' ' + nm : ''}! I am the YT Cabs AI help. Ask me about fares or booking.`
+    : supT('greet');
+  speakSupport(text);
+}
+
 function drawSupport() {
   const root = $('#supportRoot'); if (!root) return;
   const msgs = supportMsgs.map((m, i) => `<div class="sup-msg ${m.role}">${esc(m.text)}${m.role === 'bot' ? ` <button class="sup-speak" data-sup-speak="${i}" aria-label="${supT('hear')}">🔊</button>` : ''}</div>`).join('');
   root.innerHTML = `
     ${supportOpen ? `<section class="support-panel" aria-label="Support">
-      <div class="support-head"><b>💬 ${supT('title')}</b>
+      <div class="support-head"><b class="support-head-title">${robotSvg('robot-small')}${supT('title')}</b>
       <span class="support-head-btns"><button class="sup-voice-toggle" id="supVoiceToggle" aria-label="${supT('voice')}" title="${supT('voice')}">${supportVoiceReply ? '🔊' : '🔇'}</button>
       <button class="drawer-close" id="supClose" aria-label="Close">✕</button></span></div>
       <div class="support-msgs" id="supMsgs">${msgs || `<div class="sup-msg bot">${supT('greet')}</div>`}</div>
@@ -3112,8 +3165,8 @@ function drawSupport() {
       <div class="support-row"><button class="sup-mic${supportVoiceMode ? ' listening' : ''}" id="supMic" aria-label="${supportVoiceMode ? supT('stop') : supT('ask')}">${supportVoiceMode ? '⏹' : '🎤'}</button><input id="supInput" maxlength="500" value="${esc(supportDraft)}" placeholder="${supT('ph')}">
       <button id="supSend" ${supportBusy ? 'disabled' : ''}>${supportBusy ? '…' : supT('send')}</button></div>
     </section>` : ''}
-    <button class="support-fab" id="supFab" aria-label="Support">💬<span>${L('உதவி', 'Help')}</span></button>`;
-  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); const i = $('#supInput'); if (i) i.focus(); };
+    <button class="support-fab" id="supFab" aria-label="${L('AI உதவி', 'AI Help')}">${robotSvg('robot-fab')}<span>${L('உதவி', 'Help')}</span></button>`;
+  const fab = $('#supFab'); if (fab) fab.onclick = () => { supportOpen = !supportOpen; if (!supportOpen) stopSupportVoice(); drawSupport(); if (supportOpen) robotHelpGreet(); const i = $('#supInput'); if (i && matchMedia('(pointer:fine)').matches) i.focus(); };
   const close = $('#supClose'); if (close) close.onclick = () => { supportOpen = false; stopSupportVoice(); drawSupport(); };
   const vt = $('#supVoiceToggle'); if (vt) vt.onclick = () => { supportVoiceReply = !supportVoiceReply; try { localStorage.setItem('yt_support_voice', supportVoiceReply ? '1' : '0'); } catch {} if (!supportVoiceReply) { stopSupportSpeech(); restartSupportListening(); } drawSupport(); };
   root.querySelectorAll('[data-sup-speak]').forEach(b => b.onclick = () => speakSupport(supportMsgs[+b.dataset.supSpeak]?.text || '', null, true));
