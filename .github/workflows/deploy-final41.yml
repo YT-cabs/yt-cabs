@@ -16,9 +16,11 @@ jobs:
           test "$(stat -c%s yt-cabs-live-blood-final41.tar.gz)" = "1212086"
           echo "b664306f3cfd02ba60276c59cc916a7123f87841967001c36eb0caf7a58660f7  yt-cabs-live-blood-final41.tar.gz" | sha256sum -c -
           mkdir -p /tmp/final41
-          tar -tzf yt-cabs-live-blood-final41.tar.gz | head -100
+          tar -tzf yt-cabs-live-blood-final41.tar.gz > /tmp/list.txt
+          head -100 /tmp/list.txt
           tar -xzf yt-cabs-live-blood-final41.tar.gz -C /tmp/final41
-          if [ -d /tmp/final41/yt-cabs ]; then SRC=/tmp/final41/yt-cabs/; else SRC=/tmp/final41/; fi
+          SRC=/tmp/final41/yt-cabs-live-blood-final41/
+          test -d "$SRC"
           ls -la "$SRC"
           rsync -a --exclude='.git' --exclude='.github' --exclude='data' --exclude='uploads' --exclude='node_modules' --exclude='*.tar.gz' --exclude='data.json' "$SRC" ./
           chmod +x yt-cabs-server-linux-amd64
