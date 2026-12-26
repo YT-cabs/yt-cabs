@@ -1019,25 +1019,15 @@ let catEstimates = null;
 function renderCatCards() {
   const box = $('#catSeg'); if (!box) return;
   const cats = catEstimates || (settings.categories || [{ id: 'mini', name: 'Mini', enabled: false }, { id: 'sedan', name: 'Sedan', enabled: true }, { id: 'suv', name: 'SUV', enabled: false }]);
-  const icons = { mini: '🚗', sedan: '🚙', suv: '🚐' };
   box.innerHTML = cats.map(c => {
     const seats = c.seats || (c.id === 'suv' ? 6 : 4);
-    if (!c.enabled) return `<button type="button" class="cat-card disabled" disabled aria-disabled="true">
-      <span class="cat-ico">${icons[c.id] || '🚗'}</span><b>${carTypeLabel(c.name)}</b>
-      <span class="muted">👥 ${seats} ${L('இருக்கைகள்','seats')}</span>
-      <span class="muted">${L('விலை இன்னும் வைக்கவில்லை','Rate not set yet')}</span></button>`;
-    const fare = c.fare != null ? (c.discount > 0 ? `<s>₹${c.grossFare}</s> <b>₹${c.fare}</b><span class="offer-line">🎉 ${c.offerPct}% −₹${c.discount}</span>` : `<b>₹${c.fare}</b>`)
-      : (estKm ? '…' : `<span class="muted">${L('இடம் தேர்ந்தால் கட்டணம் தெரியும்','Fare shows after choosing places')}</span>`);
-    const avail = c.fare != null ? (c.available ? `<span>🟢 ${L('வாகனம் உள்ளது','Cab available')}${c.etaMin ? ' · ~' + c.etaMin + ' ' + L('நிமிடம்','min') : ''}</span>` : `<span class="muted">${L('இப்போது வாகனம் இல்லை','No cab right now')}</span>`) : '';
-    return `<button type="button" class="cat-card catBtn ${vehicleCategory === c.id ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${vehicleCategory === c.id}">
-      <span class="cat-ico">${icons[c.id] || '🚗'}</span><b>${carTypeLabel(c.name)}</b>
-      <span class="muted">👥 ${seats} ${L('இருக்கைகள்','seats')}</span>
-      <span class="cat-fare">${fare}</span>${avail}</button>`;
+    const fare = c.enabled && c.fare != null ? '₹' + c.fare : L('விலை இல்லை','Price not available');
+    const inner = `<span class="cat-main"><b>${carTypeLabel(c.name)}</b><span class="muted">${seats} ${L('seater','seater')}</span></span><b class="cat-fare">${fare}</b>`;
+    return c.enabled
+      ? `<button type="button" class="cat-card catBtn ${vehicleCategory === c.id ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${vehicleCategory === c.id}">${inner}</button>`
+      : `<button type="button" class="cat-card disabled" disabled aria-disabled="true">${inner}</button>`;
   }).join('');
-  box.querySelectorAll('.catBtn').forEach(btn => btn.onclick = () => {
-    vehicleCategory = btn.dataset.cat;
-    renderCatCards(); bookingDraftSave(); refreshEstimate();
-  });
+  box.querySelectorAll('.catBtn').forEach(btn => btn.onclick = () => { vehicleCategory = btn.dataset.cat; renderCatCards(); bookingDraftSave(); refreshEstimate(); });
 }
 async function refreshEstimate() {
   if (!estKm) return;
@@ -1381,10 +1371,10 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.5</h3>
+const driverApkCard = () => `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v2.6</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.5)</button></a>
-  <p class="muted">Android · v2.5</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v2.6)</button></a>
+  <p class="muted">Android · v2.6</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1672,7 +1662,7 @@ function drawDriver() {
   $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
   if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
   $('#dlogout').onclick = async () => { driverMenuOpen = false; syncBubbleOnline(false); stopWatch(); removeMarker('me'); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} clearToken('driver'); store.del('yt_driver_cache'); driverState = null; renderDriver(); };
-  if ($('#goOnline')) $('#goOnline').onclick = () => { ensureAudio(); startWatch(); };
+  if ($('#goOnline')) $('#goOnline').onclick = async e => { ensureAudio(); e.currentTarget.disabled=true; if(driverState?.me)driverState.me.online=true; syncBubbleOnline(true); drawDriver(); try{await api('/api/driver/online',{body:{}},'driver');}catch(err){alert(err.message);} startWatch(); refreshDriver(); };
   if ($('#goOffline')) $('#goOffline').onclick = async () => { syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} refreshDriver(); };
   $('#soundBtn').onclick = () => {
     alertSoundOn = !alertSoundOn;
@@ -1919,7 +1909,7 @@ function gpsError(e) {
 }
 function startWatch() { if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  stopWatch();
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
   // immediate high-accuracy fix first: online + visible on map at once,
   // before any booking (watchPosition first fix can be slow)
   navigator.geolocation.getCurrentPosition(

@@ -2016,7 +2016,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         return ok_json("{\"ok\":true,\"offer\":$offer_j,\"active\":$active_j}")
     }
-    if route == "/api/driver/location" || route == "/api/driver/offline" || route == "/api/driver/state" {
+    if route == "/api/driver/location" || route == "/api/driver/online" || route == "/api/driver/offline" || route == "/api/driver/state" {
         let did = sess_user(db, token, "driver", now_epoch)
         let i = drv_by_id(db, did)
         if did == 0 || i == 0 { return err(401, "login required") }
@@ -2047,6 +2047,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 k = k + 1
             }
         }
+        if route == "/api/driver/online" { d.online = true; d.extra = extra_set(d.extra, "offlineAt", "0") }
         if route == "/api/driver/offline" { d.online = false; d.extra = extra_set(d.extra, "offlineAt", "$now_epoch") }
         db.drivers[i - 1] = d.clone()
         let me = drv_json(d)
@@ -3034,11 +3035,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v2.5/code29, both apps).
+// App version is authoritative from CODE (APK v2.6/code30, both apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "2.5" }
-pub fn app_version_code() -> u64 { 29 }
+pub fn app_version_name() -> str { "2.6" }
+pub fn app_version_code() -> u64 { 30 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"}}"
 }
@@ -4945,8 +4946,8 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"2.5\",\"versionCode\":29")
-    assert r.json.contains("\"driver\":{\"versionName\":\"2.5\",\"versionCode\":29")
+    assert r.json.contains("\"customer\":{\"versionName\":\"2.6\",\"versionCode\":30")
+    assert r.json.contains("\"driver\":{\"versionName\":\"2.6\",\"versionCode\":30")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -4954,7 +4955,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "2.5" && app_version_code() == 29
+    assert app_version_name() == "2.6" && app_version_code() == 30
 }
 
 test "final23 offline driver off every map instantly" {

@@ -1,7 +1,4 @@
-rawFestivalGreeting(); // festival banner follows interface language
-}
-async function loadSettings() { // background only — first render never waits for this
-  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { settings = { ...settings, ...s }; if (s.settings && s.settings.categories) settings.categories = s.settings.categories; if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan'; safeSettingsCacheSave(); } } catch {}
+=== vehicleCategory && c.enabled)) vehicleCategory = 'sedan'; safeSettingsCacheSave(); } } catch {}
   applyLang(); drawDailyAd(); mountTurnstile();
 }
 setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)

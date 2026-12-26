@@ -50,25 +50,15 @@ let catEstimates = null;
 function renderCatCards() {
   const box = $('#catSeg'); if (!box) return;
   const cats = catEstimates || (settings.categories || [{ id: 'mini', name: 'Mini', enabled: false }, { id: 'sedan', name: 'Sedan', enabled: true }, { id: 'suv', name: 'SUV', enabled: false }]);
-  const icons = { mini: '🚗', sedan: '🚙', suv: '🚐' };
   box.innerHTML = cats.map(c => {
     const seats = c.seats || (c.id === 'suv' ? 6 : 4);
-    if (!c.enabled) return `<button type="button" class="cat-card disabled" disabled aria-disabled="true">
-      <span class="cat-ico">${icons[c.id] || '🚗'}</span><b>${carTypeLabel(c.name)}</b>
-      <span class="muted">👥 ${seats} ${L('இருக்கைகள்','seats')}</span>
-      <span class="muted">${L('விலை இன்னும் வைக்கவில்லை','Rate not set yet')}</span></button>`;
-    const fare = c.fare != null ? (c.discount > 0 ? `<s>₹${c.grossFare}</s> <b>₹${c.fare}</b><span class="offer-line">🎉 ${c.offerPct}% −₹${c.discount}</span>` : `<b>₹${c.fare}</b>`)
-      : (estKm ? '…' : `<span class="muted">${L('இடம் தேர்ந்தால் கட்டணம் தெரியும்','Fare shows after choosing places')}</span>`);
-    const avail = c.fare != null ? (c.available ? `<span>🟢 ${L('வாகனம் உள்ளது','Cab available')}${c.etaMin ? ' · ~' + c.etaMin + ' ' + L('நிமிடம்','min') : ''}</span>` : `<span class="muted">${L('இப்போது வாகனம் இல்லை','No cab right now')}</span>`) : '';
-    return `<button type="button" class="cat-card catBtn ${vehicleCategory === c.id ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${vehicleCategory === c.id}">
-      <span class="cat-ico">${icons[c.id] || '🚗'}</span><b>${carTypeLabel(c.name)}</b>
-      <span class="muted">👥 ${seats} ${L('இருக்கைகள்','seats')}</span>
-      <span class="cat-fare">${fare}</span>${avail}</button>`;
+    const fare = c.enabled && c.fare != null ? '₹' + c.fare : L('விலை இல்லை','Price not available');
+    const inner = `<span class="cat-main"><b>${carTypeLabel(c.name)}</b><span class="muted">${seats} ${L('seater','seater')}</span></span><b class="cat-fare">${fare}</b>`;
+    return c.enabled
+      ? `<button type="button" class="cat-card catBtn ${vehicleCategory === c.id ? 'on' : ''}" data-cat="${c.id}" aria-pressed="${vehicleCategory === c.id}">${inner}</button>`
+      : `<button type="button" class="cat-card disabled" disabled aria-disabled="true">${inner}</button>`;
   }).join('');
-  box.querySelectorAll('.catBtn').forEach(btn => btn.onclick = () => {
-    vehicleCategory = btn.dataset.cat;
-    renderCatCards(); bookingDraftSave(); refreshEstimate();
-  });
+  box.querySelectorAll('.catBtn').forEach(btn => btn.onclick = () => { vehicleCategory = btn.dataset.cat; renderCatCards(); bookingDraftSave(); refreshEstimate(); });
 }
 async function refreshEstimate() {
   if (!estKm) return;
@@ -221,4 +211,15 @@ function amountInWordsTa(n) {
   if (lakh) out += two(lakh) + ' லட்சம் ';
   if (thou) out += two(thou) + ' ஆயிரம் ';
   if (rest) out += three(rest);
-  return out.t
+  return out.trim() + ' ரூபாய் மட்டும்';
+}
+function amountInWords(n) {
+  if (lang === 'ta') return amountInWordsTa(n);
+  n = Math.round(Number(n) || 0);
+  if (!n) return 'Zero rupees only';
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
+  const three = x => (x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
+  let out = '';
+  const crore = Math.floor(n / 10000000), lakh = Math.floor(n 
