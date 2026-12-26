@@ -24,59 +24,40 @@ jobs:
           set -eux
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git push origin HEAD:refs/heads/backup-before-final35-20261226-0447 || git ls-remote --exit-code origin refs/heads/backup-before-final35-20261226-0447
+          git push origin HEAD:refs/heads/backup-before-final35-20261226-0450 || git ls-remote --exit-code origin refs/heads/backup-before-final35-20261226-0450
       - name: Unpack and rsync final35 preserving data
         run: |
           set -eux
           mkdir -p /tmp/final35
           tar -xzf yt-cabs-live-blood-final35.tar.gz -C /tmp/final35
-          ls -la /tmp/final35
           SRC=/tmp/final35/yt-cabs-live-blood-final35
           ls -la "$SRC"
           test -d "$SRC/ytcabs"
           test -x "$SRC/ytcabs-blood"
           grep -RIn "3\\.5" "$SRC/public" "$SRC/ytcabs" 2>/dev/null | head -n 50 || true
-          strings "$SRC/ytcabs-blood" | grep -E "3\\.5" | head -n 20 || true
           ls -la data || true
           rsync -a --delete --exclude '.git/' --exclude '.github/' --exclude 'data/' --exclude '*.tar.gz' "$SRC"/ ./
           ls -la
           ls -la data || true
           test -x ./ytcabs-blood
-      - name: Smoke test health app 3.5
-        run: |
-          set -eux
-          grep -RIn "3\\.5" public ytcabs 2>/dev/null | head -n 50 || true
-          PORT=3456 ./ytcabs-blood > /tmp/app.log 2>&1 &
-          APP_PID=$!
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3456/api/health > /tmp/health.json; then break; fi
-            sleep 2
-          done
-          cat /tmp/health.json
-          grep -q '"ok":true' /tmp/health.json
-          curl -fsS http://127.0.0.1:3456/ > /tmp/home.html || true
-          grep -oE "3\\.5[^<]{0,40}" /tmp/home.html | head -n 20 || true
-          kill $APP_PID || true
-          cat /tmp/app.log
+          grep -RIn "v3\\.5" public/app.js public/app.html 2>/dev/null | head -n 20 || true
       - name: Commit deployed final35
         run: |
           set -eux
           rm -f yt-cabs-live-blood-final35.tar.gz .github/workflows/deploy-final35.yml
           git add -A
           git status --short
-          git commit -m "Deploy final35 app 3.5 (backup backup-before-final35-20261226-0447, rsync preserving data)"
+          git commit -m "Deploy final35 app 3.5 (backup backup-before-final35-20261226-0450, rsync preserving data)"
           git push origin HEAD:main
-      - name: Verify live health
+      - name: Verify live health and app 3.5
         run: |
           set -eux
           for i in $(seq 1 40); do
-            if curl -fsS https://yt-cabs.islive.here/api/health > /tmp/live.json && grep -q '"ok":true' /tmp/live.json; then
-              cat /tmp/live.json
-              curl -fsS https://yt-cabs.islive.here/ > /tmp/live-home.html || true
-              if grep -qE "3\\.5" /tmp/live-home.html; then grep -oE "3\\.5[^<]{0,40}" /tmp/live-home.html | head -n 20; echo "live health ok app 3.5"; exit 0; fi
-              if ! grep -RqsE "3\\.5" public/index.html 2>/dev/null; then echo "live health ok; 3.5 not in index, not requiring it live"; exit 0; fi
-            fi
-            cat /tmp/live.json || true
+            curl -fsS https://yt-cabs.islive.here/api/health > /tmp/live.json || true
+            curl -fsS https://yt-cabs.islive.here/api/app-version > /tmp/ver.json || true
+            cat /tmp/live.json || true; echo
+            cat /tmp/ver.json || true; echo
+            if grep -q '"ok":true' /tmp/live.json && grep -q '"version":"3.5"' /tmp/ver.json; then echo "live health ok app 3.5"; exit 0; fi
             sleep 10
           done
           echo "live health/app 3.5 did not verify in time"
