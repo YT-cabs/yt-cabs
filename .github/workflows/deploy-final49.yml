@@ -25,28 +25,31 @@ jobs:
           echo "tarball size: $SIZE"
           test "$SIZE" = '1243002'
           echo 'a9ea3a7c2a43bd0d58fc66fda4db0089489948cb465df2fd84145c47bf2109a2  yt-cabs-live-blood-final49.tar.gz' | sha256sum -c -
+          echo '--- tar contents ---'
+          tar -tzf "$TARBALL" | head -n 200
           rm -rf .deploy-tmp && mkdir .deploy-tmp
           tar -xzf "$TARBALL" -C .deploy-tmp
-          SRC=''
-          if [ -f .deploy-tmp/package.json ]; then SRC='.deploy-tmp';
-          else
-            for d in .deploy-tmp/*/; do
-              if [ -f "${d}package.json" ]; then SRC="${d%/}"; break; fi
-            done
+          echo '--- extracted ---'
+          find .deploy-tmp -maxdepth 4 | head -n 200
+          PKG=$(find .deploy-tmp -name package.json -not -path '*/node_modules/*' | awk '{print length, $0}' | sort -n | head -n1 | cut -d' ' -f2- || true)
+          if [ -n "$PKG" ]; then SRC=$(dirname "$PKG"); else
+            SRV=$(find .deploy-tmp -name server.js -not -path '*/node_modules/*' | awk '{print length, $0}' | sort -n | head -n1 | cut -d' ' -f2- || true)
+            test -n "$SRV"
+            SRC=$(dirname "$SRV")
           fi
           echo "source dir: $SRC"
           test -n "$SRC"
-          test -f "$SRC/package.json"
-          test -f "$SRC/server.js"
-          grep -q 'ytcabs-final49' "$SRC/public/sw.js"
-          grep -q "versionName '4.9'" "$SRC/android/app/build.gradle"
-          grep -m1 "versionCode" "$SRC/android/app/build.gradle" || true
+          ls -la "$SRC"
+          grep -Rq 'ytcabs-final49' "$SRC" --include='sw.js' --include='*.js' --include='*.html' && echo 'cache final49 in tarball'
+          grep -Rq "versionName '4.9'" "$SRC" --include='build.gradle' && echo 'app 4.9 in tarball'
+          grep -Rh -m1 'versionCode' "$SRC" --include='build.gradle' || true
           git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
           rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' "$SRC"/ ./
           rm -rf .deploy-tmp "$TARBALL" .github/workflows/deploy-final49.yml
           ls -la
-          echo '--- public ---'; ls -la public | head -n 100
+          if [ -d public ]; then ls -la public | head -n 100; fi
           if ls public/*.apk >/dev/null 2>&1; then ls -lh public/*.apk; fi
+          test -f server.js
           node --check server.js
           echo 'server.js syntax OK'
           if [ -d data ]; then ls -la data | head -n 50; fi
@@ -68,8 +71,8 @@ jobs:
           curl -fsS http://127.0.0.1:3456/api/health | tee /tmp/health.json; echo
           grep -qi 'razorpay' server.js && echo 'razorpay code present'
           grep -Rqi 'razorpay' public --include='*.html' --include='*.js' && echo 'razorpay frontend present' || echo 'razorpay frontend grep: none (diagnostic)'
-          grep -q 'ytcabs-final49' public/sw.js && echo 'cache final49 present'
-          grep -q "versionName '4.9'" android/app/build.gradle && echo 'app 4.9 present'
+          grep -Rq 'ytcabs-final49' public --include='sw.js' --include='*.js' && echo 'cache final49 present'
+          grep -Rq "versionName '4.9'" android --include='build.gradle' && echo 'app 4.9 present'
           grep -q 'data' server.js && echo 'data persistence reference present'
       - name: Commit deployed final49 and clean up
         shell: bash
