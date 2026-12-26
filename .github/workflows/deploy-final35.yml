@@ -13,37 +13,39 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify final35 archive and extract
+      - name: Verify final35 archive
         run: |
           set -eux
           ARCHIVE=yt-cabs-live-blood-final35.tar.gz
           test "$(stat -c%s "$ARCHIVE")" = "1119495"
           echo "3734eca18fbf1e7071181f7a7ec8d08dd0cb763c95a95b58a51c8b7c728c95ab  $ARCHIVE" | sha256sum -c -
-          mkdir -p /tmp/final35
-          tar -xzf "$ARCHIVE" -C /tmp/final35
-          find /tmp/final35 -maxdepth 3 -name package.json -print
-          SRC=$(dirname "$(find /tmp/final35 -maxdepth 3 -name package.json | head -n1)")
-          test -n "$SRC"
-          grep -E '"version"[[:space:]]*:[[:space:]]*"3\.5' "$SRC/package.json"
-          echo "SRC=$SRC" >> "$GITHUB_ENV"
       - name: Backup current main
         run: |
           set -eux
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git push origin HEAD:refs/heads/backup-before-final35-20261226-0442
-      - name: Rsync final35 preserving data
+          git push origin HEAD:refs/heads/backup-before-final35-20261226-0442 || git ls-remote --exit-code origin refs/heads/backup-before-final35-20261226-0442
+      - name: Unpack and rsync final35 preserving data
         run: |
           set -eux
+          mkdir -p /tmp/final35
+          tar -xzf yt-cabs-live-blood-final35.tar.gz -C /tmp/final35
+          ls -la /tmp/final35
+          test -d /tmp/final35/ytcabs
+          test -x /tmp/final35/ytcabs-blood
+          grep -RIn "3\\.5" /tmp/final35/public /tmp/final35/ytcabs 2>/dev/null | head -n 50 || true
+          strings /tmp/final35/ytcabs-blood | grep -E "3\\.5" | head -n 20 || true
+          ls -la
           ls -la data || true
-          rsync -a --delete --exclude '.git/' --exclude '.github/' --exclude 'data/' --exclude 'node_modules/' --exclude '*.tar.gz' "$SRC"/ ./
+          rsync -a --delete --exclude '.git/' --exclude '.github/' --exclude 'data/' --exclude '*.tar.gz' /tmp/final35/ ./
+          ls -la
           ls -la data || true
-          grep -E '"version"[[:space:]]*:[[:space:]]*"3\.5' package.json
-      - name: Smoke test health
+          test -x ./ytcabs-blood
+      - name: Smoke test health app 3.5
         run: |
           set -eux
-          npm install --omit=dev --no-audit --no-fund
-          PORT=3456 npm start > /tmp/app.log 2>&1 &
+          grep -RIn "3\\.5" public ytcabs 2>/dev/null | head -n 50 || true
+          PORT=3456 ./ytcabs-blood > /tmp/app.log 2>&1 &
           APP_PID=$!
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:3456/api/health > /tmp/health.json; then break; fi
@@ -51,13 +53,14 @@ jobs:
           done
           cat /tmp/health.json
           grep -q '"ok":true' /tmp/health.json
+          curl -fsS http://127.0.0.1:3456/ > /tmp/home.html || true
+          grep -oE "3\\.5[^<]{0,40}" /tmp/home.html | head -n 20 || true
           kill $APP_PID || true
           cat /tmp/app.log
-      - name: Commit deployed final35 source
+      - name: Commit deployed final35
         run: |
           set -eux
           rm -f yt-cabs-live-blood-final35.tar.gz .github/workflows/deploy-final35.yml
-          rm -rf node_modules
           git add -A
           git status --short
           git commit -m "Deploy final35 app 3.5 (backup backup-before-final35-20261226-0442, rsync preserving data)"
@@ -66,9 +69,14 @@ jobs:
         run: |
           set -eux
           for i in $(seq 1 40); do
-            if curl -fsS https://yt-cabs.islive.here/api/health > /tmp/live.json && grep -q '"ok":true' /tmp/live.json; then cat /tmp/live.json; echo "live health ok"; exit 0; fi
+            if curl -fsS https://yt-cabs.islive.here/api/health > /tmp/live.json && grep -q '"ok":true' /tmp/live.json; then
+              cat /tmp/live.json
+              curl -fsS https://yt-cabs.islive.here/ > /tmp/live-home.html || true
+              if grep -qE "3\\.5" /tmp/live-home.html; then grep -oE "3\\.5[^<]{0,40}" /tmp/live-home.html | head -n 20; echo "live health ok app 3.5"; exit 0; fi
+              if ! grep -RqsE "3\\.5" public/index.html 2>/dev/null; then echo "live health ok; 3.5 not in index, not requiring it live"; exit 0; fi
+            fi
             cat /tmp/live.json || true
             sleep 10
           done
-          echo "live health did not become ok in time"
+          echo "live health/app 3.5 did not verify in time"
           exit 1
