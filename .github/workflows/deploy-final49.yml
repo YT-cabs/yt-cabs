@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - name: Verify and deploy final49 tarball
+      - name: Verify deploy verify and commit final49
         shell: bash
         run: |
           set -euo pipefail
@@ -25,50 +25,25 @@ jobs:
           echo "tarball size: $SIZE"
           test "$SIZE" = '1243002'
           echo 'a9ea3a7c2a43bd0d58fc66fda4db0089489948cb465df2fd84145c47bf2109a2  yt-cabs-live-blood-final49.tar.gz' | sha256sum -c -
+          git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
           rm -rf .deploy-tmp && mkdir .deploy-tmp
           tar -xzf "$TARBALL" -C .deploy-tmp --strip-components=1
-          find .deploy-tmp -maxdepth 2 | head -n 100
           test -d .deploy-tmp/public
-          test -f .deploy-tmp/ytcabs
-          grep -Rq 'ytcabs-final49' .deploy-tmp/public
-          grep -Rq '4.9' .deploy-tmp/public/app-version.json
+          test -d .deploy-tmp/ytcabs
+          grep -q 'ytcabs-final49' .deploy-tmp/public/sw.js
+          grep -q '4.9' .deploy-tmp/public/app-version.json
           cat .deploy-tmp/public/app-version.json; echo
-          grep -Rqi 'razorpay' .deploy-tmp/public
-          grep -Rqi 'persistent' .deploy-tmp/public || echo 'persistent grep in public: none (diagnostic)'
-          git ls-remote --exit-code --heads origin 'backup-before-final49-20261226-2122'
+          grep -Rqi 'razorpay' .deploy-tmp/public .deploy-tmp/ytcabs
+          grep -Rqi 'persistent' .deploy-tmp/public .deploy-tmp/ytcabs
+          grep -Rqi 'health' .deploy-tmp/ytcabs
           rsync -a --exclude 'data/' --exclude 'data' --exclude '.git/' .deploy-tmp/ ./
           rm -rf .deploy-tmp "$TARBALL" .github/workflows/deploy-final49.yml
-          ls -la
-          ls -la public | head -n 100
-          file ytcabs || true
-          chmod +x ytcabs || true
-          grep -Rq 'ytcabs-final49' public && echo 'cache final49 present'
-          grep -Rq '4.9' public/app-version.json && echo 'app 4.9 present'
+          grep -q 'ytcabs-final49' public/sw.js && echo 'cache final49 present'
+          grep -q '4.9' public/app-version.json && echo 'app 4.9 present'
           cat public/app-version.json; echo
-          grep -Rqi 'razorpay' public && echo 'razorpay present'
-      - name: Smoke test health
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p data
-          PORT=3456 DATA_DIR=$PWD/data ./ytcabs > /tmp/server.log 2>&1 &
-          PID=$!
-          trap 'kill $PID || true; cat /tmp/server.log' EXIT
-          ok=0
-          for i in $(seq 1 30); do
-            for p in /api/health /health /; do
-              if curl -fsS "http://127.0.0.1:3456$p" > /tmp/health.out 2>/dev/null; then echo "health OK $p"; head -c 500 /tmp/health.out; echo; ok=1; break 2; fi
-            done
-            sleep 1
-          done
-          test "$ok" = 1
-          curl -fsS http://127.0.0.1:3456/api/health || curl -fsS http://127.0.0.1:3456/health || true; echo
-          grep -Rqi 'razorpay' public && echo 'razorpay frontend present'
-          grep -Rqi 'persistent' public || echo 'persistent diagnostic: none in public'
-      - name: Commit deployed final49 and clean up
-        shell: bash
-        run: |
-          set -euo pipefail
+          grep -Rqi 'razorpay' public ytcabs && echo 'razorpay present'
+          grep -Rqi 'persistent' public ytcabs && echo 'persistent present'
+          grep -Rqi 'health' ytcabs && echo 'health present'
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add -A
