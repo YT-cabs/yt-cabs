@@ -1,0 +1,52 @@
+name: Deploy final30
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final30.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: Verify and unpack final30
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARCHIVE='yt-cabs-live-blood-final30.tar.gz'
+          EXPECTED_SIZE='1100133'
+          EXPECTED_SHA='c93fead91ee6162a6c233e843ebad21567450c48bddc399411eb8ba38332c480'
+          test -f "$ARCHIVE"
+          ACTUAL_SIZE="$(stat -c%s "$ARCHIVE")"
+          ACTUAL_SHA="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+          echo "Archive size: $ACTUAL_SIZE"
+          echo "Archive SHA-256: $ACTUAL_SHA"
+          test "$ACTUAL_SIZE" = "$EXPECTED_SIZE"
+          test "$ACTUAL_SHA" = "$EXPECTED_SHA"
+          BACKUP_BRANCH="backup-before-final30-${{ github.run_id }}"
+          git push origin "HEAD:refs/heads/$BACKUP_BRANCH"
+          echo "Backup branch: $BACKUP_BRANCH"
+          mkdir -p /tmp/final30
+          tar -xzf "$ARCHIVE" -C /tmp/final30
+          echo 'Archive root:'
+          find /tmp/final30 -maxdepth 2 -mindepth 1 | sort | head -100
+          test -f /tmp/final30/package.json
+          test -d /tmp/final30/server
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='node_modules/' --exclude='data/' --exclude='uploads/' --exclude='yt-cabs-live-blood-final30.tar.gz' --exclude='yt-cabs-live-blood-final*.tar.gz' /tmp/final30/ ./
+          rm -f "$ARCHIVE" .github/workflows/deploy-final30.yml
+          rmdir .github/workflows .github 2>/dev/null || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          echo 'Changed files:'
+          git status --short
+          if git diff --cached --quiet; then
+            echo 'No changes to commit.'
+            exit 1
+          fi
+          git commit -m 'Deploy final30 live blood and driver app'
+          git push origin HEAD:main
