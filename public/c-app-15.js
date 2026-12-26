@@ -1,4 +1,72 @@
- 14, 14, '🌼', 'தமிழ்ப் புத்தாண்டு வாழ்த்துகள்!', 'Happy Tamil New Year!', 'இனிய தமிழ்ப் புத்தாண்டு நல்வாழ்த்துகள் — YT Cabs', 'Happy Tamil New Year wishes — YT Cabs'],
+.st, confirmDocsMissing: true } }, 'admin'); throw e; } },
+    b.dataset.st === 'approved' ? L('✅ ஓட்டுநருக்கு ஒப்புதல் கொடுக்கப்பட்டது', '✅ Driver approved') : L('✅ ஓட்டுநர் தடுக்கப்பட்டார்', '✅ Driver blocked')));
+  document.querySelectorAll('.assignBtn').forEach(b => b.onclick = () => {
+    const sel = $('#asg_' + b.dataset.id);
+    if (!sel || !sel.value) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('அமர்த்த ஒப்புதல் பெற்ற ஓட்டுநர் யாரும் இல்லை / தேர்ந்தெடுக்கவில்லை.', 'No approved driver to assign / none selected.')}</p>`); return; }
+    adminAction(b, () => api('/api/admin/assign', { body: { bookingId: b.dataset.id, driverId: sel.value } }, 'admin'), L('✅ ஓட்டுநர் அமர்த்தப்பட்டார்', '✅ Driver assigned'));
+  });
+  document.querySelectorAll('.adjBtn').forEach(b => b.onclick = () => {
+    const amtEl = document.querySelector('.adjAmt[data-id="' + b.dataset.id + '"]');
+    const noteEl = document.querySelector('.adjNote[data-id="' + b.dataset.id + '"]');
+    if (!amtEl.value.trim() || !Number(amtEl.value)) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${L('சரிசெய்யும் தொகையைக் கொடுங்கள் (+500 / -100 போல).', 'Enter the adjust amount (like +500 / -100).')}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது.', 'The form is kept as-is.')}</p>`); return; }
+    adminAction(b, () => api('/api/admin/wallet-adjust', { body: { driverId: b.dataset.id, amount: amtEl.value, note: noteEl.value } }, 'admin'),
+      L('✅ பணப்பை சரிசெய்யப்பட்டது', '✅ Wallet adjusted'), ['adjAmt:' + b.dataset.id, 'adjNote:' + b.dataset.id]);
+  });
+  document.querySelectorAll('.restartBtn').forEach(b => b.onclick = () => adminAction(b,
+    () => api('/api/admin/restart-dispatch', { body: { bookingId: b.dataset.id } }, 'admin'), L('✅ மீண்டும் தேடல் தொடங்கியது', '✅ Dispatch restarted')));
+  document.querySelectorAll('.billBtn').forEach(b => b.onclick = e => { e.stopPropagation(); downloadBill(s.bookings.find(x => String(x.id) === String(b.dataset.id))); });
+  document.querySelectorAll('.bookingOpenBtn').forEach(b => b.onclick = e => { e.stopPropagation(); adminBookingDetailId = b.dataset.id; drawAdmin(); window.scrollTo(0, 0); });
+  document.querySelectorAll('[data-booking-open]').forEach(card => card.onclick = e => { if (e.target.closest('button,select,input,a')) return; adminBookingDetailId = card.dataset.bookingOpen; drawAdmin(); window.scrollTo(0, 0); });
+  const bkBack = $('#bkBack'); if (bkBack) bkBack.onclick = () => { adminBookingDetailId = ''; drawAdmin(); };
+  const bkBill = $('#bkBill'); if (bkBill) bkBill.onclick = () => downloadBill(s.bookings.find(x => String(x.id) === String(adminBookingDetailId)));
+  const bkSave = $('#bkSave'); if (bkSave) bkSave.onclick = () => {
+    const body = { bookingId: adminBookingDetailId, pickup: $('#bkPickup').value.trim(), drop: $('#bkDrop').value.trim(), km: $('#bkKm').value };
+    if ($('#bkWait')) { body.waitingHrs = $('#bkWait').value; body.toll = $('#bkToll').value; body.parking = $('#bkPark').value; }
+    adminAction(bkSave, () => api('/api/admin/booking-update', { body }, 'admin'), L('✅ முன்பதிவு திருத்தப்பட்டது', '✅ Booking updated'));
+  };
+  const bkDelete = $('#bkDelete'); if (bkDelete) bkDelete.onclick = () => {
+    if (!confirm(L('இந்த முன்பதிவை நீக்கவா? தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும். நீக்கினால் திரும்ப வராது.', 'Delete this booking? Any deducted commission will be refunded to the driver wallet. This cannot be undone.'))) return;
+    adminAction(bkDelete, async () => { const delId = adminBookingDetailId; await api('/api/admin/delete-booking', { body: { bookingId: delId } }, 'admin'); purgeDeletedBooking(delId); drawAdmin(); }, L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+  };
+  document.querySelectorAll('.delBookingBtn').forEach(b => b.onclick = () => {
+    const bk = s.bookings.find(x => String(x.id) === String(b.dataset.id));
+    const msg = L(`இந்த முன்பதிவை நீக்கவா?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nஓட்டுநர், வாடிக்கையாளர் பக்கத்திலும் நீங்கும். தரகு பிடித்திருந்தால் பணப்பைக்குத் திரும்ப வரும்.\nநீக்கினால் திரும்ப வராது.`,
+      `Delete this booking?\n${bk ? bk.pickup + ' → ' + bk.drop : ''}\nIt will also be removed for the driver and customer. Any deducted commission will be refunded to the driver wallet.\nThis cannot be undone.`);
+    if (!confirm(msg)) return;
+    adminAction(b, async () => { await api('/api/admin/delete-booking', { body: { bookingId: b.dataset.id } }, 'admin'); purgeDeletedBooking(b.dataset.id); drawAdmin(); },
+      L('✅ முன்பதிவு நீக்கப்பட்டது', '✅ Booking deleted'));
+  });
+  const add = $('#adAdd'); if (add) add.onclick = async () => {
+    const vehicleNo = $('#adVeh').value.trim(), carType = $('#adType')?.value || 'Sedan', carModel = $('#adModel')?.value.trim() || '';
+    const body = { name: $('#adName').value.trim(), phone: $('#adPhone').value.trim(), password: $('#adPass').value,
+      vehicleNo, carType, carModel, vehicle: { vehicleNo, carType, carModel } };
+    const bad = !body.name ? L('ஓட்டுநர் பெயரைக் கொடுங்கள்.', 'Enter the driver name.') : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).') : body.password.length < 8 ? L('கடவுச்சொல் குறைந்தது 8 எழுத்துகள் கொடுங்கள்.', 'Password must be at least 8 characters.') : !vehicleNo ? L('வாகன எண்ணைக் கொடுங்கள்.', 'Enter the vehicle number.') : '';
+    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேருங்கள்.', 'The form is kept as-is — fix it and add again.')}</p>`); return; }
+    try {
+      body.docs = {};
+      for (const k of ['licence','rc','permit','insurance','pollution'])
+        body.docs[k] = { img: await fileToDataUrl($('#adNewDoc_' + k)), expiry: $('#adNewExp_' + k)?.value || '' };
+    } catch (e) { alert(e.message); return; }
+    adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
+      L('✅ ஓட்டுநர் சேர்க்கப்பட்டார் — ஆவணங்கள் சரிபார்த்து ஒப்புதல் கொடுங்கள்', '✅ Driver added — check documents, then approve'),
+      ['#adName', '#adPhone', '#adPass', '#adVeh', '#adModel',
+       ...['licence','rc','permit','insurance','pollution'].flatMap(k => ['#adNewDoc_' + k, '#adNewExp_' + k])]);
+  };
+  const lo = $('#alogout'); if (lo) lo.onclick = async () => { try { await api('/api/logout', { body: { role: 'admin' } }, 'admin'); } catch {} clearToken('admin'); adminState = null; adminFormCache = {}; adminDirty.clear(); adminNotice = ''; adminEditDriverId = ''; renderAdmin(); };
+}
+
+
+// ---------- festival greetings (auto, IST date; banner only, never blocks booking) ----------
+// Fixed dates repeat yearly. Movable festivals (Ramzan/Bakrid/Deepavali/…)
+// use the Tamil Nadu dates table below — refresh it each year (moon-sighting
+// can shift Eid by a day). Greeting only: no fare/offer/commission change.
+const FESTIVAL_FIXED = [ // [month, dayFrom, dayTo, emoji, taTitle, enTitle, taText, enText]
+  [1, 1, 1, '🎆', 'புத்தாண்டு வாழ்த்துகள்!', 'Happy New Year!', 'புது வருடம் உங்கள் வாழ்வில் மகிழ்ச்சியும் வெற்றியும் தரட்டும் — YT Cabs', 'Wishing you happiness and success this New Year — YT Cabs'],
+  [1, 14, 17, '🌾', 'பொங்கல் வாழ்த்துகள்!', 'Happy Pongal!', 'இனிய பொங்கல் நல்வாழ்த்துகள்! உங்கள் இல்லம் செழிப்பால் நிறையட்டும் — YT Cabs', 'Warm Pongal wishes! May your home be filled with prosperity — YT Cabs'],
+  [1, 26, 26, '🇮🇳', 'குடியரசு தின வாழ்த்துகள்!', 'Happy Republic Day!', 'இனிய குடியரசு தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Republic Day wishes — YT Cabs'],
+  [2, 14, 14, '💛', 'காதலர் தின வாழ்த்துகள்!', "Happy Lovers' Day!", 'அன்பானவர்களோடு இனிய பயணம் அமைய வாழ்த்துகள் — YT Cabs', 'Wishing you a lovely journey with your loved one — YT Cabs'],
+  [3, 8, 8, '🌸', 'மகளிர் தின வாழ்த்துகள்!', "Happy Women's Day!", 'அனைத்து மகளிருக்கும் இனிய மகளிர் தின வாழ்த்துகள் — YT Cabs', "Happy Women's Day to all women — YT Cabs"],
+  [4, 14, 14, '🌼', 'தமிழ்ப் புத்தாண்டு வாழ்த்துகள்!', 'Happy Tamil New Year!', 'இனிய தமிழ்ப் புத்தாண்டு நல்வாழ்த்துகள் — YT Cabs', 'Happy Tamil New Year wishes — YT Cabs'],
   [5, 1, 1, '🛠', 'உழைப்பாளர் தின வாழ்த்துகள்!', 'Happy Labour Day!', 'உழைக்கும் அனைவருக்கும் இனிய உழைப்பாளர் தின வாழ்த்துகள் — YT Cabs', 'Happy Labour Day to everyone who works hard — YT Cabs'],
   [8, 15, 15, '🇮🇳', 'சுதந்திர தின வாழ்த்துகள்!', 'Happy Independence Day!', 'இனிய சுதந்திர தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Independence Day wishes — YT Cabs'],
   [9, 5, 5, '📚', 'ஆசிரியர் தின வாழ்த்துகள்!', "Happy Teachers' Day!", 'அனைத்து ஆசிரியர்களுக்கும் இனிய ஆசிரியர் தின வாழ்த்துகள் — YT Cabs', "Happy Teachers' Day to all teachers — YT Cabs"],
@@ -86,15 +154,42 @@ function safeSettingsCacheLoad() {
 // Saved help answers (this phone only). Never cache questions carrying a
 // phone-like number, password or OTP — personal details stay out.
 const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 200);
+// final56 frontend Help reply filter: never show/cache a reply that leaks
+// personal data, commission/rates internals, credentials, a UPI id, or an
+// offer/discount claim (no offer). Unsafe reply -> safe generic answer.
+function helpReplyUnsafe(reply) {
+  const r = String(reply || '');
+  if (!r.trim()) return true;
+  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(r)) return true; // email
+  if (/\b[6-9]\d{9}\b/.test(r.replace(/[\s-]/g, ''))) return true; // mobile number
+  if (/[\w.+-]{2,}@[a-z]{2,}\b/i.test(r) && /upi|paytm|gpay|phonepe|okaxis|okhdfc|oksbi|ybl|ibl/i.test(r)) return true; // UPI id
+  if (/commission|தரகு/i.test(r) && /(\d+(\.\d+)?\s*%|₹\s*\d|wallet|பணப்பை)/i.test(r)) return true;
+  if (/(password|otp|கடவுச்சொல்|token|api[_ -]?key|secret)/i.test(r) && /[:=]\s*\S+/.test(r)) return true;
+  if (/(\d+(\.\d+)?\s*%\s*(offer|discount|off)|offer\s*[:\-]?\s*\d|discount\s*[:\-]?\s*\d|சலுகை\s*\d)/i.test(r)) return true;
+  return false;
+}
+function helpReplySafe(reply) {
+  if (!helpReplyUnsafe(reply)) return String(reply);
+  return supportChatLang() === 'ta'
+    ? 'மன்னிக்கவும், அந்த விவரத்தை இங்கே சொல்ல முடியாது. கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள் — உதவுகிறேன்.'
+    : 'Sorry, I cannot share that detail here. Please ask about fare or booking and I will help.';
+}
+const HELP_CACHE_TTL = 24 * 3600 * 1000; // cached replies expire after 24h
 function helpCacheSave(q, reply) {
   try { if (!q || !reply || /\d{7,}/.test(q) || /password|otp|கடவுச்சொல்/i.test(q)) return;
-    const all = JSON.parse(store.get('yt_help_cache') || '[]').filter(x => x.q !== helpCacheKey(q));
-    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: Date.now() });
+    if (helpReplyUnsafe(reply)) return; // screened: unsafe replies never cached
+    const now = Date.now();
+    const all = JSON.parse(store.get('yt_help_cache') || '[]')
+      .filter(x => x && x.q !== helpCacheKey(q) && now - (x.at || 0) < HELP_CACHE_TTL && !helpReplyUnsafe(x.a));
+    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: now });
     store.set('yt_help_cache', JSON.stringify(all.slice(-20))); } catch {}
 }
 function helpCacheFind(q) {
   try { const k = helpCacheKey(q); if (!k) return '';
-    const all = JSON.parse(store.get('yt_help_cache') || '[]');
+    const now = Date.now();
+    const all = JSON.parse(store.get('yt_help_cache') || '[]')
+      .filter(x => x && now - (x.at || 0) < HELP_CACHE_TTL && !helpReplyUnsafe(x.a)); // expired/unsafe screened out
+    try { store.set('yt_help_cache', JSON.stringify(all)); } catch {}
     const hit = all.find(x => x.q === k) || all.find(x => x.q.length > 8 && (k.includes(x.q) || x.q.includes(k)));
     return hit ? hit.a : ''; } catch { return ''; }
 }
@@ -107,119 +202,8 @@ function offlineHelpReply(q) {
   const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
                   : 'No internet — AI help needs internet. Saved answer: ';
   let a = '';
-  if (has('offer', 'discount', 'சலுகை', 'தள்ளுபடி'))
-    a = ta ? 'சலுகை எதுவும் இல்லை-ங்க, கட்டணம் முழுசா தான்.' : 'There is no offer or discount; the fare is full.';
-  else if (has('fare', 'price', 'charge', 'cost', 'கட்டணம்', 'விலை', 'எவ்வளவு', 'rate'))
-    a = ta ? `நகர எல்லைக்குள் முதல் 5 km ₹${first5} மட்டும். அதற்கு மேல் தூரத்தைப் பொறுத்து கட்டணம் — இணையம் வந்ததும் முன்பதிவு பக்கத்தில் தோராயக் கட்டணம் தெரியும். டோல், பார்க்கிங் தனி.`
-           : `City limits: first 5 km is ₹${first5} only. Above that the fare depends on distance — the approx fare shows on the booking page when online. Toll and parking are extra.`;
-  else if (has('drop', 'one way', 'ஒரு வழி'))
-    a = ta ? 'ஒரு வழிப் பயணம் (Drop Taxi) 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.' : 'Drop Taxi (one way) is only for trips over 50 km.';
-  else if (has('waiting', 'wait', 'காத்திரு'))
-    a = ta ? `காத்திருப்பு கட்டணம் மணிக்கு ₹${settings.waitingPerHour || 70}. டோல், பார்க்கிங் தனி.` : `Waiting is ₹${settings.waitingPerHour || 70} per hour. Toll and parking are extra.`;
-  else if (has('book', 'booking', 'முன்பதிவு', 'புக்'))
-    a = ta ? 'முன்பதிவுக்கு இணையம் வேணும். முதலில் உள்நுழையுங்கள், ஏறும்/இறங்கும் இடம் போட்டு முன்பதிவு அழுத்துங்கள். இணையம் இல்லாமல் நீங்கள் போட்ட விவரம் இந்தக் கைபேசியில் சேமிக்கப்படும் — ஆனால் அது முன்பதிவு ஆகாது; இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.'
-           : 'Booking needs internet. Login first, enter pickup/drop and tap Book. Details typed offline are saved on this phone as a draft only — that is not a booking; tap Book again when online.';
-  else if (has('login', 'register', 'account', 'உள்நுழை', 'பதிவு', 'கணக்கு'))
-    a = ta ? 'முன்பதிவு செய்ய முதலில் உள்நுழையணும் அல்லது புதிய கணக்கு உருவாக்கணும். அதற்கு இணையம் வேணும்.' : 'You must login or create an account before booking. That needs internet.';
-  else if (has('available', 'cab irukka', 'வாகனம் இருக்கா', 'கிடைக்குமா', 'track', 'where', 'எங்கே'))
-    a = ta ? 'வாகனம் கிடைக்குமா, வாகனம் எங்கே இருக்கு — இதை இணையம் இல்லாமல் பார்க்க முடியாதுங்க.' : 'Cab availability and live cab location cannot be checked without internet.';
-  else if (has('cancel', 'ரத்து'))
-    a = ta ? 'முன்பதிவை ரத்து செய்ய இணையம் வேணும் — என் பயணங்களில் ரத்து பொத்தான் இருக்கும்.' : 'Cancelling needs internet — use the Cancel button in My Trips.';
-  else if (has('pay', 'payment', 'cash', 'online pay', 'பணம்', 'கட்டணம் செலுத்த'))
-    a = ta ? 'பயணம் முடிந்ததும் பணமாகச் செலுத்தலாம். ஆன்லைன் கட்டணம் திரையில் காட்டினால் அதுவும் பயன்படுத்தலாம்.' : 'Pay cash at the end of the trip. If online payment is shown on screen, you can use that too.';
-  else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
-    a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
-  else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
-    a = ta ? 'YT Cabs தொடர்புக்கு இணையம் வந்ததும் website-ல் உள்ள Help-ஐப் பயன்படுத்துங்கள்.' : 'To contact YT Cabs, use the Help option on the website when you are back online.';
-  else if (has('airport', 'விமான'))
-    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
-  if (!a) { const cached = helpCacheFind(q); if (cached) a = cached; }
-  if (!a) a = ta ? 'இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் 112-ஐ அழையுங்கள்.'
-                 : 'AI help will answer this when internet is back. In an emergency, call 112.';
-  return head + a;
-}
-// OFFLINE-HELP-END
-function drawOfflineBar() {
-  const bar = $('#offlineBar'); if (!bar) return;
-  const off = !navigator.onLine;
-  bar.hidden = !off;
-  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
-                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
-}
-window.addEventListener('offline', drawOfflineBar);
-window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
-// Booking draft (this phone only, never auto-sent).
-let draftRestored = false;
-function bookingDraftSave() {
-  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
-    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
-    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
-      when: $('#when')?.value || '', tripType, vehicleCategory, pickupPos, dropPos, estKm, at: Date.now() })); } catch {}
-}
-function bookingDraftLoad() {
-  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
-    if (!d || Date.now() - (d.at || 0) > 86400000) return null; return d; } catch { return null; }
-}
-
-// ---------- daily advertisement + customer support chat ----------
-// Ad card sits in normal page flow under the banner — never covers booking.
-// Support is a small floating button above the bottom tabs; panel opens on tap.
-let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
-let supportDraft = '', supportListening = false, supportRecog = null;
-let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
-let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
-let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
-
-// Help-chat language is SEPARATE from the website interface language:
-// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
-// switches ONLY this chat (text + mic + voice reply), never the full site.
-const SUPPORT_LANGS = {
-  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
-  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
-  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
-  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
-  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
-  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
-  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
-  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
-  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
-  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
-  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
-  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
-  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
-  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
-  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
-  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
-  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
-  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
-  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
-  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
-  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
-  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
-  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
-};
-const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollunga','bolo','boliye','matladu','matladandi','samsarikku','samsaarikk','matanadi','matanadri','katha','பேசு','பேசுங்க','பேசணும்','சொல்லு','சொல்லுங்க','बोलो','बोलिए','మాట్లాడు','మాట్లాడండి','സംസാരിക്കൂ','ಮಾತನಾಡಿ','বলুন','बोला','બોલો','ਬੋਲੋ','କୁହନ୍ତୁ','কওক','بولیں','switch','change'];
-function detectSupportLangSwitch(q) {
-  const m = ' ' + String(q || '').toLowerCase().trim() + ' ';
-  let best = null, bestAt = -1;
-  for (const [code, info] of Object.entries(SUPPORT_LANGS)) {
-    for (const n of info.names) {
-      const at = m.indexOf(n); if (at < 0) continue;
-      const around = m.slice(Math.max(0, at - 14), at + n.length + 18);
-      const wants = SUPPORT_SPEECH_VERBS.some(v => /^[a-z]+$/.test(v) ? new RegExp('\\b' + v + '\\b').test(around) : around.includes(v))
-        || /(^|\s)(in|la|li|lo|alli|madhye|mein|me|il|yil)\s*$/.test(m.slice(0, at))
-        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|alli|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
-        || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
-        || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
-      if (wants && at >= bestAt) { best = code; bestAt = at; }
-    }
-  }
-  return best;
-}
-
-let supportLang = (() => { try { const v = localStorage.getItem('yt_support_lang'); return SUPPORT_LANGS[v] ? v : null; } catch { return null; } })();
-const supportChatLang = () => supportLang || lang; // chat-only; interface `lang` untouched
-const SL = (ta, en) => supportChatLang() === 'ta' ? ta : en;
-const SUPPORT_UI = {
-  en:{title:'YT Cabs Support',greet:'Hello! Ask about fare or booking. Tap 🎤 once and keep talking — tap ⏹ to stop. Say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” to change only this chat language.',ph:'Your question…',send:'Send',listen:'Listening… speak now · tap ⏹ to stop',think:'Thinking…',speak:'Speaking…',voice:'Voice reply',hear:'Listen',ask:'Ask by voice',stop:'Stop voice conversation',noVoice:'Voice input is not available on this phone. Please type your question and I will reply.',noMic:'Please allow microphone permission, then tap 🎤 and speak. Or type your question.'},
-  ta:{title:'YT Cabs உதவி',greet:'வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 ஒரு தடவை அழுத்தினா தொடர்ந்து பேசலாம், நிறுத்த ⏹ அழுத்துங்கள். வேற மொழியில் பேசச் சொன்னா இந்த உத
+  // final56 paraphrase routing: waiting / drop-taxi / payment first, so
+  // "waiting charge evlo", "one way price", "upi la pay pannalama" do not
+  // fall into the generic fare answer.
+  const isWaiting = has('waiting', 'wait panna', 'wait pannina', 'kaathirupp', 'காத்திரு', 'நிறுத்தினா', 'நிக்கிற', 'hold panna', 'delay aana', 'late aana', 'evlo neram', 'எவ்வளவு நேரம்') || /\bwait\b/.test(m);
+  const isDrop = has('drop taxi', 'o

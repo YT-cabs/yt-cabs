@@ -1,4 +1,172 @@
-    for (let ai = 0; ai < r.length; ai++) { const a = r[ai]; let sc = (a.confidence || 0.5);
+e = setInterval(() => {
+      if (gen !== supportSpeechGen) return;
+      try { if (speechSynthesis.paused) speechSynthesis.resume(); } catch {}
+    }, 4000);
+    const langCode = (/[\u0B80-\u0BFF]/.test(text) && supportChatLang() === 'ta' && !langOverride) ? 'ta-IN' : langCode0;
+    const pickVoice = () => { // best clear voice for this language
+      const voices = speechSynthesis.getVoices() || [];
+      const score = v => { if (!v.lang) return -1; const l = v.lang.toLowerCase().replace('_','-');
+        let n = l === langCode.toLowerCase() ? 100 : l.startsWith(langCode.slice(0,2).toLowerCase()) ? 60 : -1;
+        if (n < 0) return -1;
+        if (v.localService) n += 10;
+        if (/google|microsoft|natural|neural|premium|enhanced/i.test(v.name||'')) n += 15;
+        if (/compact|eloquence|espeak/i.test(v.name||'')) n -= 30;
+        return n; };
+      return voices.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1] || null;
+    };
+    let idx = 0, retried = false;
+    const speakNext = () => {
+      if (gen !== supportSpeechGen || finished) return;
+      if (idx >= chunks.length) { done(); return; }
+      const chunk = chunks[idx];
+      const u = new SpeechSynthesisUtterance(chunk);
+      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
+      u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
+      const v = pickVoice(); if (v) u.voice = v;
+      let advanced = false;
+      const advance = retry => {
+        if (advanced || gen !== supportSpeechGen) return;
+        advanced = true; clearTimeout(watchdog);
+        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
+        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
+      };
+      u.onend = () => advance(false);
+      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
+      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
+      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
+      try { speechSynthesis.speak(u); } catch { advance(true); }
+    };
+    // cancel() + immediate speak() cuts the first words on Chrome: delay.
+    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
+  } catch { done(); }
+}
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
+function stopSupportVoice() { // user stop / panel close: end the continuous conversation
+  supportVoiceMode = false; supportPendingVoice = null;
+  clearTimeout(supportRestartTimer);
+  try { if (supportRecog) supportRecog.stop(); } catch {}
+  try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
+  supportListening = false; supportRecog = null;
+  stopSupportSpeech();
+}
+function restartSupportListening(delay = 350) {
+  clearTimeout(supportRestartTimer);
+  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
+  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
+}
+function waShareLink() {
+  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}
+${L('முதல் 5 km ₹100', 'First 5 km Rs.100')}
+${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs.islive.here`;
+  return 'https://wa.me/?text=' + encodeURIComponent(text);
+}
+function drawDailyAd() { const box = $('#dailyAd'); if (box) { box.hidden = true; box.innerHTML = ''; } } // final49: offer/ad banner removed
+async function loadDailyAd() { drawDailyAd(); }
+
+
+// Repeat-confirm (all Indian languages): robot repeats what it heard, user
+// says yes/no (voice or button) before the question is sent. Prevents
+// misheard Tamil/Hindi/etc. questions going to the AI wrong.
+const SUPPORT_CONFIRM = {
+  ta:{heard:q=>`நீங்கள் கேட்டது: ${q}. சரியா? ஆமாம், இல்லை என்று சொல்லுங்கள்.`,yes:'ஆமாம், சரி',no:'இல்லை, மறுபடி',again:'சரி, மறுபடி சொல்லுங்கள்.',yesWords:['ஆமாம்','ஆமா','சரி','yes','ok'],noWords:['இல்லை','இல்ல','தப்பு','no']},
+  en:{heard:q=>`You asked: ${q}. Is that right? Say yes or no.`,yes:'Yes, correct',no:'No, repeat',again:'Okay, please say it again.',yesWords:['yes','correct','right','ok'],noWords:['no','wrong']},
+  hi:{heard:q=>`आपने पूछा: ${q}. सही है? हाँ या नहीं बोलिए।`,yes:'हाँ, सही',no:'नहीं, फिर से',again:'ठीक है, फिर से बोलिए।',yesWords:['हाँ','हां','सही','yes'],noWords:['नहीं','गलत','no']},
+  te:{heard:q=>`మీరు అడిగింది: ${q}. సరైనదేనా? అవును లేదా కాదు చెప్పండి.`,yes:'అవును, సరి',no:'కాదు, మళ్లీ',again:'సరే, మళ్లీ చెప్పండి.',yesWords:['అవును','సరి','yes'],noWords:['కాదు','తప్పు','no']},
+  ml:{heard:q=>`നിങ്ങൾ ചോദിച്ചത്: ${q}. ശരിയാണോ? അതെ അല്ലെങ്കിൽ അല്ല എന്ന് പറയൂ.`,yes:'അതെ, ശരി',no:'അല്ല, വീണ്ടും',again:'ശരി, വീണ്ടും പറയൂ.',yesWords:['അതെ','ശരി','yes'],noWords:['അല്ല','തെറ്റ്','no']},
+  kn:{heard:q=>`ನೀವು ಕೇಳಿದ್ದು: ${q}. ಸರಿಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.`,yes:'ಹೌದು, ಸರಿ',no:'ಇಲ್ಲ, ಮತ್ತೆ',again:'ಸರಿ, ಮತ್ತೆ ಹೇಳಿ.',yesWords:['ಹೌದು','ಸರಿ','yes'],noWords:['ಇಲ್ಲ','ತಪ್ಪು','no']},
+  bn:{heard:q=>`আপনি জিজ্ঞাসা করেছেন: ${q}. ঠিক আছে? হ্যাঁ বা না বলুন।`,yes:'হ্যাঁ, ঠিক',no:'না, আবার',again:'ঠিক আছে, আবার বলুন।',yesWords:['হ্যাঁ','ঠিক','yes'],noWords:['না','ভুল','no']},
+  mr:{heard:q=>`तुम्ही विचारले: ${q}. बरोबर आहे का? हो किंवा नाही म्हणा.`,yes:'हो, बरोबर',no:'नाही, पुन्हा',again:'ठीक आहे, पुन्हा म्हणा.',yesWords:['हो','बरोबर','yes'],noWords:['नाही','चूक','no']},
+  gu:{heard:q=>`તમે પૂછ્યું: ${q}. બરાબર છે? હા અથવા ના કહો.`,yes:'હા, બરાબર',no:'ના, ફરી',again:'બરાબર, ફરી કહો.',yesWords:['હા','બરાબર','yes'],noWords:['ના','ખોટું','no']},
+  pa:{heard:q=>`ਤੁਸੀਂ ਪੁੱਛਿਆ: ${q}. ਠੀਕ ਹੈ? ਹਾਂ ਜਾਂ ਨਹੀਂ ਕਹੋ।`,yes:'ਹਾਂ, ਠੀਕ',no:'ਨਹੀਂ, ਫਿਰ',again:'ਠੀਕ ਹੈ, ਫਿਰ ਕਹੋ।',yesWords:['ਹਾਂ','ਠੀਕ','yes'],noWords:['ਨਹੀਂ','ਗਲਤ','no']},
+  or:{heard:q=>`ଆପଣ ପଚାରିଲେ: ${q}. ଠିକ୍ ଅଛି? ହଁ କିମ୍ବା ନା କୁହନ୍ତୁ।`,yes:'ହଁ, ଠିକ୍',no:'ନା, ପୁଣି',again:'ଠିକ୍ ଅଛି, ପୁଣି କୁହନ୍ତୁ।',yesWords:['ହଁ','ଠିକ୍','yes'],noWords:['ନା','ଭୁଲ','no']},
+  ur:{heard:q=>`آپ نے پوچھا: ${q}. ٹھیک ہے؟ ہاں یا نہیں کہیں۔`,yes:'ہاں، ٹھیک',no:'نہیں، پھر',again:'ٹھیک ہے، پھر کہیں۔',yesWords:['ہاں','ٹھیک','yes'],noWords:['نہیں','غلط','no']},
+};
+const supConfirm = () => SUPPORT_CONFIRM[supportChatLang()] || SUPPORT_CONFIRM.en;
+function confirmVoiceQuestion(q) {
+  supportPendingVoice = { q };
+  drawSupport();
+  speakSupport(supConfirm().heard(q), () => restartSupportListening(250));
+}
+function resolveVoiceConfirm(ok) {
+  const pend = supportPendingVoice; supportPendingVoice = null;
+  if (!pend) { drawSupport(); return; }
+  if (ok) { drawSupport(); sendSupport(pend.q, true); }
+  else { drawSupport(); speakSupport(supConfirm().again, () => restartSupportListening(250)); }
+}
+
+async function sendSupport(qOverride, viaVoice) {
+  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
+  if (!q || supportBusy) { restartSupportListening(); return; }
+  supportDraft = '';
+  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
+  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
+  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
+  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
+  let reply = '';
+  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
+  else try {
+    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
+    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
+    reply = helpReplySafe(r.reply || ''); // final56 frontend filter before display/cache
+    if (reply) helpCacheSave(q, reply);
+  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : e.message; }
+  supportMsgs.push({ role: 'bot', text: reply });
+  supportBusy = false; drawSupport();
+  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
+  if (viaVoice || supportVoiceMode) {
+    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
+    speakSupport(reply, () => restartSupportListening());
+    if (supportOpen) drawSupport();
+  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
+}
+function startSupportListening() {
+  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const nativeMic = ytNative();
+  if (!SR && nativeMic && nativeMic.startVoiceInput) {
+    if (!supportSpeaking) stopSupportSpeech();
+    supportListening = true; drawSupport();
+    window.__ytVoiceResult = (text, err) => {
+      supportListening = false;
+      if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+      const q = String(text || '').trim();
+      if (err === 'not-allowed') {
+        supportVoiceMode = false;
+        supportMsgs.push({ role: 'bot', text: supT('noMic') }); drawSupport(); return;
+      }
+      if (q) {
+        supportDraft = q; const i = $('#supInput'); if (i) i.value = q;
+        if (supportPendingVoice) {
+          const low = q.toLowerCase(), c = supConfirm();
+          if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
+          else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
+          else { supportPendingVoice = null; confirmVoiceQuestion(q); }
+        } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
+          const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
+          if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
+        } else confirmVoiceQuestion(q);
+      } else { drawSupport(); restartSupportListening(600); }
+    };
+    try { nativeMic.startVoiceInput(supportSpeechLang()); }
+    catch { supportListening = false; restartSupportListening(800); }
+    return;
+  }
+  if (!SR) {
+    supportVoiceMode = false;
+    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
+    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+  }
+  if (!supportSpeaking) stopSupportSpeech();
+  const rec = new SR();
+  supportRecog = rec;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
+  let finalText = '', fatal = false;
+  rec.onresult = e => {
+    let interim = '';
+    for (const r of e.results) {
+      // pick clearest alternative: confidence + native-script match for chat language
+      let best = r[0], bestScore = -1;
+      for (let ai = 0; ai < r.length; ai++) { const a = r[ai]; let sc = (a.confidence || 0.5);
         if (/[\u0900-\u0D7F\u0600-\u06FF]/.test(a.transcript || '')) sc += 0.15;
         if (sc > bestScore) { bestScore = sc; best = a; } }
       if (r.isFinal) finalText += best.transcript; else interim += best.transcript;
@@ -129,103 +297,4 @@ function syncPromoVisibility() {
   else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
 }
 
-function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
-function render() {
-  if (ytLockedView) view = ytLockedView; // app: never leave own view
-  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
-  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
-  syncTabs();
-  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
-  catch (e) { // visible error + retry, never a silent loading screen
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
-      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
-      <p class="muted">${esc(e && e.message || e)}</p>
-      <button class="big" onclick="location.replace(location.pathname+'?r='+Date.now())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
-  }
-  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
-}
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
-$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
-function applyLang() {
-  document.documentElement.lang = lang;
-  document.title = L('YT Cabs', 'YT Cabs');
-  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
-  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
-  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயணம்', 'Reliable travel');
-  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="Contact"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
-  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
-  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; });
-  drawFestivalGreeting(); // festival banner follows interface language
-}
-async function loadSettings() { // background only — first render never waits for this
-  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { settings = { ...settings, ...s }; if (s.settings && s.settings.categories) settings.categories = s.settings.categories; if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan'; safeSettingsCacheSave(); } } catch {}
-  applyLang(); drawDailyAd(); mountTurnstile();
-}
-setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
-  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
-  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
-}, 1000);
-// Fast dispatch poll: driver lightweight poll every 1.5 s while online
-// (full state refresh only when offer/active changes, plus 5 s safety),
-// customer every 2 s while searching/assigned, Admin 5 s.
-let pollTick = 0, lastPollKey = '';
-function driverPollNow() { // final36: ring FIRST, refresh second
-  if (!token('driver')) return;
-  api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
-    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
-    else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
-    const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
-    const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
-    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
-    else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
-  }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
-try { const _offerParam = new URLSearchParams(location.search).get('offer'); if (_offerParam) setTimeout(() => window.ytOpenOffer(_offerParam), 600); } catch {}
-window.addEventListener('focus', () => driverPollNow());
-window.addEventListener('pageshow', () => driverPollNow());
-setInterval(() => {
-  pollTick++;
-  if (pollTick % 3 === 0) pingDevice();
-  if (token('driver') && (view === 'driver' || ytAppMode === 'driver' || driverOnlineIntent || driverState?.me?.online || driverState?.active)) driverPollNow();
-  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
-  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
-    // final23: lookup every 1.5 s tick in every active status, so an
-    // offline/stale cab marker clears within ~2 s
-    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
-      const prev = trackBooking.status;
-      const wasActive = prev !== 'completed';
-      trackBooking = r.booking;
-      if (['waiting', 'offered'].includes(prev) && trackBooking.status === 'accepted') assignedChime();
-      if (wasActive && ['completed', 'cancelled'].includes(trackBooking.status)) {
-        const done = trackBooking; hideActiveBooking(); store.del('yt_track'); removeMarker('cab');
-        if (done.status === 'completed') maybeShowTripThanks(done, true);
-        loadMyTrips(); return;
-      }
-      drawTrack();
-    }).catch(e => { if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final24 deleted trip off map
-  }
-}, 1500);
-async function verifyRememberedLogin() { // background, all roles in parallel;
-  // a slow/hung /api/me must NEVER delay the first render (old code chained
-  // customer->driver->admin->settings before render: up to ~48s of loading).
-  await Promise.all(['customer', 'driver', 'admin'].map(async role => {
-    if (!token(role)) return;
-    try {
-      const me = await api('/api/me', { timeoutMs: 8000 }, role);
-      if (me.token) saveToken(role, me.token); // sliding renewal
-      if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); }
-    } catch (e) {
-      if (e.status === 401) { clearToken(role); // stale login: redraw that view to login form
-        if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
-      // network error: keep login, page already rendered
-    }
-  }));
-}
-// INSTANT first render with built-in defaults; settings/login-verify/ad all
-// load in the background and update the page when they arrive.
-safeSettingsCacheLoad(); try { store.set('yt_daily_ad_cache',''); } catch {}
-applyLang(); render(); drawSupport(); drawOfflineBar(); drawDailyAd();
-pingDevice(true);
-loadSettings();
-verifyRememberedLogin().then(() => pingDevice());
+function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setA

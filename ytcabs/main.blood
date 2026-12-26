@@ -486,6 +486,10 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str) -> Ve
         } else if line.starts_with("x-razorpay-signature: ") {
             webhook_sig = line[22..line.len()].trim()
         } else if line.starts_with("X-Forwarded-For: ") {
+            // TRUSTED PROXY ASSUMPTION: Railway terminates TLS and appends
+            // the real client IP as the LAST XFF hop (waf_ip uses only
+            // that). If this origin is ever exposed directly, XFF must be
+            // ignored or every IP rate limit becomes spoofable.
             client_ip = line[17..line.len()].trim()
         } else if line.starts_with("x-forwarded-for: ") {
             client_ip = line[17..line.len()].trim()
@@ -548,6 +552,12 @@ test "static path safety and content types" {
     assert content_type("app.js").contains("javascript")
     assert query_to_json("/api/place-search?q=Karur%20Town&latE6=10960100").contains("\"q\":\"Karur Town\"")
     assert query_to_json("/api/place-search?q=Karur&latE6=10960100").contains("\"latE6\":10960100")
+    assert !persist_needed("POST /api/estimate HTTP/1.1", "HTTP/1.1 200")
+    assert !persist_needed("POST /api/device-ping HTTP/1.1", "HTTP/1.1 200")
+    assert persist_needed("POST /api/book HTTP/1.1", "HTTP/1.1 200")
+    assert persist_needed("POST /api/driver/start HTTP/1.1", "HTTP/1.1 401")
+    assert !persist_needed("POST /api/book HTTP/1.1", "HTTP/1.1 409")
+    assert request_complete("POST / HTTP/1.1\r\nContent-Length: 99999999999999999999\r\n\r\n") == 2
 }
 
 pub struct Client {
@@ -559,14 +569,16 @@ pub struct Client {
 fn request_complete(raw: str) -> u64 {
     // 0 = incomplete, 1 = complete, 2 = too large
     if raw.len() > 2097152 { return 2 }
+    // final56: absurd Content-Length is too-large immediately, never wraps
     let head_end = try { raw.find("\r\n\r\n")? } catch { NotFound => return 0 }
     let head = raw[0..head_end]
     let clen: u64 = 0
     for line in head.lines() {
         if line.starts_with("Content-Length: ") || line.starts_with("content-length: ") {
-            clen = try { std.num.parse_u64(line[16..line.len()].trim())? } catch { std.Malformed => 0, std.Overflow => 0 }
+            clen = try { std.num.parse_u64(line[16..line.len()].trim())? } catch { std.Malformed => 0, std.Overflow => 2097153 }
         }
     }
+    if clen > 2097152 { return 2 }
     if raw.len() >= head_end + 4 + clen { 1 } else { 0 }
 }
 
@@ -698,6 +710,34 @@ fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, st
     }
 }
 
+fn write_bounded(fd: i32, resp: Vec<u8>) needs { Net } {
+    // final56: a client that never reads cannot stall the loop forever.
+    // Max ~2s of would-block retries (2000 x 1ms), then close upstream.
+    let sent: u64 = 0
+    let stalls: u64 = 0
+    while sent < resp.len() && stalls < 2000 {
+        let w = Net.write(fd, resp[sent..resp.len()], resp.len() - sent)
+        if w < 0 { stalls = stalls + 1; let _ = Net.usleep(1000) }
+        else if w == 0 { break }
+        else { sent = sent + w.to_u64(); stalls = 0 }
+    }
+}
+fn persist_needed(raw: str, resp_head: str) -> bool {
+    // final56 persistence-amplification guard: read-only / high-frequency
+    // unauth routes do not rewrite the whole DB file. Successful
+    // mutations persist; driver start attempts persist (codeAttempts);
+    // logout persists (denylist). 4xx/429/403 generally do not.
+    if !raw.starts_with("POST") { return false }
+    if resp_head.contains(" 403") || resp_head.contains(" 429") { return false }
+    let skip: Vec<str> = ["/api/estimate", "/api/support-chat", "/api/daily-ad", "/api/place-search", "/api/route", "/api/device-ping", "/api/security-report", "/api/bug-report", "/api/lookup", "/api/driver/poll", "/api/health", "/api/public-settings", "/api/app-version"]
+    let i: u64 = 0
+    while i < skip.len() {
+        if raw.contains(" ${skip[i]} ") || raw.contains(" ${skip[i]}?") { return false }
+        i = i + 1
+    }
+    if raw.contains(" /api/driver/start ") || raw.contains(" /api/logout ") { return true }
+    resp_head.contains(" 200") || resp_head.contains(" 201")
+}
 pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     let db = empty_db()
     // Data-at-rest encryption key (Railway env only, never in code/chat/file)
@@ -842,11 +882,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                     let state = request_complete(c.buf)
                     if state == 2 {
                         let resp = http_bytes(413, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"too large\"}"))
-                        let sent: u64 = 0
-                        while sent < resp.len() {
-                            let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
-                            if w < 0 { let _ = Net.usleep(1000) } else if w == 0 { break } else { sent = sent + w.to_u64() }
-                        }
+                        write_bounded(c.fd, resp)
                         let _ = Net.close(c.fd)
                         clients[ci] = Client { fd: -1, buf: "", last: 0 }
                     } else if state == 1 {
@@ -854,16 +890,12 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
                         // persist BEFORE answering: an acknowledged booking/
                         // login is already on disk (encrypted if key set)
                         let resp_head = try { std.text.from_utf8_slice(resp[0..12])? } catch { std.Malformed => "" }
-                        if c.buf.starts_with("POST") && !resp_head.contains(" 403") && !resp_head.contains(" 429") {
+                        if persist_needed(c.buf, resp_head) {
                             if !persist_db(mut db, data_file) {
                                 std.sys.Stdio.write_out("WARN persist failed data=$data_file (previous file kept)\n")?
                             }
                         }
-                        let sent: u64 = 0
-                        while sent < resp.len() {
-                            let w = Net.write(c.fd, resp[sent..resp.len()], resp.len() - sent)
-                            if w < 0 { let _ = Net.usleep(1000) } else if w == 0 { break } else { sent = sent + w.to_u64() }
-                        }
+                        write_bounded(c.fd, resp)
                         let _ = Net.close(c.fd)
                         clients[ci] = Client { fd: -1, buf: "", last: 0 }
                     }

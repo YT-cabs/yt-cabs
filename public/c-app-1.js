@@ -1,4 +1,21 @@
-serAgentData.platform) || navigator.platform || '',
+: '', userPhone: '' };
+}
+function pingDevice(force) {
+  try {
+    const appMode = store.get('yt_app_mode') || (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : '');
+    let installId = '';
+    try { installId = (window.YTCabsApp && window.YTCabsApp.getInstallId) ? String(window.YTCabsApp.getInstallId() || '') : ''; } catch {}
+    if (!installId) {
+      installId = store.get('yt_install_id') || '';
+      if (!installId) { installId = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('yt_install_id', installId); }
+    }
+    const idn = deviceIdentity();
+    const sig = [appMode || 'web', installId, idn.userRole, idn.userPhone].join('|');
+    if (!force && sig === lastDevicePingSig) return; // identity unchanged: no spam
+    lastDevicePingSig = sig;
+    fetch('/api/device-ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ flavor: appMode || 'web', installId, versionName: appMode ? '' : 'web',
+        model: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
         platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
   } catch {}
 }
@@ -270,26 +287,4 @@ function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps 
 }
 async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
 function ensurePickupDropRoute() {
-  const a = markerPos.pickup, b = markerPos.drop;
-  if (!a || !b) { clearRouteLine(); return; }
-  const key = routeKeyFor(a, b);
-  if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
-    routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
-    const seq = ++routeSeq;
-    fetchRoute(a, b).then(rt => {
-      if (seq !== routeSeq || routeKey !== key) return; // pair changed meanwhile
-      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers
-    }).catch(() => {});
-  }
-  drawRouteLine();
-}
-// ---- final37 turn-by-turn navigation (arrow/banner/text ONLY, no voice) ----
-// Driver->pickup after Accept, pickup->drop after Start. OSRM steps free.
-// Cab marker snapped to road, heading from segment, map follows GPS,
-// next-turn banner, remaining km/ETA, off-route re-route.
-let navState = null, navLayers = [], navFollow = true, navLastFetch = 0, navScrolledFor = null;
-function navArrow(step) {
-  if (!step) return '⬆️';
-  const m = step.modifier || '', t = step.type || '';
-  if (t === 'arrive') return '🏁';
-  if (t === 'roundabout' || t === 'rotar
+  const a = 

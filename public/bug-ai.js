@@ -1,10 +1,10 @@
-// YT Cabs Option/Bug Check AI (final22) — client watchdog.
+// YT Cabs Option/Bug Check AI (final56) — client watchdog.
 // Owner: display-ல option தொடும்போது work ஆகலனா ஏன் work ஆகலனு
 // check பண்ணி bug அப்பவே clear பண்ணணும்.
 // - global error / unhandledrejection capture
 // - tap-no-response detection on buttons/options (no DOM change, no
 //   network, no alert within 1.4s = option did not respond)
-// - auto-retry the tap once; fallback handler (link/form/tab) so the
+// - no auto re-click (double-submit risk); safe fallback handler (link/tab) so the
 //   option still works; stale-code suspicion -> cache clear + service
 //   worker update + one guarded reload, then re-tap the same option
 // - clear Tamil/English message to the user (never silent)
@@ -12,7 +12,7 @@
 //   No personal data: emails / long digit runs stripped client + server.
 (function () {
   'use strict';
-  var VERSION = 'final22';
+  var VERSION = 'final56';
 
   // ---------- pure logic (unit-tested in watchdog-test.js) ----------
   function sanitizeBugText(s) {
@@ -109,7 +109,13 @@
     toast(L('🔧 பழைய code இருக்கலாம்னு கண்டுபிடிச்சு, cache clear பண்ணி சரி பண்றோம்…',
             '🔧 Found possible old code — clearing cache and fixing it…'));
     logBug(option, error, 'cache_clear_sw_update_reload', 'reloading');
-    var done = function () { setTimeout(function () { location.replace(location.pathname + '?r=' + Date.now()); }, 600); };
+    var done = function () { setTimeout(function () {
+      // final56: preserve ?app/mode so an APK reload stays in its own view
+      var q = new URLSearchParams(location.search), p = new URLSearchParams();
+      ['app', 'mode'].forEach(function (k) { if (q.get(k)) p.set(k, q.get(k)); });
+      p.set('r', Date.now());
+      location.replace(location.pathname + '?' + p.toString());
+    }, 600); };
     var jobs = [];
     try {
       if (window.caches && caches.keys) jobs.push(caches.keys().then(function (ks) {
@@ -175,11 +181,9 @@
         logBug(label, 'tap_no_response', 'fallback_link_navigate', 'fallback_ok');
         location.href = a.href; return true;
       }
-      var form = el.closest ? el.closest('form') : null;
-      if (form && form.requestSubmit) {
-        logBug(label, 'tap_no_response', 'fallback_form_submit', 'fallback_ok');
-        form.requestSubmit(); return true;
-      }
+      // final56: NEVER auto-submit a form / re-click a button: the first
+      // tap may already have sent the booking/payment, a second submit
+      // would double it. Only safe navigation fallbacks below.
       var tab = el.getAttribute && (el.getAttribute('data-view') || el.getAttribute('data-tab'));
       if (tab && window.__ytSetView) {
         logBug(label, 'tap_no_response', 'fallback_switch_view', 'fallback_ok');
@@ -205,9 +209,9 @@
       return;
     }
     if (verdict === 'retry') {
-      var snap2 = { mutations: counters.mutations, fetches: counters.fetches, alerts: counters.alerts };
-      try { el.click(); } catch (e) { handleError(e.message, label); }
-      setTimeout(function () { checkTap(el, label, snap2, true, hrefBefore); }, 1400);
+      // final56: no auto re-click (double booking/payment risk). Fall
+      // through to the safe fallback / report stage instead.
+      checkTap(el, label, snap, true, hrefBefore);
       return;
     }
     // fallback stage
@@ -217,7 +221,7 @@
     }
     var recentStale = lastError.kind === 'stale_code' && Date.now() - lastError.at < 10000;
     if (recentStale || !el.onclick) {
-      // handler missing / stale code suspected: refresh code, re-tap after
+      // handler missing / stale code suspected: refresh code, user re-taps after
       clearCacheAndReload(label, recentStale ? lastError.msg : 'tap_no_response_no_handler');
       return;
     }
@@ -248,17 +252,10 @@
     if (pending && Date.now() - pending.at < 120000) {
       sessionStorage.removeItem('yt_bug_pending');
       setTimeout(function () {
-        var els = document.querySelectorAll('button,[role="button"],a');
-        for (var i = 0; i < els.length; i++) {
-          if (optionLabel(els[i]) === pending.option) {
-            toast(L('✅ சரி பண்ணிட்டோம் — option-ஐ மீண்டும் தட்டுறோம்.', '✅ Fixed — tapping the option again.'));
-            logBug(pending.option, 'stale_code_reload', 'cache_clear_sw_update_reload', 'reload_retap_ok');
-            els[i].click();
-            return;
-          }
-        }
+        // final56: never auto re-tap after reload (could double-submit a
+        // booking/payment the first tap already sent). User taps again.
         toast(L('✅ சரி பண்ணிட்டோம் — option-ஐ மீண்டும் தட்டுங்கள்.', '✅ Fixed — please tap the option again.'));
-        logBug(pending.option, 'stale_code_reload', 'cache_clear_sw_update_reload', 'reload_ok_option_not_found');
+        logBug(pending.option, 'stale_code_reload', 'cache_clear_sw_update_reload', 'reload_ok_user_retap');
       }, 2500);
     }
   } catch (e) {}

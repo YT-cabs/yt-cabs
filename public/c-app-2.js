@@ -1,4 +1,26 @@
-y' || t === 'roundabout turn') return '🔄';
+markerPos.pickup, b = markerPos.drop;
+  if (!a || !b) { clearRouteLine(); return; }
+  const key = routeKeyFor(a, b);
+  if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
+    routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
+    const seq = ++routeSeq;
+    fetchRoute(a, b).then(rt => {
+      if (seq !== routeSeq || routeKey !== key) return; // pair changed meanwhile
+      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers
+    }).catch(() => {});
+  }
+  drawRouteLine();
+}
+// ---- final37 turn-by-turn navigation (arrow/banner/text ONLY, no voice) ----
+// Driver->pickup after Accept, pickup->drop after Start. OSRM steps free.
+// Cab marker snapped to road, heading from segment, map follows GPS,
+// next-turn banner, remaining km/ETA, off-route re-route.
+let navState = null, navLayers = [], navFollow = true, navLastFetch = 0, navScrolledFor = null;
+function navArrow(step) {
+  if (!step) return '⬆️';
+  const m = step.modifier || '', t = step.type || '';
+  if (t === 'arrive') return '🏁';
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
   if (m.includes('uturn')) return '↩️';
   if (m === 'sharp left' || m === 'left') return '⬅️';
   if (m === 'slight left') return '↖️';
@@ -234,29 +256,21 @@ function initMap(center) {
       else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
     return;
   }
+  // final56: remember what THIS map instance was showing so a re-init
+  // (re-render/theme/tab) restores markers+tooltips+nav chip. A fresh
+  // page load has markers={} so stale cab/driver markers never resurrect.
+  const prevMarkerKeys = Object.keys(markers);
+  const prevNavHtml = document.getElementById('navBanner')?.innerHTML || '';
   try {
-    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; }
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; navLayers = []; }
     if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
     el.innerHTML = '';
     map = Leaf().map(el, { zoomControl: true }).setView([center?.lat || markerPos.cab?.lat || markerPos.pickup?.lat || 10.9601, center?.lng || markerPos.cab?.lng || markerPos.pickup?.lng || 78.0766], 13); // Karur
-    // final54 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
+    // final56 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
     map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
     map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
     let tileErrors = 0, fellBack = false;
     // Full satellite view (Esri World Imagery) + place/road labels overlay.
     // Route polyline (black casing + yellow core) and markers draw above.
     const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
-    // Labels: Esri reference layers (keyless). CARTO keyless basemap
-    // tiles now return an "API KEY REQUIRED" watermark image (final11).
-    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' }),
-      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' })];
-    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
-    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
-      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); labels.forEach(l => map.removeLayer(l)); } catch {}
-        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
-        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
-        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
-        ct.addTo(map); refreshMapSize(true); }
-    });
-    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
-    tiles.addTo(map); labels.forEac
+    // Labels: Esri reference layers (keyless). CARTO keyl

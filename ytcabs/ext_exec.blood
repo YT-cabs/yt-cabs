@@ -36,9 +36,13 @@ pub fn format_e6(v: i64) -> str {
 
 fn curl_call(method: str, url: str, headers: Vec<str>, body: str, timeout_s: u64) -> str needs { std.sys.Process } {
     let cmd = std.sys.command("curl")
+    // final56 hard cap: no external call may block the server >20s
+    let capped = if timeout_s > 20 { 20 } else if timeout_s == 0 { 5 } else { timeout_s }
     cmd.args.push("-s")
+    cmd.args.push("--connect-timeout")
+    cmd.args.push("3")
     cmd.args.push("--max-time")
-    cmd.args.push("$timeout_s")
+    cmd.args.push("$capped")
     cmd.args.push("-A")
     cmd.args.push("YT-Cabs-Blood/0.3")
     if method == "POST" {
@@ -78,7 +82,7 @@ fn gemini_call(db: Db, prompt: str, images: Vec<str>, model: str, json_mode: boo
     let gen = if json_mode { "{\"maxOutputTokens\":2048,\"responseMimeType\":\"application/json\"}" } else { "{\"maxOutputTokens\":384}" }
     let body = "{\"contents\":[{\"parts\":$parts}],\"generationConfig\":$gen}"
     let url = "https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent"
-    let resp = curl_call("POST", url, ["x-goog-api-key: ${db.gemini_key}"], body, if images.len() > 0 { 30 } else { 8 })
+    let resp = curl_call("POST", url, ["x-goog-api-key: ${db.gemini_key}"], body, if images.len() > 0 { 20 } else { 6 })
     if resp.len() == 0 { return "" }
     // join all "text" parts
     let out = ""
@@ -104,7 +108,7 @@ fn groq_text(db: Db, prompt: str, json_mode: bool) -> str needs { std.sys.Proces
     if db.groq_key.len() == 0 { return "" }
     let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
     let body = "{\"model\":\"${esc(db.groq_model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(prompt)}\"}],\"max_completion_tokens\":384$fmt}"
-    let resp = curl_call("POST", "https://api.groq.com/openai/v1/chat/completions", ["Authorization: Bearer ${db.groq_key}"], body, 8)
+    let resp = curl_call("POST", "https://api.groq.com/openai/v1/chat/completions", ["Authorization: Bearer ${db.groq_key}"], body, 5)
     if resp.len() == 0 { return "" }
     jstr(resp, "content").trim()
 }
@@ -113,7 +117,7 @@ fn openai_text(url: str, key: str, model: str, prompt: str, json_mode: bool) -> 
     if key.len() == 0 { return "" }
     let fmt = if json_mode { ",\"response_format\":{\"type\":\"json_object\"}" } else { "" }
     let body = "{\"model\":\"${esc(model)}\",\"messages\":[{\"role\":\"user\",\"content\":\"${esc(prompt)}\"}],\"max_tokens\":384$fmt}"
-    let resp = curl_call("POST", url, ["Authorization: Bearer $key"], body, 8)
+    let resp = curl_call("POST", url, ["Authorization: Bearer $key"], body, 5)
     if resp.len() == 0 { return "" }
     jstr(resp, "content").trim()
 }
@@ -186,7 +190,7 @@ pub fn turnstile_gate(db: Db, path: str, body: str) -> bool needs { std.sys.Proc
     if token.len() == 0 { token = jstr(body, "cf-turnstile-response") }
     if token.len() == 0 { return false }
     let payload = "{\"secret\":\"${esc(db.turnstile_secret)}\",\"response\":\"${esc(token)}\"}"
-    let resp = curl_call("POST", "https://challenges.cloudflare.com/turnstile/v0/siteverify", [], payload, 8)
+    let resp = curl_call("POST", "https://challenges.cloudflare.com/turnstile/v0/siteverify", [], payload, 5)
     resp.contains("\"success\":true") || resp.contains("\"success\": true")
 }
 
@@ -199,25 +203,20 @@ fn strip_fences(s: str) -> str {
 pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
     let kind = jstr(ext, "kind")
     if kind == "ai_support" || kind == "ai_daily" {
+        // final56 unauthenticated AI: at most THREE sequential providers
+        // (Gemini 6s [+6s model fallback] -> Groq 5s -> ONE configured
+        // fallback 5s), worst case ~22s, then rule-based reply in api.
+        // Previously up to 9 providers could block ~80s per request.
         let json_mode = kind == "ai_daily"
         let prompt = jstr(ext, "prompt")
         let text = gemini_text(db, prompt, [], db.gemini_text_model, json_mode)
         if text.len() > 0 { return strip_fences(text) }
         let groq = groq_text(db, prompt, json_mode)
         if groq.len() > 0 { return strip_fences(groq) }
-        let openrouter = openrouter_text(db, prompt, json_mode)
-        if openrouter.len() > 0 { return strip_fences(openrouter) }
-        let cerebras = cerebras_text(db, prompt, json_mode)
-        if cerebras.len() > 0 { return strip_fences(cerebras) }
-        let mistral = mistral_text(db, prompt, json_mode)
-        if mistral.len() > 0 { return strip_fences(mistral) }
-        let hf = hf_text(db, prompt, json_mode)
-        if hf.len() > 0 { return strip_fences(hf) }
-        let cloudflare = cloudflare_text(db, prompt, json_mode)
-        if cloudflare.len() > 0 { return strip_fences(cloudflare) }
-        let cohere = cohere_text(db, prompt, json_mode)
-        if cohere.len() > 0 { return strip_fences(cohere) }
-        return strip_fences(together_text(db, prompt, json_mode))
+        if db.mistral_key.len() > 0 { return strip_fences(mistral_text(db, prompt, json_mode)) }
+        if db.cf_key.len() > 0 && db.cf_account.len() > 0 { return strip_fences(cloudflare_text(db, prompt, json_mode)) }
+        if db.hf_key.len() > 0 { return strip_fences(hf_text(db, prompt, json_mode)) }
+        return ""
     }
     if kind == "vision_doc" || kind == "doc_register" || kind == "vision_odo" || kind == "odo_start" || kind == "odo_end" || kind == "vision_wallet" {
         let images = extract_data_urls(ext)
@@ -225,8 +224,9 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
     }
     if kind == "place_search" {
         let q = url_encode(jstr(ext, "q"))
-        let nom = curl_call("GET", "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=in&viewbox=76.2,13.7,80.5,7.9&bounded=0&addressdetails=1&dedupe=1&q=$q", [], "", 6)
-        let pho = curl_call("GET", "https://photon.komoot.io/api/?limit=6&lat=10.9601&lon=78.0766&q=$q", [], "", 6)
+        let nom = curl_call("GET", "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=in&viewbox=76.2,13.7,80.5,7.9&bounded=0&addressdetails=1&dedupe=1&q=$q", [], "", 4)
+        // final56: skip second sequential call when Nominatim answered well
+        let pho = if nom.contains("display_name") && nom.len() > 400 { "{}" } else { curl_call("GET", "https://photon.komoot.io/api/?limit=6&lat=10.9601&lon=78.0766&q=$q", [], "", 4) }
         let nom_ok = if nom.starts_with("[") { nom } else { "[]" }
         let pho_ok = if pho.starts_with("{") { pho } else { "{}" }
         return "{\"nominatim\":$nom_ok,\"photon\":$pho_ok}"
@@ -236,7 +236,7 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
         let flat = format_e6(jnum(ext, "fromLatE6"))
         let tlng = format_e6(jnum(ext, "toLngE6"))
         let tlat = format_e6(jnum(ext, "toLatE6"))
-        return curl_call("GET", "https://router.project-osrm.org/route/v1/driving/$flng,$flat;$tlng,$tlat?overview=false", [], "", 8)
+        return curl_call("GET", "https://router.project-osrm.org/route/v1/driving/$flng,$flat;$tlng,$tlat?overview=false", [], "", 6)
     }
     if kind == "razp_order_wallet" || kind == "razp_order_customer" {
         let auth = b64_encode(std.bytes.of_str("${db.rzp_key_id}:${db.rzp_key_secret}"))
@@ -248,13 +248,13 @@ pub fn execute_ext(db: Db, ext: str) -> str needs { std.sys.Process } {
             transfers = ",\"transfers\":[{\"account\":\"${esc(jstr(ext, "transferAccount"))}\",\"amount\":$tamount,\"currency\":\"INR\",\"on_hold\":false}]"
         }
         let body = "{\"amount\":$amount_paise,\"currency\":\"INR\",\"receipt\":\"${esc(receipt)}\",\"notes\":{\"purpose\":\"YT Cabs\"}$transfers}"
-        return curl_call("POST", "https://api.razorpay.com/v1/orders", ["Authorization: Basic $auth"], body, 20)
+        return curl_call("POST", "https://api.razorpay.com/v1/orders", ["Authorization: Basic $auth"], body, 15)
     }
     if kind == "razp_account" {
         let auth = b64_encode(std.bytes.of_str("${db.rzp_key_id}:${db.rzp_key_secret}"))
         let did = jnum(ext, "driverId")
         let body = "{\"type\":\"route\",\"tnc_accepted\":true,\"reference_id\":\"yt_driver_$did\",\"legal_business_name\":\"${esc(jstr(ext, "name"))}\",\"business_type\":\"individual\",\"notes\":{\"driverId\":\"$did\",\"purpose\":\"YT Cabs driver payout\"},\"settlement_accounts\":[{\"method\":\"bank_account\",\"bank_account\":{\"account_number\":\"${esc(jstr(ext, "accountNumber"))}\",\"beneficiary_name\":\"${esc(jstr(ext, "name"))}\",\"ifsc_code\":\"${esc(jstr(ext, "ifsc"))}\",\"routing_code_type\":\"ifsc\",\"routing_code\":\"${esc(jstr(ext, "ifsc"))}\",\"currency\":\"INR\",\"is_default\":true}}]}"
-        return curl_call("POST", "https://api.razorpay.com/v2/accounts", ["Authorization: Basic $auth"], body, 20)
+        return curl_call("POST", "https://api.razorpay.com/v2/accounts", ["Authorization: Basic $auth"], body, 15)
     }
     ""
 }

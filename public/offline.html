@@ -9,5 +9,5 @@ a{color:#111}@media(prefers-color-scheme:dark){body{background:#0b0b0c;color:#ff
 <p><b>இணையம் இல்லை.</b> முன்பதிவு, வாகன நேரடி இடம், AI உதவி — இவற்றுக்கு இணையம் வேணும். இணையம் வந்ததும் மீண்டும் முயலுங்கள்.</p>
 <p><b>No internet.</b> Booking, live cab location and AI help need internet. Please retry when you are back online.</p>
 <p>நகர எல்லைக்குள் முதல் 5 km ₹100 மட்டும். / City limits: first 5 km ₹100 only.</p>
-<button onclick="location.replace('/')">மீண்டும் முயல் / Retry</button>
+<button onclick="location.replace('/'+(function(){var q=new URLSearchParams(location.search),p=new URLSearchParams();['app','mode'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});var s=p.toString();return s?'?'+s:'';})())">மீண்டும் முயல் / Retry</button>
 </div></body></html>

@@ -1,4 +1,124 @@
-)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
+nt]);
+    }
+    return;
+  }
+  const txt = e && e.code === 1
+    ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
+    : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
+  if (m) m.textContent = txt;
+  if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
+}
+function startWatch() { if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
+  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+  // immediate high-accuracy fix first: online + visible on map at once,
+  // before any booking (watchPosition first fix can be slow)
+  navigator.geolocation.getCurrentPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, true),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  watchId = navigator.geolocation.watchPosition(
+    p => sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false),
+    gpsError, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
+  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
+  gpsHeartbeat = setInterval(() => { if (gpsLastSentPos) sendDriverGps(gpsLastSentPos, true); }, 10000);
+  setTimeout(refreshDriver, 1500);
+}
+function stopWatch() {
+  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
+  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
+  if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  gpsRetryCount = 0; gpsErrorShown = false;
+}
+// final35: native APK tells the page when Android location permission is
+// granted / the driver returns from Settings with it ON -> retry at once
+// instead of staying stuck on "permission is off".
+window.addEventListener('yt-location-granted', () => {
+  gpsErrorShown = false; gpsRetryCount = 0;
+  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
+  if (driverOnlineIntent && token('driver')) startWatch();
+});
+try {
+  if (navigator.permissions && navigator.permissions.query) {
+    navigator.permissions.query({ name: 'geolocation' }).then(st => {
+      st.onchange = () => {
+        if (st.state === 'granted') window.dispatchEvent(new Event('yt-location-granted'));
+      };
+    }).catch(() => {});
+  }
+} catch {}
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0; startWatch(); }
+});
+
+// ---------- admin ----------
+let adminMsg = '';
+// Admin form preservation: the 5s auto-refresh used to replace #adminBox
+// innerHTML and wipe half-typed Add-driver / wallet-adjust / settings
+// inputs (form "closed" while typing). Cache every field value, skip the
+// redraw while a field is focused/dirty or a modal is open, and restore
+// values+focus after any redraw that does happen.
+let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
+let adminEditDriverId = ''; let adminBookingDetailId = ''; // '' = drivers list only; else that driver alone, edit form separate with Back
+let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
+const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
+const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
+function findAdminField(key) {
+  const box = $('#adminBox'); if (!box) return null;
+  return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
+}
+function captureAdminForm() {
+  const box = $('#adminBox'); if (!box) return;
+  box.querySelectorAll('input,select,textarea').forEach(el => {
+    const k = adminFieldKey(el);
+    if (!adminClearKeys.has(k)) adminFormCache[k] = el.value;
+  });
+}
+function restoreAdminForm(focusKey, selStart, selEnd) {
+  const box = $('#adminBox'); if (!box) return;
+  box.querySelectorAll('input,select,textarea').forEach(el => {
+    const k = adminFieldKey(el);
+    if (adminClearKeys.has(k)) { el.value = ''; delete adminFormCache[k]; adminDirty.delete(k); }
+    else if (k in adminFormCache) el.value = adminFormCache[k];
+  });
+  adminClearKeys.clear();
+  if (focusKey) { const el = findAdminField(focusKey); if (el) { el.focus(); try { el.setSelectionRange(selStart, selEnd); } catch {} } }
+}
+function adminFormBusy() {
+  if (document.querySelector('.modal')) return true; // never redraw under an open modal
+  const a = document.activeElement;
+  if (a && a.closest && a.closest('#adminBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
+  if ([...document.querySelectorAll('#adminBox input[type=file]')].some(el => el.files && el.files.length)) return true; // photo/doc picked, not saved yet
+  return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
+}
+function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) el.value = ''; }); }
+// Edit-form fields share ids across drivers: drop cached values when opening/
+// leaving an edit so one driver's typed values never prefill another's form.
+function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
+document.addEventListener('input', e => {
+  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
+});
+document.addEventListener('change', e => {
+  if (e.target.closest && e.target.closest('#adminBox')) { const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = e.target.value; }
+});
+// Every Admin action: Tamil error in a modal (form stays open behind it,
+// nothing is wiped), Tamil success notice, refresh only on success.
+async function adminAction(btn, fn, successMsg, clearKeys) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fn();
+    if (clearKeys) clearAdminFields(clearKeys);
+    adminNotice = successMsg || '';
+    await refreshAdmin();
+    return r;
+  } catch (e) {
+    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
+      clearToken('admin'); adminState = null;
+      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
+      if (view === 'admin') renderAdmin();
+      return null;
+    }
+    showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${esc(e.message || e)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
     return null;
   } finally { if (btn && btn.isConnected) btn.disabled = false; }
 }
@@ -42,7 +162,7 @@ function renderAdmin() {
     <button class="big" id="alogin">${t('login')}</button></div>` + adminApkCard();
     mountTurnstile();
     $('#alogin').onclick = async () => {
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value.trim(), turnstileToken: turnstileToken('ts-admin') } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
+      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value, turnstileToken: turnstileToken('ts-admin') } }); saveToken('admin', r.token); adminMsg = ''; adminState = null; renderAdmin(); }
       catch (e) { resetTurnstile('ts-admin'); showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(e.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
     };
     return;
@@ -91,7 +211,7 @@ async function refreshAdmin() {
   adminRefreshBusy = true;
   try {
     adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
-    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final24
+    adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final56
     checkAdminSosAlert(); // final31 loud alert for new SOS
     if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
     if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
@@ -111,14 +231,15 @@ function drawAdmin() {
   const box = $('#adminBox'); if (!box) return;
   // Defensive defaults: render even if server returns empty/partial/old-shape data
   const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
-  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final24
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || [];
+  s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final56
+  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.payments = s.payments || [];
   s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
   captureAdminForm();
   const a = document.activeElement;
   const focusKey = a && a.closest && a.closest('#adminBox') ? adminFieldKey(a) : null;
   const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
   try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
+  box.querySelectorAll('.claimDecide').forEach(b => b.onclick = async () => { b.disabled = true; try { await api('/api/admin/claim-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { alert(e.message || e); b.disabled = false; } });
   if (adminNotice) {
     box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
     const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
@@ -137,67 +258,6 @@ function drawAdminInner(s, box) {
       <div class="stat"><b>₹${dayStats.revenue ?? 0}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
       <div class="stat"><b>₹${dayStats.commission ?? 0}</b><span>${L('தரகு', 'Commission')}</span></div></div>
     <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
-    ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${x.lat},${x.lng}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
-    <button class="ghost" id="alogout">${t('logout')}</button></div>`; }
-  if (adminTab === 'customers') {
-    const editC = adminEditCustomerId ? s.customers.find(c => String(c.id) === String(adminEditCustomerId)) : null;
-    if (adminEditCustomerId && !editC) adminEditCustomerId = '';
-    if (editC) { const c = editC;
-      box.innerHTML = `<button type="button" class="ghost" id="acpBack">← ${L('பின்','Back')}</button>
-      <div class="card admin-edit-card"><h3>👤 ${L('வாடிக்கையாளர் சுயவிவரம்','Customer profile')} · ${L('திருத்து','Edit')}</h3>
-      <div class="row" style="align-items:center"><span class="avatar avatar-initial" style="width:56px;height:56px">${esc((c.name||'C').trim().charAt(0).toUpperCase())}</span>
-      <div class="grow"><b>${esc(c.name)}</b><br><span class="muted">${esc(c.phone)}</span></div>
-      <a href="tel:${esc(c.phone)}"><button class="ghost">📞 ${esc(c.phone)}</button></a></div>
-      <label>${t('name')}</label><input id="acpName" value="${esc(c.name)}">
-      <label>${t('phone')}</label><input id="acpPhone" inputmode="tel" value="${esc(c.phone || '')}">
-      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="acpPass" type="password" autocomplete="new-password">
-      ${c.blocked ? `<p><span class="pill off">⛔ ${L('தடுக்கப்பட்டுள்ளார்','Blocked')}</span></p>` : ''}
-      <button class="big" id="acpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
-      <div class="row" style="gap:8px;margin-top:10px">
-      ${c.blocked
-        ? `<button class="big ghost" id="acpUnblockBtn" style="flex:1">✅ ${L('தடை நீக்கு','Unblock customer')}</button>`
-        : `<button class="big ghost" id="acpBlockBtn" style="flex:1">⛔ ${L('தடு','Block customer')}</button>`}
-      <button class="big danger" id="acpRemoveBtn" style="flex:1">🗑 ${L('நீக்கு','Remove customer')}</button></div>
-      <p class="muted">${L('தடுத்தால் இவர் login செய்ய முடியாது, பழைய login-ம் நின்றுவிடும். நீக்கினால் கணக்கு போய்விடும்; பழைய பயண வரலாறு நிர்வாகியிடம் அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் தடுக்கவும் நீக்கவும் முடியாது.','Blocked: cannot login and old sessions stop. Removed: account is deleted; past trip history stays with Admin. Neither works while a trip is active.')}</p>
-      <p class="muted">${L('காலியாக விட்ட கடவுச்சொல் பழையதே இருக்கும். எண் மாறினால் புதிய எண்ணில் தான் login செய்ய முடியும்.','Blank password keeps the old one. If the number changes, login works only with the new number.')}</p></div>`;
-    } else {
-      box.innerHTML = `<div class="card"><h3>👥 ${L('வாடிக்கையாளர்கள்', 'Customers')} (${s.customers.length})</h3>
-      <p class="muted">${L('சுயவிவரத்தைத் திருத்த வாடிக்கையாளரைத் தட்டுங்கள்.','Tap a customer to edit their profile.')}</p>
-      ${s.customers.map(c => `<div class="admin-driver-row"><button type="button" class="admin-driver-main" data-edit-customer="${c.id}">
-        <span class="avatar avatar-initial">${esc((c.name || 'C').trim().charAt(0).toUpperCase())}</span>
-        <span class="grow"><b>${esc(c.name)}</b>${c.blocked ? ` <span class="pill off">⛔ ${L('தடை','Blocked')}</span>` : ''}<span class="muted">${esc(c.phone)}</span></span>
-        <span class="admin-edit-ico">✏️<i>›</i></span></button>
-        <a href="tel:${esc(c.phone)}"><button class="ghost">📞</button></a></div>`).join('') || '<p class="muted">—</p>'}</div>`;
-    }
-  }
-  if (adminTab === 'drivers') {
-    const editD = adminEditDriverId ? s.drivers.find(d => String(d.id) === String(adminEditDriverId)) : null;
-    const mapEl = $('#map'); if (mapEl) mapEl.style.display = editD ? 'none' : 'block'; // edit view separate: no map above the form
-    if (adminEditDriverId && !editD) adminEditDriverId = ''; // driver gone: back to list
-    if (editD) { const d = editD;
-      box.innerHTML = `<button type="button" class="ghost" id="adpBack">← ${L('பின்','Back')}</button>
-      <div class="card admin-edit-card"><h3>👤 ${L('ஓட்டுநர் சுயவிவரம்','Driver profile')} · ${L('திருத்து','Edit')}</h3>
-      <div class="row" style="align-items:center">${d.photo ? `<img class="avatar" style="width:56px;height:56px" src="${esc(d.photo)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(d.name)}</b><br><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + d.rating : ''} · 👛 ₹${d.walletBalance ?? 0}${d.profileUpdatedAt ? `<br><span class="muted">${L('கடைசியாகத் திருத்தியது','Last edited')}: ${fmtDate(d.profileUpdatedAt)}</span>` : ''}</div></div>
-      ${onlineDurFull(d)}
-      <label>🖼 ${docLabel('profile')} — ${d.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${photoField('adpPhoto')}
-      <label>🚗 ${L('வாகனப் படம்','Vehicle photo')} — ${d.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>${d.vehiclePhoto ? `<img class="doc admin-doc-thumb" src="${esc(d.vehiclePhoto)}">` : ''}${photoField('adpVehPhoto')}
-      <label>${t('name')}</label><input id="adpName" value="${esc(d.name)}">
-      <label>${t('phone')}</label><input id="adpPhone" inputmode="tel" value="${esc(d.phone || '')}">
-      <label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="adpPass" type="password" autocomplete="new-password">
-      <label>${L('வாகன எண்','Vehicle number')}</label><input id="adpVeh" value="${esc(d.vehicleNo || '')}">
-      <label>${L('வாகன மாதிரி','Car model')}</label><input id="adpModel" value="${esc(d.carModel || '')}">
-      <label>${L('வாகன வகை','Car type')}</label><select id="adpType">${['Mini','Sedan','SUV'].map(v => `<option value="${v}"${v === d.carType ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
-      <label>${L('நிலை','Status')}</label><select id="adpStatus">${['approved','pending','blocked'].map(v => `<option value="${v}"${v === d.status ? ' selected' : ''}>${stateLabel(v)}</option>`).join('')}</select>
-      <div class="row"><button class="green drvStatus" data-id="${d.id}" data-st="approved">${L('ஒப்புதல் கொடு','Approve')}</button>
-      <button class="danger drvStatus" data-id="${d.id}" data-st="blocked">${L('தடு','Block')}</button>
-      <a href="tel:${esc(d.phone)}"><button class="ghost">📞 ${esc(d.phone)}</button></a></div>
-      ${aiDocHtml(d)}
-      ${['licence','rc','permit','insurance','pollution'].map(k => { const doc = (d.docs || {})[k] || {}; const v = d.aiDocs?.docs?.[k]?.verdict;
-        return `<label>${docLabel(k)} ${doc.img ? '✅' : ''}${v ? ' · ' + (v === 'correct' ? '✅' : v === 'wrong' ? '❌' : '⚠️') : ''} — ${doc.img ? L('படத்தை மாற்று','Change photo') : L('படம் சேர்','Add photo')}</label>${doc.img ? `<img class="doc admin-doc-thumb" src="${esc(doc.img)}">` : ''}${photoField('adDoc_' + k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="adExp_${k}" type="date" value="${esc(doc.expiry || '')}">`; }).join('')}
-      <label>👛 ${L('பணப்பை சரிசெய் (+ சேர் / − குறை, வேண்டுமெனில் மட்டும்)','Wallet adjust (+ add / − deduct, optional)')} · ${L('இருப்பு','Balance')} ₹${d.walletBalance ?? 0}</label>
-      <div class="row"><input id="adpWalletAmt" type="number" placeholder="+500 / -100"><input id="adpWalletNote" placeholder="${L('குறிப்பு','note')}"></div>
-      <button class="big" id="adpSaveBtn">💾 ${L('சேமி','Save profile')}</button>
-      <button type="button" class="big danger" id="adpRemoveBtn">🗑 ${L('ஓட்டுநரை நீக்கு','Remove driver')}</button>
-      <p class="muted">${L('நீக்கினால் ஓட்டுநர் login செய்ய முடியாது. பழைய பயணம், வருவாய், தரகு, பணப்பை வரலாறு அப்படியே இருக்கும். நடந்து கொண்டிருக்கும் பயணம் இருந்தால் நீக்க முடியாது.','Removing stops this driver logging in. Past trips, revenue, commission and wallet history stay. A driver on an active trip cannot be removed.')}</p>
-      <p class="muted">${L('ஆவணம்/படம் மாறினால் மீண்டும் சரிபார்க்கப்படும். காலியாக வி
+    ${(s.claims||[]).map(c => `<p>🔐 ${L('கணக்கு மீட்பு ஒப்புதல்','Account claim approval')}: ${esc(c.role)} · ${esc(c.name)} · ${esc(c.phone)} <button class="green claimDecide" data-role="${esc(c.role)}" data-id="${c.id}" data-ok="1">${L('ஒப்புதல்','Approve')}</button> <button class="danger claimDecide" data-role="${esc(c.role)}" data-id="${c.id}" data-ok="0">${L('நிராகரி','Reject')}</button></p>`).join('')}
+    ${(s.payments||[]).filter(x=>x.refundNeeded||x.adminAlert).map(x => `<p>⚠️ ${L('பணம் திருப்ப வேண்டும்','Refund needed')}: ${L('பயணம்','Trip')} ${x.bookingId} · ₹${x.amount} · ${esc(x.txnId||x.orderId||'')} · ${esc(x.adminAlert||'')}</p>`).join('')}
+  

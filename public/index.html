@@ -44,7 +44,7 @@
 }
 </script>
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="/icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
-<script>/* final54 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
+<script>/* final56 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
 <header><div class="logo">YT<span class="logo-car">🚕</span></div><div class="brand"><h1>YT Cabs</h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
 <div id="offlineBar" hidden role="status"></div><div id="banner"></div>
@@ -112,18 +112,19 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 // Boot watchdog (no dependencies): if app.js itself is slow/blocked, show a
 // VISIBLE error + Retry instead of a silent loading screen. app.js sets
 // window.__ytRendered the moment it first renders.
+window.__ytRetryUrl=function(){var q=new URLSearchParams(location.search),p=new URLSearchParams();['app','mode'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});p.set('r',Date.now());return location.pathname+'?'+p.toString();};
 setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('app');
   if(a) a.innerHTML='<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>'
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
-  +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
+  +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final55"></script>
+<script src="bug-ai.js?v=final56"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final55',S=7,A=18;
+var V='final56',S=7,A=19;
 function get(u,tries){
   return new Promise(function(res,rej){
     var attempt=0;
@@ -132,7 +133,7 @@ function get(u,tries){
       var ctl=('AbortController' in window)?new AbortController():null;
       var to=setTimeout(function(){if(ctl)try{ctl.abort();}catch(e){}},12000);
       fetch(u+(attempt>1?'&r='+attempt:''),ctl?{signal:ctl.signal}:undefined)
-        .then(function(r){clearTimeout(to);if(!r.ok)throw new Error(u+' '+r.status);return r.text();})
+        .then(function(r){clearTimeout(to);if(!r.ok)throw new Error(u+' '+r.status);var ct=(r.headers.get('content-type')||'').toLowerCase();if(/\.js(\?|$)/.test(u)&&ct.indexOf('javascript')<0&&ct.indexOf('ecmascript')<0)throw new Error(u+' bad type '+ct);if(/\.css(\?|$)/.test(u)&&ct.indexOf('text/css')<0)throw new Error(u+' bad type '+ct);return r.text();})
         .then(res)
         .catch(function(e){clearTimeout(to);if(attempt<tries)setTimeout(go,400*attempt);else rej(e);});
     })();
@@ -157,16 +158,47 @@ function fail(){
   var a=document.getElementById('app');
   if(a)a.innerHTML='<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>'
     +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
-    +'<button class="big" onclick="location.replace(location.pathname+\'?r=\'+Date.now())">மீண்டும் முயல் / Retry</button></div>';
+    +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>';
 }
-all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);}).catch(function(){});
-all('c-app-',A,'js').then(function(js){
-  var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);
-}).catch(function(){
-  // chunks failed (stale SW cache / network): one direct app.js attempt
+function directAppJs(){
   var sc=document.createElement('script');sc.src='app.js?v='+V+'&r='+Date.now();
   sc.onerror=fail;document.body.appendChild(sc);
-  setTimeout(fail,15000);
+  setTimeout(function(){if(!window.__ytRendered)fail();},15000);
+}
+function reloadForDirectAppJs(){
+  // Chunk code already (partly) executed: loading app.js in this same page
+  // would clash with its top-level const declarations. Reload ONCE with a
+  // flag so the loader goes straight to app.js; app/mode are preserved.
+  try{
+    if(sessionStorage.getItem('yt_chunk_fallback')){fail();return;}
+    sessionStorage.setItem('yt_chunk_fallback','1');
+  }catch(e){fail();return;}
+  var q=new URLSearchParams(location.search),p=new URLSearchParams();
+  ['app','mode'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});
+  p.set('r',Date.now());
+  location.replace(location.pathname+'?'+p.toString());
+}
+var useDirect=false;
+try{useDirect=!!sessionStorage.getItem('yt_chunk_fallback');if(useDirect)sessionStorage.removeItem('yt_chunk_fallback');}catch(e){}
+all('c-style-',S,'css').then(function(css){var st=document.createElement('style');st.textContent=css;document.head.appendChild(st);}).catch(function(){});
+if(useDirect){directAppJs();}
+else all('c-app-',A,'js').then(function(js){
+  var threw=false;
+  var onErr=function(){threw=true;};
+  window.addEventListener('error',onErr);
+  try{
+    var sc=document.createElement('script');sc.textContent=js;document.body.appendChild(sc);
+  }catch(e){threw=true;}
+  window.removeEventListener('error',onErr);
+  if(window.__ytRendered)return;
+  if(threw){reloadForDirectAppJs();return;}
+  // Execution finished (or hung part-way) without rendering: give a short
+  // grace for slow phones, then fall back to app.js via one clean reload.
+  setTimeout(function(){if(!window.__ytRendered)reloadForDirectAppJs();},6000);
+}).catch(function(){
+  // chunks failed to fetch (stale SW cache / network): nothing executed
+  // yet, so one direct app.js attempt in this page is safe.
+  directAppJs();
 });
 })();
 </script></body></html>

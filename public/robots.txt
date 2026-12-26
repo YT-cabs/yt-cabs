@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
 Disallow: /api/
+Disallow: /svelte.html
+Disallow: /assets/
 
 Sitemap: https://yt-cabs.islive.here/sitemap.xml

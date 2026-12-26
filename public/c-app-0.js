@@ -38,8 +38,17 @@ window.ytBack = () => {
   if (clickIf('#drvDrawerClose') && document.querySelector('#drvDrawer.open')) return true;
   const drawer = document.querySelector('#drvDrawer.open, .drawer-wrap.open');
   if (drawer) { drawer.classList.remove('open'); try { driverMenuOpen = false; } catch {} return true; }
-  const modal = document.querySelector('.modal.open, .sheet.open, [data-yt-modal].open');
-  if (modal) { modal.classList.remove('open'); return true; }
+  // final56: plain .modal (showModal/thanks) has no .open class — Back
+  // must close the topmost one too, not leave the app under it.
+  const modals = [...document.querySelectorAll('.modal, .sheet.open, [data-yt-modal].open')]
+    .filter(el => el.offsetParent !== null || el.classList.contains('modal'));
+  const modal = modals[modals.length - 1];
+  if (modal) {
+    if (typeof modal.__ytOnDismiss === 'function') modal.__ytOnDismiss();
+    else if (modal.classList.contains('modal')) modal.remove();
+    else modal.classList.remove('open');
+    return true;
+  }
   return false;
 };
 function ytApplyAppTabs() {
@@ -75,6 +84,13 @@ const T = {
   en: { book: 'Book', track: 'View cab', banner: f => `City limits: First 5 km ₹${f} only!`, pickup: 'Pickup place', drop: 'Drop place', name: 'Name', phone: 'Mobile number', when: 'Date / Time', fare: 'Approx fare', allowLoc: '📍 Tap here to allow location', login: 'Login', register: 'Register', password: 'Password', logout: 'Logout', code: 'Booking code', waiting: 'Waiting for a driver…', bill: 'Download bill', roundTrip: '🔁 Round Trip', dropTaxi: '➡️ Drop Taxi (one way)' }
 };
 const t = k => T[lang][k] || k;
+// final56 shell-claim: a pre-created (shell) account claimed on register/
+// login may need Admin approval first. That is NOT a login: never save a
+// token or enter the app; say approval is pending instead.
+const claimPendingOf = r => !!(r && (r.claimPending === true || r.pendingApproval === true ||
+  r.claimStatus === 'pending' || r.approvalStatus === 'pending' || r.status === 'pending_approval'));
+const claimPendingMsg = () => L('✅ கோரிக்கை பதிவாகிவிட்டது. நிர்வாகி ஒப்புதல் கொடுத்த பிறகுதான் உள்நுழைய முடியும் — இப்போது உள்நுழையவில்லை. ஒப்புதலுக்காகக் காத்திருங்கள்.',
+  '✅ Request recorded. You can log in only after Admin approval — you are not logged in yet. Please wait for approval.');
 // final27 in-app direct APK update: old APKs load this live page, so the
 // banner appears INSIDE the installed app. Tap -> downloads new APK ->
 // Android install prompt. No chat/file hunting.
@@ -202,21 +218,4 @@ function deviceIdentity() {
     return { userRole: 'customer', userName: store.get('yt_cust_name') || '', userPhone: store.get('yt_cust_phone') || '' };
   if (token('driver') && driverState?.me)
     return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
-  return { userRole: '', userName: '', userPhone: '' };
-}
-function pingDevice(force) {
-  try {
-    const appMode = store.get('yt_app_mode') || (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : '');
-    let installId = '';
-    try { installId = (window.YTCabsApp && window.YTCabsApp.getInstallId) ? String(window.YTCabsApp.getInstallId() || '') : ''; } catch {}
-    if (!installId) {
-      installId = store.get('yt_install_id') || '';
-      if (!installId) { installId = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('yt_install_id', installId); }
-    }
-    const idn = deviceIdentity();
-    const sig = [appMode || 'web', installId, idn.userRole, idn.userPhone].join('|');
-    if (!force && sig === lastDevicePingSig) return; // identity unchanged: no spam
-    lastDevicePingSig = sig;
-    fetch('/api/device-ping', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ flavor: appMode || 'web', installId, versionName: appMode ? '' : 'web',
-        model: (navigator.userAgentData && navigator.u
+  return { userRole: '', userName
