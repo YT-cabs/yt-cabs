@@ -21,10 +21,9 @@ jobs:
           SRC=/tmp/final43/yt-cabs-live-blood-final43
           test -d "$SRC"
           find "$SRC" -maxdepth 2 -type f | sort
-          cat "$SRC/public/app-version.json"
-          grep -R "4.3" "$SRC/public/app-version.json"
-          grep -R "47" "$SRC/public/app-version.json" "$SRC/public/sw.js" "$SRC/public/index.html" || true
-          grep -R '"versionCode":47' "$SRC/public" || grep -R 'versionCode.*47' "$SRC" --include='*.json' --include='*.js' --include='*.html' | head -20
+          grep -n '4\.3' "$SRC/ytcabs/api.blood"
+          grep -n 'versionCode' "$SRC/ytcabs/api.blood"
+          grep -n '47' "$SRC/ytcabs/api.blood"
           test -f "$SRC/ytcabs-blood"
           grep -R "/data" "$SRC/Dockerfile" "$SRC/railway.json" || true
       - name: Apply final43 preserving runtime data
@@ -34,7 +33,7 @@ jobs:
           rsync -a --exclude='.git/' --exclude='data/' --exclude='*.db' --exclude='*.db-shm' --exclude='*.db-wal' --exclude='*.sqlite' --exclude='*.sqlite3' --exclude='uploads/' --exclude='backups/' "$SRC/" ./
           chmod +x ytcabs-blood
           test -x ytcabs-blood
-          cat public/app-version.json
+          grep -n 'versionCode' ytcabs/api.blood
           rm -f yt-cabs-live-blood-final43.tar.gz .github/workflows/deploy-final43.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
