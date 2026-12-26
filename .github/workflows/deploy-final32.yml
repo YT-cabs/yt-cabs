@@ -1,0 +1,60 @@
+name: Deploy final32 archive with backup
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final32.yml']
+permissions:
+  contents: write
+concurrency:
+  group: deploy-final32
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify, backup, deploy and health-check final32
+        run: |
+          set -euo pipefail
+          ARCHIVE=yt-cabs-live-blood-final32.tar.gz
+          test -f "$ARCHIVE"
+          SIZE=$(stat -c%s "$ARCHIVE")
+          echo "archive_size=$SIZE"
+          test "$SIZE" = "1107536"
+          echo "84c4b74bd6b5724268008c915d7504c952cb28d5dc36c7c04c92d01014997716  $ARCHIVE" | sha256sum -c -
+          tar -tzf "$ARCHIVE" | tee /tmp/final32-list.txt | head -100
+          BACKUP="backup-before-final32-$(date -u +%Y%m%d%H%M%S)"
+          echo "backup_branch=$BACKUP"
+          git push origin "HEAD:refs/heads/$BACKUP"
+          echo "backup_branch=$BACKUP" >> "$GITHUB_STEP_SUMMARY"
+          DATA_BEFORE=$(find public/ytcabs/data -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)
+          DATA_COUNT_BEFORE=$(find public/ytcabs/data -type f 2>/dev/null | wc -l)
+          echo "data_files_before=$DATA_COUNT_BEFORE data_hash_before=$DATA_BEFORE"
+          rm -rf /tmp/final32 && mkdir -p /tmp/final32
+          tar -xzf "$ARCHIVE" -C /tmp/final32
+          if [ -d /tmp/final32/public/ytcabs ]; then SRC=/tmp/final32/public/ytcabs;
+          elif [ -f /tmp/final32/index.html ]; then SRC=/tmp/final32;
+          else SRC=$(dirname "$(find /tmp/final32 -name index.html | head -1)"); fi
+          echo "source=$SRC"
+          test -f "$SRC/index.html"
+          grep -R "3\.2" -n "$SRC/app.js" | head -20
+          mkdir -p public/ytcabs
+          rsync -a --exclude 'data/' --exclude '.git/' "$SRC/" public/ytcabs/
+          DATA_AFTER=$(find public/ytcabs/data -type f -print0 2>/dev/null | sort -z | xargs -0 -r sha256sum | sha256sum | cut -d' ' -f1)
+          DATA_COUNT_AFTER=$(find public/ytcabs/data -type f 2>/dev/null | wc -l)
+          echo "data_files_after=$DATA_COUNT_AFTER data_hash_after=$DATA_AFTER"
+          test "$DATA_BEFORE" = "$DATA_AFTER"
+          test "$DATA_COUNT_BEFORE" = "$DATA_COUNT_AFTER"
+          test -f public/ytcabs/index.html
+          grep -R "3\.2" -n public/ytcabs/app.js | head -20
+          grep -Rni "health" public/ytcabs/app.js public/ytcabs/index.html | head -20 || true
+          if command -v node >/dev/null && [ -f public/ytcabs/app.js ]; then node --check public/ytcabs/app.js; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f --ignore-unmatch yt-cabs-live-blood-final32.tar.gz yt-cabs-live-blood-final31.tar.gz .github/workflows/deploy-final32.yml .github/workflows/deploy-final31.yml
+          git add -A public/ytcabs .github/workflows
+          git status --short
+          git commit -m "Deploy final32 live blood archive"
+          git push origin HEAD:main
