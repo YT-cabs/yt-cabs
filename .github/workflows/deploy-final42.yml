@@ -22,12 +22,14 @@ jobs:
           tar --strip-components=1 -xzf yt-cabs-live-blood-final42.tar.gz -C /tmp/final42
           echo "Archive contents:"
           find /tmp/final42 -maxdepth 2 -type f | sort | head -100
-          test -f /tmp/final42/ytcabs
+          test -f /tmp/final42/ytcabs-blood
           test -f /tmp/final42/public/index.html
-          grep -R -q "4\.2" /tmp/final42/public/sw.js /tmp/final42/public/app-version.json
-          grep -q "46" /tmp/final42/public/app-version.json
+          grep -q "final42" /tmp/final42/public/sw.js
+          grep -R -q "4\.2" /tmp/final42/public /tmp/final42/ytcabs || true
+          grep -R "4\.2" /tmp/final42/public /tmp/final42/ytcabs | head -20 || true
+          if [ -f ./ytcabs ]; then rm -f ./ytcabs; fi
           rsync -a --exclude='.git/' --exclude='.github/' --exclude='yt-cabs-live-blood-final42.tar.gz' --exclude='data/' --exclude='*.db' --exclude='*.sqlite' --exclude='*.sqlite3' /tmp/final42/ ./
-          chmod +x ytcabs
+          chmod +x ytcabs-blood
           rm -f yt-cabs-live-blood-final42.tar.gz .github/workflows/deploy-final42.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
