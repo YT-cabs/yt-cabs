@@ -1,4 +1,23 @@
-bel>${L('வாகன மாதிரி','Car model')}</label><input id="pModel" value="${esc(s.me.carModel||'')}">
+e)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
+      <button class="drawer-close" id="drvDrawerClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>
+    <nav class="driver-menu" id="drvMenuList" aria-label="${L('ஓட்டுநர் பட்டியல்', 'Driver menu')}"${driverMenuSection?' hidden':''}>
+      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span class="menu-ico">${ico}</span><span class="menu-label-text">${label}</span>${k==='wallet'?`<b>${(s.wallet||{}).balance == null ? '₹—' : money(s.wallet.balance)}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
+    </nav>
+    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
+      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
+      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+num(s.me.rating):''}</b></div>
+      ${onlineDurFull(s.me)}
+      <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
+      <div class="row" style="align-items:center">${safeImgSrc(s.me.photo) ? `<img class="avatar" style="width:56px;height:56px" src="${imgSrcAttr(s.me.photo)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
+      ${photoField('pphoto')}
+      <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')} — ${s.me.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
+      <div class="row" style="align-items:center">${safeImgSrc(s.me.vehiclePhoto) ? `<img class="avatar" style="width:56px;height:56px" src="${imgSrcAttr(s.me.vehiclePhoto)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">🚗</span>`}<span class="muted">${s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் படம்.','Current vehicle picture.') : L('இன்னும் வாகனப் படம் இல்லை — கீழே சேருங்கள்.','No vehicle picture yet — add one below.')}</span></div>
+      ${photoField('pvehPhoto')}
+      <label>${t('name')}</label><input id="pName" value="${esc(s.me.name)}">
+      <label>${t('phone')}</label><input id="pPhone" inputmode="tel" value="${esc(s.me.phone||'')}">
+      <label>${L('இப்போதைய கடவுச்சொல் (phone/vehicle/document/password மாற்ற)','Current password (to change phone/vehicle/documents/password)')}</label><input id="pCurPass" type="password" autocomplete="current-password"><label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="pPass" type="password" autocomplete="new-password">
+      <label>${L('வாகன எண்','Vehicle number')}</label><input id="pVeh" value="${esc(s.me.vehicleNo||'')}">
+      <label>${L('வாகன மாதிரி','Car model')}</label><input id="pModel" value="${esc(s.me.carModel||'')}">
       <label>${L('வாகன வகை','Car type')}</label><select id="pType">${['Mini','Sedan','SUV'].map(v=>`<option value="${v}"${v===s.me.carType?' selected':''}>${carTypeLabel(v)}</option>`).join('')}</select>
       ${['licence','rc','permit','insurance','pollution'].map(k=>{const doc=(s.me.docs||{})[k]||{};const v=s.me.aiDocs?.docs?.[k]?.verdict;return `<label>${docLabel(k)} ${doc.hasImg?'✅':''}${v?' · '+(v==='correct'?'✅':v==='wrong'?'❌':'⚠️'):''}</label>${photoField('pdoc_'+k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="pexp_${k}" type="date" value="${esc(doc.expiry||'')}">`;}).join('')}
       <button class="big" id="profileSaveBtn">💾 ${L('சேமி','Save profile')}</button>
@@ -121,33 +140,4 @@ bel>${L('வாகன மாதிரி','Car model')}</label><input id="pModel
     try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odoStart: o.val } }, 'driver'); delete driverFormCache['#odoStartOpt']; odoMsg('✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + o.val + ' km'); await refreshDriver(true); }
     catch (err) { e.currentTarget.disabled = false; odoMsg(err.message); }
   };
-  if ($('#skipStartOdoBtn')) $('#skipStartOdoBtn').onclick = () => { const el = $('#odoStartOpt'); if (el) el.value = ''; delete driverFormCache['#odoStartOpt']; odoMsg(L('சரி, தூரமானி இல்லாமல் தொடங்கலாம். குறியீட்டைப் போடுங்கள்.', 'OK, start without odometer. Enter the code.')); $('#startPin')?.focus(); };
-  if ($('#startBtn')) $('#startBtn').onclick = async e => {
-    const pin = String($('#startPin')?.value || '').trim();
-    if (!/^\d{4}$/.test(pin)) { odoMsg(L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it")); $('#startPin')?.focus(); return; }
-    const o = parseOdo('#odoStartOpt');
-    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
-    e.currentTarget.disabled = true;
-    try { await api('/api/driver/start', { body: { bookingId: active.id, pin, ...(o.ok ? { odoStart: o.val } : {}) } }, 'driver'); driverFormCache = {}; await refreshDriver(true); }
-    catch (err) { e.currentTarget.disabled = false; odoMsg(err.message); alert(err.message); }
-  };
-  const odoPreview = () => { const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt'), el = $('#odoKmPreview'); if (!el) return;
-    el.textContent = (a.ok && b.ok && b.val > a.val) ? '🚗 ' + L('தூரமானி தூரம்', 'Odometer distance') + ': ' + (b.val - a.val).toFixed(1) + ' km' : ''; };
-  ['#odoStartOpt', '#odoEndOpt'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('input', odoPreview); }); odoPreview();
-  const doEnd = async (skipOdo, btn) => {
-    let body = { bookingId: active.id, waitingHrs: $('#waitH')?.value || '0', toll: $('#toll')?.value || '0', parking: $('#park')?.value || '0', ...tollParkFlagsRead('tp') };
-    if (!skipOdo) {
-      const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
-      if (a.empty && b.empty) { /* GPS alone */ }
-      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே Skip அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
-      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
-      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
-      else body = { ...body, odoStart: a.val, odoEnd: b.val };
-    }
-    if (btn) btn.disabled = true;
-    try { const r = await api('/api/driver/end', { body }, 'driver'); driverFormCache = {}; await refreshDriver(true);
-      const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">${money(done.bill.total)}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${num(done.bill.km)} km${done.startOdo != null && done.endOdo != null ? '<br>🚗 ' + L('தூரமானி', 'Odometer') + ' ' + num(done.startOdo) + ' → ' + num(done.endOdo) + ' = ' + Number(done.bill.odoKm || (done.endOdo - done.startOdo)).toFixed(1) + ' km' : ''}</p>`); }
-    catch (err) { if (btn) btn.disabled = false; odoMsg(err.message); alert(err.message); }
-  };
-  if ($('#endBtn')) $('#endBtn').onclick = e => doEnd(false, e.currentTarget);
-  if ($('#skipEndOdoBtn')) 
+  if ($('#skipSta

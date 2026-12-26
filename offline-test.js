@@ -90,7 +90,7 @@ t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-orig
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && bugAi.includes('final63') && !idxHtml.includes("?v=final62") && !sw.includes('?v=final62') && bugAi.includes("VERSION = 'final63'"), 'cache/assets bumped final63');
+t58(idxHtml.includes("V='final64'") && sw.includes('yt-cabs-final64') && bugAi.includes('final64') && !idxHtml.includes("?v=final63") && !sw.includes('?v=final63') && bugAi.includes("VERSION = 'final64'"), 'cache/assets bumped final64');
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -272,7 +272,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
 }
 // preserved
 t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
-t59(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && !sw.includes('?v=final62'), 'version refs final63');
+t59(idxHtml.includes("V='final64'") && sw.includes('yt-cabs-final64') && !sw.includes('?v=final63'), 'version refs final64');
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
 const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };
@@ -442,7 +442,7 @@ t62(app.includes('first5Fare: 100,') && app.includes('waitingPerHour: 70'), 'pub
 t62(sw.includes('Math.min(6, SHELL.length)') && sw.includes('attempt < 2'), 'SW precache capped parallelism + retry');
 t62(!shell.some(u => u.startsWith('/app.js')) && !shell.some(u => u.startsWith('/style.css'))
   && shell.some(u => u.includes('c-app-')) && shell.some(u => u.includes('c-style-')), 'SW precaches chunks only, no duplicates');
-t62(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && bugAi.includes("VERSION = 'final63'"), 'cache/assets final63');
+t62(idxHtml.includes("V='final64'") && sw.includes('yt-cabs-final64') && bugAi.includes("VERSION = 'final64'"), 'cache/assets final64');
 {
   const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   t62(docker.includes('grep -q \'"persistent":true\'') && docker.includes('grep -q \'"ok":true\'')
@@ -458,15 +458,15 @@ t62(idxHtml.includes("V='final63'") && sw.includes('yt-cabs-final63') && bugAi.i
 // ================= final63 regressions =================
 let final63Count = 0;
 const t63 = (cond, msg) => { final63Count++; assert(cond, 'final63: ' + msg); };
-// cache final63 across app/sw/index/bug-ai (parent bumps the sources;
+// cache final64 across app/sw/index/bug-ai (parent bumps the sources;
 // these assertions pin the bumped strings so a stale cache cannot ship)
-t63(idxHtml.includes("V='final63'") && idxHtml.includes('bug-ai.js?v=final63'), 'index loader + bug-ai final63');
-t63(sw.includes("const CACHE = 'yt-cabs-final63'") && sw.includes('/bug-ai.js?v=final63')
-  && shell.every(u => !u.includes('?v=') || u.includes('?v=final63')), 'SW cache + every shell ?v= final63');
-t63(bugAi.includes("VERSION = 'final63'"), 'bug-ai VERSION final63');
-t63(app.includes('/icons/logo.png?v=final63'), 'app logo cache-buster final63');
-t63(!idxHtml.includes('?v=final62') && !sw.includes('?v=final62') && !sw.includes('yt-cabs-final62')
-  && !app.includes('?v=final62'), 'no stale final62 cache refs');
+t63(idxHtml.includes("V='final64'") && idxHtml.includes('bug-ai.js?v=final64'), 'index loader + bug-ai final64');
+t63(sw.includes("const CACHE = 'yt-cabs-final64'") && sw.includes('/bug-ai.js?v=final64')
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=final64')), 'SW cache + every shell ?v= final64');
+t63(bugAi.includes("VERSION = 'final64'"), 'bug-ai VERSION final64');
+t63(app.includes('/icons/logo.png?v=final64'), 'app logo cache-buster final64');
+t63(!idxHtml.includes('?v=final63') && !sw.includes('?v=final63') && !sw.includes('yt-cabs-final63')
+  && !app.includes('?v=final63'), 'no stale final63 cache refs');
 // gateway base: 2.5% on fare+waiting only (total minus toll/parking/
 // empty), stored as gatewayBase, fee never on the raw total
 const apiBlood = fs.readFileSync(path.join(root, 'ytcabs', 'api.blood'), 'utf8');
@@ -524,11 +524,85 @@ t63(shell.includes('/offline.html') && sw.includes("CACHE + '-staging'") && sw.i
   }
   t63(tsh63.includes('"data.json"') && tsh63.includes('".db"') && tsh63.includes('".sqlite"')
     && tsh63.includes('".keystore"') && tsh63.includes('".jks"'), 'secret scan shipped-data/keystore filenames');
-  t63(tsh63.includes('p.suffix == ".apk"'), 'APKs excluded from content scan (pinned instead)');
+  t63(tsh63.includes('KNOWN_APKS') && tsh63.includes('extra-apk'), 'APKs excluded from content scan (pinned instead)');
   t63(gi63.includes('*.db') && gi63.includes('*.sqlite') && gi63.includes('*.keystore') && gi63.includes('*.jks')
     && di63.includes('**/*.db') && di63.includes('**/*.sqlite')
     && di63.includes('**/*.keystore') && di63.includes('**/*.jks'), 'git/docker ignore shipped data + keystores');
   t63(!fs.existsSync(path.join(root, 'data.json')), 'no shipped data.json in package');
 }
 
-console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ', final63 regressions: ' + final63Count + ')');
+
+// ================= final64 regressions =================
+let final64Count = 0;
+const t64 = (cond, msg) => { final64Count++; assert(cond, 'final64: ' + msg); };
+// (5) Help filter bare/obfuscated/radius/phone forms (behavioural)
+for (const bad of ['password hunter2x', 'the password hunter2x please', 'code is 483920',
+  'code 483920', '483920 is your code', 'booking code is 483920',
+  'name (at) gmail (dot) com', 'name[at]gmail[dot]com', 'name [at] gmail [dot] com',
+  'name at gmail dotcom', 'name (at) gmail dotcom', 'name at gmail.com',
+  'name@gmail dot com', 'name @ gmail . com',
+  'Cab available within 50 kilometres of pickup', 'drivers within fifty km',
+  'fifty km radius', '50 km radius', 'within 50 km of pickup', 'radius is 50 km',
+  'call 98765:43210', 'call +91:98765:43210', 'call 98765/43210']) {
+  t64(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+}
+for (const good of ['First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per hour after the first hour.',
+  'Drop Taxi is only for trips over 50 km, with no free waiting.',
+  'On round trips over 50 km the first 1 hour is free.',
+  'Enter your password to login.', 'Your password is required to login.',
+  'Password change is in your profile.', 'OTP is sent to your phone.',
+  'The booking code is shown on screen.', 'Cab will arrive at Karur bus stand.']) {
+  t64(helpReplyUnsafe(good) === false, 'help allows: ' + good);
+}
+// (6) in-flight Help reply dropped after logout/401 (generation counter)
+{
+  const cleanup = sliceFn('function cleanupRole(role)', 'async function logoutRole');
+  t64(app.includes('let supportGen = 0;') && cleanup.includes('supportGen++;'),
+    'supportGen declared + bumped in shared cleanupRole (logout/401)');
+  const send = sliceFn('async function sendSupport', 'function startSupportListening');
+  t64(send.includes('const gen = supportGen;') && (send.match(/gen !== supportGen/g) || []).length >= 3,
+    'sendSupport captures gen + guards reply/error/push');
+  t64(send.indexOf('gen !== supportGen') < send.indexOf('helpCacheSave(q, reply)')
+    && send.lastIndexOf('gen !== supportGen') < send.indexOf("supportMsgs.push({ role: 'bot'"),
+    'stale reply never cached/pushed (and speak is after the push guard)');
+}
+// (7) same-place / zero-km / past-datetime booking validation (behavioural)
+{
+  const { bookingInputError, placeDistKm } = new Function(
+    extract('// BOOKING-VALIDATE-START', '// BOOKING-VALIDATE-END')
+    + '\n;return { bookingInputError, placeDistKm };')();
+  const now = Date.parse('2026-12-27T10:00:00');
+  t64(bookingInputError({ pickupText: 'Karur Bus Stand', dropText: ' karur  bus stand ', now }) === 'same',
+    'same pickup/drop label blocked');
+  t64(bookingInputError({ pickupText: 'A', dropText: 'B',
+    pickupPos: { lat: 10.95, lng: 78.07 }, dropPos: { lat: 10.9501, lng: 78.0701 }, now }) === 'same',
+    'same coords (<100 m) blocked');
+  t64(bookingInputError({ pickupText: 'A', dropText: 'B', estKm: 0, now }) === 'same',
+    'zero-km route blocked');
+  t64(bookingInputError({ pickupText: 'Karur', dropText: 'Erode',
+    pickupPos: { lat: 10.9601, lng: 78.0766 }, dropPos: { lat: 11.3410, lng: 77.7172 },
+    estKm: 57.7, when: '2026-12-27T11:00', now }) === '', 'normal future booking allowed');
+  t64(bookingInputError({ pickupText: 'A', dropText: 'B', when: '2026-12-26T10:00', now }) === 'past',
+    'past datetime blocked');
+  t64(bookingInputError({ pickupText: 'A', dropText: 'B', when: '', now }) === ''
+    && bookingInputError({ pickupText: 'A', dropText: 'B', when: 'not-a-date', now }) === 'badwhen',
+    'empty when = now allowed; invalid when blocked');
+  t64(placeDistKm({ lat: 10.9601, lng: 78.0766 }, { lat: 11.3410, lng: 77.7172 }) > 50,
+    'placeDistKm Karur-Erode sane');
+  t64((app.match(/bookingInputError\(/g) || []).length >= 4
+    && app.indexOf('lateErr') < app.indexOf("api('/api/book'"),
+    'booking validation wired early+late before /api/book');
+  t64(app.includes('whenEl.min ='), 'when input min = now (past not selectable)');
+}
+// cache/version final64 everywhere frontend (chunks regenerated by parent)
+t64(idxHtml.includes("V='final64'") && idxHtml.includes('bug-ai.js?v=final64')
+  && sw.includes("const CACHE = 'yt-cabs-final64'")
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=final64'))
+  && bugAi.includes("VERSION = 'final64'") && app.includes('/icons/logo.png?v=final64'),
+  'cache/assets final64 app/sw/index/bug-ai');
+t64(fs.readFileSync(path.join(root, 'loader-template.js'), 'utf8').includes("V='final64'")
+  && makeChunks.includes('DEFAULT_VERSION = "final64"'), 'loader-template + make-chunks default final64');
+t64(!idxHtml.includes('?v=final63') && !sw.includes('?v=final63') && !app.includes('?v=final63'),
+  'no stale final63 cache refs');
+
+console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ', final63 regressions: ' + final63Count + ', final64 regressions: ' + final64Count + ')');

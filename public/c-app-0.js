@@ -77,6 +77,9 @@ let custMenuSection = ''; // '' = menu options only; 'trips' = My Trips panel; '
 let custProfile = null;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
 let driverMenuSection = ''; let driverNotifs = null; // final38 notifications list+unread // separate view: '' = options list only; else that section alone with Back // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
+// final64: Help generation counter — bumped on every logout/401 cleanup
+// so an in-flight support-chat reply can never push/speak/cache after it.
+let supportGen = 0;
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -205,5 +208,4 @@ function wireHistFilter(cls, set, redraw) {
   document.querySelectorAll('.' + cls).forEach(el => el.onchange = () => { set(el.value || ''); redraw(); });
   document.querySelectorAll('.' + cls + '-quick').forEach(b => b.onclick = () => { set(b.dataset.off === '' ? '' : istDay(Date.now() + Number(b.dataset.off) * 86400000)); redraw(); });
 }
-const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: L('தோல்வி', 'Failed') }[v] || ''); // final59 whitelist
-const carTypeLabel = v => { const k = ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase
+const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: 

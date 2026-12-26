@@ -447,6 +447,67 @@ fn token_revoked(db: Db, token: str) -> bool {
     }
     false
 }
+// final64 tombstones: hard deletes (customer/driver remove, booking
+// delete) and revoked sessions leave a durable marker in settings
+// ("tombstones":"customer:1,driver:2,booking:3,session:<sha256>").
+// db_encode/decode carry it inside settings; salvage unions the main
+// and .bak lists and refuses to resurrect a tombstoned record from
+// .bak when the main file is corrupt. Settings sit at the head of
+// data.json, so the list usually survives a truncated main; if it is
+// lost entirely, salvage still never fills live sessions from .bak
+// (see db_salvage_merge), so a revoked/logged-out session cannot
+// come back that way either.
+fn tombstone_list(extra: str) -> Vec<str> {
+    let raw = extra_str(extra, "tombstones")
+    if raw.len() == 0 { return [] }
+    let out: Vec<str> = []
+    for e in raw.split(",") {
+        let t = e.trim().clone()
+        if t.len() > 0 && t.len() <= 90 && !out.contains(t) { out.push(t) }
+    }
+    out
+}
+fn tombstone_has(extra: str, entry: str) -> bool {
+    tombstone_list(extra).contains(entry)
+}
+fn tombstone_join(list: Vec<str>) -> str {
+    // cap: drop oldest session entries first, then oldest overall, so
+    // the settings string stays bounded (hard-delete markers last)
+    let kept = list.clone()
+    while kept.len() > 2000 {
+        let drop_at: u64 = 0
+        let i: u64 = 0
+        while i < kept.len() {
+            if kept[i].starts_with("session:") { drop_at = i; i = kept.len() } else { i = i + 1 }
+        }
+        let next: Vec<str> = []
+        i = 0
+        while i < kept.len() { if i != drop_at { next.push(kept[i].clone()) }; i = i + 1 }
+        kept = next
+    }
+    let out = ""
+    let i: u64 = 0
+    while i < kept.len() {
+        if i > 0 { out.push(",") }
+        out.push(kept[i])
+        i = i + 1
+    }
+    out
+}
+fn tombstone_add(mut db: Db, entry: str) {
+    if entry.len() == 0 || entry.len() > 90 { return }
+    let list = tombstone_list(db.settings_extra)
+    if list.contains(entry) { return }
+    list.push(entry.clone())
+    db.settings_extra = extra_set_str(db.settings_extra, "tombstones", tombstone_join(list))
+}
+fn tombstone_union(a_extra: str, b_extra: str) -> str {
+    let list = tombstone_list(a_extra)
+    for e in tombstone_list(b_extra) {
+        if !list.contains(e) { list.push(e.clone()) }
+    }
+    tombstone_join(list)
+}
 fn revoke_token(mut db: Db, token: str, now_epoch: u64) {
     // final56/57: only signature-valid, unexpired tokens are denylisted.
     // Unexpired revocations are NEVER evicted to make room (a flood of
@@ -454,6 +515,7 @@ fn revoke_token(mut db: Db, token: str, now_epoch: u64) {
     // is full, that user's tokVer is bumped instead, killing all of
     // their sessions including this token.
     if !token_signature_valid(db, token, now_epoch) { return }
+    tombstone_add(mut db, "session:${sha256_hex(token)}")
     if token_revoked(db, token) { return }
     let exp = token_exp_epoch(token)
     let exp = if exp > 0 { exp } else { now_epoch + 90 * 86400 }
@@ -3177,7 +3239,12 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final57: unauth health reveals no provider/config inventory;
         // persist failure (recorded by serve layer in settings) surfaces
         let persist_err = extra_str(db.settings_extra, "persistError")
-        return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final63\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":${persist_err.len() == 0 && db.data_writable},\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}")
+        // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
+        // body otherwise unchanged so monitors still see the details.
+        let persistent = persist_err.len() == 0 && db.data_writable
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final64\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        if persistent { return ok_json(health_body) }
+        return Resp { status: 503, json: health_body, ext: "" }
     }
     if route == "/api/public-settings" {
         let sj = public_settings_json(db, offer)
@@ -4638,14 +4705,21 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             return ok_json("{\"ok\":true,\"processed\":$f_done,\"status\":\"failed\"}")
         }
-        if event == "refund.processed" || event == "refund.created" {
+        if event == "refund.processed" || event == "refund.created" || event == "refund.failed" {
+            // final64: the EVENT name is authoritative for money movement,
+            // never the entity status string. Only refund.processed
+            // reverses payout/wallet; refund.created (pending) only
+            // records a pending marker; refund.failed clears that marker
+            // and undoes any reversal a pre-final64 build already applied
+            // for the same refund id. All idempotent per refund id.
             let rent = webhook_entity(body, "refund")
             let r_pay = jstr(rent, "payment_id")
+            let r_state = if event == "refund.processed" { "processed" } else if event == "refund.failed" { "failed" } else { "pending" }
             let r_done = false
             if r_pay.starts_with("pay_") && r_pay.len() <= 64 {
-                r_done = apply_refund_webhook(mut db, jstr(rent, "id"), r_pay, jnum(rent, "amount"), jstr(rent, "status"), now_epoch)
+                r_done = apply_refund_webhook(mut db, jstr(rent, "id"), r_pay, jnum(rent, "amount"), r_state, now_epoch)
             }
-            return ok_json("{\"ok\":true,\"processed\":$r_done,\"status\":\"refunded\"}")
+            return ok_json("{\"ok\":true,\"processed\":$r_done,\"status\":\"$r_state\"}")
         }
         if event != "payment.captured" && event != "order.paid" {
             return ok_json("{\"ok\":true,\"ignored\":true}")
@@ -5095,10 +5169,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                     ci2 = ci2 + 1
                 }
                 db.customers = kept_c
+                tombstone_add(mut db, "customer:${c.id}")
                 let kept_s: Vec<Sess> = []
                 let si: u64 = 0
                 while si < db.sessions.len() {
-                    if !(db.sessions[si].role == "customer" && db.sessions[si].user_id == c.id) { kept_s.push(db.sessions[si].clone()) }
+                    if db.sessions[si].role == "customer" && db.sessions[si].user_id == c.id {
+                        tombstone_add(mut db, "session:${sha256_hex(db.sessions[si].token)}")
+                    } else { kept_s.push(db.sessions[si].clone()) }
                     si = si + 1
                 }
                 db.sessions = kept_s
@@ -5312,10 +5389,13 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 ki = ki + 1
             }
             db.drivers = kept_d
+            tombstone_add(mut db, "driver:${d.id}")
             let kept_s: Vec<Sess> = []
             let si: u64 = 0
             while si < db.sessions.len() {
-                if !(db.sessions[si].role == "driver" && db.sessions[si].user_id == d.id) { kept_s.push(db.sessions[si].clone()) }
+                if db.sessions[si].role == "driver" && db.sessions[si].user_id == d.id {
+                    tombstone_add(mut db, "session:${sha256_hex(db.sessions[si].token)}")
+                } else { kept_s.push(db.sessions[si].clone()) }
                 si = si + 1
             }
             db.sessions = kept_s
@@ -5533,6 +5613,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             b.extra = extra_set(b.extra, "deletedAt", "${now_epoch * 1000}")
             b.status = "deleted"
+            tombstone_add(mut db, "booking:${b.id}")
             db.bookings[i - 1] = b
             return ok_json("{\"ok\":true,\"refundNeeded\":$refund_needed}")
         }
@@ -6023,19 +6104,66 @@ pub fn db_record_count(db: Db) -> u64 {
 // a terminal state in main (booking deleted/cancelled, payment refunded,
 // recharge rejected/refunded) beats any older .bak state - there is no
 // status-rank resurrection. Missing records fill from b (truncated
-// salvage). Only money-safety flags OR-merge (refund/wallet-refund
-// already paid out must never be paid twice).
+// salvage). Only refunded/wallet_refunded/sos OR-merge (already paid
+// out must never be paid twice); commissionWalletRefundedOnline and
+// its amount/reversed companions are newest-wins, never OR-merged.
 pub fn db_salvage_merge(a: Db, b: Db) -> Db {
     let base = a.clone()
     let other = b.clone()
     base.settings_extra = sanitize_extra(base.settings_extra)
     base.extra_top = sanitize_extra_top(base.extra_top)
+    // final64 tombstones: union of main + .bak markers wins over both
+    // copies. A hard-deleted customer/driver in either list is dropped
+    // and never filled from .bak; a tombstoned booking is kept for
+    // history/money but forced to status "deleted"; a tombstoned live
+    // session row is dropped (revoked rows are kept).
+    let tombs = tombstone_union(base.settings_extra, sanitize_extra(other.settings_extra))
+    if tombs.len() > 0 { base.settings_extra = extra_set_str(base.settings_extra, "tombstones", tombs) }
+    let tomb_list = tombstone_list(base.settings_extra)
+    let kept_cust: Vec<Cust> = []
+    let ti: u64 = 0
+    while ti < base.customers.len() {
+        if !tomb_list.contains("customer:${base.customers[ti].id}") { kept_cust.push(base.customers[ti].clone()) }
+        ti = ti + 1
+    }
+    base.customers = kept_cust
+    let kept_drv: Vec<Drv> = []
+    ti = 0
+    while ti < base.drivers.len() {
+        if !tomb_list.contains("driver:${base.drivers[ti].id}") { kept_drv.push(base.drivers[ti].clone()) }
+        ti = ti + 1
+    }
+    base.drivers = kept_drv
+    ti = 0
+    while ti < base.bookings.len() {
+        if tomb_list.contains("booking:${base.bookings[ti].id}") && base.bookings[ti].status != "deleted" {
+            let tb = base.bookings[ti].clone()
+            tb.status = "deleted"
+            base.bookings[ti] = tb
+        }
+        ti = ti + 1
+    }
+    let kept_sess: Vec<Sess> = []
+    ti = 0
+    while ti < base.sessions.len() {
+        let bs = base.sessions[ti].clone()
+        if bs.role == "revoked" || !tomb_list.contains("session:${sha256_hex(bs.token)}") { kept_sess.push(bs) }
+        ti = ti + 1
+    }
+    base.sessions = kept_sess
     let i: u64 = 0
     while i < other.customers.len() {
         let found = false
         let j: u64 = 0
         while j < base.customers.len() { if base.customers[j].id == other.customers[i].id || (other.customers[i].phone.len() > 0 && base.customers[j].phone == other.customers[i].phone) { found = true }; j = j + 1 }
-        if !found { base.customers.push(other.customers[i].clone()) }
+        if !found && !tomb_list.contains("customer:${other.customers[i].id}") {
+            // filled from older .bak: bump tokVer so any v2 token issued
+            // against the .bak-era record (incl. pre-block/pre-password-
+            // change) dies; the user simply logs in again after recovery
+            let fc = other.customers[i].clone()
+            fc.extra = extra_set(sanitize_extra(fc.extra), "tokVer", "${cust_tok_ver(fc) + 1}")
+            base.customers.push(fc)
+        }
         i = i + 1
     }
     i = 0
@@ -6043,7 +6171,11 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
         let found = false
         let j: u64 = 0
         while j < base.drivers.len() { if base.drivers[j].id == other.drivers[i].id || (other.drivers[i].phone.len() > 0 && base.drivers[j].phone == other.drivers[i].phone) { found = true }; j = j + 1 }
-        if !found { base.drivers.push(other.drivers[i].clone()) }
+        if !found && !tomb_list.contains("driver:${other.drivers[i].id}") {
+            let fd = other.drivers[i].clone()
+            fd.extra = extra_set(sanitize_extra(fd.extra), "tokVer", "${drv_tok_ver(fd) + 1}")
+            base.drivers.push(fd)
+        }
         i = i + 1
     }
     i = 0
@@ -6060,17 +6192,23 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
                 winner.refunded = winner.refunded || ob.refunded
                 winner.wallet_refunded = winner.wallet_refunded || ob.wallet_refunded
                 winner.sos = winner.sos || ob.sos
-                if extra_num(ob.extra, "commissionWalletRefundedOnline") > 0 && extra_num(winner.extra, "commissionWalletRefundedOnline") == 0 {
-                    winner.extra = extra_set(winner.extra, "commissionWalletRefundedOnline", "1")
-                    winner.extra = extra_set(winner.extra, "commissionWalletRefundAmount", "${extra_num(ob.extra, "commissionWalletRefundAmount")}")
-                    winner.extra = extra_set(winner.extra, "commissionWalletRefundReversed", "${extra_num(ob.extra, "commissionWalletRefundReversed")}")
-                }
+                // final64: commissionWalletRefundedOnline is newest-wins
+                // whole-record like the rest of extra - NO OR-merge. A flag
+                // cleared in main (full refund clawback) must never be
+                // resurrected from the older .bak.
                 winner.extra = sanitize_extra(winner.extra)
                 base.bookings[j] = winner
             }
             j = j + 1
         }
-        if !found { let nb = ob.clone(); nb.extra = sanitize_extra(nb.extra); base.bookings.push(nb) }
+        if !found {
+            let nb = ob.clone()
+            nb.extra = sanitize_extra(nb.extra)
+            // deleted-flag respected: a tombstoned booking salvaged only
+            // from .bak comes back as history, never as a live trip
+            if tomb_list.contains("booking:${nb.id}") { nb.status = "deleted" }
+            base.bookings.push(nb)
+        }
         i = i + 1
     }
     i = 0
@@ -6092,23 +6230,19 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
         i = i + 1
     }
     // Sessions: main (newest) wins. .bak revocations always carry over
-    // (a revoked token must stay revoked); a .bak live session fills in
-    // only if main has no row for it AND main does not revoke it. tokVer
-    // checks in sess_user still kill sessions revoked by version bump.
+    // (a revoked token must stay revoked), but a live session is NEVER
+    // filled from .bak (final64): if the revocation/logout tombstone
+    // was in the corrupt part of main, filling the older live row
+    // would resurrect a dead session. Users log in again after a
+    // recovery; main's own live rows are untouched.
     i = 0
     while i < other.sessions.len() {
         let os = other.sessions[i].clone()
-        if os.token.len() == 0 { i = i + 1; continue }
+        if os.token.len() == 0 || os.role != "revoked" { i = i + 1; continue }
         let present = false
         let j: u64 = 0
         while j < base.sessions.len() { if base.sessions[j].token == os.token && base.sessions[j].role == os.role { present = true }; j = j + 1 }
-        if present { i = i + 1; continue }
-        if os.role == "revoked" { base.sessions.push(os); i = i + 1; continue }
-        if token_revoked(base, os.token) { i = i + 1; continue }
-        // a live .bak session for a user main no longer has (removed)
-        // must not resurrect access
-        let user_known = os.role == "admin" || (os.role == "customer" && cust_by_id(base, os.user_id) > 0) || (os.role == "driver" && drv_by_id(base, os.user_id) > 0)
-        if user_known { base.sessions.push(os) }
+        if !present { base.sessions.push(os) }
         i = i + 1
     }
     // Settings: main wins per key, .bak fills missing keys only.
@@ -6117,7 +6251,7 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
     let other_settings = sanitize_extra(other.settings_extra)
     for f in split_fields("{$other_settings}") {
         let k = field_key(f)
-        if k == "recoveredEmpty" || k == "persistError" || k == "adminPwFailCount" || k == "adminPwFailAt" { continue }
+        if k == "recoveredEmpty" || k == "persistError" || k == "adminPwFailCount" || k == "adminPwFailAt" || k == "tombstones" { continue }
         if k == "adminTokVer" {
             let mv = extra_num(base.settings_extra, "adminTokVer")
             let ov = extra_num(other_settings, "adminTokVer")
@@ -6480,7 +6614,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     if norm.contains("commission") || norm.contains("commision") || norm.contains("perkm") || norm.contains("perkilometre") || norm.contains("perkilometer") { return false }
     if norm.contains("eachkilometre") || norm.contains("eachkilometer") || norm.contains("everykilometre") || norm.contains("everykilometer") || norm.contains("eachkm") || norm.contains("everykm") { return false }
     if norm.contains("rupeeskm") || norm.contains("rskm") || norm.contains("kmrate") || norm.contains("rateper") || low.contains("/km") || low.contains("/ km") { return false }
-    if norm.contains("50km") || norm.contains("radius") || norm.contains("companycut") || norm.contains("companyshare") || norm.contains("drivershare") || norm.contains("platformfee") || norm.contains("platformcharge") || norm.contains("servicefee") || norm.contains("gatewayfee") || norm.contains("gatewaycharge") { return false }
+    if norm.contains("50km") || norm.contains("50kilometre") || norm.contains("50kilometer") || norm.contains("fiftykm") || norm.contains("fiftykilometre") || norm.contains("fiftykilometer") || low.contains("ஐம்பது கிலோமீட்டர்") || norm.contains("radius") || norm.contains("companycut") || norm.contains("companyshare") || norm.contains("drivershare") || norm.contains("platformfee") || norm.contains("platformcharge") || norm.contains("servicefee") || norm.contains("gatewayfee") || norm.contains("gatewaycharge") { return false }
     if norm.contains("drivergets") || norm.contains("driverreceives") || norm.contains("drivernet") || norm.contains("driverpayout") || norm.contains("payout") || (norm.contains("925") && (norm.contains("driver") || norm.contains("company") || norm.contains("share"))) { return false }
     if norm.contains("75percent") || norm.contains("7point5") || norm.contains("fivepercent") || norm.contains("5pc") { return false }
     if low.contains("@") || norm.contains("gmail") || norm.contains("yahoo") || norm.contains("outlook") || norm.contains("hotmail") || norm.contains("icloud") || norm.contains("protonmail") || norm.contains("oksbi") || norm.contains("okaxis") || norm.contains("okhdfc") || norm.contains("okicici") || (norm.contains("paytm") && norm.contains("at")) { return false }
@@ -6493,9 +6627,10 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     if low.contains("பங்கு") || low.contains("கமிஷன்") || low.contains("சதவீத") || low.contains("தள்ளுபடி") || low.contains("நிறுவனத்திற்கு") || low.contains("ஓட்டுநருக்கு கிடைக்கும்") || low.contains("ஒரு கிலோமீட்டர்") { return false }
     // deep-check: Tamil per-km rate in any wording
     if low.contains("கிலோமீட்டருக்கு") || low.contains("கிலோமீட்டருக்கான") || low.contains("கிலோமீட்டர் ஒன்றுக்கு") || low.contains("ஒவ்வொரு கிலோமீட்டர்") || low.contains("கிமீக்கு") || low.contains("கி.மீ") || low.contains("கிலோமீட்டர் வீதம்") || low.contains("கிலோமீட்டருக்கும்") { return false }
-    // deep-check: spoken email "name at example dot in/com/co/..."
-    if norm.contains("dotin") && norm.contains("at") { return false }
-    if (norm.contains("dotco") || norm.contains("dotorg") || norm.contains("dotnet") || norm.contains("dotedu") || norm.contains("dotgov")) && norm.contains("at") { return false }
+    // deep-check: spoken email "name at example dot in/com/co/...";
+    // final64: a bare "example dot com/in/co" is the same leak with the
+    // "at" dropped, so the dot-tld phrase alone blocks
+    if norm.contains("dotcom") || norm.contains("dotin") || norm.contains("dotco") || norm.contains("dotorg") || norm.contains("dotnet") || norm.contains("dotedu") || norm.contains("dotgov") { return false }
     if norm.contains("companyshare") || norm.contains("weshare") || norm.contains("splitwith") || norm.contains("revenue share") { return false }
     // strip legit allowances, then proximity-scan what remains
     // allowances use CURRENT Admin rates, not hardcoded 100/70
@@ -6519,13 +6654,81 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
         // Safe guidance ("enter/forgot/share your password", "password
         // is required") still passes; "password is abc123", "OTP 482913"
         // never do.
-        if tok == "otp" || tok == "ஓடிபி" || tok == "passcode" {
+        if tok == "otp" || tok == "ஓடிபி" || tok == "passcode" || tok == "pwd" || tok == "passwd" || tok == "passphrase" {
             let oi = ti + 1
             while oi < toks.len() && oi <= ti + 3 {
                 if help_is_number(toks[oi]) && toks[oi].len() >= 4 { return false }
                 if (toks[oi] == "is" || toks[oi] == "எண்") && oi + 1 < toks.len() && help_is_number(toks[oi + 1]) { return false }
                 oi = oi + 1
             }
+            // bare value after passcode/pwd: "passcode abc123", "pwd: xyz9"
+            if tok != "otp" && tok != "ஓடிபி" && ti + 1 < toks.len() {
+                let pv = if toks[ti + 1] == "is" && ti + 2 < toks.len() { toks[ti + 2] } else { toks[ti + 1] }
+                let pv_safe = pv == "enter" || pv == "forgot" || pv == "reset" || pv == "change" || pv == "share" || pv == "required" || pv == "needed" || pv == "your" || pv == "please" || pv == "never" || pv == "with" || pv == "that" || pv == "this" || pv == "will" || pv == "must" || pv == "should"
+                if !pv_safe && pv.len() >= 4 { return false }
+            }
+        }
+        // bare code/pin value: "code 482913", "code: 4829", "pin is 1234",
+        // "start code 482913". Guidance ("enter the 4 digit code", "code
+        // will be shown") has no value-like token after the word.
+        if tok == "code" || tok == "pin" || tok == "குறியீடு" {
+            let ci = ti + 1
+            if ci < toks.len() && (toks[ci] == "is" || toks[ci] == "எண்") { ci = ci + 1 }
+            if ci < toks.len() {
+                let cv = toks[ci]
+                if help_is_number(cv) && cv.len() >= 4 { return false }
+                // alphanumeric value with a digit: "code yt4829"
+                let has_digit = false
+                let di2: u64 = 0
+                while di2 < cv.len() { if cv.byte(di2) >= 48 && cv.byte(di2) <= 57 { has_digit = true }; di2 = di2 + 1 }
+                if has_digit && cv.len() >= 5 { return false }
+            }
+        }
+        // "pass word abc123" split spelling of password + value
+        if tok == "pass" && ti + 1 < toks.len() && toks[ti + 1] == "word" {
+            let wi = ti + 2
+            if wi < toks.len() && toks[wi] == "is" { wi = wi + 1 }
+            if wi < toks.len() {
+                let wv = toks[wi]
+                let wv_safe = wv == "enter" || wv == "forgot" || wv == "reset" || wv == "change" || wv == "required" || wv == "your" || wv == "please" || wv == "never" || wv == "with"
+                if !wv_safe && wv.len() >= 4 { return false }
+            }
+        }
+        // bare email value: "email name at example", "mail id name example",
+        // "email: name" - an email/mail word with a value or "at" nearby.
+        // Guidance ("enter your email", "email is required") passes.
+        if tok == "email" || tok == "mail" || tok == "மின்னஞ்சல்" {
+            if help_near(toks, ti, ",at,அட்,", 4) { return false }
+            let ei = ti + 1
+            if ei < toks.len() && toks[ei] == "id" { ei = ei + 1 }
+            if ei < toks.len() && toks[ei] == "is" { ei = ei + 1 }
+            if ei < toks.len() {
+                let ev = toks[ei]
+                let ev_safe = ev == "enter" || ev == "required" || ev == "needed" || ev == "your" || ev == "address" || ev == "please" || ev == "option" || ev == "field" || ev == "box" || ev == "login" || ev == "account" || ev == "with" || ev == "from" || ev == "that" || ev == "this" || ev == "will" || ev == "must" || ev == "should" || ev == "never" || ev == "share" || ev == "tell" || ev == "wrong" || ev == "incorrect" || ev == "empty" || ev == "same" || ev == "the" || ev == "for" || ev == "to" || ev == "in" || ev == "on" || ev == "verification" || ev == "verified" || ev == "sent" || ev == "check" || ev == "inbox"
+                if !ev_safe && ev.len() >= 3 { return false }
+            }
+        }
+        // company/driver share in words: "5 rupees from 100 goes to
+        // company", "95 rupees goes to the driver", "company keeps 5
+        // from every 100". A number near company/driver plus a money/
+        // movement word nearby is a share leak. Legit first-5/waiting
+        // allowances are stripped before this scan.
+        if tok == "company" || tok == "platform" || tok == "driver" || tok == "நிறுவனம்" || tok == "ஓட்டுநர்" {
+            let lo2 = if ti > 7 { ti - 7 } else { 0 }
+            let hi2 = if ti + 8 < toks.len() { ti + 8 } else { toks.len() }
+            let has_num = false
+            let has_money = false
+            let qi = lo2
+            while qi < hi2 {
+                if qi != ti && help_is_number(toks[qi]) { has_num = true }
+                if toks[qi] == "rs" || toks[qi] == "rupee" || toks[qi] == "rupees" || toks[qi] == "from" || toks[qi] == "out" || toks[qi] == "goes" || toks[qi] == "go" || toks[qi] == "gets" || toks[qi] == "get" || toks[qi] == "takes" || toks[qi] == "keeps" || toks[qi] == "share" || toks[qi] == "cut" || toks[qi] == "deducted" || toks[qi] == "ரூபாய்" { has_money = true }
+                qi = qi + 1
+            }
+            // "driver" alone is in almost every legit reply; require a
+            // movement verb for driver, money word suffices for company
+            if tok == "driver" || tok == "ஓட்டுநர்" {
+                if has_num && help_near(toks, ti, ",goes,go,gets,get,keeps,keep,receives,earns,share,cut,", 4) && has_money { return false }
+            } else if has_num && has_money { return false }
         }
         if tok == "password" || tok == "கடவுச்சொல்" {
             if ti + 1 < toks.len() {
@@ -6534,7 +6737,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
                 if nxt == "is" || nxt == "ஆகும்" {
                     if ti + 2 < toks.len() {
                         let val = toks[ti + 2]
-                        let safe_val = val == "required" || val == "needed" || val == "incorrect" || val == "wrong" || val == "empty" || val == "short" || val == "changed" || val == "reset" || val == "same" || val == "your" || val == "the"
+                        let safe_val = val == "required" || val == "needed" || val == "incorrect" || val == "wrong" || val == "empty" || val == "short" || val == "changed" || val == "reset" || val == "same" || val == "your" || val == "the" || val == "sent" || val == "verified" || val == "protected" || val == "safe" || val == "strong" || val == "weak"
                         if !safe_val { return false }
                     }
                 } else if !safe_next && nxt.len() >= 4 {
@@ -6559,14 +6762,15 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
         ti = ti + 1
     }
     // phone: >=10 digits separated only by space/comma/dot/dash/parens/
-    // plus/slash/tab/newline (covers +91 spaced and comma-separated
-    // mobiles like 9,8,7,6,5,4,3,2,1,0); a letter resets the run
+    // plus/slash/colon/underscore/semicolon/tab/newline (covers +91
+    // spaced, comma-separated mobiles like 9,8,7,6,5,4,3,2,1,0 and
+    // 98765:43210 / 98765_43210); a letter resets the run
     let digits: u64 = 0
     let di: u64 = 0
     while di < low.len() {
         let ch = low.byte(di)
         if ch >= 48 && ch <= 57 { digits = digits + 1; if digits >= 10 { return false } }
-        else if ch != 32 && ch != 44 && ch != 45 && ch != 46 && ch != 40 && ch != 41 && ch != 43 && ch != 47 && ch != 9 && ch != 10 && ch != 13 { digits = 0 }
+        else if ch != 32 && ch != 44 && ch != 45 && ch != 46 && ch != 40 && ch != 41 && ch != 43 && ch != 47 && ch != 58 && ch != 95 && ch != 59 && ch != 9 && ch != 10 && ch != 13 { digits = 0 }
         di = di + 1
     }
     reply.len() > 0 && reply.len() <= 2000
@@ -7018,7 +7222,7 @@ fn sync_online_payout(mut db: Db, booking_id: u64) {
             pay.commission = cap_u(cap_u(b.commission, 10000000), pay.amount)
             let old_extra = pay.extra.clone()
             let gw_base = if has_extra(old_extra, "gatewayBase") { extra_u_cap(old_extra, "gatewayBase", 10000000) } else { booking_gateway_base(b) }
-            pay.extra = preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee, tax, gw_base), old_extra)
+            pay.extra = refund_track_preserve(preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee, tax, gw_base), old_extra), old_extra)
             pay.extra = extra_set(pay.extra, "walletCommissionRefunded", "${online_wallet_refund_amount(b)}")
             if cap_u(b.total, 10000000) != pay.amount {
                 pay.extra = extra_set(pay.extra, "amountMismatch", "1")
@@ -7076,14 +7280,287 @@ fn refund_id_add(extra: str, refund_id: str) -> str {
     let next = if cur.len() > 0 { "$cur,$refund_id" } else { refund_id.clone() }
     extra_set_str(extra, "refundIds", trunc_str(next, 500))
 }
-pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_paise_in: i64, refund_status: str, now_epoch: u64) -> bool {
-    if payment_id.len() == 0 || refund_status == "failed" { return false }
+// final64 refund lifecycle tracking in extra:
+//  refundIds           = refund ids whose reversal was APPLIED (processed)
+//  refundAppliedPaise  = "id:paise,..." applied amount per refund id
+//  refundPendingIds / refundPendingPaise = created/pending, NO money moved
+//  refundFailedIds     = failed ids (idempotence; later created ignored)
+//  refundPriorStatus   = row status before the first applied reversal
+fn refund_csv_seen(extra: str, key: str, refund_id: str) -> bool {
+    refund_id.len() > 0 && extra_str(extra, key).split(",").contains(refund_id)
+}
+fn refund_csv_add(extra: str, key: str, refund_id: str) -> str {
+    if refund_id.len() == 0 || refund_csv_seen(extra, key, refund_id) { return extra.clone() }
+    let cur = extra_str(extra, key)
+    let next = if cur.len() > 0 { "$cur,$refund_id" } else { refund_id.clone() }
+    extra_set_str(extra, key, trunc_str(next, 500))
+}
+fn refund_csv_remove(extra: str, key: str, refund_id: str) -> str {
+    let out = ""
+    for e in extra_str(extra, key).split(",") {
+        if e.len() > 0 && e != refund_id {
+            if out.len() > 0 { out.push(",") }
+            out.push(e)
+        }
+    }
+    extra_set_str(extra, key, out)
+}
+fn refund_map_get(extra: str, key: str, refund_id: str) -> u64 {
+    for e in extra_str(extra, key).split(",") {
+        let parts = e.split(":")
+        if parts.len() == 2 && parts[0] == refund_id {
+            return nonneg_cap(jnum("{\"v\":${parts[1]}}", "v"), 1000000000)
+        }
+    }
+    0
+}
+fn refund_map_set(extra: str, key: str, refund_id: str, paise: u64) -> str {
+    let out = ""
+    for e in extra_str(extra, key).split(",") {
+        if e.len() > 0 && !e.starts_with("$refund_id:") {
+            if out.len() > 0 { out.push(",") }
+            out.push(e)
+        }
+    }
+    if out.len() > 0 { out.push(",") }
+    out.push("$refund_id:$paise")
+    extra_set_str(extra, key, trunc_str(out, 800))
+}
+fn refund_map_remove(extra: str, key: str, refund_id: str) -> str {
+    let out = ""
+    for e in extra_str(extra, key).split(",") {
+        if e.len() > 0 && !e.starts_with("$refund_id:") {
+            if out.len() > 0 { out.push(",") }
+            out.push(e)
+        }
+    }
+    extra_set_str(extra, key, out)
+}
+// payout recomputes rebuild extra from payout_extra_base; refund
+// lifecycle fields must survive every rebuild or a pending/failed
+// marker (and the applied map a refund.failed undo needs) is lost.
+fn refund_track_preserve(new_extra: str, old_extra: str) -> str {
+    let out = new_extra.clone()
+    for k in ["refundIds", "refundAppliedPaise", "refundPendingIds", "refundPendingPaise", "refundFailedIds", "refundPriorStatus"] {
+        if extra_str(old_extra, k).len() > 0 { out = extra_set_str(out, k, extra_str(old_extra, k)) }
+    }
+    if extra_num(old_extra, "refundPending") > 0 { out = extra_set(out, "refundPending", "1") }
+    if extra_num(old_extra, "refundedPaise") > 0 && !has_extra(out, "refundedPaise") {
+        out = extra_set(out, "refundedPaise", "${extra_num(old_extra, "refundedPaise")}")
+    }
+    out
+}
+fn refund_clear_pending(extra: str, refund_id: str) -> str {
+    let out = refund_map_remove(refund_csv_remove(extra, "refundPendingIds", refund_id), "refundPendingPaise", refund_id)
+    if extra_str(out, "refundPendingIds").len() == 0 { out = extra_set(out, "refundPending", "0") }
+    out
+}
+// refund.created/pending: record the marker only. No payout, wallet or
+// status money movement - the refund may still fail.
+fn refund_record_pending(mut db: Db, refund_id: str, payment_id: str, amount_paise_in: i64, now_epoch: u64) -> bool {
+    if refund_id.len() == 0 { return false }
     let done = false
     let i: u64 = 0
     while i < db.payments.len() {
         if db.payments[i].txn == payment_id && db.payments[i].status != "orphan_refund_needed" {
             let pay = db.payments[i].clone()
-            if refund_id_seen(pay.extra, refund_id) { i = i + 1; continue }
+            if !refund_id_seen(pay.extra, refund_id) && !refund_csv_seen(pay.extra, "refundFailedIds", refund_id) && !refund_csv_seen(pay.extra, "refundPendingIds", refund_id) {
+                let total_paise = cap_u(pay.amount, 10000000) * 100
+                let paise = if amount_paise_in <= 0 { total_paise } else { cap_u(amount_paise_in.to_u64(), total_paise) }
+                pay.extra = refund_csv_add(pay.extra, "refundPendingIds", refund_id)
+                pay.extra = refund_map_set(pay.extra, "refundPendingPaise", refund_id, paise)
+                pay.extra = extra_set(pay.extra, "refundPending", "1")
+                pay.extra = extra_set(pay.extra, "refundPendingAt", "${now_epoch * 1000}")
+                if extra_num(pay.extra, "refundedPaise") == 0 && pay.status != "refunded" {
+                    pay.extra = extra_set_str(pay.extra, "refundStatus", "pending")
+                }
+                db.payments[i] = pay
+                done = true
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < db.recharges.len() {
+        if db.recharges[i].txn == payment_id {
+            let r = db.recharges[i].clone()
+            if !refund_id_seen(r.extra, refund_id) && !refund_csv_seen(r.extra, "refundFailedIds", refund_id) && !refund_csv_seen(r.extra, "refundPendingIds", refund_id) {
+                let total_paise = cap_u(r.amount, 1000000) * 100
+                let paise = if amount_paise_in <= 0 { total_paise } else { cap_u(amount_paise_in.to_u64(), total_paise) }
+                r.extra = refund_csv_add(r.extra, "refundPendingIds", refund_id)
+                r.extra = refund_map_set(r.extra, "refundPendingPaise", refund_id, paise)
+                r.extra = extra_set(r.extra, "refundPending", "1")
+                r.extra = extra_set(r.extra, "refundPendingAt", "${now_epoch * 1000}")
+                if extra_num(r.extra, "refundedPaise") == 0 && r.status != "refunded" {
+                    r.extra = extra_set_str(r.extra, "refundStatus", "pending")
+                }
+                db.recharges[i] = r
+                done = true
+            }
+        }
+        i = i + 1
+    }
+    done
+}
+// refund.failed: clear the pending marker; if a reversal for this id
+// was already applied (pre-final64 refund.created applied it, or a
+// processed-then-failed sequence), undo exactly that refund's share:
+// payout/driverNet restored proportionally, wallet clawback credited
+// back, booking online-refund flag restored, row status restored.
+// Idempotent: a second refund.failed for the same id is a no-op.
+fn refund_apply_failed(mut db: Db, refund_id: str, payment_id: str, amount_paise_in: i64, now_epoch: u64) -> bool {
+    if refund_id.len() == 0 { return false }
+    let done = false
+    let i: u64 = 0
+    while i < db.payments.len() {
+        if db.payments[i].txn == payment_id && db.payments[i].status != "orphan_refund_needed" {
+            let pay = db.payments[i].clone()
+            if !refund_csv_seen(pay.extra, "refundFailedIds", refund_id) {
+                let was_pending = refund_csv_seen(pay.extra, "refundPendingIds", refund_id)
+                let was_applied = refund_id_seen(pay.extra, refund_id)
+                pay.extra = refund_clear_pending(pay.extra, refund_id)
+                if was_applied {
+                    let total_paise = cap_u(pay.amount, 10000000) * 100
+                    let old_cum = cap_u(extra_u_cap(pay.extra, "refundedPaise", 1000000000), total_paise)
+                    let mapped = refund_map_get(pay.extra, "refundAppliedPaise", refund_id)
+                    let paise = cap_u(if mapped > 0 { mapped } else if amount_paise_in > 0 { amount_paise_in.to_u64() } else { old_cum }, old_cum)
+                    let new_cum = old_cum - paise
+                    let prior = extra_str(pay.extra, "refundPriorStatus")
+                    let base_net = extra_u_cap(pay.extra, "refundBaseDriverNetPaise", 1000000000)
+                    let base_payout = extra_u_cap(pay.extra, "refundBasePayoutPaise", 1000000000)
+                    if total_paise > 0 && (base_net > 0 || base_payout > 0) {
+                        let remain_net = base_net * (total_paise - new_cum) / total_paise
+                        let remain_payout = base_payout * (total_paise - new_cum) / total_paise
+                        pay.extra = extra_set(pay.extra, "driverNet", money_paise_str(remain_net))
+                        pay.extra = extra_set(pay.extra, "driverNetPaise", "$remain_net")
+                        pay.extra = extra_set(pay.extra, "payoutPending", money_paise_str(remain_payout))
+                        pay.extra = extra_set(pay.extra, "payoutPendingPaise", "$remain_payout")
+                        pay.extra = extra_set_str(pay.extra, "payoutStatus", if extra_num(pay.extra, "routeTransferCreated") > 0 { "transfer_created" } else { "pending" })
+                    }
+                    // wallet commission clawback credited back by the
+                    // same share (only when a clawback actually ran:
+                    // prior paid, or a reversed amount is on record)
+                    let bi = book_idx(db, pay.booking_id)
+                    if bi > 0 && total_paise > 0 {
+                        let b = db.bookings[bi - 1].clone()
+                        let gross = cap_u(extra_u_cap(b.extra, "commissionWalletRefundAmount", 10000000), cap_u(b.total, 10000000))
+                        let reversed = cap_u(extra_u_cap(b.extra, "commissionWalletRefundReversed", 10000000), gross)
+                        if gross > 0 && (prior == "paid" || reversed > 0) {
+                            let target_new = (gross * new_cum + total_paise / 2) / total_paise
+                            if reversed > target_new {
+                                let di = drv_by_id(db, b.driver_id)
+                                if di > 0 {
+                                    let d = db.drivers[di - 1].clone()
+                                    d.wallet = d.wallet + (reversed - target_new).to_i64()
+                                    db.drivers[di - 1] = d
+                                } else {
+                                    pay.extra = extra_set_str(pay.extra, "adminAlert", "refund_failed_wallet_driver_removed")
+                                }
+                            }
+                            b.extra = extra_set(b.extra, "commissionWalletRefundReversed", "$target_new")
+                            if extra_num(b.extra, "commissionWalletRefundedOnline") == 0 {
+                                b.extra = extra_set(b.extra, "commissionWalletRefundedOnline", "1")
+                                b.extra = extra_set_str(b.extra, "commissionVia", "online-split")
+                            }
+                            db.bookings[bi - 1] = b
+                        }
+                    }
+                    pay.extra = extra_set(pay.extra, "refundedPaise", "$new_cum")
+                    pay.extra = refund_csv_remove(pay.extra, "refundIds", refund_id)
+                    pay.extra = refund_map_remove(pay.extra, "refundAppliedPaise", refund_id)
+                    if prior.len() > 0 { pay.status = prior.clone() }
+                    else if base_net > 0 || base_payout > 0 { pay.status = "paid" }
+                    pay.extra = extra_set(pay.extra, "refundNeeded", if pay.status == "duplicate" { "1" } else { "0" })
+                    pay.extra = extra_set_str(pay.extra, "refundStatus", if new_cum > 0 { "partial" } else { "failed" })
+                } else if was_pending && extra_num(pay.extra, "refundedPaise") == 0 && pay.status != "refunded" {
+                    pay.extra = extra_set_str(pay.extra, "refundStatus", "failed")
+                }
+                pay.extra = refund_csv_add(pay.extra, "refundFailedIds", refund_id)
+                pay.extra = extra_set(pay.extra, "refundFailedAt", "${now_epoch * 1000}")
+                db.payments[i] = pay
+                done = true
+            }
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < db.recharges.len() {
+        if db.recharges[i].txn == payment_id {
+            let r = db.recharges[i].clone()
+            if !refund_csv_seen(r.extra, "refundFailedIds", refund_id) {
+                let was_pending = refund_csv_seen(r.extra, "refundPendingIds", refund_id)
+                let was_applied = refund_id_seen(r.extra, refund_id)
+                r.extra = refund_clear_pending(r.extra, refund_id)
+                if was_applied {
+                    let total_paise = cap_u(r.amount, 1000000) * 100
+                    let old_cum = cap_u(extra_u_cap(r.extra, "refundedPaise", 100000000), total_paise)
+                    let mapped = refund_map_get(r.extra, "refundAppliedPaise", refund_id)
+                    let paise = cap_u(if mapped > 0 { mapped } else if amount_paise_in > 0 { amount_paise_in.to_u64() } else { old_cum }, old_cum)
+                    let new_cum = old_cum - paise
+                    let prior = extra_str(r.extra, "refundPriorStatus")
+                    let amt = cap_u(r.amount, 1000000)
+                    let debited = cap_u(extra_u_cap(r.extra, "walletRefundDebited", 1000000), amt)
+                    if total_paise > 0 && (prior == "approved" || debited > 0) {
+                        let target_new = (amt * new_cum + total_paise / 2) / total_paise
+                        if debited > target_new {
+                            let di = drv_by_id(db, r.driver_id)
+                            if di > 0 {
+                                let d = db.drivers[di - 1].clone()
+                                d.wallet = d.wallet + (debited - target_new).to_i64()
+                                db.drivers[di - 1] = d
+                            } else {
+                                r.extra = extra_set_str(r.extra, "adminAlert", "refund_failed_recharge_driver_removed")
+                            }
+                        }
+                        r.extra = extra_set(r.extra, "walletRefundDebited", "$target_new")
+                    }
+                    r.extra = extra_set(r.extra, "refundedPaise", "$new_cum")
+                    r.extra = refund_csv_remove(r.extra, "refundIds", refund_id)
+                    r.extra = refund_map_remove(r.extra, "refundAppliedPaise", refund_id)
+                    if prior.len() > 0 { r.status = prior.clone() }
+                    else if debited > 0 { r.status = "approved" }
+                    r.extra = extra_set(r.extra, "refundNeeded", "0")
+                    r.extra = extra_set_str(r.extra, "refundStatus", if new_cum > 0 { "partial" } else { "failed" })
+                } else if was_pending && extra_num(r.extra, "refundedPaise") == 0 && r.status != "refunded" {
+                    r.extra = extra_set_str(r.extra, "refundStatus", "failed")
+                }
+                r.extra = refund_csv_add(r.extra, "refundFailedIds", refund_id)
+                r.extra = extra_set(r.extra, "refundFailedAt", "${now_epoch * 1000}")
+                db.recharges[i] = r
+                done = true
+            }
+        }
+        i = i + 1
+    }
+    done
+}
+pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_paise_in: i64, refund_status: str, now_epoch: u64) -> bool {
+    if payment_id.len() == 0 { return false }
+    // final64: only "processed" reverses money. "pending"/"created"
+    // records a marker, "failed" clears/undoes, anything else is
+    // ignored - an unknown status must never move money.
+    if refund_status == "pending" || refund_status == "created" {
+        return refund_record_pending(mut db, refund_id, payment_id, amount_paise_in, now_epoch)
+    }
+    if refund_status == "failed" {
+        return refund_apply_failed(mut db, refund_id, payment_id, amount_paise_in, now_epoch)
+    }
+    if refund_status != "processed" { return false }
+    let done = false
+    let i: u64 = 0
+    while i < db.payments.len() {
+        if db.payments[i].txn == payment_id && db.payments[i].status != "orphan_refund_needed" {
+            let pay = db.payments[i].clone()
+            if refund_id_seen(pay.extra, refund_id) {
+                // already applied (e.g. pre-final64 created): a later
+                // processed for the same id only clears its marker
+                if refund_csv_seen(pay.extra, "refundPendingIds", refund_id) {
+                    pay.extra = refund_clear_pending(pay.extra, refund_id)
+                    db.payments[i] = pay
+                    done = true
+                }
+                i = i + 1; continue
+            }
             let total_paise = cap_u(pay.amount, 10000000) * 100
             if total_paise == 0 { i = i + 1; continue }
             let already = cap_u(extra_u_cap(pay.extra, "refundedPaise", 1000000000), total_paise)
@@ -7093,7 +7570,11 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
             let cumulative = already + refund_paise
             let full = cumulative >= total_paise
             let was_paid = pay.status == "paid"
+            if !has_extra(pay.extra, "refundPriorStatus") { pay.extra = extra_set_str(pay.extra, "refundPriorStatus", pay.status) }
+            pay.extra = refund_clear_pending(pay.extra, refund_id)
+            pay.extra = refund_csv_remove(pay.extra, "refundFailedIds", refund_id)
             pay.extra = refund_id_add(pay.extra, refund_id)
+            pay.extra = refund_map_set(pay.extra, "refundAppliedPaise", refund_id, refund_paise)
             pay.extra = extra_set(pay.extra, "refundedPaise", "$cumulative")
             pay.extra = extra_set(pay.extra, "refundedAt", "${now_epoch * 1000}")
             if was_paid {
@@ -7172,7 +7653,14 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
     while i < db.recharges.len() {
         if db.recharges[i].txn == payment_id {
             let r = db.recharges[i].clone()
-            if refund_id_seen(r.extra, refund_id) { i = i + 1; continue }
+            if refund_id_seen(r.extra, refund_id) {
+                if refund_csv_seen(r.extra, "refundPendingIds", refund_id) {
+                    r.extra = refund_clear_pending(r.extra, refund_id)
+                    db.recharges[i] = r
+                    done = true
+                }
+                i = i + 1; continue
+            }
             let total_paise = cap_u(r.amount, 1000000) * 100
             if total_paise == 0 { i = i + 1; continue }
             let already = cap_u(extra_u_cap(r.extra, "refundedPaise", 100000000), total_paise)
@@ -7181,7 +7669,11 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
             if refund_paise == 0 { i = i + 1; continue }
             let cumulative = already + refund_paise
             let full = cumulative >= total_paise
+            if !has_extra(r.extra, "refundPriorStatus") { r.extra = extra_set_str(r.extra, "refundPriorStatus", r.status) }
+            r.extra = refund_clear_pending(r.extra, refund_id)
+            r.extra = refund_csv_remove(r.extra, "refundFailedIds", refund_id)
             r.extra = refund_id_add(r.extra, refund_id)
+            r.extra = refund_map_set(r.extra, "refundAppliedPaise", refund_id, refund_paise)
             r.extra = extra_set(r.extra, "refundedPaise", "$cumulative")
             r.extra = extra_set(r.extra, "refundedAt", "${now_epoch * 1000}")
             if r.status == "approved" {
@@ -7301,7 +7793,7 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
                 if fee_c > 0 {
                     let old_extra = pay.extra.clone()
                     let gw_base1 = if has_extra(old_extra, "gatewayBase") { extra_u_cap(old_extra, "gatewayBase", 10000000) } else { let lbi = book_idx(db, pay.booking_id); if lbi > 0 { booking_gateway_base(db.bookings[lbi - 1]) } else { pay.amount } } // legacy pending: fare+waiting only, never toll/parking/empty
-                    pay.extra = preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee_c, tax_c, gw_base1), old_extra)
+                    pay.extra = refund_track_preserve(preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee_c, tax_c, gw_base1), old_extra), old_extra)
                     pay.extra = extra_set(pay.extra, "walletCommissionRefunded", "${extra_num(old_extra, "walletCommissionRefunded")}")
                     if extra_num(old_extra, "refundNeeded") > 0 { pay.extra = extra_set(pay.extra, "refundNeeded", "1") }
                     db.payments[i] = pay.clone()
@@ -7315,7 +7807,7 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
             pay.txn = payment_id.clone()
             let old_extra2 = pay.extra.clone()
             let gw_base2 = if has_extra(old_extra2, "gatewayBase") { extra_u_cap(old_extra2, "gatewayBase", 10000000) } else { let lbi2 = book_idx(db, pay.booking_id); if lbi2 > 0 { booking_gateway_base(db.bookings[lbi2 - 1]) } else { pay.amount } } // legacy pending: fare+waiting only
-            pay.extra = preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee_c, tax_c, gw_base2), old_extra2)
+            pay.extra = refund_track_preserve(preserve_route_transfer(payout_extra_base(pay.amount, pay.commission, fee_c, tax_c, gw_base2), old_extra2), old_extra2)
             let bi = book_idx(db, pay.booking_id)
             if was_stale {
                 pay.extra = extra_set(pay.extra, "staleOrderPaid", "1")
@@ -7629,7 +8121,7 @@ test "db encode decode roundtrip data json keys" {
 
 test "session v2 hmac compat and tamper" {
     let db = empty_db()
-    db.session_secret = "test-secret-padding-to-40-chars-01234567"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Test\",\"phone\":\"9000000011\",\"password\":\"demo123\"}", "", now)
     assert rc.status == 200
@@ -7642,7 +8134,7 @@ test "session v2 hmac compat and tamper" {
     // token minted like live/Rust (same secret+payload shape) parses
     let payload = "{\"role\":\"customer\",\"id\":\"7\",\"name\":\"A\",\"phone\":\"9000000011\",\"iat\":1798214400000,\"exp\":1813766400000}"
     let p64 = b64url_encode(std.bytes.of_str(payload))
-    let sig = b64url_encode(hmac_sha256(std.bytes.of_str("test-secret-padding-to-40-chars-01234567"), std.bytes.of_str(p64)))
+    let sig = b64url_encode(hmac_sha256(std.bytes.of_str("example-strong-session-secret-0123456789"), std.bytes.of_str(p64)))
     assert parse_v2_token(db, "v2.$p64.$sig", "customer", now) == 7
     assert parse_v2_token(db, "v2.$p64.$sig", "driver", now) == 0
 }
@@ -7668,7 +8160,7 @@ test "unknown fields preserved top entity settings devices" {
 
 test "razorpay disabled then verify webhook idempotent" {
     let db = empty_db()
-    db.session_secret = "test-secret-padding-to-40-chars-01234567"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"D\",\"phone\":\"9000000013\",\"password\":\"demo123\"}", "", now)
     let dtok = jstr(rd.json, "token")
@@ -7713,7 +8205,7 @@ test "razorpay disabled then verify webhook idempotent" {
 
 test "final49 customer online pay without route payout pending no double" {
     let db = empty_db()
-    db.session_secret = "test-secret-padding-to-40-chars-01234567"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     db.rzp_key_id = "rzp_test_x"
     db.rzp_key_secret = "secret_x"
@@ -8259,7 +8751,7 @@ test "vehicle categories mini suv disabled until admin rates" {
 test "final7 admin customer block unblock remove sessions history" {
     let db = empty_db()
     db.admin_pass = "admin123"
-    db.session_secret = "test-secret-final7-padding-to-40-chars-0"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Block Me\",\"phone\":\"9000000071\",\"password\":\"demo123\"}", "", now)
     assert rc.status == 200
@@ -8313,7 +8805,7 @@ test "final7 admin customer block unblock remove sessions history" {
 test "final7 admin driver remove sessions history wallet tamil esc" {
     let db = empty_db()
     db.admin_pass = "admin123"
-    db.session_secret = "test-secret-final7-padding-to-40-chars-0"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     assert esc("கரூர் \"YT\"") == "கரூர் \\\"YT\\\""
     let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"ஓட்டுநர் ஒன்று\",\"phone\":\"9000000031\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB9999\",\"carModel\":\"Swift\",\"carType\":\"Sedan\"}", "", now)
@@ -8356,7 +8848,7 @@ test "final9 legacy hex id + restored reclaim + driver status" {
     let text = "{\"settings\":{\"nextId\":50},\"customers\":[{\"id\":\"a1b2c3d4\",\"name\":\"T\",\"phone\":\"9000000015\",\"passHash\":\"0123456789abcdef0123456789abcdef:eaa2e52a78d9081b3d4ff0dcddc7073cf4429a33fb058f8f909408e93b0565e7\"},{\"id\":0,\"name\":\"R\",\"phone\":\"9000000016\",\"passHash\":\"\",\"restored\":true},{\"id\":0,\"name\":\"R2\",\"phone\":\"9000000018\",\"passHash\":\"\",\"restored\":true}],\"drivers\":[{\"id\":\"1234abcd\",\"name\":\"D\",\"phone\":\"9000000017\",\"passHash\":\"0123456789abcdef0123456789abcdef:eaa2e52a78d9081b3d4ff0dcddc7073cf4429a33fb058f8f909408e93b0565e7\",\"status\":\"approved\",\"vehicleNo\":\"TN47AB0001\",\"walletBalance\":500}],\"bookings\":[{\"id\":\"beef01\",\"customerId\":\"a1b2c3d4\",\"driverId\":\"1234abcd\",\"status\":\"done\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100}],\"sessions\":[],\"recharges\":[]}"
     let db = db_decode(text)
     db.admin_pass = "admin123"
-    db.session_secret = "testsecret-padding-to-40-chars-012345678"
+    db.session_secret = "example-strong-session-secret-0123456789"
     assert db.customers[0].id > 0
     assert db.customers[1].id > 0 && db.customers[2].id > 0 && db.customers[1].id != db.customers[2].id
     assert db.drivers[0].approved && db.drivers[0].vehicle == "TN47AB0001" && db.drivers[0].wallet == 500
@@ -8960,7 +9452,7 @@ test "final23 offline driver off every map instantly" {
     let now: u64 = 1798214400
     let db = db_decode("{\"settings\":{\"nextId\":50},\"customers\":[],\"drivers\":[],\"bookings\":[]}")
     db.admin_pass = "admin123"
-    db.session_secret = "test-secret-final23-padding-to-40-chars-"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"Map Driver\",\"phone\":\"9000000041\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB7777\",\"carModel\":\"Swift\",\"carType\":\"Sedan\"}", "", now)
     assert rd.status == 200
     let dtok = jstr(rd.json, "token")
@@ -9064,7 +9556,7 @@ test "final24 admin delete trip gone everywhere refund once" {
 test "final31 sos records by location time for admin" {
     let db = empty_db()
     db.admin_pass = "admin123"
-    db.session_secret = "test-secret-padding-to-40-chars-01234567"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Sos Me\",\"phone\":\"9000000095\",\"password\":\"demo123\"}", "", now)
     assert rc.status == 200
@@ -9376,7 +9868,7 @@ test "final41 odometer start end smooth never stuck skip invalid fallback" {
 test "final55 security regressions" {
     let db = empty_db()
     db.admin_pass = "admin12345"
-    db.session_secret = "test-secret-final55-padding-to-40-chars-"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin12345\"}", "", now).json, "token")
     // add-driver weak/blank password rejected, strong starts unapproved
@@ -9426,7 +9918,7 @@ test "final56 overflow startcode denylist dupkeys settings atomic" {
     assert mn < 1500 && mx > 9500
     let db = empty_db()
     db.admin_pass = "admin123"
-    db.session_secret = "test-session-secret-padding-to-40-chars-"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     // duplicate JSON keys rejected
     assert handle(mut db, "POST", "/api/estimate", "{\"km_x10\":100,\"km_x10\":200}", "", now).status == 400
@@ -9458,7 +9950,7 @@ test "final56 shell claim driver docs gate zero id legacy revoke" {
     let text = "{\"settings\":{\"nextId\":2},\"customers\":[],\"drivers\":[{\"id\":0,\"name\":\"Old\",\"phone\":\"9000000111\",\"passHash\":\"\",\"restored\":true,\"status\":\"pending\",\"walletBalance\":0}],\"bookings\":[{\"id\":9101,\"customerId\":0,\"driverId\":0,\"status\":\"ended\",\"pickup\":\"Karur\",\"drop\":\"Erode\",\"total\":500}],\"sessions\":[],\"recharges\":[]}"
     let db = db_decode(text)
     db.admin_pass = "admin123"
-    db.session_secret = "test-session-secret-padding-to-40-chars-"
+    db.session_secret = "example-strong-session-secret-0123456789"
     assert db.next_id >= 2 && db.next_id < 1000000000
     // driver shell claim: no session, login denied, second claim 409
     let claim = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"D\",\"phone\":\"9000000111\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
@@ -9628,7 +10120,7 @@ test "final58 enumeration uniform login register" {
 
 test "final58 pending order reuse cap expire" {
     let db = empty_db()
-    db.session_secret = "final58-test-secret-padding-to-40-chars-"
+    db.session_secret = "example-strong-session-secret-0123456789"
     db.rzp_key_id = "rzp_test"
     db.rzp_key_secret = "secret"
     let now: u64 = 1798214400
@@ -9654,7 +10146,7 @@ test "final58 pending order reuse cap expire" {
 
 test "final58 persist error health and public settings sos" {
     let db = empty_db()
-    db.session_secret = "final58-test-secret-padding-to-40-chars-"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let now: u64 = 1798214400
     assert handle(mut db, "GET", "/api/health", "", "", now).json.contains("\"persistent\":true")
     set_persist_error(mut db, true, now)
@@ -9754,10 +10246,10 @@ test "final59 exact gateway docs cache grandfather mask" {
 test "final59 token privacy min secret legacy session expiry" {
     let db = empty_db()
     let now: u64 = 1798214400
-    db.session_secret = "short-secret"
+    db.session_secret = "example-weak"
     let weak = make_token(mut db, "customer", 7, "Name", "9000000001", now)
     assert !weak.starts_with("v2.")
-    db.session_secret = "final59-test-secret-0123456789abcdef0123"
+    db.session_secret = "example-strong-session-secret-0123456789"
     let tok = make_token(mut db, "customer", 7, "Secret Name", "9000000001", now)
     assert tok.starts_with("v2.")
     let payload = try { std.text.from_utf8_slice(b64url_decode(tok.split(".")[1]))? } catch { std.Malformed => "" }
@@ -10002,7 +10494,7 @@ test "final60 token compat orphan online terminal contracts" {
     // new tokens fall back to legacy rows
     let db = empty_db()
     db.admin_pass = "admin123"
-    db.session_secret = "short-secret"
+    db.session_secret = "example-weak"
     db.customers.push(Cust { id: 7, name: "C", phone: "9000000001", pass: "x", extra: "" })
     let payload = "{\"role\":\"customer\",\"id\":\"7\",\"tv\":0,\"nonce\":1,\"iat\":${now * 1000},\"exp\":${(now + 86400) * 1000}}"
     let p64 = b64url_encode(std.bytes.of_str(payload))
@@ -10151,7 +10643,7 @@ test "final62 gateway base salvage newest admin lock" {
     assert merged.drivers[0].wallet == 450
     assert merged.bookings[0].status == "ended"
     assert merged.customers.len() == 2
-    assert extra_num(merged.bookings[0].extra, "commissionWalletRefundedOnline") > 0
+    assert extra_num(merged.bookings[0].extra, "commissionWalletRefundedOnline") == 0 // final64 newest-wins, no OR-merge from .bak
     assert merged.waiting_rate == 70
     // salvage merge itself fills from bak; boot only calls it when
     // main is corrupt/unparseable, never for a valid poorer main
@@ -10171,7 +10663,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final63\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final64\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -10205,8 +10697,8 @@ test "final63 corrupt extra salvage terminal sessions settings" {
     assert merged.payments[0].status == "refunded"
     assert merged.recharges[0].status == "rejected"
     assert merged.drivers[0].wallet == 450 && merged.customers.len() == 2
-    // sessions: revoked-in-main live token stays dead, .bak session for
-    // a salvaged user fills in, revocation row kept
+    // sessions: revoked-in-main live token stays dead, .bak live session
+    // never fills (final64), revocation row kept
     let live_present = false
     let bak_present = false
     let revoked_present = false
@@ -10217,7 +10709,7 @@ test "final63 corrupt extra salvage terminal sessions settings" {
         if merged.sessions[si].role == "revoked" { revoked_present = true }
         si = si + 1
     }
-    assert !live_present && bak_present && revoked_present
+    assert !live_present && !bak_present && revoked_present
     // settings: main wins, missing fills, adminTokVer never rolls back
     assert extra_num(merged.settings_extra, "commissionPctX10") == 50
     assert extra_num(merged.settings_extra, "adminTokVer") == 5
@@ -10347,4 +10839,152 @@ test "final63 help filter admin perip estimate sedan lock" {
     assert handle(mut db2, "POST", "/api/admin/settings", "{\"emptyRate\":11}", atok, now).status == 400
     assert handle(mut db2, "POST", "/api/admin/settings", "{\"emptyFreeKm\":3}", atok, now).status == 400
     assert handle(mut db2, "POST", "/api/admin/settings", "{\"rateUpto30\":30,\"rate31to50\":20,\"rate51to130\":15,\"rateAbove130\":13,\"dropRate\":14,\"emptyRate\":10,\"emptyFreeKm\":2}", atok, now).status == 200
+}
+
+test "final64 health salvage-flag tombstones refund-lifecycle help" {
+    let now: u64 = 1798214400
+    // (11) health: persistent:false -> 503 + ok:false, body kept
+    let dbh = empty_db()
+    let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final64\"") && h1.json.contains("\"persistent\":true")
+    dbh.data_writable = false
+    let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final64\"")
+    dbh.data_writable = true
+    dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
+    assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
+    // (1) salvage: cleared commissionWalletRefundedOnline in main is
+    // newest-wins, never OR-resurrected from .bak
+    let main_t = "{\"settings\":{\"nextId\":9},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":950}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1500,\"commission\":50,\"commissionWalletRefundedOnline\":0,\"commissionWalletRefundAmount\":50,\"commissionWalletRefundReversed\":50}]}"
+    let bak_t = "{\"settings\":{\"nextId\":9},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":1000}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1500,\"commission\":50,\"commissionWalletRefundedOnline\":1,\"commissionWalletRefundAmount\":50,\"commissionWalletRefundReversed\":0}]}"
+    let merged1 = db_salvage_merge(db_decode(main_t), db_decode(bak_t))
+    assert extra_num(merged1.bookings[0].extra, "commissionWalletRefundedOnline") == 0
+    assert extra_num(merged1.bookings[0].extra, "commissionWalletRefundReversed") == 50
+    // (4) tombstones: deleted customer/driver never fill from .bak,
+    // tombstoned booking salvages as deleted, live .bak sessions never
+    // fill, revoked rows carry over, tombstones survive encode/decode
+    let tokx_hash = sha256_hex("tok-x")
+    let tokz_hash = sha256_hex("tok-z")
+    let main2 = "{\"settings\":{\"nextId\":20,\"tombstones\":\"customer:2,driver:9,booking:5,session:$tokx_hash\"},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50}],\"sessions\":[{\"token\":\"tok-main\",\"role\":\"customer\",\"userId\":1,\"exp\":9999999999}]}"
+    let bak2 = "{\"settings\":{\"nextId\":20},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":2,\"name\":\"Gone\",\"phone\":\"9000000002\",\"passHash\":\"y\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500},{\"id\":9,\"name\":\"GoneD\",\"phone\":\"9000000009\",\"passHash\":\"q\",\"approved\":true,\"walletBalance\":700}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50},{\"id\":5,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":800,\"commission\":40}],\"sessions\":[{\"token\":\"tok-x\",\"role\":\"customer\",\"userId\":1,\"exp\":9999999999},{\"token\":\"tok-y\",\"role\":\"customer\",\"userId\":1,\"exp\":9999999999},{\"token\":\"$tokz_hash\",\"role\":\"revoked\",\"userId\":9999999999,\"exp\":9999999999}]}"
+    let merged2 = db_salvage_merge(db_decode(main2), db_decode(bak2))
+    assert merged2.customers.len() == 1 && merged2.customers[0].id == 1
+    assert merged2.drivers.len() == 1 && merged2.drivers[0].id == 3
+    assert merged2.bookings.len() == 2
+    let b5_status = ""
+    for bk in merged2.bookings { if bk.id == 5 { b5_status = bk.status.clone() } }
+    assert b5_status == "deleted"
+    let live_bak = false
+    let main_sess = false
+    let revoked_kept = false
+    for ss in merged2.sessions {
+        if ss.token == "tok-x" || ss.token == "tok-y" { live_bak = true }
+        if ss.token == "tok-main" { main_sess = true }
+        if ss.role == "revoked" { revoked_kept = true }
+    }
+    assert !live_bak && main_sess && revoked_kept
+    let enc2 = db_encode(merged2)
+    assert db_text_valid(enc2) && enc2.contains("customer:2") && enc2.contains("booking:5")
+    assert extra_str(db_decode(enc2).settings_extra, "tombstones").contains("driver:9")
+    // hard-delete routes + logout write tombstones
+    let db2 = empty_db()
+    db2.admin_pass = "admin123"
+    let atok = jstr(handle(mut db2, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let rc = handle(mut db2, "POST", "/api/register-customer", "{\"name\":\"C\",\"phone\":\"9000000064\",\"password\":\"demo123\"}", "", now)
+    let cid = jnum(rc.json, "id")
+    let ctok = jstr(rc.json, "token")
+    assert handle(mut db2, "POST", "/api/logout", "{}", ctok, now).status == 200
+    assert extra_str(db2.settings_extra, "tombstones").contains("session:")
+    assert handle(mut db2, "POST", "/api/admin/customer-remove", "{\"customerId\":$cid}", atok, now).status == 200
+    assert extra_str(db2.settings_extra, "tombstones").contains("customer:$cid")
+    let rd = handle(mut db2, "POST", "/api/register-driver", "{\"name\":\"D\",\"phone\":\"9000000065\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let did = jnum(rd.json, "id")
+    assert handle(mut db2, "POST", "/api/admin/driver-remove", "{\"driverId\":$did}", atok, now).status == 200
+    assert extra_str(db2.settings_extra, "tombstones").contains("driver:$did")
+    db2.bookings.push(Book { id: 77, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "" })
+    assert handle(mut db2, "POST", "/api/admin/delete-booking", "{\"bookingId\":77}", atok, now).status == 200
+    assert extra_str(db2.settings_extra, "tombstones").contains("booking:77")
+    // (2) refund lifecycle: created/pending moves no money, failed
+    // clears/undoes, only processed reverses, all idempotent
+    let db = empty_db()
+    db.drivers.push(Drv { id: 3, name: "D", phone: "9000000003", pass: "x", approved: true, online: false, wallet: 1000, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db.bookings.push(Book { id: 4, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 1000, offer: 0, total: 1500, commission: 50, driver_net: 1450, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"toll\":500,\"walletCommissionAmount\":50,\"commissionWalletRefundedOnline\":1,\"commissionWalletRefundAmount\":50" })
+    db.payments.push(Pay { id: "pay-4-1", booking_id: 4, driver_id: 3, amount: 1500, commission: 50, status: "paid", order_id: "order_p4", txn: "pay_p4", gateway: "razorpay", extra: payout_extra_base(1500, 50, 0, 0, 1000) })
+    assert extra_num(db.payments[0].extra, "payoutPendingPaise") == 142500
+    assert apply_refund_webhook(mut db, "rfnd_p1", "pay_p4", 75000, "pending", now)
+    assert db.payments[0].status == "paid" && extra_num(db.payments[0].extra, "payoutPendingPaise") == 142500 && db.drivers[0].wallet == 1000
+    assert extra_num(db.payments[0].extra, "refundPending") == 1 && extra_num(db.payments[0].extra, "refundedPaise") == 0
+    assert !apply_refund_webhook(mut db, "rfnd_p1", "pay_p4", 75000, "pending", now)
+    assert apply_refund_webhook(mut db, "rfnd_p1", "pay_p4", 75000, "failed", now)
+    assert extra_num(db.payments[0].extra, "payoutPendingPaise") == 142500 && db.drivers[0].wallet == 1000 && extra_num(db.payments[0].extra, "refundPending") == 0
+    assert !apply_refund_webhook(mut db, "rfnd_p1", "pay_p4", 75000, "failed", now)
+    assert !apply_refund_webhook(mut db, "rfnd_p1", "pay_p4", 75000, "pending", now)
+    assert !apply_refund_webhook(mut db, "rfnd_zz", "pay_p4", 75000, "speed_changed", now)
+    assert db.drivers[0].wallet == 1000
+    assert apply_refund_webhook(mut db, "rfnd_p2", "pay_p4", 75000, "created", now)
+    assert db.drivers[0].wallet == 1000
+    assert apply_refund_webhook(mut db, "rfnd_p2", "pay_p4", 75000, "processed", now)
+    assert extra_num(db.payments[0].extra, "payoutPendingPaise") == 71250 && db.drivers[0].wallet == 975
+    assert !apply_refund_webhook(mut db, "rfnd_p2", "pay_p4", 75000, "processed", now)
+    // failed after applied reversal undoes exactly that share
+    assert apply_refund_webhook(mut db, "rfnd_p2", "pay_p4", 75000, "failed", now)
+    assert db.payments[0].status == "paid" && extra_num(db.payments[0].extra, "payoutPendingPaise") == 142500 && db.drivers[0].wallet == 1000
+    assert extra_num(db.payments[0].extra, "refundedPaise") == 0 && extra_num(db.bookings[0].extra, "commissionWalletRefundReversed") == 0
+    assert extra_num(db.bookings[0].extra, "commissionWalletRefundedOnline") == 1
+    assert !apply_refund_webhook(mut db, "rfnd_p2", "pay_p4", 75000, "failed", now)
+    // processed again after failed re-applies; remainder completes it
+    assert apply_refund_webhook(mut db, "rfnd_p2", "pay_p4", 75000, "processed", now)
+    assert db.drivers[0].wallet == 975
+    assert apply_refund_webhook(mut db, "rfnd_p3", "pay_p4", 75000, "processed", now)
+    assert db.payments[0].status == "refunded" && extra_num(db.payments[0].extra, "payoutPendingPaise") == 0 && db.drivers[0].wallet == 950
+    assert extra_num(db.bookings[0].extra, "commissionWalletRefundedOnline") == 0
+    // recharge refund lifecycle
+    db.recharges.push(Rech { id: 9, driver_id: 3, amount: 200, txn: "pay_r64", status: "approved", gateway: "razorpay", order_id: "order_r64", extra: "" })
+    assert apply_refund_webhook(mut db, "rfnd_r1", "pay_r64", 20000, "pending", now)
+    assert db.recharges[0].status == "approved" && db.drivers[0].wallet == 950
+    assert apply_refund_webhook(mut db, "rfnd_r1", "pay_r64", 20000, "failed", now)
+    assert db.drivers[0].wallet == 950
+    assert apply_refund_webhook(mut db, "rfnd_r2", "pay_r64", 20000, "processed", now)
+    assert db.recharges[0].status == "refunded" && db.drivers[0].wallet == 750
+    assert apply_refund_webhook(mut db, "rfnd_r2", "pay_r64", 20000, "failed", now)
+    assert db.recharges[0].status == "approved" && db.drivers[0].wallet == 950
+    assert !apply_refund_webhook(mut db, "rfnd_r2", "pay_r64", 20000, "failed", now)
+    // webhook route: event name decides, entity status cannot force it
+    db.rzp_webhook_secret = "whsec64"
+    let wcreated = "{\"event\":\"refund.created\",\"payload\":{\"refund\":{\"entity\":{\"id\":\"rfnd_w1\",\"payment_id\":\"pay_r64\",\"amount\":20000,\"currency\":\"INR\",\"status\":\"processed\"}}}}"
+    assert handle(mut db, "POST", "/api/razorpay/webhook", wcreated, hmac_hex(db.rzp_webhook_secret, wcreated), now).status == 200
+    assert db.drivers[0].wallet == 950 && db.recharges[0].status == "approved"
+    let wfailed = "{\"event\":\"refund.failed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\"rfnd_w1\",\"payment_id\":\"pay_r64\",\"amount\":20000,\"currency\":\"INR\",\"status\":\"failed\"}}}}"
+    assert handle(mut db, "POST", "/api/razorpay/webhook", wfailed, hmac_hex(db.rzp_webhook_secret, wfailed), now).status == 200
+    assert db.drivers[0].wallet == 950
+    let wproc = "{\"event\":\"refund.processed\",\"payload\":{\"refund\":{\"entity\":{\"id\":\"rfnd_w2\",\"payment_id\":\"pay_r64\",\"amount\":20000,\"currency\":\"INR\",\"status\":\"pending\"}}}}"
+    assert handle(mut db, "POST", "/api/razorpay/webhook", wproc, hmac_hex(db.rzp_webhook_secret, wproc), now).status == 200
+    assert db.drivers[0].wallet == 750 && db.recharges[0].status == "refunded"
+    // (3) Help filter leaks
+    assert !reply_leak_free("Cab is available within 50 kilometres of you", 0)
+    assert !reply_leak_free("We search fifty km around your pickup", 0)
+    assert !reply_leak_free("Call 98765:43210 for help", 0)
+    assert !reply_leak_free("Call 98765_43210 for help", 0)
+    assert !reply_leak_free("5 rupees from 100 goes to company", 0)
+    assert !reply_leak_free("Company keeps 5 rupees from every 100", 0)
+    assert !reply_leak_free("95 rupees goes to the driver", 0)
+    assert !reply_leak_free("password: sunshine123", 0)
+    assert !reply_leak_free("pwd abc12345", 0)
+    assert !reply_leak_free("pass word is abc12345", 0)
+    assert !reply_leak_free("passcode abc12345", 0)
+    assert !reply_leak_free("Your code 482913", 0)
+    assert !reply_leak_free("code: 4829", 0)
+    assert !reply_leak_free("pin is 1234", 0)
+    assert !reply_leak_free("start code 482913", 0)
+    assert !reply_leak_free("email name at example", 0)
+    assert !reply_leak_free("mail id name example dot com", 0)
+    assert !reply_leak_free("Write to example dot com", 0)
+    assert !reply_leak_free("email: name", 0)
+    // legit guidance still passes
+    assert reply_leak_free("First 5 km Rs.100. Waiting Rs.70 per hour.", 0)
+    assert reply_leak_free("Please enter your password to login. Never share your OTP with anyone.", 0)
+    assert reply_leak_free("Password is required to login.", 0)
+    assert reply_leak_free("Enter your email address to login.", 0)
+    assert reply_leak_free("Check your email inbox for the bill.", 0)
+    assert reply_leak_free("The driver will accept and reach your pickup. Enter the 4 digit code to start.", 0)
 }

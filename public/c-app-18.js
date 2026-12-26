@@ -1,4 +1,29 @@
-05', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
+ls (Ramzan/Bakrid/Deepavali/…)
+// use the Tamil Nadu dates table below — refresh it each year (moon-sighting
+// can shift Eid by a day). Greeting only: no fare/offer/commission change.
+const FESTIVAL_FIXED = [ // [month, dayFrom, dayTo, emoji, taTitle, enTitle, taText, enText]
+  [1, 1, 1, '🎆', 'புத்தாண்டு வாழ்த்துகள்!', 'Happy New Year!', 'புது வருடம் உங்கள் வாழ்வில் மகிழ்ச்சியும் வெற்றியும் தரட்டும் — YT Cabs', 'Wishing you happiness and success this New Year — YT Cabs'],
+  [1, 14, 17, '🌾', 'பொங்கல் வாழ்த்துகள்!', 'Happy Pongal!', 'இனிய பொங்கல் நல்வாழ்த்துகள்! உங்கள் இல்லம் செழிப்பால் நிறையட்டும் — YT Cabs', 'Warm Pongal wishes! May your home be filled with prosperity — YT Cabs'],
+  [1, 26, 26, '🇮🇳', 'குடியரசு தின வாழ்த்துகள்!', 'Happy Republic Day!', 'இனிய குடியரசு தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Republic Day wishes — YT Cabs'],
+  [2, 14, 14, '💛', 'காதலர் தின வாழ்த்துகள்!', "Happy Lovers' Day!", 'அன்பானவர்களோடு இனிய பயணம் அமைய வாழ்த்துகள் — YT Cabs', 'Wishing you a lovely journey with your loved one — YT Cabs'],
+  [3, 8, 8, '🌸', 'மகளிர் தின வாழ்த்துகள்!', "Happy Women's Day!", 'அனைத்து மகளிருக்கும் இனிய மகளிர் தின வாழ்த்துகள் — YT Cabs', "Happy Women's Day to all women — YT Cabs"],
+  [4, 14, 14, '🌼', 'தமிழ்ப் புத்தாண்டு வாழ்த்துகள்!', 'Happy Tamil New Year!', 'இனிய தமிழ்ப் புத்தாண்டு நல்வாழ்த்துகள் — YT Cabs', 'Happy Tamil New Year wishes — YT Cabs'],
+  [5, 1, 1, '🛠', 'உழைப்பாளர் தின வாழ்த்துகள்!', 'Happy Labour Day!', 'உழைக்கும் அனைவருக்கும் இனிய உழைப்பாளர் தின வாழ்த்துகள் — YT Cabs', 'Happy Labour Day to everyone who works hard — YT Cabs'],
+  [8, 15, 15, '🇮🇳', 'சுதந்திர தின வாழ்த்துகள்!', 'Happy Independence Day!', 'இனிய சுதந்திர தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Independence Day wishes — YT Cabs'],
+  [9, 5, 5, '📚', 'ஆசிரியர் தின வாழ்த்துகள்!', "Happy Teachers' Day!", 'அனைத்து ஆசிரியர்களுக்கும் இனிய ஆசிரியர் தின வாழ்த்துகள் — YT Cabs', "Happy Teachers' Day to all teachers — YT Cabs"],
+  [10, 2, 2, '🕊', 'காந்தி ஜெயந்தி வாழ்த்துகள்!', 'Gandhi Jayanti wishes!', 'இனிய காந்தி ஜெயந்தி நல்வாழ்த்துகள் — YT Cabs', 'Gandhi Jayanti wishes — YT Cabs'],
+  [11, 14, 14, '🧒', 'குழந்தைகள் தின வாழ்த்துகள்!', "Happy Children's Day!", 'அனைத்துக் குழந்தைகளுக்கும் இனிய குழந்தைகள் தின வாழ்த்துகள் — YT Cabs', "Happy Children's Day to all children — YT Cabs"],
+  [12, 24, 25, '🎄', 'கிறிஸ்துமஸ் வாழ்த்துகள்!', 'Merry Christmas!', 'இனிய கிறிஸ்துமஸ் நல்வாழ்த்துகள்! உங்கள் பயணம் இனிதாக அமையட்டும் — YT Cabs', 'Merry Christmas! Wishing you a joyful journey — YT Cabs'],
+  [12, 31, 31, '🎆', 'புத்தாண்டு வாழ்த்துகள்!', 'Happy New Year!', 'வரும் புது வருடம் மகிழ்ச்சியும் வெற்றியும் தரட்டும் — YT Cabs', 'Wishing you happiness and success in the New Year — YT Cabs'],
+];
+// Movable festivals, Tamil Nadu dates (refresh yearly): [date, emoji, ta, en, taText, enText]
+const FESTIVAL_MOVABLE = [
+  ['2026-03-21', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
+  ['2027-03-10', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
+  ['2028-02-26', '🌙', 'ரம்ஜான் வாழ்த்துகள்!', 'Eid Mubarak!', 'இனிய ரம்ஜான் (ஈத்) நல்வாழ்த்துகள் — YT Cabs', 'Eid Mubarak! Warm Ramzan wishes — YT Cabs'],
+  ['2026-05-28', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
+  ['2027-05-17', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
+  ['2028-05-05', '🌙', 'பக்ரீத் வாழ்த்துகள்!', 'Bakrid Mubarak!', 'இனிய பக்ரீத் நல்வாழ்த்துகள் — YT Cabs', 'Bakrid Mubarak wishes — YT Cabs'],
   ['2026-04-03', '✝️', 'புனித வெள்ளி', 'Good Friday', 'புனித வெள்ளி நினைவுகூரல் — YT Cabs', 'Good Friday blessings — YT Cabs'],
   ['2027-03-26', '✝️', 'புனித வெள்ளி', 'Good Friday', 'புனித வெள்ளி நினைவுகூரல் — YT Cabs', 'Good Friday blessings — YT Cabs'],
   ['2026-09-14', '🐘', 'விநாயகர் சதுர்த்தி வாழ்த்துகள்!', 'Happy Vinayagar Chaturthi!', 'இனிய விநாயகர் சதுர்த்தி நல்வாழ்த்துகள் — YT Cabs', 'Happy Vinayagar Chaturthi wishes — YT Cabs'],
@@ -106,8 +131,21 @@ const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').tri
 function helpReplyUnsafe(reply) {
   const r = String(reply || '');
   if (!r.trim()) return true;
-  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(r)) return true; // email
-  if (/\b[\w.+-]{2,}@[a-z]{2,}\b/i.test(r)) return true; // generic UPI handle (name@bank)
+  // final64 bare/obfuscated forms: "name (at) gmail (dot) com",
+  // "name[at]gmail[dot]com", "name at gmail dotcom", "name @ gmail . com"
+  // normalize to a plain address first, then the checks below catch it.
+  const obf = r
+    .replace(/[([<{]\s*(at|@)\s*[)\]}>]/gi, ' @ ')
+    .replace(/[([<{]\s*(dot|\.)\s*[)\]}>]/gi, ' . ')
+    .replace(/\bdot\s*(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/gi, '.$1')
+    .replace(/\b([\w-]+)dot(com|in|org|net)\b/gi, '$1.$2')
+    .replace(/([\w.+-]+)\s*@\s*([\w-]+)/g, '$1@$2')
+    .replace(/([\w-]+)\s*\.\s*(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/gi, '$1.$2');
+  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(obf)) return true; // email (incl. obfuscated)
+  if (/\b[\w.+-]{2,}@[a-z]{2,}\b/i.test(obf)) return true; // generic UPI handle (name@bank)
+  // mixed spoken/real: "name at gmail.com" / "name@gmail dot com"
+  if (/\b[\w.+-]+\s+at\s+(the\s+rate\s+)?[a-z][\w-]*\s*\.\s*(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/i.test(obf)) return true;
+  if (/\b[\w.+-]+@[a-z][\w-]*\s+dot\s+(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/i.test(obf)) return true;
   // spoken UPI: "name at okhdfcbank" / "name at the rate handle" /
   // "UPI id is name at handle" (plain "cab at Karur" stays allowed)
   if (/\b[\w.+-]+\s+at\s+(the\s+rate\s+)?(ok[a-z]+|paytm|phonepe|gpay|ybl|ibl|axl|apl|rapl|waaxis|waicici|wahdfcbank|[a-z]*bank|upi)\b/i.test(r)) return true;
@@ -121,8 +159,8 @@ function helpReplyUnsafe(reply) {
   const taDigits = '௦௧௨௩௪௫௬௭௮௯';
   const norm = r.replace(/[௦-௯]/g, d => String(taDigits.indexOf(d)))
     .replace(/(\d)\s*,\s*(?=\d)/g, '$1'); // comma-separated phone: 9,8,7,... / 98765,43210
-  if (/(?:\+?91|0)?[\s().-]*[6-9](?:[\s().-]*\d){9}\b/.test(norm)) return true; // 0/+91/spaced mobile
-  if (/\b\d(?:[\s().-]*\d){9,}\b/.test(norm)) return true; // any 10+ digit run, spaced or not
+  if (/(?:\+?91|0)?[\s().:/_-]*[6-9](?:[\s().:/_-]*\d){9}\b/.test(norm)) return true; // 0/+91/spaced mobile, incl. 98765:43210
+  if (/\b\d(?:[\s().:/_-]*\d){9,}\b/.test(norm)) return true; // any 10+ digit run, spaced or not
   // spelled-out digits (English / Tanglish / Tamil), 7+ in a row = phone
   const digitWords = '(zero|one|two|three|four|five|six|seven|eight|nine|oh|poojiyam|ondru|onnu|irandu|rendu|moondru|moonru|naangu|naalu|aindhu|anju|aaru|ezhu|ettu|onbadhu|ombadhu|ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பூஜ்ஜியம்)';
   if (new RegExp('(?:\\b' + digitWords + '\\b[\\s,-]*){7,}', 'i').test(r)) return true;
@@ -152,77 +190,21 @@ function helpReplyUnsafe(reply) {
   if (/(ஓட்டுநர|நிறுவனம்|உரிமையாளர்)[^.!?\n]{0,40}(பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)/.test(stripped)) return true;
   if (/(owner|proprietor|உரிமையாளர்)\b[^.!?\n]{0,30}(name|phone|number|mobile|contact|பெயர்|எண்|கைபேசி)/i.test(r)) return true; // generic, no hardcoded name
   if (/(personal|private)\s+(number|phone|mobile)/i.test(r)) return true;
+  // --- final64 availability-radius leak: the pickup radius must never
+  // be stated. Spelled-out forms ("50 kilometres", "fifty km") have no
+  // legit Help use and block outright; plain "50 km" blocks only in a
+  // radius/within/nearby context, so Drop Taxi / waiting "over 50 km"
+  // public facts stay allowed.
+  if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
+  if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
+  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)/.test(norm)) return true;
+  const radiusCtx = '(radius|range|within|inside|nearby|near\s+by|around|up\s*to|upto|less\s+than|no\s+more\s+than|maximum|max|search\s+area|service\s+area|booking\s+area|from\s+(the\s+)?(pickup|you|your)|of\s+(the\s+)?(pickup|you|your))';
+  if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b(50|fifty)\\s*(km|kilomet)', 'i').test(norm)) return true;
+  if (new RegExp('\\b(50|fifty)[\\s-]*(km|kilomet\\w*)[^.!?\\n]{0,30}\\b' + radiusCtx + '\\b', 'i').test(norm)) return true;
+  if (/(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)[^.!?\n]{0,30}(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
   // --- slab / per-km rate constructions ---
   if (new RegExp('(₹|rs\\.?|rupees?)\\s*\\d+\\s*(\\/|per\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)\\s*(\\/|per\\s+|a\\s+|each\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(per\\s+km|\\/\\s*km|per\\s+kilomet|a\\s+kilomet)\\b', 'i').test(stripped)) return true;
-  if (/\b(above|over|up\s*to|upto|below|under|within|between|from)\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped)) return true; // slab: above 5 km ₹30
-  if (/\b\d+\s*[-–]\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // slab: 31-50 km ₹20
-  if (/(₹|rs\.?|rupees?)\s*\d+[^.!?\n]{0,30}\b(for\s+each|per|a)\s*(km|kilomet)/i.test(stripped)) return true;
-  // "30 rupees for 1 km" / "₹30 for one kilometre" / "30 for each km"
-  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s+for\\s+(1|one|each|every|a)\\s*(km|kilomet)', 'i').test(stripped)) return true;
-  if (/(₹|rs\.?|rupees?)\s*\d+\s+for\s+(1|one|each|every|a)\s*(km|kilomet)/i.test(stripped)) return true;
-  // "One km is 30" / "1 km = ₹30" / "each km costs 30" / "per km is 30"
-  if (new RegExp('\\b(one|1|each|every|per)\\s*(km|kilomet\\w*)\\s*(is|=|:|costs?|charges?|comes\\s+to)?\\s*(₹|rs\\.?|rupees?)?\\s*(\\d+|' + wordNum + ')\\b(?!\\s*(min|minutes?|seconds?|hours?|metres?|meters?))', 'i').test(stripped)) return true;
-  if (/\bkm\s*(ku|kku|க்கு)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // km ku 30 rupees
-  if (/(கிலோமீட்டருக்கு|ஒரு\s*km-?க்கு|km-?க்கு)[^.!?\n]{0,20}(₹)?\s*\d+/.test(stripped)) return true;
-  // Tamil per-km: கிமீக்கு / ஒரு கிலோமீட்டருக்கு / ஒவ்வொரு கிமீக்கும் + amount
-  // (digits or Tamil number words), and reverse "30 ரூபாய் ஒரு கிலோமீட்டருக்கு"
-  const taNumWord = '(ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பத்து|பதினைந்து|இருபது|இருபத்தைந்து|முப்பது|நாற்பது|ஐம்பது|அறுபது|எழுபது|எண்பது|தொண்ணூறு|நூறு)';
-  const taKmUnit = '(கிலோ\\s*மீட்டர்?|கிமீ|கி\\.?மீ\\.?)';
-  if (new RegExp('(?:(?:ஒரு\\s*)?' + taKmUnit + '(?:ுக்கு|ுக்கும்|க்கு|க்கும்|ஒன்றுக்கு)|ஒரு\\s*' + taKmUnit + ')[^.!?\\n]{0,25}(₹|ரூபாய்)?\\s*(\\d+|' + taNumWord + ')').test(stripped)) return true;
-  if (new RegExp('(\\d+|' + taNumWord + ')\\s*(₹|ரூபாய்)?[^.!?\\n]{0,25}(?:(?:ஒரு\\s*)?' + taKmUnit + '(?:ுக்கு|ுக்கும்|க்கு|க்கும்)|ஒரு\\s*' + taKmUnit + ')').test(stripped)
-      && !/முதல்\s*5/.test(stripped)) return true;
-  if (new RegExp(taKmUnit + '\\s*(ஒன்று|1)\\s*(₹|ரூபாய்)?\\s*(\\d+|' + taNumWord + ')').test(stripped)) return true;
-  if (/\b(rate\s*card|slab|per\s*kilometre|per\s*kilometer)\b/i.test(stripped)) return true;
-  if (/(rate|fare|charge)[^.!?\n]{0,30}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped) && !/first\s*5|waiting/i.test(stripped)) return true;
-  if (/(password|otp|கடவுச்சொல்|token|api[_ -]?key|secret)/i.test(r) && /[:=]\s*\S+/.test(r)) return true;
-  // "password is <value>" / "OTP is 123456" / "கடவுச்சொல் <value>" leaks.
-  // Generic guidance ("password is required", "OTP is sent to your phone")
-  // carries no value and stays allowed.
-  const credGeneric = /^(required|needed|necessary|wrong|incorrect|invalid|sent|used|using|at|least|the|your|a|an|not|never|always|only|for|to|in|on|case|changed|reset|forgot|forgotten|expired|same|different|strong|weak|safe|secure|private|personal|yours|mine|hidden|masked|shown|visible|entered|typed|given|created|set|kept|shared|asked|checked|verified|confirmed|accepted|rejected|blocked|locked|unlocked|enabled|disabled|available|unavailable|missing|empty|blank|correct|right|true|false|yes|no)$/i;
-  const credMatch = r.match(/\b(password|passcode|otp|pin|token|secret|api[_ -]?key)\b\s*(is|was|are|:|=|-|–)\s*["'`]?([^\s"',.;!?]+)/i)
-    || r.match(/(கடவுச்சொல்|ரகசிய\s*எண்)\s*(என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
-  if (credMatch) {
-    const val = String(credMatch[3] || '');
-    if (val && !credGeneric.test(val) && (/\d/.test(val) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(val))) return true;
-  }
-  if (/\b(otp|one[ -]?time\s*(password|code|pin))\b[^.!?\n]{0,20}\b\d{4,8}\b/i.test(norm)) return true; // OTP code nearby
-  // discount/offer claims (no offer)
-  if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
-      && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
-  if (/(சலுகை|தள்ளுபடி)\s*\d/.test(r)) return true;
-  return false;
-}
-function helpReplySafe(reply) {
-  if (!helpReplyUnsafe(reply)) return String(reply);
-  return supportChatLang() === 'ta'
-    ? 'மன்னிக்கவும், அந்த விவரத்தை இங்கே சொல்ல முடியாது. கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள் — உதவுகிறேன்.'
-    : 'Sorry, I cannot share that detail here. Please ask about fare or booking and I will help.';
-}
-// HELP-FILTER-END
-const HELP_CACHE_TTL = 24 * 3600 * 1000; // cached replies expire after 24h
-const HELP_CACHE_KEY = 'yt_help_cache_v2'; // final59 cache version bump (stricter filter)
-try { store.del('yt_help_cache'); } catch {} // purge pre-final59 cached replies
-function helpCacheSave(q, reply) {
-  try { if (!q || !reply || helpReplyUnsafe(q) || /password|otp|கடவுச்சொல்/i.test(q)) return; // final59 never cache personal/unsafe questions
-    if (helpReplyUnsafe(reply)) return; // screened: unsafe replies never cached
-    const now = Date.now();
-    const all = JSON.parse(store.get(HELP_CACHE_KEY) || '[]')
-      .filter(x => x && x.q !== helpCacheKey(q) && now - (x.at || 0) < HELP_CACHE_TTL && !helpReplyUnsafe(x.a));
-    all.push({ q: helpCacheKey(q), a: String(reply).slice(0, 600), at: now });
-    store.set(HELP_CACHE_KEY, JSON.stringify(all.slice(-20))); } catch {}
-}
-function helpCacheFind(q) {
-  try { const k = helpCacheKey(q); if (!k) return '';
-    const now = Date.now();
-    const all = JSON.parse(store.get(HELP_CACHE_KEY) || '[]')
-      .filter(x => x && now - (x.at || 0) < HELP_CACHE_TTL && !helpReplyUnsafe(x.a)); // expired/unsafe screened out
-    try { store.set(HELP_CACHE_KEY, JSON.stringify(all)); } catch {}
-    const hit = all.find(x => x.q === k) || all.find(x => x.q.length > 8 && (k.includes(x.q) || x.q.includes(k)));
-    return hit ? hit.a : ''; } catch { return ''; }
-}
-// OFFLINE-HELP-START (extracted by offline tests; keep self-contained)
-function offlineHelpReply(q) {
-  const ta = supportChatLang() === 'ta';
-  const m = ' '
+  if (/\b(above|over|up\s*to|upto|below|under|within|between|from)\s*\d+\s*(km|kilomet)[^.!?\n]

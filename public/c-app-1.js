@@ -1,4 +1,5 @@
-()] || 'Sedan'; return lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[k]) : k; }; // final59 whitelist
+L('தோல்வி', 'Failed') }[v] || ''); // final59 whitelist
+const carTypeLabel = v => { const k = ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; return lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[k]) : k; }; // final59 whitelist
 const canonicalCarType = v => ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; // final59 canonical category
 const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || esc(k ?? '')); // final59 escaped fallback; callers must not esc() again
 const commissionViaLabel = b => b?.commissionVia === 'online-split' ? L('ஆன்லைன் பிரிவில் எடுக்கப்பட்டது, பணப்பை தரகு திரும்ப வந்தது', 'taken in online split, wallet commission refunded') : b?.commissionVia === 'wallet' ? L('பணப்பையிலிருந்து குறைக்கப்பட்டது', 'wallet deduct') : '';
@@ -138,6 +139,9 @@ function cleanupRole(role) {
   });
   // final62: Help panel/welcome/cache cleared on EVERY role logout/401,
   // and the panel is redrawn closed (shared-phone privacy).
+  // final64: invalidate any in-flight Help reply FIRST (logout/401 race):
+  // sendSupport captures supportGen and drops its reply if it changed.
+  try { supportGen++; } catch {}
   try { stopSupportVoice(); } catch {}
   try { supportMsgs = []; supportDraft = ''; supportOpen = false; supportPendingVoice = null; supportBusy = false; } catch {}
   try { document.querySelectorAll('#ytWelcome').forEach(el => el.remove()); if (typeof welcomeTimer !== 'undefined' && welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; } } catch {}
@@ -278,10 +282,4 @@ function fileToDataUrl(input) {
       c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
       res(c.toDataURL('image/jpeg', 0.82));
     } catch { URL.revokeObjectURL(url); done(); } };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not open this photo. Please choose another photo.'))); };
-    img.src = url;
-  });
-}
-// Styled Take Photo (camera) + Choose File fallback for every photo upload.
-// iPhone Safari shows only "Choose File" without capture="environment".
-f
+    img.onerror = () => { URL.rev

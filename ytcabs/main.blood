@@ -831,7 +831,10 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str, data_
     // final60 healthcheck support: /healthz + /health aliases, HEAD ok
     if path == "/healthz" || path == "/health" { path = "/api/health" }
     if method == "HEAD" && path == "/api/health" {
-        return http_bytes_cookie(200, "application/json", [], "")
+        // final64: HEAD mirrors GET health status (503 when
+        // persistent:false), empty body as HEAD requires
+        let hr = handle(mut db, "GET", "/api/health", "", "", now_epoch)
+        return http_bytes_cookie(hr.status, "application/json", [], "")
     }
     // header bounds: count and per-line length (head bytes capped in
     // transport); duplicate Authorization/signature/CL/TE is smuggling
@@ -2351,6 +2354,11 @@ test "final60 bounded urandom cookies probe fingerprints waf maybe" {
     provide { std.sys.Host } {
         assert resp_status(http_respond(mut db3, "GET /healthz HTTP/1.1\r\nHost: example.test\r\n\r\n", now, "public", "")) == 200
         assert resp_status(http_respond(mut db3, "HEAD /api/health HTTP/1.1\r\nHost: example.test\r\n\r\n", now, "public", "")) == 200
+        // final64: persistent:false -> 503 on GET and HEAD alike
+        db3.data_writable = false
+        assert resp_status(http_respond(mut db3, "GET /api/health HTTP/1.1\r\nHost: example.test\r\n\r\n", now, "public", "")) == 503
+        assert resp_status(http_respond(mut db3, "HEAD /api/health HTTP/1.1\r\nHost: example.test\r\n\r\n", now, "public", "")) == 503
+        db3.data_writable = true
     }
     assert persist_needed("POST", "/api/driver/bank-link", 403)
     assert !persist_needed("POST", "/api/driver/bank-link", 401)

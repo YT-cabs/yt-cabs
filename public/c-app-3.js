@@ -1,4 +1,17 @@
-rEach(l => { try { map.removeLayer(l); } catch {} });
+g: bearingDeg(a, b) };
+    cum += segLen;
+  }
+  if (best) best.total = cum;
+  return best;
+}
+function clearNav() {
+  navState = null;
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  navLayers = [];
+  const b = document.getElementById('navBanner'); if (b) b.remove();
+}
+function drawNavLine() {
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
   navLayers = [];
   if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
   const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false, pane: 'navPane' }).addTo(map);
@@ -230,9 +243,4 @@ function initMap(center) {
         ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
         ct.addTo(map); refreshMapSize(true); }
     });
-    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
-    tiles.addTo(map); labels.forEach(l => l.addTo(map));
-    // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
-    // restored from cache - they reappear only from a fresh server poll,
-    // so an offline cab can never resurrect after refresh/re-render.
-    // final57: restore ONLY markers owned by 
+    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbe

@@ -7,13 +7,13 @@
 // covers /bug-ai.js, icons, policy pages, /offline.html, /manifest.json);
 // it does NOT regenerate this template or the loader logic. If the live
 // loader changes, re-sync this file from index.html in the same round.
-// Preceded in index.html by: <script src="bug-ai.js?v=final63"></script>
+// Preceded in index.html by: <script src="bug-ai.js?v=final64"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final63',S=__S__,A=__A__,CH=__CH__; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
+var V='final64',S=__S__,A=__A__,CH=__CH__; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
 function sha256Hex(buf){
   if(!(window.crypto&&crypto.subtle&&crypto.subtle.digest))return Promise.resolve(null); // length-only fallback
   return crypto.subtle.digest('SHA-256',buf).then(function(h){

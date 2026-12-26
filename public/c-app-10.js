@@ -1,4 +1,56 @@
-ownTimer = null;
+cked !== el.defaultChecked;
+    if (!el.value || ['0'].includes(el.value)) return false;
+    // final40: <select> has no defaultValue (undefined) -> #pType value
+    // "Sedan" counted busy FOREVER, blocking every redraw incl. active
+    // trip after Accept. Compare against the default-selected option.
+    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
+    else if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
+  return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
+}
+function syncBubbleOnline(on) { // final36: native foreground service
+  // polls for bookings + sends GPS while ONLINE, so a booking rings
+  // (sound+vibrate+notification) even backgrounded/screen-off.
+  // Before final36 this bridge did not exist in the APK at all.
+  try { localStorage.setItem('yt_driver_online', on ? '1' : '0'); } catch {}
+  if (!on) stopAllAlert();
+  try { if (window.YTCabsApp && YTCabsApp.setDriverOnline) YTCabsApp.setDriverOnline(!!on, on && ytApkUa ? (token('driver') || '') : '') /* final59 web sentinel never to native */; } catch {}
+}
+function nativeOfferAlert(offerId) {
+  try { if (window.YTCabsApp && YTCabsApp.notifyOffer) YTCabsApp.notifyOffer(String(offerId || '')); } catch {}
+}
+function nativeCancelOffer() { // final37: stop native alarm+vibration+notification NOW
+  try { if (window.YTCabsApp && YTCabsApp.cancelOffer) YTCabsApp.cancelOffer(); } catch {}
+}
+function stopAllAlert() { stopAlert(); nativeCancelOffer(); }
+function driverServiceDiag() {
+  try { if (window.YTCabsApp && YTCabsApp.getDriverServiceState) return String(YTCabsApp.getDriverServiceState() || ''); } catch {}
+  return '';
+}
+
+function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
+  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
+  document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
+function scrollActiveTrip() { // final40: bring active trip card into view
+  setTimeout(() => { const el = document.querySelector('.active-trip');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
+}
+async function acceptOffer(offer) { // final40: show active trip IMMEDIATELY
+  stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
+  driverMenuOpen = false; driverMenuSection = '';
+  const dr = document.getElementById('drvDrawer'); if (dr) dr.classList.remove('open');
+  try {
+    const r = await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver');
+    if (r && r.booking && driverState) { // optimistic: don't wait for state poll
+      driverState.offer = null; driverState.active = r.booking;
+      if (view === 'driver') { drawDriver(); scrollActiveTrip(); }
+      showToast(L('✅ பயணம் ஏற்றுக்கொள்ளப்பட்டது — வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள்', '✅ Trip accepted — go to the customer'));
+    }
+  } catch (e) { alert(e.message); }
+  refreshDriver(true);
+}
+// final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
+// It renders from poll/state regardless of sub-view, form, map or nav.
+let offerOverlayId = null, offerCountdownTimer = null;
 function renderOfferOverlay(offer) {
   let el = document.getElementById('offerOverlay');
   if (!offer) {
@@ -154,23 +206,4 @@ function drawDriver() {
   <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
   <aside class="drawer driver-drawer" aria-label="${L('பட்டியல்', 'Menu')}">
     <div class="drawer-head">${safeImgSrc(s.me.photo) ? `<img class="avatar" src="${imgSrcAttr(s.me.photo)}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(s.me.name)}</b><span class="muted">${esc(s.me.vehicleNo || '')}${s.me.carType ? ' · ' + esc(carTypeLabel(s.me.carType)) : ''}</span></div>
-      <button class="drawer-close" id="drvDrawerClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>
-    <nav class="driver-menu" id="drvMenuList" aria-label="${L('ஓட்டுநர் பட்டியல்', 'Driver menu')}"${driverMenuSection?' hidden':''}>
-      ${[['profile','👤',L('சுயவிவரம்','Profile')],['notifications','🔔',L('அறிவிப்புகள்','Notifications')],['wallet','👛',L('பணப்பை','Wallet')],['trips','🚖',L('பயண வரலாறு','Trip History')],['settings','⚙️',L('அமைப்புகள்','Settings')]].map(([k,ico,label])=>`<button type="button" class="driver-menu-item${driverMenuSection===k?' on':''}" data-menu-section="${k}" aria-expanded="${driverMenuSection===k}"><span class="menu-ico">${ico}</span><span class="menu-label-text">${label}</span>${k==='wallet'?`<b>${(s.wallet||{}).balance == null ? '₹—' : money(s.wallet.balance)}</b>`:k==='notifications'&&notifUnread()>0?`<b class="notif-badge">${notifUnread()}</b>`:''}<i>›</i></button>`).join('')}
-    </nav>
-    <section class="driver-section" data-menu-panel="profile"${driverMenuSection==='profile'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
-      <div class="card profile-card"><h3>👤 ${L('சுயவிவரம்','Profile')} · ${L('திருத்து','Edit')}</h3>
-      <div class="kv"><span>${L('நிலை','Status')}</span><b>${s.me.online?L('இயங்குகிறது','ONLINE'):L('நிறுத்தம்','OFFLINE')}${s.me.rating?' · ⭐'+num(s.me.rating):''}</b></div>
-      ${onlineDurFull(s.me)}
-      <label>🖼 ${docLabel('profile')} — ${s.me.photo ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
-      <div class="row" style="align-items:center">${safeImgSrc(s.me.photo) ? `<img class="avatar" style="width:56px;height:56px" src="${imgSrcAttr(s.me.photo)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">${esc((s.me.name||'Y').trim().charAt(0).toUpperCase())}</span>`}<span class="muted">${s.me.photo ? L('இப்போது உள்ள படம். புது படம் தேர்ந்தால் மாறும்.','Current picture. Pick a new one to change it.') : L('இன்னும் படம் இல்லை — கீழே சேருங்கள்.','No picture yet — add one below.')}</span></div>
-      ${photoField('pphoto')}
-      <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')} — ${s.me.vehiclePhoto ? L('படத்தை மாற்று','Change picture') : L('படம் சேர்','Add picture')}</label>
-      <div class="row" style="align-items:center">${safeImgSrc(s.me.vehiclePhoto) ? `<img class="avatar" style="width:56px;height:56px" src="${imgSrcAttr(s.me.vehiclePhoto)}">` : `<span class="avatar avatar-initial" style="width:56px;height:56px">🚗</span>`}<span class="muted">${s.me.vehiclePhoto ? L('இப்போது உள்ள வாகனப் படம்.','Current vehicle picture.') : L('இன்னும் வாகனப் படம் இல்லை — கீழே சேருங்கள்.','No vehicle picture yet — add one below.')}</span></div>
-      ${photoField('pvehPhoto')}
-      <label>${t('name')}</label><input id="pName" value="${esc(s.me.name)}">
-      <label>${t('phone')}</label><input id="pPhone" inputmode="tel" value="${esc(s.me.phone||'')}">
-      <label>${L('இப்போதைய கடவுச்சொல் (phone/vehicle/document/password மாற்ற)','Current password (to change phone/vehicle/documents/password)')}</label><input id="pCurPass" type="password" autocomplete="current-password"><label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="pPass" type="password" autocomplete="new-password">
-      <label>${L('வாகன எண்','Vehicle number')}</label><input id="pVeh" value="${esc(s.me.vehicleNo||'')}">
-      <la
+      <div class="grow"><b>${esc(s.me.nam

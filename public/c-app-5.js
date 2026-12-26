@@ -1,4 +1,7 @@
-'customer');
+, instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
+      handler: async resp => {
+        try {
+          const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
           if (!verifyPaidOk(v)) throw new Error('confirming'); // paid:false -> confirming, not paid
           paidBookingIds.add(String(b.id)); payConfirmingClear(b.id);
           b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
@@ -235,6 +238,41 @@ function syncTripTypeBtns() { // Drop/Round toggle always mirrors tripType
   document.querySelectorAll('.tripTypeBtn').forEach(x => { const on = x.dataset.trip === tripType;
     x.classList.toggle('ghost', !on); x.setAttribute('aria-pressed', String(on)); });
 }
+// BOOKING-VALIDATE-START (extracted by offline tests; keep self-contained)
+// final64: same-place / zero-km trips and past date-times are blocked in
+// the UI before any booking call. Returns '' or 'same' | 'past' | 'badwhen'.
+function placeDistKm(a, b) {
+  if (!a || !b) return null;
+  const la = Number(a.lat), ln = Number(a.lng), lb = Number(b.lat), lo = Number(b.lng);
+  if (![la, ln, lb, lo].every(Number.isFinite)) return null;
+  const rad = x => x * Math.PI / 180;
+  const h = Math.sin(rad(lb - la) / 2) ** 2 + Math.cos(rad(la)) * Math.cos(rad(lb)) * Math.sin(rad(lo - ln) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function bookingInputError(o) {
+  const normPlace = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  const p = normPlace(o && o.pickupText), d = normPlace(o && o.dropText);
+  if (p && d && p === d) return 'same'; // identical pickup/drop label
+  const dist = placeDistKm(o && o.pickupPos, o && o.dropPos);
+  if (dist != null && dist < 0.1) return 'same'; // same spot (<100 m apart)
+  if (o && o.estKm != null && !(Number(o.estKm) > 0.05)) return 'same'; // zero-km route
+  const when = String((o && o.when) || '').trim();
+  if (when) {
+    const t = Date.parse(when);
+    if (!Number.isFinite(t)) return 'badwhen';
+    // 2-minute grace: picking the current minute must not read as past.
+    if (t < Number(o.now || Date.now()) - 120000) return 'past';
+  }
+  return '';
+}
+// BOOKING-VALIDATE-END
+function bookingInputMsg(code) {
+  return code === 'same'
+    ? L('📍 ஏறும் இடமும் இறங்கும் இடமும் ஒரே இடமாக இருக்கக் கூடாது — வேறு இறங்கும் இடத்தைத் தேர்ந்தெடுங்கள்.', '📍 Pickup and drop cannot be the same place — choose a different drop place.')
+    : code === 'past'
+    ? L('🕐 கடந்த தேதி/நேரத்திற்கு முன்பதிவு செய்ய முடியாது — இப்போது என்றால் காலியாக விடுங்கள், அல்லது வரும் நேரத்தைப் போடுங்கள்.', '🕐 Cannot book for a past date/time — leave it empty for now, or choose a future time.')
+    : L('🕐 தேதி/நேரம் சரியில்லை — மீண்டும் தேர்ந்தெடுங்கள்.', '🕐 Date/time is not valid — please choose it again.');
+}
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -249,20 +287,4 @@ function renderBook() {
   const draft = bookingDraftLoad();
   if (draft) {
     if (draft.tripType === 'drop' || draft.tripType === 'round') tripType = draft.tripType;
-    if (catId(draft.vehicleCategory)) vehicleCategory = catId(draft.vehicleCategory);
-    pickupPos = (draft.pickup && validDraftPos(draft.pickupPos)) ? draft.pickupPos : null;
-    pickupPosText = pickupPos ? draft.pickup.trim() : '';
-    dropPos = (draft.drop && validDraftPos(draft.dropPos)) ? draft.dropPos : null;
-    dropPosText = dropPos ? draft.drop.trim() : '';
-  } else { pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; }
-  estKm = null; routeApprox = false; // estimate always recomputed, never restored
-  app.innerHTML = `<div id="map" class="hero-map"></div>` + `<div class="card sheet"><div class="grab"></div>
-    <div class="top-row"><button class="burger" id="custBurger" aria-label="${L('பட்டியல்', 'Menu')}">☰</button>
-    <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
-    <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
-    <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
-    <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
-    <div class="segmented"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round" aria-pressed="${tripType==='round'}">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn" aria-pressed="${tripType==='drop'}">${t('dropTaxi')}</button></div>
-    <p class="muted" id="tripTypeMsg">${L('ஒரு வழிப் பயணம்: 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.', 'Drop Taxi: only for trips over 50 km.')}</p>
-    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-divider"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோட
+    if (catId(draft.vehicleCategory)) vehicleCategory = catId(draft.vehicleCate

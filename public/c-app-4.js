@@ -1,4 +1,9 @@
-the current view — drv*
+d(el, center); } }, 7000);
+    tiles.addTo(map); labels.forEach(l => l.addTo(map));
+    // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
+    // restored from cache - they reappear only from a fresh server poll,
+    // so an offline cab can never resurrect after refresh/re-render.
+    // final57: restore ONLY markers owned by the current view — drv*
     // (Admin) must not resurrect in Book/Driver, cab (Book/Admin-trip)
     // not in Driver, me (Driver) not in Book/Admin, and a pickup/drop
     // from another view's trip must not appear here.
@@ -238,7 +243,4 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
       key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
       prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
       method: { upi: true, card: true, netbanking: true, wallet: true },
-      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
-      handler: async resp => {
-        try {
-          const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 
+      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet'

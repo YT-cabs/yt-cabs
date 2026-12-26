@@ -1,4 +1,4 @@
-# YT Cabs Blood server image (final63).
+# YT Cabs Blood server image (final64).
 # Runtime needs only the Blood binary + public/; docs, tests, sources and
 # caches are excluded from the build context by .dockerignore.
 # curl + ca-certificates are required at runtime: the Blood server shells
@@ -27,6 +27,12 @@ USER root
 # Healthy means more than HTTP 200: ok + data writable
 # ("persistent":true). final62 version-agnostic: a release bump must
 # never make the healthcheck unpassable (final61 shipped final60 grep).
+# final64 health divergence: railway.json healthcheckPath=/api/health
+# only sees the HTTP status, so Railway and this HEALTHCHECK agree
+# ONLY if the backend returns non-200 whenever persistent:false.
+# Keep both body greps here; test.sh pins the two configs together
+# (same path, greps present, Railway timeout >= this budget:
+# start-period 20s + interval 30s x retries 3 = 110s <= 120s).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD h=$(curl -fsS "http://127.0.0.1:${PORT:-8080}/api/health") \
    && printf '%s' "$h" | grep -q '"persistent":true' \

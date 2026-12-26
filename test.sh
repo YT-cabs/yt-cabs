@@ -12,12 +12,18 @@
 #   6. secret / owner-name / owner-plate scan of the whole package
 #      (patterns built dynamically; no owner name/plate literal in
 #      this script, and matches are reported by file+label only).
-#      final63 breadth: shipped data.json/*.db/*.sqlite and keystore
-#      files (*.keystore/*.jks) fail by name; JWTs, bearer tokens and
-#      Mistral-type / generic api-key assignments fail by content.
-#      APKs stay excluded here (pinned by SHA-256 in step 8 instead).
+#      final64 breadth: shipped data.json/*.db/*.sqlite, keystore and
+#      secret files (credentials.json, dump.sql, backup.json,
+#      signing.p12, id_rsa, case variants of every secret name) fail
+#      by name; JWTs, bearer/Basic auth, x-api-key headers, Stripe
+#      sk_live_/GitHub github_pat_ tokens and generic api-key /
+#      password / client_secret / webhook_secret assignments fail by
+#      content (no '-test-' placeholder bypass). Symlinks anywhere
+#      fail and symlinked dirs are still scanned. Only the 3 known
+#      APKs may exist (pinned by SHA-256 in step 8); any extra .apk
+#      fails here instead of being skipped.
 #   7. serve-boot smoke: the freshly built binary must answer
-#      /api/health (version final63, persistent:true) within 10 s,
+#      /api/health (version final64, persistent:true) within 10 s,
 #      single attempt, no retries -- a boot hang (e.g. blocking on
 #      /dev/urandom entropy) fails here instead of at deploy
 #   8. APK verification: present, zip magic, pairwise-distinct AND
@@ -29,7 +35,13 @@
 # SHA256SUMS: if present it is verified BEFORE the rebuild (all
 # entries except ytcabs-blood, which this script rebuilds -- the
 # binary's packaged hash is verified by `sha256sum -c SHA256SUMS`
-# after the final build, with no rebuild in between). Absence is a
+# after the final build, with no rebuild in between). Packaging
+# completeness (final64): EVERY file/symlink in the package must be
+# listed in SHA256SUMS (allowlist: SHA256SUMS itself; a real .git/
+# directory is VCS metadata, not package content) -- an unlisted
+# extra file fails, so nothing can ship unreviewed/unhashed.
+# Duplicate, absolute or ../-escaping SHA256SUMS entries also fail.
+# Absence is a
 # note normally, but FATAL when PACKAGING=1: a package being shipped
 # must carry its sums. Regenerate sums after any file change (see
 # FINAL59 doc), then re-run this gate.
@@ -67,7 +79,7 @@ if [ -z "${YT_TEST_ISOLATED:-}" ]; then
     YT_TEST_TMP="$YT_TEST_TMP" \
     PATH="/usr/local/bin:/usr/bin:/bin" \
     BLOOD_BIN="${BLOOD_BIN:-}" \
-    YT_VERSION="${YT_VERSION:-final63}" \
+    YT_VERSION="${YT_VERSION:-final64}" \
     LINT_STRICT="${LINT_STRICT:-}" \
     PACKAGING="${PACKAGING:-}" \
     /bin/sh "$ROOT/test.sh" "$@"
@@ -93,7 +105,7 @@ unset ADMIN_PASSWORD SESSION_SECRET DATA_ENCRYPTION_KEY \
   TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY \
   CF_TURNSTILE_SITE_KEY CF_TURNSTILE_SECRET_KEY PUBLIC_DIR PORT DATA_FILE
 
-VERSION=${YT_VERSION:-final63}
+VERSION=${YT_VERSION:-final64}
 SERVER_PID=""
 BUILD_TMP=""
 cleanup() {
@@ -136,11 +148,102 @@ if [ -f SHA256SUMS ]; then
   sha256sum -c "$TMP/logs/sha256sums.nonbinary" \
     || fail "SHA256SUMS verification failed (stale sums? regenerate after any file change; see FINAL59 doc)"
   echo "SHA256SUMS ok (non-binary entries; binary verified after final build)"
+  # final64 packaging completeness: no unlisted extra file may ship.
+  python3 - <<'PYEOF2'
+import os, pathlib, re, sys
+listed = []
+for line in pathlib.Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
+    if not line.strip():
+        continue
+    m = re.fullmatch(r"[0-9a-f]{64} [ *](.+)", line)
+    if not m:
+        print(f"packaging completeness FAILED: malformed SHA256SUMS line: {line!r}", file=sys.stderr); sys.exit(1)
+    listed.append(m.group(1))
+problems = []
+if len(listed) != len(set(listed)):
+    problems.append("duplicate SHA256SUMS entries")
+for entry in listed:
+    if entry.startswith("/") or ".." in pathlib.PurePosixPath(entry).parts:
+        problems.append(f"SHA256SUMS entry escapes package: {entry}")
+    elif not os.path.lexists(entry):
+        problems.append(f"SHA256SUMS entry missing on disk: {entry}")
+allowlist = {"SHA256SUMS"}  # the sums file cannot list itself
+seen_dirs = set()
+for root, dirs, files in os.walk(".", followlinks=True):
+    real = os.path.realpath(root)
+    if real in seen_dirs:  # symlink cycle: already inventoried
+        dirs[:] = []
+        continue
+    seen_dirs.add(real)
+    keep = []
+    for d in dirs:
+        rel = os.path.relpath(os.path.join(root, d), ".")
+        if rel == ".git" and not os.path.islink(os.path.join(root, d)):
+            continue  # VCS metadata, never shipped
+        if os.path.islink(os.path.join(root, d)):
+            problems.append(f"symlinked directory in package: {rel}")
+        keep.append(d)  # still descend: never skip a symlinked dir
+    dirs[:] = keep
+    for f in files:
+        rel = os.path.relpath(os.path.join(root, f), ".")
+        if os.path.islink(os.path.join(root, f)):
+            problems.append(f"symlink in package: {rel}")
+        if rel not in listed and rel not in allowlist:
+            problems.append(f"unlisted file not in SHA256SUMS: {rel} (regenerate sums or remove it)")
+if problems:
+    print("packaging completeness FAILED:", file=sys.stderr)
+    for x in problems:
+        print("  " + x, file=sys.stderr)
+    sys.exit(1)
+print(f"packaging completeness ok: {len(listed)} listed files, no unlisted extras, no symlinks")
+PYEOF2
 elif [ "${PACKAGING:-}" = "1" ]; then
   fail "PACKAGING=1 but SHA256SUMS is absent; generate it (see FINAL59 doc) before packaging"
 else
   echo "note: no SHA256SUMS yet (absence is fatal only with PACKAGING=1)"
 fi
+
+# --- 0b. healthcheck consistency (Dockerfile vs railway.json) ----------
+# final64: Railway's healthcheck only sees the HTTP status of
+# /api/health, while the Dockerfile HEALTHCHECK also greps the body
+# for "ok":true + "persistent":true. They agree only if (a) both use
+# /api/health, (b) the Dockerfile keeps both body greps, and (c) the
+# backend returns a non-200 status whenever persistent is false
+# (backend requirement; this gate cannot prove it from config, but
+# it pins (a)+(b) and the timeout budget so the configs cannot drift
+# apart silently again).
+step "healthcheck config consistency"
+python3 - <<'PYEOF2'
+import json, pathlib, re, sys
+docker = pathlib.Path("Dockerfile").read_text(encoding="utf-8")
+railway = json.loads(pathlib.Path("railway.json").read_text(encoding="utf-8"))
+problems = []
+if railway.get("deploy", {}).get("healthcheckPath") != "/api/health":
+    problems.append("railway.json deploy.healthcheckPath is not /api/health")
+hc = re.search(r"^HEALTHCHECK\b(.*?)(?=^\S|\Z)", docker, re.M | re.S)
+if not hc:
+    problems.append("Dockerfile has no HEALTHCHECK")
+else:
+    body = hc.group(1)
+    if "/api/health" not in body:
+        problems.append("Dockerfile HEALTHCHECK does not call /api/health")
+    for needle in ('"persistent":true', '"ok":true'):
+        if needle not in body:
+            problems.append(f"Dockerfile HEALTHCHECK lost its {needle} body check")
+    def secs(flag, default):
+        m = re.search(flag + r"=(\d+)s", body)
+        return int(m.group(1)) if m else default
+    budget = secs("--start-period", 0) + secs("--interval", 30) * secs("--retries", 3)
+    timeout = railway.get("deploy", {}).get("healthcheckTimeout", 0)
+    if timeout < budget:
+        problems.append(f"railway healthcheckTimeout {timeout}s < Dockerfile health budget {budget}s")
+if problems:
+    print("healthcheck consistency FAILED:", file=sys.stderr)
+    for x in problems:
+        print("  " + x, file=sys.stderr)
+    sys.exit(1)
+print("healthcheck consistency ok: /api/health both sides, Dockerfile greps ok+persistent, timeouts aligned")
+PYEOF2
 
 # --- 1+2. blood check/test/lint/build ---------------------------------
 step "blood check"
@@ -192,7 +295,8 @@ INTERVAL=0 ./watch.sh 5
 # Patterns are assembled from char codes at runtime so neither the
 # owner name nor the owner plate appears as a literal in this script
 # (or in logs): hits print file + label only, never the matched text.
-# APKs are excluded here -- they are pinned by SHA-256 below instead.
+# Only the 3 known APKs are excluded from content scan -- they
+# are pinned by SHA-256 below; any extra .apk fails by name here.
 step "secret/name/plate scan"
 python3 - <<'PYEOF'
 import os, pathlib, re, sys
@@ -204,10 +308,16 @@ patterns = {
     "owner-plate": re.compile(plate, re.I),
     "razorpay-key": re.compile(r"rzp_(live|test)_[A-Za-z0-9]{8,}"),
     "openai-style-key": re.compile(r"\bsk-[A-Za-z0-9_-]{20,}"),
+    # final64: Stripe live/test secret + restricted keys, webhook
+    # signing secrets (sk_live_ was a blind spot: sk- needs a hyphen).
+    "stripe-secret-key": re.compile(r"\b[sr]k_(live|test)_[A-Za-z0-9]{16,}"),
+    "stripe-webhook-secret": re.compile(r"\bwhsec_[A-Za-z0-9]{16,}"),
     "google-api-key": re.compile(r"AIza[0-9A-Za-z_-]{20,}"),
     "groq-key": re.compile(r"\bgsk_[A-Za-z0-9]{20,}"),
     "huggingface-token": re.compile(r"\bhf_[A-Za-z0-9]{20,}"),
     "github-token": re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"),
+    # final64: fine-grained GitHub PATs (github_pat_...).
+    "github-pat": re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}"),
     "aws-key-id": re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
     "private-key": re.compile(r"BEGIN [A-Z ]*PRIVATE KEY"),
     "slack-token": re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
@@ -220,31 +330,65 @@ patterns = {
     # bearer auth, never match: the next chars there are a quote,
     # a dollar/template marker, or a short English word.
     "bearer-token": re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{16,}"),
+    # final64: HTTP Basic credentials. Code building the header from
+    # a variable ("Authorization: Basic $auth") never matches: the
+    # dollar sign is outside the base64 charset.
+    "basic-auth": re.compile(
+        r"(?i)\bAuthorization\s*[:=]\s*[\"']?Basic\s+[A-Za-z0-9+/]{8,}={0,2}"
+        r"|[\"']Basic\s+[A-Za-z0-9+/]{12,}={0,2}[\"']"),
+    # final64: x-api-key header with a literal value (quoted header
+    # string, header-map entry, or curl-style line). Building it
+    # from a variable never matches (quote/dollar breaks the value).
+    "x-api-key-header": re.compile(
+        r"(?i)[\"']x-api-key\s*:\s*[A-Za-z0-9._~+/=-]{16,}"
+        r"|[\"']?x-api-key[\"']?\s*[:=]\s*[\"'`]([A-Za-z0-9._~+/=-]{12,})[\"'`]"),
+    # final64: credentials embedded in a URL authority part.
+    "url-credentials": re.compile(
+        r"\b[a-z][a-z0-9+.-]*://[^\s/@:\"']+:[^\s/@\"']{4,}@"),
 }
-# final63: Mistral-type / generic api-key ASSIGNMENTS. Mistral keys
-# have no distinctive prefix (bare alphanumeric), so they are caught
-# by assignment context, never by bare value shape (hashes would
-# false-positive). A quoted literal of >=16 token chars assigned to
-# an api-key/provider-key name, an env-style NAME=value line for a
-# key/token/secret/password variable, or a literal env fallback
-# default is fatal -- unless the value is an obvious placeholder
-# (test/example/dummy/... fixture, template, angle-bracket stub).
-# Public site keys and cache-key names are not secrets and are
-# skipped. Values are never printed, only file+label.
+# final63/64: generic secret ASSIGNMENTS. Mistral keys have no
+# distinctive prefix (bare alphanumeric), and neither do generic
+# password / client_secret / webhook_secret values, so they are
+# caught by assignment context, never by bare value shape (hashes
+# would false-positive). A quoted literal assigned to an api-key,
+# provider-key, password/passwd, client-secret or webhook-secret
+# name (any case, hyphen or underscore), an env-style NAME=value
+# line for a key/token/secret/password variable (any case), a bare
+# unquoted password/client_secret/webhook_secret/api_key assignment,
+# or a literal env fallback default is fatal -- unless the value is
+# an obvious placeholder. final64 placeholder tightening: the
+# placeholder word must LEAD the value (example-..., your-...);
+# splicing '-test-' (or '-example-') into a real-looking value no
+# longer exempts it. Public site keys and cache-key names are not
+# secrets and are skipped. Values are never printed, only
+# file+label.
 PLACEHOLDER_RE = re.compile(
-    r"(?i)(^|[-_./])(test|example|dummy|fake|sample|placeholder|"
-    r"redacted|changeme|change-me|your[-_]|xxx+)([-_./0-9]|$)"
+    r"(?i)^(example|dummy|fake|sample|placeholder|redacted|"
+    r"changeme|change-me|your[-_]|xxx+)([-_./0-9]|$)"
     r"|<[^>]*>|\$\{|\.\.\.")
 ASSIGN_RE = re.compile(
     r"""(?i)["']?([A-Za-z0-9_.-]*(?:api[_-]?key|apikey|"""
     r"""(?:mistral|gemini|groq|openrouter|cerebras|cohere|together|"""
     r"""huggingface|cloudflare|razorpay)[_-]?key|"""
-    r"""rzp[_-]?key[_-]?secret)[A-Za-z0-9_.-]*)["']?\s*[:=]\s*"""
+    r"""rzp[_-]?key[_-]?secret|client[_-]?secret|webhook[_-]?secret|"""
+    r"""password|passwd)[A-Za-z0-9_.-]*)["']?\s*[:=]\s*"""
     r"""["'`]([A-Za-z0-9._~+/=-]{16,})["'`]""")
+# Passwords can be shorter than API keys; a quoted literal of >=12
+# token chars assigned to a password/passwd name is already fatal
+# (the i18n label password:'Password' is 8 chars and never matches).
+PASSWORD_RE = re.compile(
+    r"""(?i)["']?([A-Za-z0-9_.-]*(?:password|passwd)[A-Za-z0-9_.-]*)"""
+    r"""["']?\s*[:=]\s*["'`]([A-Za-z0-9._~+/=-]{12,})["'`]""")
+# Bare unquoted assignments (config/env style): password=...,
+# client_secret: ..., webhook-secret=..., api_key=...
+BARE_ASSIGN_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_.-])(password|passwd|client[_-]?secret|"
+    r"webhook[_-]?secret|api[_-]?key)\s*[:=]\s*"
+    r"([A-Za-z0-9._~+/=-]{12,})")
 MISTRAL_BARE_RE = re.compile(
     r"""(?i)["']?mistral["']?\s*[:=]\s*["'`]([A-Za-z0-9]{32})["'`]""")
 ENV_ASSIGN_RE = re.compile(
-    r"(?<![A-Za-z0-9_])([A-Z][A-Z0-9_]*_"
+    r"(?i)(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*_"
     r"(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD))"
     r"\s*=\s*[\"']?([A-Za-z0-9._~+/=-]{16,})")
 ENV_FALLBACK_RE = re.compile(
@@ -258,16 +402,38 @@ ENV_FALLBACK_RE = re.compile(
 def assignment_labels(text):
     labels = set()
     def real(value):
-        return len(value) >= 16 and len(set(value)) > 3 \
+        return len(value) >= 12 and len(set(value)) > 3 \
             and not PLACEHOLDER_RE.search(value)
     for m in ASSIGN_RE.finditer(text):
         name, value = m.group(1), m.group(2)
         if re.search(r"(?i)cache|site|public", name):
             continue
         if real(value):
-            labels.add("mistral-api-key-assignment"
-                       if "mistral" in name.lower()
-                       else "generic-api-key-assignment")
+            low = name.lower()
+            if "mistral" in low:
+                labels.add("mistral-api-key-assignment")
+            elif "password" in low or "passwd" in low:
+                labels.add("generic-password-assignment")
+            elif "client" in low and "secret" in low:
+                labels.add("client-secret-assignment")
+            elif "webhook" in low and "secret" in low:
+                labels.add("webhook-secret-assignment")
+            else:
+                labels.add("generic-api-key-assignment")
+    for m in PASSWORD_RE.finditer(text):
+        if real(m.group(2)):
+            labels.add("generic-password-assignment")
+    for m in BARE_ASSIGN_RE.finditer(text):
+        if real(m.group(2)):
+            low = m.group(1).lower()
+            if "password" in low or "passwd" in low:
+                labels.add("generic-password-assignment")
+            elif "client" in low:
+                labels.add("client-secret-assignment")
+            elif "webhook" in low:
+                labels.add("webhook-secret-assignment")
+            else:
+                labels.add("generic-api-key-assignment")
     for m in MISTRAL_BARE_RE.finditer(text):
         if real(m.group(1)):
             labels.add("mistral-api-key-assignment")
@@ -277,53 +443,99 @@ def assignment_labels(text):
                     for m in ENV_FALLBACK_RE.finditer(text)]
     for value, whole in env_matches:
         if real(value):
-            labels.add("mistral-api-key-assignment"
-                       if "mistral" in whole.lower()
-                       else "generic-api-key-assignment")
+            low = whole.lower()
+            if "mistral" in low:
+                labels.add("mistral-api-key-assignment")
+            elif "secret" in low or "password" in low:
+                labels.add("generic-secret-assignment")
+            else:
+                labels.add("generic-api-key-assignment")
     return labels
 
 hits = []
 # final62: secret-NAMED files anywhere in the package are fatal, even
 # with innocuous contents (final61 shipped admin-password/session-secret).
 # final63: shipped runtime data (data.json, *.db, *.sqlite) and
-# keystore files (*.keystore, *.jks) are likewise fatal by name --
-# the live data file belongs on the persistent volume, never in the
-# package, and a signing keystore must never ship.
-SECRET_NAMES = {"admin-password", "session-secret"}
+# keystore files (*.keystore, *.jks) are likewise fatal by name.
+# final64: every name check is case-insensitive (Admin-Password,
+# SESSION-SECRET, SIGNING.P12, ID_RSA, .ENV all fail), and the list
+# covers credentials.json, dump.sql / any *.sql, backup.json,
+# signing.p12 / any *.p12/*.pfx, SSH private keys (id_rsa,
+# id_ed25519, id_ecdsa, id_dsa, with or without extension) and
+# secrets.json-style files.
+SECRET_STEMS = {"admin-password", "admin_password", "session-secret",
+                "session_secret", "credentials", "id_rsa",
+                "id_ed25519", "id_ecdsa", "id_dsa", "signing"}
+SECRET_NAMES = {"credentials.json", "dump.sql", "backup.json",
+                "signing.p12", "secrets.json", "secret.json"}
 DATA_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm",
                  ".db-journal", ".sqlite-wal", ".sqlite-shm",
                  ".sqlite-journal")
-for root, dirs, files in os.walk("."):
-    dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
-    for f in files:
-        low = f.lower()
-        if low == "data.json" or low.startswith("data.json.") \
-                or low.endswith(DATA_SUFFIXES):
-            hits.append(f"{pathlib.Path(root, f)}: shipped-data-file")
-        elif low == "keystore" or low.endswith((".keystore", ".jks")):
-            hits.append(f"{pathlib.Path(root, f)}: keystore-file")
-        elif f in SECRET_NAMES or low.endswith((".pem", ".key")) \
-                or (f.startswith(".env") and f != ".env.example"):
-            hits.append(f"{pathlib.Path(root, f)}: secret-file-name")
-for root, dirs, files in os.walk("."):
-    dirs[:] = [d for d in dirs if d not in (".git", "__pycache__")]
+KNOWN_APKS = {"public/downloads/yt-cabs-customer.apk",
+              "public/downloads/yt-cabs-driver.apk",
+              "public/downloads/yt-cabs-admin.apk"}
+found_apks = set()
+seen_dirs = set()
+for root, dirs, files in os.walk(".", followlinks=True):
+    real = os.path.realpath(root)
+    if real in seen_dirs:  # symlink cycle: already scanned
+        dirs[:] = []
+        continue
+    seen_dirs.add(real)
+    keep = []
+    for d in dirs:
+        rel = os.path.relpath(os.path.join(root, d), ".")
+        if rel == ".git" and not os.path.islink(os.path.join(root, d)):
+            continue  # VCS metadata, never shipped
+        if os.path.islink(os.path.join(root, d)):
+            # final64: a symlinked dir is fatal AND still scanned
+            # (followlinks) -- it must not hide files from this scan.
+            hits.append(f"{rel}: symlinked-directory")
+        keep.append(d)
+    dirs[:] = keep
     for f in files:
         p = pathlib.Path(root, f)
-        if p.suffix == ".apk":
-            continue  # pinned by SHA-256 in the APK step instead
+        rel = os.path.relpath(p, ".")
+        low = f.lower()
+        stem = low.rsplit(".", 1)[0] if "." in low[1:] else low
+        if os.path.islink(p):
+            hits.append(f"{rel}: symlink-in-package")
+        if low.endswith(".apk"):
+            found_apks.add(rel)
+            if rel not in KNOWN_APKS:
+                hits.append(f"{rel}: extra-apk (only the 3 known "
+                            "public/downloads/yt-cabs-*.apk may ship)")
+            continue  # known APKs pinned by SHA-256 in the APK step
+        if low == "data.json" or low.startswith("data.json.") \
+                or low.endswith(DATA_SUFFIXES):
+            hits.append(f"{p}: shipped-data-file")
+        elif low == "keystore" or low.endswith((".keystore", ".jks")):
+            hits.append(f"{p}: keystore-file")
+        elif low in SECRET_NAMES or stem in SECRET_STEMS \
+                or low.endswith((".pem", ".key", ".p12", ".pfx", ".sql")) \
+                or (low.startswith("credentials") and low.endswith(".json")) \
+                or (low.startswith("service-account") and low.endswith(".json")) \
+                or (low.startswith("backup") and low.endswith(
+                    (".json", ".sql", ".tar", ".zip", ".gz", ".tgz"))) \
+                or (low.startswith(".env") and low != ".env.example"):
+            hits.append(f"{p}: secret-file-name")
         text = p.read_bytes().decode("utf-8", "ignore")
         for label, rx in patterns.items():
             if rx.search(text):
                 hits.append(f"{p}: {label}")
         for label in sorted(assignment_labels(text)):
             hits.append(f"{p}: {label}")
+for missing in sorted(KNOWN_APKS - found_apks):
+    hits.append(f"{missing}: known-apk-missing")
 if hits:
     print("secret/name/plate scan FAILED:", file=sys.stderr)
     for h in hits:
         print("  " + h, file=sys.stderr)
     sys.exit(1)
 print("secret/name/plate scan ok (no owner name/plate, no live-key/JWT/"
-      "bearer/api-key-assignment formats, no shipped data/keystore files)")
+      "bearer/basic/x-api-key formats, no generic password/client/"
+      "webhook-secret assignments, no shipped data/keystore/secret "
+      "files, no symlinks, exactly the 3 known APKs)")
 PYEOF
 
 # Per-run test secrets, generated once and reused by the smoke server
@@ -364,8 +576,8 @@ if [ -z "$smoke_health" ]; then
   fail "serve-boot smoke: no /api/health within 10s (boot hang? e.g. /dev/urandom)"
 fi
 case "$smoke_health" in
-  *'"version":"final63"'*) ;;
-  *) fail "serve-boot smoke health version is not final63: $smoke_health" ;;
+  *'"version":"final64"'*) ;;
+  *) fail "serve-boot smoke health version is not final64: $smoke_health" ;;
 esac
 case "$smoke_health" in
   *'"persistent":true'*) ;;
@@ -512,8 +724,8 @@ case "$health" in
   *) fail "health missing engine blood: $health" ;;
 esac
 case "$health" in
-  *'"version":"final63"'*) ;;
-  *) fail "health version is not final63: $health" ;;
+  *'"version":"final64"'*) ;;
+  *) fail "health version is not final64: $health" ;;
 esac
 case "$health" in
   *'"persistent":true'*) ;;

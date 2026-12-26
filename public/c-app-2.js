@@ -1,4 +1,10 @@
-unction photoField(id) {
+okeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not open this photo. Please choose another photo.'))); };
+    img.src = url;
+  });
+}
+// Styled Take Photo (camera) + Choose File fallback for every photo upload.
+// iPhone Safari shows only "Choose File" without capture="environment".
+function photoField(id) {
   const safeId = idAttr(id); // internal ids only; never raw into attributes
   return `<div class="photo-field"><label class="photo-btn" for="${safeId}Cam">📷 ${L('புகைப்படம் எடு', 'Take Photo')}</label><input id="${safeId}Cam" class="photo-input" type="file" accept="image/*" capture="environment"><label class="photo-btn photo-ghost" for="${safeId}">🖼 ${L('படத்தைத் தேர்ந்தெடு', 'Choose File')}</label><input id="${safeId}" class="photo-input" type="file" accept="image/*"><span class="photo-name" id="${safeId}Name"></span></div>`;
 }
@@ -283,17 +289,4 @@ function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
     const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
     const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
     const d = havKm(pos, sp) * 1000;
-    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, heading: bearingDeg(a, b) };
-    cum += segLen;
-  }
-  if (best) best.total = cum;
-  return best;
-}
-function clearNav() {
-  navState = null;
-  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
-  navLayers = [];
-  const b = document.getElementById('navBanner'); if (b) b.remove();
-}
-function drawNavLine() {
-  if (map) navLayers.fo
+    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, headin

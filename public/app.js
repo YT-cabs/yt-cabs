@@ -77,6 +77,9 @@ let custMenuSection = ''; // '' = menu options only; 'trips' = My Trips panel; '
 let custProfile = null;
 let driverWalletTab = 'wallet'; // legacy: wallet panel now shows balance+recharge+history together
 let driverMenuSection = ''; let driverNotifs = null; // final38 notifications list+unread // separate view: '' = options list only; else that section alone with Back // profile|wallet|trips|settings — Wallet holds balance+recharge+history together
+// final64: Help generation counter — bumped on every logout/401 cleanup
+// so an in-flight support-chat reply can never push/speak/cache after it.
+let supportGen = 0;
 let alertSoundOn = (() => { try { return localStorage.getItem('yt_alert_sound') !== 'off'; } catch { return true; } })();
 
 // Strict language separation: Tamil mode shows only Tamil UI text,
@@ -346,6 +349,9 @@ function cleanupRole(role) {
   });
   // final62: Help panel/welcome/cache cleared on EVERY role logout/401,
   // and the panel is redrawn closed (shared-phone privacy).
+  // final64: invalidate any in-flight Help reply FIRST (logout/401 race):
+  // sendSupport captures supportGen and drops its reply if it changed.
+  try { supportGen++; } catch {}
   try { stopSupportVoice(); } catch {}
   try { supportMsgs = []; supportDraft = ''; supportOpen = false; supportPendingVoice = null; supportBusy = false; } catch {}
   try { document.querySelectorAll('#ytWelcome').forEach(el => el.remove()); if (typeof welcomeTimer !== 'undefined' && welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; } } catch {}
@@ -1507,6 +1513,41 @@ function syncTripTypeBtns() { // Drop/Round toggle always mirrors tripType
   document.querySelectorAll('.tripTypeBtn').forEach(x => { const on = x.dataset.trip === tripType;
     x.classList.toggle('ghost', !on); x.setAttribute('aria-pressed', String(on)); });
 }
+// BOOKING-VALIDATE-START (extracted by offline tests; keep self-contained)
+// final64: same-place / zero-km trips and past date-times are blocked in
+// the UI before any booking call. Returns '' or 'same' | 'past' | 'badwhen'.
+function placeDistKm(a, b) {
+  if (!a || !b) return null;
+  const la = Number(a.lat), ln = Number(a.lng), lb = Number(b.lat), lo = Number(b.lng);
+  if (![la, ln, lb, lo].every(Number.isFinite)) return null;
+  const rad = x => x * Math.PI / 180;
+  const h = Math.sin(rad(lb - la) / 2) ** 2 + Math.cos(rad(la)) * Math.cos(rad(lb)) * Math.sin(rad(lo - ln) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+function bookingInputError(o) {
+  const normPlace = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
+  const p = normPlace(o && o.pickupText), d = normPlace(o && o.dropText);
+  if (p && d && p === d) return 'same'; // identical pickup/drop label
+  const dist = placeDistKm(o && o.pickupPos, o && o.dropPos);
+  if (dist != null && dist < 0.1) return 'same'; // same spot (<100 m apart)
+  if (o && o.estKm != null && !(Number(o.estKm) > 0.05)) return 'same'; // zero-km route
+  const when = String((o && o.when) || '').trim();
+  if (when) {
+    const t = Date.parse(when);
+    if (!Number.isFinite(t)) return 'badwhen';
+    // 2-minute grace: picking the current minute must not read as past.
+    if (t < Number(o.now || Date.now()) - 120000) return 'past';
+  }
+  return '';
+}
+// BOOKING-VALIDATE-END
+function bookingInputMsg(code) {
+  return code === 'same'
+    ? L('📍 ஏறும் இடமும் இறங்கும் இடமும் ஒரே இடமாக இருக்கக் கூடாது — வேறு இறங்கும் இடத்தைத் தேர்ந்தெடுங்கள்.', '📍 Pickup and drop cannot be the same place — choose a different drop place.')
+    : code === 'past'
+    ? L('🕐 கடந்த தேதி/நேரத்திற்கு முன்பதிவு செய்ய முடியாது — இப்போது என்றால் காலியாக விடுங்கள், அல்லது வரும் நேரத்தைப் போடுங்கள்.', '🕐 Cannot book for a past date/time — leave it empty for now, or choose a future time.')
+    : L('🕐 தேதி/நேரம் சரியில்லை — மீண்டும் தேர்ந்தெடுங்கள்.', '🕐 Date/time is not valid — please choose it again.');
+}
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -1579,6 +1620,10 @@ function renderBook() {
       if (draft.pickup && draft.drop) setTimeout(() => { try { updateFare(); } catch {} }, 0); // refresh estimate
     }
     syncTripTypeBtns(); // toggle class + aria-pressed match restored tripType
+    { const whenEl = $('#when'); // final64 past date-times not selectable
+      if (whenEl) { const n = new Date(); whenEl.min = new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        whenEl.addEventListener('change', () => { const code = bookingInputError({ when: whenEl.value });
+          if (code) $('#bookMsg').textContent = bookingInputMsg(code); }); } }
     if (!pickupPos) removeMarker('pickup'); // no stale marker for empty/unlocated text
     if (!dropPos) removeMarker('drop');
     ['pickup', 'drop', 'when'].forEach(id => { const el = document.getElementById(id);
@@ -1625,6 +1670,9 @@ function renderBook() {
       $('#bookMsg').textContent = L('📍 ஏறும் இடமும் இறங்கும் இடமும் போடுங்கள்.', '📍 Enter both pickup and drop places.');
       $(!pickupText0 ? '#pickup' : '#drop')?.focus(); return;
     }
+    { const earlyErr = bookingInputError({ pickupText: pickupText0, dropText: dropText0, when: $('#when').value });
+      if (earlyErr) { $('#bookMsg').textContent = bookingInputMsg(earlyErr);
+        $(earlyErr === 'same' ? '#drop' : '#when')?.focus(); return; } }
     await updateFare(); // re-geocodes any side whose text/coords do not match
     const pickupText = $('#pickup').value.trim(), dropText = $('#drop').value.trim();
     const coordsOk = pickupText && dropText && pickupPosText === pickupText && dropPosText === dropText
@@ -1637,6 +1685,9 @@ function renderBook() {
       else $('#bookMsg').textContent = L('📍 இடம் கிடைக்கவில்லை — பட்டியலில் இருந்து ஏறும்/இறங்கும் இடத்தைத் தேர்ந்தெடுங்கள்.', '📍 Place not found — choose pickup/drop from the list.');
       return;
     }
+    { const lateErr = bookingInputError({ pickupText, dropText, pickupPos, dropPos, estKm, when: $('#when').value });
+      if (lateErr) { $('#bookMsg').textContent = bookingInputMsg(lateErr);
+        $(lateErr === 'same' ? '#drop' : '#when')?.focus(); return; } }
     if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
     try {
       const r = await api('/api/book', { body: { pickup: pickupText, drop: dropText, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, vehicleCategory, pickupLat: num(pickupPos.lat), pickupLng: num(pickupPos.lng), dropLat: num(dropPos.lat), dropLng: num(dropPos.lng), estKm: tripKm() } }, 'customer');
@@ -1806,6 +1857,8 @@ async function updateFare() {
   if (!pp || !dp) { if (still()) { estKm = null; invalidateEstimate(L('📍 இடம் கிடைக்கவில்லை — பட்டியலில் இருந்து இடத்தைத் தேர்ந்தெடுங்கள்', '📍 Place not found — choose a place from the list')); } return; }
   if (!still()) return;
   pickupPos = pp; pickupPosText = p; dropPos = dp; dropPosText = d;
+  if (bookingInputError({ pickupText: p, dropText: d, pickupPos: pp, dropPos: dp }) === 'same') {
+    estKm = null; routeApprox = false; invalidateEstimate(bookingInputMsg('same')); return; }
   setMarker('pickup', pp, t('pickup')); setMarker('drop', dp, t('drop'));
   ensurePickupDropRoute(); refreshMapSize(true); // line + both markers visible at once
   const rt = await fetchRoute(pp, dp); const km = rt.km; routeApprox = !!rt.approx;
@@ -2138,7 +2191,7 @@ async function downloadBillInner(b, audience) {
   // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final63'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final64'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -4006,8 +4059,21 @@ const helpCacheKey = q => String(q || '').toLowerCase().replace(/\s+/g, ' ').tri
 function helpReplyUnsafe(reply) {
   const r = String(reply || '');
   if (!r.trim()) return true;
-  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(r)) return true; // email
-  if (/\b[\w.+-]{2,}@[a-z]{2,}\b/i.test(r)) return true; // generic UPI handle (name@bank)
+  // final64 bare/obfuscated forms: "name (at) gmail (dot) com",
+  // "name[at]gmail[dot]com", "name at gmail dotcom", "name @ gmail . com"
+  // normalize to a plain address first, then the checks below catch it.
+  const obf = r
+    .replace(/[([<{]\s*(at|@)\s*[)\]}>]/gi, ' @ ')
+    .replace(/[([<{]\s*(dot|\.)\s*[)\]}>]/gi, ' . ')
+    .replace(/\bdot\s*(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/gi, '.$1')
+    .replace(/\b([\w-]+)dot(com|in|org|net)\b/gi, '$1.$2')
+    .replace(/([\w.+-]+)\s*@\s*([\w-]+)/g, '$1@$2')
+    .replace(/([\w-]+)\s*\.\s*(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/gi, '$1.$2');
+  if (/[\w.+-]+@[\w-]+\.[\w.]+/.test(obf)) return true; // email (incl. obfuscated)
+  if (/\b[\w.+-]{2,}@[a-z]{2,}\b/i.test(obf)) return true; // generic UPI handle (name@bank)
+  // mixed spoken/real: "name at gmail.com" / "name@gmail dot com"
+  if (/\b[\w.+-]+\s+at\s+(the\s+rate\s+)?[a-z][\w-]*\s*\.\s*(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/i.test(obf)) return true;
+  if (/\b[\w.+-]+@[a-z][\w-]*\s+dot\s+(com|in|co|org|net|edu|gov|io|info|biz|me|online|site)\b/i.test(obf)) return true;
   // spoken UPI: "name at okhdfcbank" / "name at the rate handle" /
   // "UPI id is name at handle" (plain "cab at Karur" stays allowed)
   if (/\b[\w.+-]+\s+at\s+(the\s+rate\s+)?(ok[a-z]+|paytm|phonepe|gpay|ybl|ibl|axl|apl|rapl|waaxis|waicici|wahdfcbank|[a-z]*bank|upi)\b/i.test(r)) return true;
@@ -4021,8 +4087,8 @@ function helpReplyUnsafe(reply) {
   const taDigits = '௦௧௨௩௪௫௬௭௮௯';
   const norm = r.replace(/[௦-௯]/g, d => String(taDigits.indexOf(d)))
     .replace(/(\d)\s*,\s*(?=\d)/g, '$1'); // comma-separated phone: 9,8,7,... / 98765,43210
-  if (/(?:\+?91|0)?[\s().-]*[6-9](?:[\s().-]*\d){9}\b/.test(norm)) return true; // 0/+91/spaced mobile
-  if (/\b\d(?:[\s().-]*\d){9,}\b/.test(norm)) return true; // any 10+ digit run, spaced or not
+  if (/(?:\+?91|0)?[\s().:/_-]*[6-9](?:[\s().:/_-]*\d){9}\b/.test(norm)) return true; // 0/+91/spaced mobile, incl. 98765:43210
+  if (/\b\d(?:[\s().:/_-]*\d){9,}\b/.test(norm)) return true; // any 10+ digit run, spaced or not
   // spelled-out digits (English / Tanglish / Tamil), 7+ in a row = phone
   const digitWords = '(zero|one|two|three|four|five|six|seven|eight|nine|oh|poojiyam|ondru|onnu|irandu|rendu|moondru|moonru|naangu|naalu|aindhu|anju|aaru|ezhu|ettu|onbadhu|ombadhu|ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பூஜ்ஜியம்)';
   if (new RegExp('(?:\\b' + digitWords + '\\b[\\s,-]*){7,}', 'i').test(r)) return true;
@@ -4052,6 +4118,19 @@ function helpReplyUnsafe(reply) {
   if (/(ஓட்டுநர|நிறுவனம்|உரிமையாளர்)[^.!?\n]{0,40}(பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)/.test(stripped)) return true;
   if (/(owner|proprietor|உரிமையாளர்)\b[^.!?\n]{0,30}(name|phone|number|mobile|contact|பெயர்|எண்|கைபேசி)/i.test(r)) return true; // generic, no hardcoded name
   if (/(personal|private)\s+(number|phone|mobile)/i.test(r)) return true;
+  // --- final64 availability-radius leak: the pickup radius must never
+  // be stated. Spelled-out forms ("50 kilometres", "fifty km") have no
+  // legit Help use and block outright; plain "50 km" blocks only in a
+  // radius/within/nearby context, so Drop Taxi / waiting "over 50 km"
+  // public facts stay allowed.
+  if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
+  if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
+  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)/.test(norm)) return true;
+  const radiusCtx = '(radius|range|within|inside|nearby|near\s+by|around|up\s*to|upto|less\s+than|no\s+more\s+than|maximum|max|search\s+area|service\s+area|booking\s+area|from\s+(the\s+)?(pickup|you|your)|of\s+(the\s+)?(pickup|you|your))';
+  if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b(50|fifty)\\s*(km|kilomet)', 'i').test(norm)) return true;
+  if (new RegExp('\\b(50|fifty)[\\s-]*(km|kilomet\\w*)[^.!?\\n]{0,30}\\b' + radiusCtx + '\\b', 'i').test(norm)) return true;
+  if (/(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)[^.!?\n]{0,30}(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
   // --- slab / per-km rate constructions ---
   if (new RegExp('(₹|rs\\.?|rupees?)\\s*\\d+\\s*(\\/|per\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)\\s*(\\/|per\\s+|a\\s+|each\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
@@ -4080,14 +4159,20 @@ function helpReplyUnsafe(reply) {
   // "password is <value>" / "OTP is 123456" / "கடவுச்சொல் <value>" leaks.
   // Generic guidance ("password is required", "OTP is sent to your phone")
   // carries no value and stays allowed.
-  const credGeneric = /^(required|needed|necessary|wrong|incorrect|invalid|sent|used|using|at|least|the|your|a|an|not|never|always|only|for|to|in|on|case|changed|reset|forgot|forgotten|expired|same|different|strong|weak|safe|secure|private|personal|yours|mine|hidden|masked|shown|visible|entered|typed|given|created|set|kept|shared|asked|checked|verified|confirmed|accepted|rejected|blocked|locked|unlocked|enabled|disabled|available|unavailable|missing|empty|blank|correct|right|true|false|yes|no)$/i;
-  const credMatch = r.match(/\b(password|passcode|otp|pin|token|secret|api[_ -]?key)\b\s*(is|was|are|:|=|-|–)\s*["'`]?([^\s"',.;!?]+)/i)
-    || r.match(/(கடவுச்சொல்|ரகசிய\s*எண்)\s*(என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
-  if (credMatch) {
-    const val = String(credMatch[3] || '');
-    if (val && !credGeneric.test(val) && (/\d/.test(val) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(val))) return true;
-  }
+  const credGeneric = /^(required|needed|necessary|wrong|incorrect|invalid|sent|used|using|at|least|the|your|a|an|not|never|always|only|for|to|in|on|case|changed|change|changes|reset|forgot|forgotten|expired|same|different|strong|weak|safe|secure|private|personal|yours|mine|hidden|masked|shown|visible|entered|typed|given|created|set|kept|shared|asked|checked|verified|confirmed|accepted|rejected|blocked|locked|unlocked|enabled|disabled|available|unavailable|missing|empty|blank|correct|right|true|false|yes|no|and|or|will|can|could|must|should|may|might|field|box|input|page|screen|option|options|setting|settings|help|policy|length|character|characters|digit|digits|letter|letters|minimum|maximum|recovery|manager|protection|protected|login|account|profile|menu|button|link|form|prompt|message|error|mismatch|confirmation|confirm|new|old|current|previous|another|entry|typing|type|types|enter|entering|sharing|anyone|anybody|nobody|remember|it|this|that|there|here|when|if|after|before|again|once|twice|first|second|last|more|most|less|much|many|any|some|all|each|every|other|others|own|itself|strength|verification|based|code|amount|number|numbers|question|check|checking|verify|authentication|security|safety|issue|problem|trouble|working|works)$/i;
+  // final64 bare form too: "password hunter2x" (no is/colon) leaks the
+  // same as "password is hunter2x"; generic guidance stays allowed.
+  const credMatch = r.match(/\b(password|passcode|otp|pin|token|secret|api[_ -]?key)(?:\s*(?:is|was|are|:|=|-|–|_)\s*|\s+)["'`]?([^\s"',.;!?]+)/i);
+  const credTa = credMatch ? null : r.match(/(கடவுச்சொல்|ரகசிய\s*எண்)\s*(?:என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
+  const credVal = String((credMatch && credMatch[2]) || (credTa && credTa[2]) || '');
+  if (credVal && !credGeneric.test(credVal) && (/\d/.test(credVal) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(credVal))) return true;
   if (/\b(otp|one[ -]?time\s*(password|code|pin))\b[^.!?\n]{0,20}\b\d{4,8}\b/i.test(norm)) return true; // OTP code nearby
+  // final64 "code is 483920" / "code 483920" / "483920 is your code":
+  // a numeric code value leaks; "code is shown/sent" guidance does not.
+  if (/\b(verification\s+code|booking\s+code|code|otp|pin)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?\d{4,8}\b/i.test(norm)) return true;
+  if (/\b\d{4,8}\b[^.!?\n]{0,25}\b(verification\s+code|booking\s+code|code|otp|pin)\b/i.test(norm)) return true;
+  const codeMatch = r.match(/\b(verification\s+code|booking\s+code|code)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/i);
+  if (codeMatch && /\d/.test(codeMatch[2]) && codeMatch[2].length >= 4 && !credGeneric.test(codeMatch[2])) return true;
   // discount/offer claims (no offer)
   if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
       && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
@@ -4458,16 +4543,21 @@ async function sendSupport(qOverride, viaVoice) {
   supportDraft = '';
   const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
   if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
+  const gen = supportGen; // final64 logout/401 bumps this; stale reply dropped
   supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
   const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
   let reply = '';
   if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
   else try {
     const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
+    if (gen !== supportGen) return; // logged out / 401 meanwhile: no push/speak/cache
     if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
     reply = helpReplySafe(r.reply || ''); // final57 frontend filter before display/cache
     if (reply) helpCacheSave(q, reply);
-  } catch (e) { reply = e.status === 0 ? offlineHelpReply(q) : helpReplySafe(e.message); } // final59 error messages filtered too
+  } catch (e) { if (gen !== supportGen) return; // cleanup already reset busy/panel
+    if (e.status === 401) { supportBusy = false; drawSupport(); return; } // final64 session gone: no push/speak
+    reply = e.status === 0 ? offlineHelpReply(q) : helpReplySafe(e.message); } // final59 error messages filtered too
+  if (gen !== supportGen) return; // never push/speak after cleanup
   supportMsgs.push({ role: 'bot', text: reply });
   supportBusy = false; drawSupport();
   const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
