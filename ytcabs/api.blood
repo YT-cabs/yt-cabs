@@ -966,6 +966,12 @@ fn settings_json(db: Db, offer: u64) -> str {
     let sc = rate_card(db, "sedan")
     "{\"first5Fare\":${sc.first5},\"rateUpto30\":${sc.r30},\"rate31to50\":${sc.r50},\"rate51to130\":${sc.r130},\"rateAbove130\":${sc.r_above},\"waitingPerHour\":${db.waiting_rate},\"dropRate\":${sc.drop_rate},\"dropMinKm\":50,\"emptyRate\":${empty_rate(db)},\"emptyFreeKm\":${km_str(empty_free_x10(db))},\"commissionPct\":${pct_x10_str(commission_pct_x10(db))},\"odometerEnabled\":${odometer_enabled(db)},\"offerPct\":$offer,\"sosPhone\":\"$sos\",\"whatsappPhone\":\"$wa\",\"upiId\":\"$upi\",\"categories\":${categories_public_json(db)}}"
 }
+// final37: PUBLIC settings only. Never commission %, per-km rates,
+// UPI ID (contains owner name), SOS/WhatsApp phone, dispatch radius.
+fn public_settings_json(db: Db, offer: u64) -> str {
+    let sc = rate_card(db, "sedan")
+    "{\"first5Fare\":${sc.first5},\"waitingPerHour\":${db.waiting_rate},\"dropMinKm\":50,\"emptyFreeKm\":${km_str(empty_free_x10(db))},\"odometerEnabled\":${odometer_enabled(db)},\"offerPct\":$offer,\"categories\":${categories_public_json(db)}}"
+}
 fn devices_json(db: Db, now_epoch: u64) -> str {
     let total = db.devices.len()
     let driver: u64 = 0
@@ -1586,9 +1592,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ok_json("{\"ok\":true,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"live\":true,\"ai\":${ai_configured(db)},\"aiConfigured\":${ai_configured(db)},\"groqConfigured\":${db.groq_key.len() > 0},\"openRouterConfigured\":${db.openrouter_key.len() > 0},\"cerebrasConfigured\":${db.cerebras_key.len() > 0},\"mistralConfigured\":${db.mistral_key.len() > 0},\"huggingFaceConfigured\":${db.hf_key.len() > 0},\"cloudflareConfigured\":${db.cf_key.len() > 0 && db.cf_account.len() > 0},\"cohereConfigured\":${db.cohere_key.len() > 0},\"togetherConfigured\":${db.together_key.len() > 0},\"turnstileConfigured\":${turnstile_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":true,\"dataEncryptionConfigured\":${db.data_enc_key.len() > 0},\"dataEncryptedAtRest\":${db.data_at_rest},\"odometerEnabled\":${odometer_enabled(db)}}")
     }
     if route == "/api/public-settings" {
-        let sj = settings_json(db, offer)
+        let sj = public_settings_json(db, offer)
         let ts_key = if turnstile_enabled(db) { esc(db.turnstile_site) } else { "" }
-        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\",\"dropTaxi\":true,\"odometerEnabled\":${odometer_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"turnstileEnabled\":${turnstile_enabled(db)},\"turnstileSiteKey\":\"$ts_key\"}")
+        return ok_json("{\"ok\":true,\"settings\":$sj,\"first5Fare\":100,\"offerPct\":$offer,\"waitingPerHour\":${db.waiting_rate},\"dropTaxi\":true,\"odometerEnabled\":${odometer_enabled(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"turnstileEnabled\":${turnstile_enabled(db)},\"turnstileSiteKey\":\"$ts_key\"}")
     }
     if route == "/api/daily-ad" {
         if ai_configured(db) {
@@ -1641,7 +1647,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             ci = ci + 1
         }
         cats_j.push("]")
-        return ok_json("{\"ok\":true,\"km\":${km_str(kmu)},\"km_x10\":$kmu,\"fare\":$net,\"grossFare\":$gross,\"netFare\":$net,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyCharge\":${q.empty_charge},\"emptyRate\":${empty_rate(db)},\"emptyFreeKm\":${km_str(empty_free_x10(db))},\"discount\":${q.discount},\"tollParking\":${q.toll_parking},\"total\":$net,\"offerPct\":${q.offer_pct},\"dropEligible\":$drop_ok,\"vehicleCategory\":\"$cat\",\"categories\":$cats_j,\"message\":\"${if drop_ok { "" } else { "Drop Taxi only above 50 km" }}\"}")
+        return ok_json("{\"ok\":true,\"km\":${km_str(kmu)},\"km_x10\":$kmu,\"fare\":$net,\"grossFare\":$gross,\"netFare\":$net,\"distanceFare\":${q.distance_fare},\"waitingCharge\":${q.waiting_charge},\"emptyCharge\":${q.empty_charge},\"emptyFreeKm\":${km_str(empty_free_x10(db))},\"discount\":${q.discount},\"tollParking\":${q.toll_parking},\"total\":$net,\"offerPct\":${q.offer_pct},\"dropEligible\":$drop_ok,\"vehicleCategory\":\"$cat\",\"categories\":$cats_j,\"message\":\"${if drop_ok { "" } else { "Drop Taxi only above 50 km" }}\"}")
     }
     if route == "/api/register-customer" {
         let phone = jstr(body, "phone")
@@ -2020,22 +2026,42 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ok_json("{\"ok\":true,\"sos\":true}")
     }
     // driver
+    if route == "/api/driver/wallet-info" {
+        // final37: UPI only to authenticated APPROVED driver or Admin.
+        if sess_user(db, token, "admin", now_epoch) > 0 {
+            return ok_json("{\"ok\":true,\"upiId\":\"${esc(jstr(db.settings_extra, "upiId"))}\"}")
+        }
+        let did = sess_user(db, token, "driver", now_epoch)
+        let di = drv_by_id(db, did)
+        if did == 0 || di == 0 { return err(401, "login required") }
+        if !db.drivers[di - 1].approved { return err(403, "driver not approved yet") }
+        return ok_json("{\"ok\":true,\"upiId\":\"${esc(jstr(db.settings_extra, "upiId"))}\",\"wallet\":${db.drivers[di - 1].wallet}}")
+    }
+    if route == "/api/sos-contact" {
+        // final37: SOS/WhatsApp phone only to logged-in customer/driver/Admin.
+        if sess_user(db, token, "customer", now_epoch) == 0 && sess_user(db, token, "driver", now_epoch) == 0 && sess_user(db, token, "admin", now_epoch) == 0 { return err(401, "login required") }
+        return ok_json("{\"ok\":true,\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\"}")
+    }
     if route == "/api/driver/poll" {
         // final14 lightweight 1.5 s poll: offer/active identity only
         let did = sess_user(db, token, "driver", now_epoch)
         if did == 0 { return err(401, "login required") }
         let offer_j = "null"
         let active_j = "null"
+        let cancelled_j = "null"
         let k: u64 = 0
         while k < db.bookings.len() {
             if db.bookings[k].driver_id == did {
                 let st = db.bookings[k].status
                 if st == "offered" { offer_j = "{\"id\":${db.bookings[k].id},\"status\":\"offered\"}" }
                 if st == "accepted" || st == "reached" || st == "odo_saved" || st == "started" { active_j = "{\"id\":${db.bookings[k].id},\"status\":\"$st\"}" }
+                if st == "cancelled" || st == "completed" || st == "ended" { cancelled_j = "{\"id\":${db.bookings[k].id},\"status\":\"$st\"}" }
             }
             k = k + 1
         }
-        return ok_json("{\"ok\":true,\"offer\":$offer_j,\"active\":$active_j}")
+        // final37: ring=false is explicit STOP signal (cancel/expire/
+        // accepted-elsewhere/reject/complete) for native + web alarm.
+        return ok_json("{\"ok\":true,\"offer\":$offer_j,\"active\":$active_j,\"ring\":${offer_j != "null"},\"lastClosed\":$cancelled_j}")
     }
     if route == "/api/driver/location" || route == "/api/driver/online" || route == "/api/driver/offline" || route == "/api/driver/state" {
         let did = sess_user(db, token, "driver", now_epoch)
@@ -2159,7 +2185,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             k = k + 1
         }
         hist.push("]")
-        let upi = esc(jstr(db.settings_extra, "upiId"))
+        let upi = if d.approved { esc(jstr(db.settings_extra, "upiId")) } else { "" }
         let out = "{\"ok\":true,\"me\":$me,\"online\":${d.online},\"approved\":${d.approved},\"wallet\":{\"balance\":${d.wallet},\"history\":$hist,\"recharges\":$hist},\"offer\":$offer_j,\"active\":$active_j,\"done\":$done_j,\"cancelled\":$canc_j,\"upiId\":\"$upi\",\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePay\":${customer_pay_enabled(db)},\"bookings\":["
         let first = true
         let j: u64 = 0
@@ -3085,11 +3111,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v3.6/code40, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v3.7/code41, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "3.6" }
-pub fn app_version_code() -> u64 { 40 }
+pub fn app_version_name() -> str { "3.7" }
+pub fn app_version_code() -> u64 { 41 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -3993,7 +4019,7 @@ test "bills devices security admin shapes" {
     assert st.json.contains("fake_gps")
     assert handle(mut db, "POST", "/api/admin/settings", "{\"waitingPerHour\":100,\"sosPhone\":\"9000000000\",\"whatsappPhone\":\"9000000001\",\"upiId\":\"x@upi\"}", atok, now).status == 200
     let ps = handle(mut db, "GET", "/api/public-settings", "", "", now)
-    assert ps.json.contains("9000000001")
+    assert !ps.json.contains("9000000001") && !ps.json.contains("x@upi") && !ps.json.contains("commissionPct")
     let enc = db_encode(db)
     let db2 = db_decode(enc)
     assert db2.devices.len() == 1
@@ -4996,9 +5022,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"3.6\",\"versionCode\":40")
-    assert r.json.contains("\"driver\":{\"versionName\":\"3.6\",\"versionCode\":40")
-    assert r.json.contains("\"admin\":{\"versionName\":\"3.6\",\"versionCode\":40")
+    assert r.json.contains("\"customer\":{\"versionName\":\"3.7\",\"versionCode\":41")
+    assert r.json.contains("\"driver\":{\"versionName\":\"3.7\",\"versionCode\":41")
+    assert r.json.contains("\"admin\":{\"versionName\":\"3.7\",\"versionCode\":41")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -5006,7 +5032,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "3.6" && app_version_code() == 40
+    assert app_version_name() == "3.7" && app_version_code() == 41
 }
 
 test "final23 offline driver off every map instantly" {
@@ -5201,4 +5227,66 @@ test "final36 booking reaches driver poll and odometer fallback" {
     assert end2.json.contains("\"fareKmSource\":\"gps\"")
     assert end2.json.contains("\"km\":2.0")
     assert jnum(end2.json, "total") == 100
+}
+
+test "final37 public settings no commission upi phone rates" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/settings", "{\"commissionPct\":7,\"sosPhone\":\"9000000000\",\"whatsappPhone\":\"9000000001\",\"upiId\":\"ownername@oksbi\"}", atok, now).status == 200
+    let ps = handle(mut db, "GET", "/api/public-settings", "", "", now)
+    assert ps.status == 200
+    assert !ps.json.contains("commissionPct") && !ps.json.contains("upiId") && !ps.json.contains("ownername")
+    assert !ps.json.contains("sosPhone") && !ps.json.contains("whatsappPhone") && !ps.json.contains("9000000000")
+    assert !ps.json.contains("rateUpto30") && !ps.json.contains("dropRate") && !ps.json.contains("emptyRate")
+    assert ps.json.contains("\"first5Fare\":100") && ps.json.contains("\"categories\"")
+    let est = handle(mut db, "POST", "/api/estimate", "{\"km_x10\":1000}", "", now)
+    assert est.status == 200 && !est.json.contains("emptyRate") && !est.json.contains("commission")
+    // customer cannot get UPI/commission
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"C\",\"phone\":\"9000000041\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let cw = handle(mut db, "GET", "/api/driver/wallet-info", "", ctok, now)
+    assert cw.status == 401 && !cw.json.contains("ownername")
+    assert handle(mut db, "GET", "/api/driver/wallet-info", "", "", now).status == 401
+    // unapproved driver cannot, approved can
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"D\",\"phone\":\"9000000042\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    assert handle(mut db, "GET", "/api/driver/wallet-info", "", dtok, now).status == 403
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    let dw = handle(mut db, "GET", "/api/driver/wallet-info", "", dtok, now)
+    assert dw.status == 200 && dw.json.contains("ownername@oksbi") && !dw.json.contains("commissionPct")
+    assert handle(mut db, "GET", "/api/driver/wallet-info", "", atok, now).json.contains("ownername@oksbi")
+    // sos-contact auth only
+    assert handle(mut db, "GET", "/api/sos-contact", "", "", now).status == 401
+    assert handle(mut db, "GET", "/api/sos-contact", "", ctok, now).json.contains("9000000000")
+    // admin settings still full
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("commissionPct") && adm.json.contains("ownername@oksbi")
+}
+
+test "final37 cancel while ringing poll ring false" {
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798214400
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"C\",\"phone\":\"9000000051\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db, "POST", "/api/register-driver", "{\"name\":\"D\",\"phone\":\"9000000052\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    assert handle(mut db, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/online", "{}", dtok, now).status == 200
+    assert handle(mut db, "POST", "/api/driver/location", "{\"lat\":11.0,\"lng\":77.9,\"online\":true}", dtok, now).status == 200
+    let bk = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\",\"pickupLat\":11.0,\"pickupLng\":77.9,\"dropLat\":11.3,\"dropLng\":77.7}", ctok, now)
+    assert bk.status == 200
+    let bid = jnum(bk.json, "id")
+    let poll1 = handle(mut db, "GET", "/api/driver/poll", "", dtok, now)
+    assert poll1.json.contains("\"ring\":true")
+    assert handle(mut db, "POST", "/api/cancel-booking", "{\"bookingId\":$bid}", ctok, now).status == 200
+    let poll2 = handle(mut db, "GET", "/api/driver/poll", "", dtok, now)
+    assert poll2.json.contains("\"ring\":false") && poll2.json.contains("\"offer\":null")
+    assert poll2.json.contains("cancelled")
 }

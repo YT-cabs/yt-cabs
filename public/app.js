@@ -29,7 +29,7 @@ function ytApplyAppTabs() {
   if (nav) nav.classList.add('app-single-tab');
 }
 const odoOn = () => settings.odometerEnabled === true;
-let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
@@ -72,20 +72,16 @@ const ytAppUpdateCheck = async () => {
     if (document.getElementById('yt-update-banner')) return;
     const bar = document.createElement('div');
     bar.id = 'yt-update-banner';
-    bar.setAttribute('style','position:fixed;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:15px');
+    bar.setAttribute('style','position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:9999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:15px');
     bar.innerHTML = `<span style="flex:1">📱 ${L('புது update v'+info.versionName+' வந்திருக்கு','New update v'+info.versionName+' available')}</span>`;
     const btn = document.createElement('button');
     btn.type='button'; btn.textContent = L('Update செய்','Update');
     btn.setAttribute('style','background:#f5c518;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:800;font-size:16px;min-height:48px');
     btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); location.href = info.apkUrl || ('/downloads/yt-cabs-'+mode+'.apk'); };
-    const x = document.createElement('button');
-    x.type='button'; x.textContent='✕'; x.setAttribute('aria-label','close');
-    x.setAttribute('style','background:transparent;color:#fff;border:0;font-size:18px;padding:10px');
-    x.onclick=()=>bar.remove();
-    bar.appendChild(btn); bar.appendChild(x); document.body.appendChild(bar);
+    bar.appendChild(btn); document.body.appendChild(bar); // final37: no dismiss — update cannot be missed
   } catch {}
 };
-setTimeout(ytAppUpdateCheck, 1500);
+setTimeout(ytAppUpdateCheck, 1500); setInterval(ytAppUpdateCheck, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) ytAppUpdateCheck(); });
 
 const tripLabel = b => (b && b.tripType === 'drop') ? t('dropTaxi') : t('roundTrip');
 const emptyLine = b => { // empty/pickup distance breakup (bill first, else accept-time fields)
@@ -440,23 +436,27 @@ function drawRouteLine() {
   routeLayers = [casing, core];
   Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
 }
-function fetchRoute(a, b) { // shared by fare km + map line; one OSRM call per pair
-  const key = routeKeyFor(a, b);
+function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
+  const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
   if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
   const promise = (async () => {
     try {
       const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, { signal: ctl.signal });
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
       clearTimeout(to);
       const j = await r.json(); const rt = j.routes && j.routes[0];
       if (rt) {
         const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
-        return { km: rt.distance / 1000, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
+        const steps = ((rt.legs && rt.legs[0] && rt.legs[0].steps) || []).map(st => ({
+          type: st.maneuver && st.maneuver.type || '', modifier: st.maneuver && st.maneuver.modifier || '',
+          name: st.name || '', dist: st.distance || 0, dur: st.duration || 0,
+          loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
+        return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
       }
     } catch {}
     const R = 6371, rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, pts: [[a.lat, a.lng], [b.lat, b.lng]] };
+    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, dur: 0, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] };
   })();
   routeFetch = { key, promise };
   return promise;
@@ -476,6 +476,143 @@ function ensurePickupDropRoute() {
   }
   drawRouteLine();
 }
+// ---- final37 turn-by-turn navigation (arrow/banner/text ONLY, no voice) ----
+// Driver->pickup after Accept, pickup->drop after Start. OSRM steps free.
+// Cab marker snapped to road, heading from segment, map follows GPS,
+// next-turn banner, remaining km/ETA, off-route re-route.
+let navState = null, navLayers = [], navFollow = true, navLastFetch = 0, navScrolledFor = null;
+function navArrow(step) {
+  if (!step) return '⬆️';
+  const m = step.modifier || '', t = step.type || '';
+  if (t === 'arrive') return '🏁';
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
+  if (m.includes('uturn')) return '↩️';
+  if (m === 'sharp left' || m === 'left') return '⬅️';
+  if (m === 'slight left') return '↖️';
+  if (m === 'sharp right' || m === 'right') return '➡️';
+  if (m === 'slight right') return '↗️';
+  return '⬆️';
+}
+function navInstruction(step, destLabel) {
+  if (!step) return destLabel;
+  const m = step.modifier || '', t = step.type || '', road = step.name ? ' · ' + step.name : '';
+  if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
+  if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
+  if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
+  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
+  if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
+  if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
+  if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
+  if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
+  if (t === 'end of road') return L('சாலை முடிவில் திரும்புங்கள்', 'Turn at end of road') + road;
+  return L('நேராகச் செல்லுங்கள்', 'Continue straight') + road;
+}
+function navFmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m'; }
+function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
+  if (!pts || pts.length < 2) return null;
+  let best = null, cum = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = { lat: pts[i][0], lng: pts[i][1] }, b = { lat: pts[i + 1][0], lng: pts[i + 1][1] };
+    const segLen = havKm(a, b) * 1000;
+    const dx = b.lng - a.lng, dy = b.lat - a.lat;
+    const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
+    const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
+    const d = havKm(pos, sp) * 1000;
+    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, heading: bearingDeg(a, b) };
+    cum += segLen;
+  }
+  if (best) best.total = cum;
+  return best;
+}
+function clearNav() {
+  navState = null;
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  navLayers = [];
+  const b = document.getElementById('navBanner'); if (b) b.remove();
+}
+function drawNavLine() {
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  navLayers = [];
+  if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
+  const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  navLayers = [casing, core];
+  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
+}
+function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
+  return `<div style="display:flex;gap:12px;align-items:center">
+    <div style="font-size:42px;line-height:1">${arrow}</div>
+    <div style="flex:1;min-width:0"><div style="font-size:20px;font-weight:800">${distTxt}</div>
+    <div style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(instr)}</div>
+    <div style="font-size:13px;opacity:.85">${remainTxt} · ${esc(dest)}</div></div>
+    <button type="button" id="navFollowBtn" style="background:#f5c518;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">${navFollow ? '🧭 ' + L('பின்தொடர்','Follow') : '🧭 ' + L('தொடர்','Resume')}</button>
+    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none"><button type="button" style="background:#fff;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">🗺 Maps</button></a></div>`;
+}
+function showNavBanner(html) {
+  let b = document.getElementById('navBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'navBanner';
+    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(64px + env(safe-area-inset-top));z-index:960;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.45)');
+    document.body.appendChild(b); }
+  b.innerHTML = html;
+  const fb = document.getElementById('navFollowBtn');
+  if (fb) fb.onclick = () => { navFollow = !navFollow; if (navState) updateNavBanner(myPos || navState.origin); };
+}
+function updateNavBanner(pos) {
+  if (!navState || !pos) return;
+  const snap = snapToPts(pos, navState.pts);
+  if (!snap) return;
+  navState.snap = snap;
+  const remainM = Math.max(0, navState.totalDist - snap.cum);
+  const remainMin = navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : 1;
+  let next = null;
+  for (const st of navState.steps) { if (st.cum > snap.cum + 5) { next = st; break; } }
+  const distToTurn = next ? Math.max(0, next.cum - snap.cum) : remainM;
+  showNavBanner(navBannerHtml(navArrow(next), navFmtDist(distToTurn),
+    navInstruction(next, navState.destLabel),
+    navFmtDist(remainM) + ' · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
+    navState.destLabel));
+  // snapped cab marker + heading, map follows
+  try { setMarker('me', { lat: snap.lat, lng: snap.lng, heading: snap.heading }, '🧑‍✈️ ' + L('நீங்கள்', 'You'), { car: driverState?.me?.carType || 'Sedan', heading: snap.heading }); } catch {}
+  if (navFollow && map && Leaf()) { try { map.setView([snap.lat, snap.lng], Math.max(map.getZoom() || 16, 16), { animate: true }); } catch {} }
+  // off-route: re-route
+  if (snap.off > 60 && Date.now() - navLastFetch > 8000) fetchNavRoute(pos, true);
+}
+async function fetchNavRoute(origin, force) {
+  if (!navState || !origin) return;
+  const key = navState.key;
+  navLastFetch = Date.now();
+  const rt = await fetchRoute(origin, navState.dest, true);
+  if (!navState || navState.key !== key) return;
+  navState.pts = rt.pts; navState.steps = rt.steps || [];
+  navState.totalDist = (rt.km || 0) * 1000; navState.totalDur = rt.dur || 0;
+  // step cumulative distance along route
+  let cum = 0;
+  navState.steps.forEach(st => { const sp = snapToPts({ lat: st.loc[0], lng: st.loc[1] }, navState.pts); st.cum = sp ? sp.cum : cum; cum = st.cum; });
+  drawNavLine(); updateNavBanner(origin);
+}
+function updateNav(active, me) {
+  if (!active || view !== 'driver') { if (navState) clearNav(); return; }
+  const toDrop = active.status === 'started';
+  const dest = toDrop ? (active.dropLat != null ? { lat: +active.dropLat, lng: +active.dropLng } : null)
+                      : (active.pickupLat != null ? { lat: +active.pickupLat, lng: +active.pickupLng } : null);
+  if (!dest) { if (navState) clearNav(); return; }
+  const destLabel = toDrop ? (L('இறங்கும் இடம்: ', 'Drop: ') + active.drop) : (L('ஏறும் இடம்: ', 'Pickup: ') + active.pickup);
+  const key = active.id + ':' + (toDrop ? 'drop' : 'pickup');
+  const origin = myPos || (me && me.lat != null ? { lat: me.lat, lng: me.lng } : null);
+  setMarker(toDrop ? 'drop' : 'pickup', dest, destLabel);
+  if (!navState || navState.key !== key) {
+    navState = { key, dest, destLabel, pts: [], steps: [], totalDist: 0, totalDur: 0, origin };
+    navFollow = true;
+    showNavBanner(navBannerHtml('🧭', '…', L('வழி கணக்கிடுகிறது…', 'Finding route…'), '', destLabel));
+    if (origin) fetchNavRoute(origin, true);
+    if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); if (m) setTimeout(() => { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
+  } else {
+    navState.destLabel = destLabel;
+    if (origin) updateNavBanner(origin);
+  }
+}
+function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
+
 const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
 function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
@@ -521,7 +658,7 @@ function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet meas
   if (!map) return;
   [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
 }
-// Top-view car icons by category (Ponnuvel 07:25): Mini = small hatchback,
+// Top-view car icons by category (owner request): Mini = small hatchback,
 // Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
 // up; rotated to heading when known. Pickup = green point dot, Drop = red
 // point dot (no flag).
@@ -600,6 +737,11 @@ window.addEventListener('orientationchange', () => refreshMapSize(true));
 function setMarker(key, pos, label, opts) {
   if (!pos || pos.lat == null || pos.lng == null) return;
   opts = opts || {};
+  // final37: customer cab marker snapped to road route, heading along road
+  if (key === 'cab' && routePts.length >= 2) {
+    const sn = snapToPts(pos, routePts);
+    if (sn && sn.off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
+  }
   const prev = markerPos[key];
   let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
   if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
@@ -622,7 +764,7 @@ function fareInfo() {
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
   ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
   <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
-  <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ₹${settings.emptyRate ?? 10}/km ${L('கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra (exact charge shown once a driver accepts)')}</p>
+  <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ${L('கூடுதல் கட்டணம் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra charge applies (exact charge shown once a driver accepts)')}</p>
   ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண்டு.', 'Applied automatically on trips above 5 km; waiting charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
   <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${odoOn() ? L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.') : L('இறுதிக் கட்டணம் பயண தூரத்தின்படி.', 'Final fare is by trip distance.')}</p>`);
 }
@@ -651,7 +793,9 @@ function sosAdminPhone() {
 }
 function sosTap(b, by) {
   ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
-  const phone = sosAdminPhone();
+  let phone = sosAdminPhone();
+  // final37: SOS phone is not public; fetch with login session, 112 shows instantly regardless
+  api('/api/sos-contact', { timeoutMs: 4000 }, by).then(r => { if (r) { settings.sosPhone = r.sosPhone || settings.sosPhone; settings.whatsappPhone = r.whatsappPhone || settings.whatsappPhone; phone = sosAdminPhone(); const sh = document.querySelector('#sosShare'); if (sh) sh.innerHTML = shareHtml(); } }).catch(() => {});
   let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
     : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
   const shareText = () => {
@@ -887,10 +1031,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.6</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs Customer App','YT Cabs Customer App')} v3.7</h3>
   <p class="muted">${L('Customer App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.6)</button></a>
-  <p class="muted">Android · v3.6 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('Customer App download செய்','Download Customer App')} (v3.7)</button></a>
+  <p class="muted">Android · v3.7 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function renderBook() {
   const logged = token('customer');
   if (!logged) { // login/register first — no guest booking form
@@ -1151,7 +1295,7 @@ async function refreshEstimate() {
   const est = await api('/api/estimate?km=' + estKm.toFixed(2) + '&tripType=' + tripType + '&vehicleCategory=' + vehicleCategory + (pickupPos ? '&pickupLat=' + pickupPos.lat + '&pickupLng=' + pickupPos.lng : ''));
   lastEstimate = est;
   if (est.categories) { catEstimates = est.categories; renderCatCards(); }
-  if (est.emptyRate != null) settings.emptyRate = est.emptyRate; if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
+  if (est.emptyFreeKm != null) settings.emptyFreeKm = est.emptyFreeKm;
   if (est.offerPct != null) { settings.offerPct = est.offerPct; settings.offerDate = est.offerDate || ''; }
   const dropBtn = $('#dropBtn');
   if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
@@ -1480,13 +1624,13 @@ async function downloadBill(b) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.6</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.6)</button></a>
-  <p class="muted">Android · v3.6 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.6</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி App','Admin App')} v3.7</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('Admin App download செய்','Download Admin App')} (v3.7)</button></a>
+  <p class="muted">Android · v3.7 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் App','Driver App')} v3.7</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் App-ஐ இங்கிருந்து download செய்து install செய்யுங்கள். பழைய App இருந்தால் இது அதன் மேலேயே update ஆகும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.6)</button></a>
-  <p class="muted">Android · v3.6</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('Driver App download செய்','Download Driver App')} (v3.7)</button></a>
+  <p class="muted">Android · v3.7</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -1539,6 +1683,7 @@ async function refreshDriver() {
     if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
     else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
     if (driverState.offer) { startAlert(driverState.offer.id); nativeOfferAlert(driverState.offer.id); } // final36 ring even if form busy / other view
+    else stopAllAlert(); // final37: cancelled/expired/accepted-elsewhere — stop even if form busy/other view
     if (view === 'driver' && !driverFormBusy()) drawDriver(); // never wipe odometer/waiting/toll/photo while typing (5s refresh)
   } catch (e) {
     if (e.status === 401) { clearToken('driver'); syncBubbleOnline(false); if (view === 'driver') renderDriver(); }
@@ -1603,10 +1748,19 @@ function syncBubbleOnline(on) { // final36: native foreground service
   // (sound+vibrate+notification) even backgrounded/screen-off.
   // Before final36 this bridge did not exist in the APK at all.
   try { localStorage.setItem('yt_driver_online', on ? '1' : '0'); } catch {}
+  if (!on) stopAllAlert();
   try { if (window.YTCabsApp && YTCabsApp.setDriverOnline) YTCabsApp.setDriverOnline(!!on, on ? (token('driver') || '') : ''); } catch {}
 }
 function nativeOfferAlert(offerId) {
   try { if (window.YTCabsApp && YTCabsApp.notifyOffer) YTCabsApp.notifyOffer(String(offerId || '')); } catch {}
+}
+function nativeCancelOffer() { // final37: stop native alarm+vibration+notification NOW
+  try { if (window.YTCabsApp && YTCabsApp.cancelOffer) YTCabsApp.cancelOffer(); } catch {}
+}
+function stopAllAlert() { stopAlert(); nativeCancelOffer(); }
+function driverServiceDiag() {
+  try { if (window.YTCabsApp && YTCabsApp.getDriverServiceState) return String(YTCabsApp.getDriverServiceState() || ''); } catch {}
+  return '';
 }
 function drawDriver() {
   captureDriverForm();
@@ -1645,6 +1799,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v3.7)', '🔔 Alert service: update APK to v3.7'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm ?? ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin ?? ''} ${L('நிமிடம்', 'min')}</h3>
@@ -1794,7 +1949,7 @@ function drawDriver() {
     try { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener?.('release', () => { wakeLock = null; }); drawDriver(); }
     catch { alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); }
   };
-  const doAccept = async () => { stopAlert(); try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
+  const doAccept = async () => { stopAllAlert(); navScrolledFor = null; try { await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
   const doReject = async () => { stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { alert(e.message); } refreshDriver(); };
   if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
   if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
@@ -1913,6 +2068,7 @@ function drawDriver() {
     const km = 2 * 6371 * Math.asin(Math.sqrt(h));
     etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
   } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
+  updateNav(active, s.me); // final37 turn-by-turn to pickup/drop
   const scrollMap = () => { const m = $('#map'); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true); } };
   if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
   if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
@@ -1964,6 +2120,7 @@ function walletHtml(s, only) {
   ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
 }
 function wireWallet(s) {
+  if (!s.upiId) api('/api/driver/wallet-info', { timeoutMs: 6000 }, 'driver').then(r => { if (r && r.upiId) { s.upiId = r.upiId; const q = $('#rechQr'); if (q) q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs&cu=INR'); } }).catch(() => {});
   const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
   const updQr = () => { const q = $('#rechQr'); if (q) q.src = 'https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=' + encodeURIComponent('upi://pay?pa=' + s.upiId + '&pn=YT%20Cabs' + (amt() > 0 ? '&am=' + amt() : '') + '&cu=INR'); };
   updQr();
@@ -2020,6 +2177,7 @@ async function sendDriverGps(pos, force) {
     const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
   try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
+  navOnGps(pos); // final37 follow + banner + off-route re-route
 }
 function gpsError(e) {
   const m = $('#gpsMsg');
@@ -2861,7 +3019,6 @@ function safeSettingsCacheSave() { // customer-safe fields ONLY (no rates/commis
   try { store.set('yt_settings_cache', JSON.stringify({
     first5Fare: settings.first5Fare, waitingPerHour: settings.waitingPerHour,
     dropMinKm: settings.dropMinKm, emptyFreeKm: settings.emptyFreeKm,
-    sosPhone: settings.sosPhone, whatsappPhone: settings.whatsappPhone,
     customerOnlinePay: settings.customerOnlinePay, odometerEnabled: settings.odometerEnabled === true,
     categories: (settings.categories || []).map(c => ({ id: c.id, name: c.name, enabled: !!c.enabled, first5Fare: c.first5Fare })),
     offerPct: settings.offerDate === istToday() ? settings.offerPct : null,
@@ -2901,7 +3058,7 @@ function offlineHelpReply(q) {
   const m = ' ' + String(q || '').toLowerCase() + ' ';
   const has = (...ws) => ws.some(w => m.includes(w));
   const first5 = settings.first5Fare || 100;
-  const phone = String(settings.whatsappPhone || settings.sosPhone || PUBLIC_PHONE).replace(/\D/g, '') || PUBLIC_PHONE;
+  const phone = PUBLIC_PHONE; // final37: SOS/WhatsApp phone never cached/public
   const head = ta ? 'இணையம் இல்லைங்க — AI உதவிக்கு இணையம் வேணும். சேமித்த பதில்: '
                   : 'No internet — AI help needs internet. Saved answer: ';
   let a = '';
@@ -3155,7 +3312,7 @@ function restartSupportListening(delay = 350) {
 function waShareLink() {
   const ad = dailyAdData || {};
   const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}\n${ad.emoji || '🚕'} ${ad.title || ''}\n${ad.text || ''}\n${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs-production.up.railway.app`;
-  const num = String(settings.whatsappPhone || ad.whatsappPhone || '').replace(/\D/g, '');
+  const num = PUBLIC_PHONE; // public business number only
   const full = num.length === 10 ? '91' + num : num;
   return 'https://wa.me/' + full + '?text=' + encodeURIComponent(text);
 }
@@ -3171,7 +3328,7 @@ function drawDailyAd() {
     <a class="wa-btn" href="${waShareLink()}" target="_blank" rel="noopener">💬 ${L('வாட்ஸ்அப்பில் அனுப்பு', 'Send on WhatsApp')}</a></div>`;
 }
 async function loadDailyAd() {
-  try { dailyAdData = await api('/api/daily-ad'); if (dailyAdData.whatsappPhone) settings.whatsappPhone = dailyAdData.whatsappPhone; dailyAdCacheSave(); }
+  try { dailyAdData = await api('/api/daily-ad'); dailyAdCacheSave(); }
   catch { if (!dailyAdData) dailyAdCacheLoad(); } // offline: today's saved ad only
   drawDailyAd();
 }
@@ -3424,7 +3581,8 @@ let pollTick = 0, lastPollKey = '';
 function driverPollNow() { // final36: ring FIRST, refresh second
   if (!token('driver')) return;
   api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
-    if (r.offer?.id) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); }
+    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); }
+    else stopAllAlert(); // final37 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
     if (key !== lastPollKey) { lastPollKey = key; refreshDriver(); }
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh

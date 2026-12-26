@@ -1,4 +1,142 @@
-idth="4" height="8" rx="2" fill="#111"/><rect x="29" y="30" width="4" height="8" rx="2" fill="#111"/></svg>` };
+atch {} });
+  navLayers = [];
+  const b = document.getElementById('navBanner'); if (b) b.remove();
+}
+function drawNavLine() {
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  navLayers = [];
+  if (!map || !Leaf() || !navState || navState.pts.length < 2) return;
+  const casing = Leaf().polyline(navState.pts, { color: '#111111', weight: 9, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  const core = Leaf().polyline(navState.pts, { color: '#1a73e8', weight: 5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  navLayers = [casing, core];
+  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} });
+}
+function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
+  return `<div style="display:flex;gap:12px;align-items:center">
+    <div style="font-size:42px;line-height:1">${arrow}</div>
+    <div style="flex:1;min-width:0"><div style="font-size:20px;font-weight:800">${distTxt}</div>
+    <div style="font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(instr)}</div>
+    <div style="font-size:13px;opacity:.85">${remainTxt} · ${esc(dest)}</div></div>
+    <button type="button" id="navFollowBtn" style="background:#f5c518;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">${navFollow ? '🧭 ' + L('பின்தொடர்','Follow') : '🧭 ' + L('தொடர்','Resume')}</button>
+    <a href="geo:${navState.dest.lat},${navState.dest.lng}?q=${navState.dest.lat},${navState.dest.lng}" style="text-decoration:none"><button type="button" style="background:#fff;color:#111;border:0;border-radius:10px;padding:10px;font-weight:800">🗺 Maps</button></a></div>`;
+}
+function showNavBanner(html) {
+  let b = document.getElementById('navBanner');
+  if (!b) { b = document.createElement('div'); b.id = 'navBanner';
+    b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(64px + env(safe-area-inset-top));z-index:960;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;box-shadow:0 8px 30px rgba(0,0,0,.45)');
+    document.body.appendChild(b); }
+  b.innerHTML = html;
+  const fb = document.getElementById('navFollowBtn');
+  if (fb) fb.onclick = () => { navFollow = !navFollow; if (navState) updateNavBanner(myPos || navState.origin); };
+}
+function updateNavBanner(pos) {
+  if (!navState || !pos) return;
+  const snap = snapToPts(pos, navState.pts);
+  if (!snap) return;
+  navState.snap = snap;
+  const remainM = Math.max(0, navState.totalDist - snap.cum);
+  const remainMin = navState.totalDist > 0 ? Math.max(1, Math.round(navState.totalDur / 60 * remainM / navState.totalDist)) : 1;
+  let next = null;
+  for (const st of navState.steps) { if (st.cum > snap.cum + 5) { next = st; break; } }
+  const distToTurn = next ? Math.max(0, next.cum - snap.cum) : remainM;
+  showNavBanner(navBannerHtml(navArrow(next), navFmtDist(distToTurn),
+    navInstruction(next, navState.destLabel),
+    navFmtDist(remainM) + ' · ' + L('வரும் நேரம் சுமார் ', 'ETA ~') + remainMin + ' ' + L('நிமிடம்', 'min'),
+    navState.destLabel));
+  // snapped cab marker + heading, map follows
+  try { setMarker('me', { lat: snap.lat, lng: snap.lng, heading: snap.heading }, '🧑‍✈️ ' + L('நீங்கள்', 'You'), { car: driverState?.me?.carType || 'Sedan', heading: snap.heading }); } catch {}
+  if (navFollow && map && Leaf()) { try { map.setView([snap.lat, snap.lng], Math.max(map.getZoom() || 16, 16), { animate: true }); } catch {} }
+  // off-route: re-route
+  if (snap.off > 60 && Date.now() - navLastFetch > 8000) fetchNavRoute(pos, true);
+}
+async function fetchNavRoute(origin, force) {
+  if (!navState || !origin) return;
+  const key = navState.key;
+  navLastFetch = Date.now();
+  const rt = await fetchRoute(origin, navState.dest, true);
+  if (!navState || navState.key !== key) return;
+  navState.pts = rt.pts; navState.steps = rt.steps || [];
+  navState.totalDist = (rt.km || 0) * 1000; navState.totalDur = rt.dur || 0;
+  // step cumulative distance along route
+  let cum = 0;
+  navState.steps.forEach(st => { const sp = snapToPts({ lat: st.loc[0], lng: st.loc[1] }, navState.pts); st.cum = sp ? sp.cum : cum; cum = st.cum; });
+  drawNavLine(); updateNavBanner(origin);
+}
+function updateNav(active, me) {
+  if (!active || view !== 'driver') { if (navState) clearNav(); return; }
+  const toDrop = active.status === 'started';
+  const dest = toDrop ? (active.dropLat != null ? { lat: +active.dropLat, lng: +active.dropLng } : null)
+                      : (active.pickupLat != null ? { lat: +active.pickupLat, lng: +active.pickupLng } : null);
+  if (!dest) { if (navState) clearNav(); return; }
+  const destLabel = toDrop ? (L('இறங்கும் இடம்: ', 'Drop: ') + active.drop) : (L('ஏறும் இடம்: ', 'Pickup: ') + active.pickup);
+  const key = active.id + ':' + (toDrop ? 'drop' : 'pickup');
+  const origin = myPos || (me && me.lat != null ? { lat: me.lat, lng: me.lng } : null);
+  setMarker(toDrop ? 'drop' : 'pickup', dest, destLabel);
+  if (!navState || navState.key !== key) {
+    navState = { key, dest, destLabel, pts: [], steps: [], totalDist: 0, totalDur: 0, origin };
+    navFollow = true;
+    showNavBanner(navBannerHtml('🧭', '…', L('வழி கணக்கிடுகிறது…', 'Finding route…'), '', destLabel));
+    if (origin) fetchNavRoute(origin, true);
+    if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); if (m) setTimeout(() => { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
+  } else {
+    navState.destLabel = destLabel;
+    if (origin) updateNavBanner(origin);
+  }
+}
+function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
+
+const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
+function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
+  // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
+  // turn with a short timeout each; map box shows its own message meanwhile.
+  if (Leaf()) return Promise.resolve(true);
+  if (leafletLoading) return leafletLoading;
+  const CDNS = [
+    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/',
+    'https://unpkg.com/leaflet@1.9.4/dist/',
+    'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
+  ];
+  leafletLoading = (async () => {
+    for (const base of CDNS) {
+      if (Leaf()) return true;
+      const ok = await new Promise(res => {
+        const css = document.createElement('link'); css.rel = 'stylesheet';
+        css.href = base + 'leaflet.css'; document.head.appendChild(css);
+        const js = document.createElement('script');
+        js.src = base + 'leaflet.js';
+        const to = setTimeout(() => res(!!Leaf()), 6000);
+        js.onload = () => { clearTimeout(to); res(!!Leaf()); };
+        js.onerror = () => { clearTimeout(to); res(false); };
+        document.head.appendChild(js);
+      });
+      if (ok) return true;
+    }
+    leafletLoading = null; // allow a later retry (e.g. connection came back)
+    return !!Leaf();
+  })();
+  return leafletLoading;
+}
+function fitMapMarkers() {
+  if (!map || !Leaf()) return;
+  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv')));
+  let pts = entries.map(([, x]) => [x.lat, x.lng]);
+  if (view !== 'admin' && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts);
+  try {
+    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { paddingTopLeft: [38, 38], paddingBottomRight: [38, 72], maxZoom: 15 });
+    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
+  } catch {}
+}
+function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
+  if (!map) return;
+  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
+}
+// Top-view car icons by category (owner request): Mini = small hatchback,
+// Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
+// up; rotated to heading when known. Pickup = green point dot, Drop = red
+// point dot (no flag).
+function carSvg(cat) {
+  const c = String(cat || 'Sedan').toLowerCase();
+  if (c === 'mini') return { w: 34, h: 46, svg: `<svg viewBox="0 0 34 46" width="34" height="46" aria-label="Mini"><rect x="4" y="3" width="26" height="40" rx="10" fill="#f5c518" stroke="#111" stroke-width="2.5"/><path d="M7 15 Q17 10 27 15 L26 21 L8 21 Z" fill="#111"/><rect x="8" y="22" width="18" height="9" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M8 33 L26 33 L25 39 Q17 42 9 39 Z" fill="#111"/><circle cx="9" cy="7" r="2.4" fill="#fff" stroke="#111"/><circle cx="25" cy="7" r="2.4" fill="#fff" stroke="#111"/><rect x="1" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="1" y="30" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="30" width="4" height="8" rx="2" fill="#111"/></svg>` };
   if (c === 'suv') return { w: 44, h: 58, svg: `<svg viewBox="0 0 44 58" width="44" height="58" aria-label="SUV"><rect x="4" y="2" width="36" height="54" rx="8" fill="#f5c518" stroke="#111" stroke-width="3"/><path d="M8 15 L36 15 L34 22 L10 22 Z" fill="#111"/><rect x="9" y="23" width="26" height="20" rx="3" fill="#fff" stroke="#111" stroke-width="1.8"/><line x1="13" y1="24" x2="13" y2="42" stroke="#111" stroke-width="2.4"/><line x1="31" y1="24" x2="31" y2="42" stroke="#111" stroke-width="2.4"/><path d="M10 45 L34 45 L35 52 L9 52 Z" fill="#111"/><circle cx="11" cy="7" r="3" fill="#fff" stroke="#111"/><circle cx="33" cy="7" r="3" fill="#fff" stroke="#111"/><rect x="0" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="0" y="38" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="38" width="5" height="11" rx="2" fill="#111"/></svg>` };
   return { w: 38, h: 56, svg: `<svg viewBox="0 0 38 56" width="38" height="56" aria-label="Sedan"><rect x="5" y="2" width="28" height="52" rx="11" fill="#f5c518" stroke="#111" stroke-width="2.7"/><path d="M9 19 Q19 14 29 19 L28 25 L10 25 Z" fill="#111"/><rect x="10" y="26" width="18" height="11" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M10 39 L28 39 L29 46 Q19 50 9 46 Z" fill="#111"/><circle cx="11" cy="7" r="2.7" fill="#fff" stroke="#111"/><circle cx="27" cy="7" r="2.7" fill="#fff" stroke="#111"/><rect x="1" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="1" y="36" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="36" width="4.5" height="9" rx="2" fill="#111"/></svg>` };
 }
@@ -71,6 +209,11 @@ window.addEventListener('orientationchange', () => refreshMapSize(true));
 function setMarker(key, pos, label, opts) {
   if (!pos || pos.lat == null || pos.lng == null) return;
   opts = opts || {};
+  // final37: customer cab marker snapped to road route, heading along road
+  if (key === 'cab' && routePts.length >= 2) {
+    const sn = snapToPts(pos, routePts);
+    if (sn && sn.off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
+  }
   const prev = markerPos[key];
   let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
   if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
@@ -93,125 +236,5 @@ function fareInfo() {
   showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${km} km</p>
   ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ₹${settings.first5Fare}</p>`}
   <p>${L('காத்திருப்பு', 'Waiting')}: ₹${settings.waitingPerHour}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : estKm > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
-  <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ₹${settings.emptyRate ?? 10}/km ${L('கூடுதல் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra (exact charge shown once a driver accepts)')}</p>
-  ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண்டு.', 'Applied automatically on trips above 5 km; waiting charge is also discounted in the final bill.')}</span></p>` : settings.offerPct ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${settings.offerPct}% ${L('தள்ளுபடி — 5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்.', 'discount — applied automatically on trips above 5 km.')}</p>` : ''}
-  <p><b>${L('சுங்கம் / வாகன நிறுத்தக் கட்டணம் கூடுதல் — வாடிக்கையாளரே செலுத்த வேண்டும்', 'Toll / parking extra — payable by the customer')}</b></p><p class="muted">${odoOn() ? L('இறுதிக் கட்டணம் தூரமானிப்படி.', 'Final fare is by odometer.') : L('இறுதிக் கட்டணம் பயண தூரத்தின்படி.', 'Final fare is by trip distance.')}</p>`);
-}
-const odoAiLine = (b, kind) => { const v = b[kind + 'OdoAi']; if (!v) return '';
-  const badge = v.verdict === 'match' ? L('✅ AI சரிபார்த்தது', '✅ AI verified') : v.verdict === 'unavailable' ? L('⚠️ AI கிடைக்கவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI unavailable — manual check') : L('❌ AI தடுத்தது', '❌ AI blocked');
-  return `<p>${badge} ${kind === 'start' ? L('தொடக்கத் தூரமானி', 'start odometer') : L('முடிவுத் தூரமானி', 'end odometer')}<br><span class="muted">${L('போட்ட எண்', 'typed')} ${esc(v.typed ?? '-')} km${v.aiReading != null ? ' · AI ' + esc(v.aiReading) + ' km' : ''}${b[kind + 'OdoAiAttempts'] > 1 ? ' · ' + b[kind + 'OdoAiAttempts'] + ' ' + L('முயற்சிகள்', 'attempts') : ''}${v.reason ? ' · ' + esc(v.reason) : ''}</span></p>`; };
-const aiBadge = v => v === 'correct' ? L('✅ சரியாக உள்ளது', '✅ AI correct') : v === 'wrong' ? L('❌ தவறாக உள்ளது', '❌ AI wrong') : L('⚠️ உறுதியாகத் தெரியவில்லை — நேரடியாகச் சரிபாருங்கள்', '⚠️ AI uncertain — manual check');
-function aiDocHtml(d) {
-  if (!d.aiDocs) return `<p class="muted">${L('ஆவணச் சரிபார்ப்பு நடக்கவில்லை (பழைய பதிவு) — நேரடியாகச் சரிபாருங்கள்', 'AI document check not run (old registration) — manual check')}</p>`;
-  const a = d.aiDocs;
-  return `<p><b>${aiBadge(a.overall)}</b>${a.checkedAt ? ` <span class="muted">(${fmtDate(a.checkedAt)})</span>` : ''}</p>` +
-    Object.entries(a.docs || {}).map(([k, v]) => {
-      const e = v.extracted || {};
-      const bits = [e.name && L('பெயர்: ', 'name: ') + e.name, e.vehicleNo && L('வாகன எண்: ', 'vehicle: ') + e.vehicleNo, e.docNo && L('எண்: ', 'no: ') + e.docNo, e.expiry && L('காலாவதி: ', 'expiry: ') + e.expiry].filter(Boolean).join(' · ');
-      return `<p>${aiBadge(v.verdict)} <b>${esc(docLabel(k))}</b>${bits ? '<br><span class="muted">' + esc(bits) + '</span>' : ''}</p>`;
-    }).join('');
-}
-
-// final31 SOS: tap = immediate 112 option, NO password, NO confirm.
-// Admin alert + location go in background; WhatsApp/SMS share to Admin
-// phone (settings sosPhone/whatsappPhone) when set.
-function sosAdminPhone() {
-  let d = String(settings.sosPhone || settings.whatsappPhone || '').replace(/\D/g, '');
-  if (d.length === 10) d = '91' + d;
-  return d.length >= 11 ? d : '';
-}
-function sosTap(b, by) {
-  ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
-  const phone = sosAdminPhone();
-  let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
-    : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
-  const shareText = () => {
-    const loc = pos ? `https://maps.google.com/?q=${pos.lat},${pos.lng}` : (b ? b.pickup : '');
-    return encodeURIComponent(`🆘 YT Cabs SOS! ${by === 'driver' ? 'Driver' : 'Customer'} emergency. Trip ${b ? b.code || ('YT' + b.id) : ''} ${b ? b.pickup + ' -> ' + b.drop : ''} Location: ${loc}`);
-  };
-  const shareHtml = () => phone ? `
-    <p><a href="https://wa.me/${phone}?text=${shareText()}" target="_blank" rel="noopener"><button class="big green">💬 WhatsApp ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
-    <p><a href="sms:+${phone}?&body=${shareText()}"><button class="big">✉️ SMS ${L('இருப்பிடம் அனுப்பு', 'share location')}</button></a></p>
-    <p><a href="tel:+${phone}"><button class="big">📞 ${L('நிர்வாகியை அழை', 'Call Admin')}</button></a></p>` : '';
-  const m = showModal(`<h3>🆘 ${L('அவசரம்!', 'Emergency!')}</h3>
-    <p id="sosStatus">${L('நிர்வாகிக்கு அவசரச் செய்தி அனுப்புகிறது…', 'Sending SOS to Admin…')}</p>
-    <p><a href="tel:112"><button class="danger big">📞 112 ${L('காவல்துறை / அவசரம்', 'Police / Emergency')}</button></a></p>
-    <div id="sosShare">${shareHtml()}</div>`);
-  const done = ok => {
-    const st = m.querySelector('#sosStatus');
-    if (st) st.textContent = ok ? L('✅ அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', '✅ SOS sent to Admin')
-      : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
-    const sh = m.querySelector('#sosShare'); if (sh) sh.innerHTML = shareHtml();
-  };
-  const send = () => api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
-    .then(() => done(true)).catch(() => done(false));
-  if (navigator.geolocation) {
-    let sent = false;
-    const go = p => { if (sent) return; sent = true; if (p) pos = p; send(); };
-    setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
-    navigator.geolocation.getCurrentPosition(
-      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
-      () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
-  } else send();
-}
-function showModal(html) {
-  const m = document.createElement('div'); m.className = 'modal';
-  m.innerHTML = `<div class="card">${html}<button class="big" onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
-  document.body.appendChild(m);
-  return m;
-}
-
-
-// Customer online payment at trip end — button only when server says
-// available (Razorpay + Route approved + driver bank linked). Else cash.
-async function payTripOnline(b, msgEl) {
-  try {
-    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code } }, 'customer');
-    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
-    const rz = new window.Razorpay({
-      key: o.keyId, amount: o.amount, currency: o.currency, name: 'YT Cabs', description: o.description, order_id: o.orderId,
-      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
-      handler: async resp => {
-        try {
-          const v = await api('/api/customer/razorpay-verify', { body: resp }, 'customer');
-          b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
-          if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
-          if (trackBooking && trackBooking.id === b.id) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); }
-        } catch (e) { if (msgEl) msgEl.textContent = L('கட்டணம் முடிந்தது; சிறிது நேரத்தில் உறுதியாகும்.', 'Payment done; it will confirm shortly.'); }
-      },
-      modal: { ondismiss: () => {} },
-    });
-    rz.on('payment.failed', () => { if (msgEl) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); });
-    rz.open();
-  } catch (e) { if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
-}
-const onlinePayHtml = b => b.onlinePayment?.status === 'paid'
-  ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
-  : b.onlinePayment?.onlinePayAvailable
-    ? `<button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் செலுத்து', 'Pay online')} ₹${b.bill.total}</button><p class="muted" id="payOnlineMsg"></p>` : '';
-
-// Trip-end thank-you popup (customer side only): shown ONCE per trip when
-// the trip completes (live poll transition, or next app open within 24h).
-// Seen booking ids are kept in localStorage so it never repeats.
-let thanksPopupFor = null;
-let thanksPopupTimer = null;
-function maybeShowTripThanks(b, force = false) {
-  if (!b || b.status !== 'completed' || !b.bill || view !== 'book') return false;
-  if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
-  let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
-  if (!Array.isArray(seen)) seen = [];
-  if (seen.includes(b.id)) return false;
-  if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
-  seen.push(b.id); store.set('yt_thanks_seen', JSON.stringify(seen.slice(-50)));
-  thanksPopupFor = b.id;
-  const bill = b.bill;
-  // Rotate 12 celebration designs every time (flower/heart/star/sun/moon/
-  // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
-  // The last design is remembered, so the same design never repeats back-to-back.
-  const thanksDesigns = [
-    { name: 'flower', center: '❤', ring: '', float: '✿' },
-    { name: 'heart', center: '❤', ring: '♥', float: '♥' },
-    { name: 'star', center: '★', ring: '★', float: '★' },
-    { name: 'sun', center: '☀', ring: '', float: '✦' },
-    { name: 'moon', center: '☾', ring: '✦', float: '✦' },
-    { name: 'lotus', center: '🪷', ring: '', fl
+  <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${settings.emptyFreeKm ?? 2} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ${L('கூடுதல் கட்டணம் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra charge applies (exact charge shown once a driver accepts)')}</p>
+  ${lastEstimate && lastEstimate.discount > 0 ? `<p class="offer-line">🎉 ${L('இன்றைய சலுகை', "Today's offer")} ${lastEstimate.offerPct}%: <s>₹${lastEstimate.grossFare}</s> − ₹${lastEstimate.discount} = <b>₹${lastEstimate.netFare}</b><br><span class="muted">${L('5 km-க்கு மேல் பயணங்களுக்குத் தானாகக் கிடைக்கும்; காத்திருப்புக் கட்டணத்திற்கும் இறுதி ரசீதில் தள்ளுபடி உண

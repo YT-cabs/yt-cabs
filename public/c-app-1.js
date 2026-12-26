@@ -1,5 +1,4 @@
-்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
-    // Compress phone photos so uploads never fail on size
+r fail on size
     if (f.size < 150000) return done();
     const url = URL.createObjectURL(f), img = new Image();
     img.onload = () => { try {
@@ -214,23 +213,27 @@ function drawRouteLine() {
   routeLayers = [casing, core];
   Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
 }
-function fetchRoute(a, b) { // shared by fare km + map line; one OSRM call per pair
-  const key = routeKeyFor(a, b);
+function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
+  const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
   if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
   const promise = (async () => {
     try {
       const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`, { signal: ctl.signal });
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
       clearTimeout(to);
       const j = await r.json(); const rt = j.routes && j.routes[0];
       if (rt) {
         const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
-        return { km: rt.distance / 1000, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
+        const steps = ((rt.legs && rt.legs[0] && rt.legs[0].steps) || []).map(st => ({
+          type: st.maneuver && st.maneuver.type || '', modifier: st.maneuver && st.maneuver.modifier || '',
+          name: st.name || '', dist: st.distance || 0, dur: st.duration || 0,
+          loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
+        return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
       }
     } catch {}
     const R = 6371, rad = x => x * Math.PI / 180;
     const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, pts: [[a.lat, a.lng], [b.lat, b.lng]] };
+    return { km: 2 * R * Math.asin(Math.sqrt(h)) * 1.3, dur: 0, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]] };
   })();
   routeFetch = { key, promise };
   return promise;
@@ -250,55 +253,54 @@ function ensurePickupDropRoute() {
   }
   drawRouteLine();
 }
-const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
-function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
-  // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
-  // turn with a short timeout each; map box shows its own message meanwhile.
-  if (Leaf()) return Promise.resolve(true);
-  if (leafletLoading) return leafletLoading;
-  const CDNS = [
-    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/',
-    'https://unpkg.com/leaflet@1.9.4/dist/',
-    'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
-  ];
-  leafletLoading = (async () => {
-    for (const base of CDNS) {
-      if (Leaf()) return true;
-      const ok = await new Promise(res => {
-        const css = document.createElement('link'); css.rel = 'stylesheet';
-        css.href = base + 'leaflet.css'; document.head.appendChild(css);
-        const js = document.createElement('script');
-        js.src = base + 'leaflet.js';
-        const to = setTimeout(() => res(!!Leaf()), 6000);
-        js.onload = () => { clearTimeout(to); res(!!Leaf()); };
-        js.onerror = () => { clearTimeout(to); res(false); };
-        document.head.appendChild(js);
-      });
-      if (ok) return true;
-    }
-    leafletLoading = null; // allow a later retry (e.g. connection came back)
-    return !!Leaf();
-  })();
-  return leafletLoading;
+// ---- final37 turn-by-turn navigation (arrow/banner/text ONLY, no voice) ----
+// Driver->pickup after Accept, pickup->drop after Start. OSRM steps free.
+// Cab marker snapped to road, heading from segment, map follows GPS,
+// next-turn banner, remaining km/ETA, off-route re-route.
+let navState = null, navLayers = [], navFollow = true, navLastFetch = 0, navScrolledFor = null;
+function navArrow(step) {
+  if (!step) return '⬆️';
+  const m = step.modifier || '', t = step.type || '';
+  if (t === 'arrive') return '🏁';
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
+  if (m.includes('uturn')) return '↩️';
+  if (m === 'sharp left' || m === 'left') return '⬅️';
+  if (m === 'slight left') return '↖️';
+  if (m === 'sharp right' || m === 'right') return '➡️';
+  if (m === 'slight right') return '↗️';
+  return '⬆️';
 }
-function fitMapMarkers() {
-  if (!map || !Leaf()) return;
-  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && (view === 'admin' ? k.startsWith('drv') : !k.startsWith('drv')));
-  let pts = entries.map(([, x]) => [x.lat, x.lng]);
-  if (view !== 'admin' && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts);
-  try {
-    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { paddingTopLeft: [38, 38], paddingBottomRight: [38, 72], maxZoom: 15 });
-    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
-  } catch {}
+function navInstruction(step, destLabel) {
+  if (!step) return destLabel;
+  const m = step.modifier || '', t = step.type || '', road = step.name ? ' · ' + step.name : '';
+  if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
+  if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
+  if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
+  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
+  if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
+  if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
+  if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
+  if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
+  if (t === 'end of road') return L('சாலை முடிவில் திரும்புங்கள்', 'Turn at end of road') + road;
+  return L('நேராகச் செல்லுங்கள்', 'Continue straight') + road;
 }
-function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
-  if (!map) return;
-  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
+function navFmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m'; }
+function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
+  if (!pts || pts.length < 2) return null;
+  let best = null, cum = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = { lat: pts[i][0], lng: pts[i][1] }, b = { lat: pts[i + 1][0], lng: pts[i + 1][1] };
+    const segLen = havKm(a, b) * 1000;
+    const dx = b.lng - a.lng, dy = b.lat - a.lat;
+    const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
+    const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
+    const d = havKm(pos, sp) * 1000;
+    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, heading: bearingDeg(a, b) };
+    cum += segLen;
+  }
+  if (best) best.total = cum;
+  return best;
 }
-// Top-view car icons by category (Ponnuvel 07:25): Mini = small hatchback,
-// Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
-// up; rotated to heading when known. Pickup = green point dot, Drop = red
-// point dot (no flag).
-function carSvg(cat) {
-  const c = String(cat || 'Sedan').toLowerCase();
-  if (c === 'mini') return { w: 34, h: 46, svg: `<svg viewBox="0 0 34 46" width="34" height="46" aria-label="Mini"><rect x="4" y="3" width="26" height="40" rx="10" fill="#f5c518" stroke="#111" stroke-width="2.5"/><path d="M7 15 Q17 10 27 15 L26 21 L8 21 Z" fill="#111"/><rect x="8" y="22" width="18" height="9" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M8 33 L26 33 L25 39 Q17 42 9 39 Z" fill="#111"/><circle cx="9" cy="7" r="2.4" fill="#fff" stroke="#111"/><circle cx="25" cy="7" r="2.4" fill="#fff" stroke="#111"/><rect x="1" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="1" y="30" w
+function clearNav() {
+  navState = null;
+  if (map) navLayers.forEach(l => { try { map.removeLayer(l); } c

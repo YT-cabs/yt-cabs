@@ -29,7 +29,7 @@ function ytApplyAppTabs() {
   if (nav) nav.classList.add('app-single-tab');
 }
 const odoOn = () => settings.odometerEnabled === true;
-let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, maxBookingRadiusKm: 50, emptyRate: 10, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
+let settings = { turnstileSiteKey: '', first5Fare: 100, waitingPerHour: 100, dropMinKm: 50, emptyFreeKm: 2, sosPhone: '', whatsappPhone: '', offerPct: null, offerDate: '', customerOnlinePay: false, odometerEnabled: false };
 let lastEstimate = null; // gross/discount/net for fare info modal
 let tripType = 'round'; // 'round' | 'drop' (Drop Taxi)
 let vehicleCategory = 'sedan'; // 'mini' | 'sedan' | 'suv' (only Admin-enabled shown)
@@ -72,20 +72,16 @@ const ytAppUpdateCheck = async () => {
     if (document.getElementById('yt-update-banner')) return;
     const bar = document.createElement('div');
     bar.id = 'yt-update-banner';
-    bar.setAttribute('style','position:fixed;left:10px;right:10px;bottom:calc(76px + env(safe-area-inset-bottom));z-index:9999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:15px');
+    bar.setAttribute('style','position:fixed;left:10px;right:10px;top:calc(8px + env(safe-area-inset-top));z-index:9999;background:#111;color:#fff;border:2px solid #f5c518;border-radius:16px;padding:12px 14px;display:flex;gap:10px;align-items:center;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:15px');
     bar.innerHTML = `<span style="flex:1">📱 ${L('புது update v'+info.versionName+' வந்திருக்கு','New update v'+info.versionName+' available')}</span>`;
     const btn = document.createElement('button');
     btn.type='button'; btn.textContent = L('Update செய்','Update');
     btn.setAttribute('style','background:#f5c518;color:#111;border:0;border-radius:12px;padding:12px 18px;font-weight:800;font-size:16px;min-height:48px');
     btn.onclick = () => { btn.textContent = L('Download ஆகுது…','Downloading…'); location.href = info.apkUrl || ('/downloads/yt-cabs-'+mode+'.apk'); };
-    const x = document.createElement('button');
-    x.type='button'; x.textContent='✕'; x.setAttribute('aria-label','close');
-    x.setAttribute('style','background:transparent;color:#fff;border:0;font-size:18px;padding:10px');
-    x.onclick=()=>bar.remove();
-    bar.appendChild(btn); bar.appendChild(x); document.body.appendChild(bar);
+    bar.appendChild(btn); document.body.appendChild(bar); // final37: no dismiss — update cannot be missed
   } catch {}
 };
-setTimeout(ytAppUpdateCheck, 1500);
+setTimeout(ytAppUpdateCheck, 1500); setInterval(ytAppUpdateCheck, 60000); document.addEventListener('visibilitychange', () => { if (!document.hidden) ytAppUpdateCheck(); });
 
 const tripLabel = b => (b && b.tripType === 'drop') ? t('dropTaxi') : t('roundTrip');
 const emptyLine = b => { // empty/pickup distance breakup (bill first, else accept-time fields)
@@ -224,4 +220,5 @@ function fileToDataUrl(input) {
     const f = pickedFile(input); if (!f) return res('');
     if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
     if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
-    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந
+    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
+    // Compress phone photos so uploads neve
