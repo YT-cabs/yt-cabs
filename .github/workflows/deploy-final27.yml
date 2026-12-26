@@ -1,0 +1,56 @@
+name: Deploy blood final27
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final27.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and unpack final27
+        run: |
+          set -euo pipefail
+          test "$(stat -c%s yt-cabs-live-blood-final27.tar.gz)" = "1078942"
+          echo "c0cd9330ef75573aa7d9217d8ee4a442b0be78a0957f1a477908fd75e75b9783  yt-cabs-live-blood-final27.tar.gz" | sha256sum -c -
+          rm -rf /tmp/final27 && mkdir -p /tmp/final27
+          tar -xzf yt-cabs-live-blood-final27.tar.gz -C /tmp/final27
+          find /tmp/final27 -maxdepth 2 -type f | sort | head -100
+          if [ -f /tmp/final27/Dockerfile ]; then ROOT=/tmp/final27; elif [ -f /tmp/final27/yt-cabs-live-blood-final27/Dockerfile ]; then ROOT=/tmp/final27/yt-cabs-live-blood-final27; else echo 'Dockerfile not found at expected root'; find /tmp/final27 -maxdepth 3 -name Dockerfile; exit 1; fi
+          echo "ROOT=$ROOT"
+          test -f "$ROOT/Dockerfile"
+          test -f "$ROOT/railway.json"
+          test -f "$ROOT/ytcabs-blood"
+          file "$ROOT/ytcabs-blood"
+          echo "$ROOT" > /tmp/final27-root.txt
+      - name: Sync final27 into repository
+        run: |
+          set -euo pipefail
+          ROOT=$(cat /tmp/final27-root.txt)
+          rsync -a \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='data/' \
+            --exclude='*.db' \
+            --exclude='*.db-*' \
+            --exclude='*.sqlite' \
+            --exclude='*.sqlite-*' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='yt-cabs-live-blood-final*.tar.gz' \
+            "$ROOT/" ./
+          rm -f yt-cabs-live-blood-final27.tar.gz .github/workflows/deploy-final27.yml
+          chmod +x ytcabs-blood || true
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git status --short
+          git diff --cached --stat
+          if git diff --cached --quiet; then echo 'No changes'; exit 1; fi
+          git commit -m 'Deploy blood final27'
+          git push origin HEAD:main
