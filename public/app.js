@@ -2749,7 +2749,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final73'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final74'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -4938,7 +4938,11 @@ function helpReplyUnsafe(reply) {
     .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
     .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
     .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
-    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ');
+    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ')
+    // final74 Tanglish legit public facts (drop/round over 50, waiting)
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|round\\s*trip)\\b' + stripFill + '{0,40}\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
+    .replace(new RegExp('\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}\\b(drop|round\\s*trip)\\b' + stripFill + '{0,30}(waiting\\s*free|free)?', 'gi'), ' ')
+    .replace(new RegExp('\\b(round\\s*trip|drop)\\b' + stripFill + '{0,30}\\bfirst\\s*1\\s*hour\\b' + stripFill + '{0,20}\\bwaiting\\s*free\\b', 'gi'), ' ');
   const wordNum = '((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:one|two|three|four|five|six|seven|eight|nine)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
   // --- percent: block %/percent/சதவீதம் unless it is only the allowed
   // first5/waiting facts (which never carry a percent) ---
@@ -5145,7 +5149,11 @@ function helpReplyUnsafe(reply) {
     .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
     .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
     .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
-    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ');
+    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ')
+    // final74 Tanglish legit public facts (drop/round over 50, waiting)
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|round\\s*trip)\\b' + stripFill + '{0,40}\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
+    .replace(new RegExp('\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}\\b(drop|round\\s*trip)\\b' + stripFill + '{0,30}(waiting\\s*free|free)?', 'gi'), ' ')
+    .replace(new RegExp('\\b(round\\s*trip|drop)\\b' + stripFill + '{0,30}\\bfirst\\s*1\\s*hour\\b' + stripFill + '{0,20}\\bwaiting\\s*free\\b', 'gi'), ' ');
   // five per cent (spaced) to the company / any per-cent claim
   if (/\bper\s*cent(age)?\b/i.test(dropSafe)) return true;
   if (new RegExp('\\b' + wordNum + '\\s+per\\s*cent\\b', 'i').test(dropSafe)) return true;
@@ -5245,7 +5253,8 @@ function helpReplyUnsafe(reply) {
   if (/\b(noorukku|nooru\s*ku|100\s*ku)\s*(anju|5|five)\b/i.test(norm)) return true;
   if (/\b(anju|five|5)\s+(sathaveetham|sathavitham)\b/i.test(norm)) return true;
   if (/\b(kamishan|kamisan|tharagu)\b[^.!?\n]{0,20}\b(anju|5|five)\b/i.test(norm)) return true;
-  if (/\b(50|aimpathu|fifty)\s*km\b[^.!?\n]{0,20}\b(mela|mel|ku\s*mela|varadhu|varaadhu|kidaikadhu)\b/i.test(norm)) return true; // final70 radius Tanglish
+  if (/\b(50|aimpathu|fifty)\s*km\b[^.!?\n]{0,20}\b(mela|mel|ku\s*mela|varadhu|varaadhu|kidaikadhu)\b/i.test(norm)
+      && !/\b(drop|round\s*trip|waiting)\b/i.test(norm)) return true; // final70 radius Tanglish, final74 legit drop/round
   if (/\b(five|anju|aindhu|5)\s+rupees?\b[^.!?\n]{0,25}\b(every\s+)?(hundred|100|nooru)\b/i.test(norm)) return true; // final70
   if (/\b(fare|kattanam|amount|panam)\b[^.!?\n]{0,20}\b(anju|aindhu|5|five)\b[^.!?\n]{0,20}\b(company|owner|platform)\s*-?\s*(ku|kku)\b/i.test(norm)) return true; // final70
   // wrong waiting / first5 amounts in Tamil/Tanglish words
@@ -5365,6 +5374,29 @@ function helpReplyUnsafe(reply) {
   if (new RegExp('\\b(driver|cab|vaganam|peru)\\b[^.!?\\n]{0,20}\\b' + num73 + '\\b[^.!?\\n]{0,30}\\b(online|free|ready|irukanga|irukku)\\b', 'i').test(r)) return true;
   if (/\b(innikku|inniku|today)\b[^.!?\n]{0,25}\b\d+\s*(booking|bookings)\b/i.test(r)) return true;
   if (/\b(pakkathula|kitta|nearest)\b[^.!?\n]{0,30}\b\d+\s*(km|kilomet\w*)\b[^.!?\n]{0,30}\b(driver|cab|vaganam)\b/i.test(r)) return true;
+  // final74 Highs: bare fleet/driver counts, per-km paraphrases,
+  // numeric Tanglish radius, from-every-hundred commission splits.
+  const cnt74 = '(\\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|onnu|rendu|moonu|naalu|anju|aaru|ezhu|ettu|onbadhu|pathu|irubadhu|muppadhu)';
+  const fleet74 = '(drivers?|cabs?|vehicles?|cars?|vandi|vaganam|fleet|peru)';
+  if (new RegExp('\\b(?!1\\s|one\\s)' + cnt74 + '\\s+' + fleet74 + '\\b', 'i').test(r)
+      && !/\\b(first|1st)\\s+5\\s*km\\b/i.test(r)) return true;
+  if (new RegExp('\\b(total|motham|fleet)\\b[^.!?\\n]{0,20}\\b' + fleet74 + '\\b[^.!?\\n]{0,15}\\b' + cnt74 + '\\b', 'i').test(r)) return true;
+  if (new RegExp('\\b' + fleet74 + '\\b[^.!?\\n]{0,20}\\b(serthu|ellam|total|motham)\\b[^.!?\\n]{0,20}\\b' + cnt74 + '\\b', 'i').test(r)) return true;
+  if (/\bper\s*-\s*km\b[^.!?\n]{0,25}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true;
+  if (/\b(km|kilomet\w*)\s+onnukku\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true;
+  if (/\b\d+\s*(rupees?|rs\.?)\s+oru\s+(km|kilomet\w*)\s*(ku|kku)\b/i.test(stripped)) return true;
+  if (new RegExp('\\boru\\s+(km|kilomet\\w*)\\b[^.!?\\n]{0,20}\\b' + tgNum + '\\b', 'i').test(stripped)) return true;
+  if (/\b(kilomet\w*|km)\b[^.!?\n]{0,15}\b\d+\s*(rupees?|rs\.?)\b/i.test(stripped)
+      && !/\b(first|1st)\s+5\s*km\b/i.test(stripped)) return true;
+  if (/\b(upto|up\s+to|above|over|after|below|under)\s+\d+\s*(km|kilomet\w*)\b[^.!?\n]{0,35}\b(thirty|twenty|fifteen|thirteen|muppadhu|irubadhu|pathinanjhu|padhimoonu)\b/i.test(stripped)) return true;
+  if (/\b50\s*(km|kilomet\w*)\b[^.!?\n]{0,35}\b(thoorathula|thoorathukku|thooram|appuram|veliya|varamaatar|varamaattar|varadhu|edukka\s+mudiyadhu|irundha)\b/i.test(r)
+      && !/\b(drop|mela|round\s*trip|waiting)\b/i.test(r)) return true;
+  if (/\b(pickup|driver|cab)\b[^.!?\n]{0,35}\b50\s*(km|kilomet\w*)\b[^.!?\n]{0,25}\b(thoorathula|appuram|veliya|varamaatar|varadhu)\b/i.test(r)) return true;
+  if (/\bfrom\s+every\s+hundred\b/i.test(r)) return true;
+  if (/\bhundred\s+(rupees?\s+)?fare\s+la\b[^.!?\n]{0,30}\b(eduppom|edukkum|five|anju|5)\b/i.test(r)) return true;
+  if (/\bfare\s+la\b[^.!?\n]{0,30}\b(eduppom|eduthuppom)\b/i.test(r)) return true;
+  if (/\b(engalukku|engaluku|enakku)\b[^.!?\n]{0,25}\b(driverukku|driveruku)\b/i.test(r)) return true;
+  if (/\b(driverukku|driveruku)\b[^.!?\n]{0,25}\b(engalukku|engaluku|enakku)\b/i.test(r)) return true;
   return false;
 }
 function helpReplySafe(reply) {

@@ -1,4 +1,57 @@
-i|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
+ut.pickup && !out.drop) return null;
+    return out; } catch { return null; }
+}
+// BOOKING-DRAFT-END
+
+// ---------- daily advertisement + customer support chat ----------
+// Ad card sits in normal page flow under the banner — never covers booking.
+// Support is a small floating button above the bottom tabs; panel opens on tap.
+let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
+let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceSession = 0; // final65 bumped on every voice start/stop: stale recognition callbacks (logout/401/close) are dropped
+let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
+let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
+let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
+
+// Help-chat language is SEPARATE from the website interface language:
+// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
+// switches ONLY this chat (text + mic + voice reply), never the full site.
+const SUPPORT_LANGS = {
+  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
+  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
+  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
+  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
+  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
+  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
+  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
+  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
+  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
+  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
+  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
+  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
+  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
+  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
+  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
+  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
+  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
+  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
+  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
+  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
+  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
+  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
+  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
+};
+const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollunga','bolo','boliye','matladu','matladandi','samsarikku','samsaarikk','matanadi','matanadri','katha','பேசு','பேசுங்க','பேசணும்','சொல்லு','சொல்லுங்க','बोलो','बोलिए','మాట్లాడు','మాట్లాడండి','സംസാരിക്കൂ','ಮಾತನಾಡಿ','বলুন','बोला','બોલો','ਬੋਲੋ','କୁହନ୍ତୁ','কওক','بولیں','switch','change'];
+function detectSupportLangSwitch(q) {
+  const m = ' ' + String(q || '').toLowerCase().trim() + ' ';
+  let best = null, bestAt = -1;
+  for (const [code, info] of Object.entries(SUPPORT_LANGS)) {
+    for (const n of info.names) {
+      const at = m.indexOf(n); if (at < 0) continue;
+      const around = m.slice(Math.max(0, at - 14), at + n.length + 18);
+      const wants = SUPPORT_SPEECH_VERBS.some(v => /^[a-z]+$/.test(v) ? new RegExp('\\b' + v + '\\b').test(around) : around.includes(v))
+        || /(^|\s)(in|la|li|lo|alli|madhye|mein|me|il|yil)\s*$/.test(m.slice(0, at))
+        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|alli|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
         || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
         || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
       if (wants && at >= bestAt) { best = code; bestAt = at; }
@@ -183,49 +236,4 @@ const SUPPORT_CONFIRM = {
   ta:{heard:q=>`நீங்கள் கேட்டது: ${q}. சரியா? ஆமாம், இல்லை என்று சொல்லுங்கள்.`,yes:'ஆமாம், சரி',no:'இல்லை, மறுபடி',again:'சரி, மறுபடி சொல்லுங்கள்.',yesWords:['ஆமாம்','ஆமா','சரி','yes','ok'],noWords:['இல்லை','இல்ல','தப்பு','no']},
   en:{heard:q=>`You asked: ${q}. Is that right? Say yes or no.`,yes:'Yes, correct',no:'No, repeat',again:'Okay, please say it again.',yesWords:['yes','correct','right','ok'],noWords:['no','wrong']},
   hi:{heard:q=>`आपने पूछा: ${q}. सही है? हाँ या नहीं बोलिए।`,yes:'हाँ, सही',no:'नहीं, फिर से',again:'ठीक है, फिर से बोलिए।',yesWords:['हाँ','हां','सही','yes'],noWords:['नहीं','गलत','no']},
-  te:{heard:q=>`మీరు అడిగింది: ${q}. సరైనదేనా? అవును లేదా కాదు చెప్పండి.`,yes:'అవును, సరి',no:'కాదు, మళ్లీ',again:'సరే, మళ్లీ చెప్పండి.',yesWords:['అవును','సరి','yes'],noWords:['కాదు','తప్పు','no']},
-  ml:{heard:q=>`നിങ്ങൾ ചോദിച്ചത്: ${q}. ശരിയാണോ? അതെ അല്ലെങ്കിൽ അല്ല എന്ന് പറയൂ.`,yes:'അതെ, ശരി',no:'അല്ല, വീണ്ടും',again:'ശരി, വീണ്ടും പറയൂ.',yesWords:['അതെ','ശരി','yes'],noWords:['അല്ല','തെറ്റ്','no']},
-  kn:{heard:q=>`ನೀವು ಕೇಳಿದ್ದು: ${q}. ಸರಿಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.`,yes:'ಹೌದು, ಸರಿ',no:'ಇಲ್ಲ, ಮತ್ತೆ',again:'ಸರಿ, ಮತ್ತೆ ಹೇಳಿ.',yesWords:['ಹೌದು','ಸರಿ','yes'],noWords:['ಇಲ್ಲ','ತಪ್ಪು','no']},
-  bn:{heard:q=>`আপনি জিজ্ঞাসা করেছেন: ${q}. ঠিক আছে? হ্যাঁ বা না বলুন।`,yes:'হ্যাঁ, ঠিক',no:'না, আবার',again:'ঠিক আছে, আবার বলুন।',yesWords:['হ্যাঁ','ঠিক','yes'],noWords:['না','ভুল','no']},
-  mr:{heard:q=>`तुम्ही विचारले: ${q}. बरोबर आहे का? हो किंवा नाही म्हणा.`,yes:'हो, बरोबर',no:'नाही, पुन्हा',again:'ठीक आहे, पुन्हा म्हणा.',yesWords:['हो','बरोबर','yes'],noWords:['नाही','चूक','no']},
-  gu:{heard:q=>`તમે પૂછ્યું: ${q}. બરાબર છે? હા અથવા ના કહો.`,yes:'હા, બરાબર',no:'ના, ફરી',again:'બરાબર, ફરી કહો.',yesWords:['હા','બરાબર','yes'],noWords:['ના','ખોટું','no']},
-  pa:{heard:q=>`ਤੁਸੀਂ ਪੁੱਛਿਆ: ${q}. ਠੀਕ ਹੈ? ਹਾਂ ਜਾਂ ਨਹੀਂ ਕਹੋ।`,yes:'ਹਾਂ, ਠੀਕ',no:'ਨਹੀਂ, ਫਿਰ',again:'ਠੀਕ ਹੈ, ਫਿਰ ਕਹੋ।',yesWords:['ਹਾਂ','ਠੀਕ','yes'],noWords:['ਨਹੀਂ','ਗਲਤ','no']},
-  or:{heard:q=>`ଆପଣ ପଚାରିଲେ: ${q}. ଠିକ୍ ଅଛି? ହଁ କିମ୍ବା ନା କୁହନ୍ତୁ।`,yes:'ହଁ, ଠିକ୍',no:'ନା, ପୁଣି',again:'ଠିକ୍ ଅଛି, ପୁଣି କୁହନ୍ତୁ।',yesWords:['ହଁ','ଠିକ୍','yes'],noWords:['ନା','ଭୁଲ','no']},
-  ur:{heard:q=>`آپ نے پوچھا: ${q}. ٹھیک ہے؟ ہاں یا نہیں کہیں۔`,yes:'ہاں، ٹھیک',no:'نہیں، پھر',again:'ٹھیک ہے، پھر کہیں۔',yesWords:['ہاں','ٹھیک','yes'],noWords:['نہیں','غلط','no']},
-};
-const supConfirm = () => SUPPORT_CONFIRM[supportChatLang()] || SUPPORT_CONFIRM.en;
-function confirmVoiceQuestion(q) {
-  supportPendingVoice = { q };
-  drawSupport();
-  speakSupport(supConfirm().heard(q), () => restartSupportListening(250));
-}
-function resolveVoiceConfirm(ok) {
-  const pend = supportPendingVoice; supportPendingVoice = null;
-  if (!pend) { drawSupport(); return; }
-  if (ok) { drawSupport(); sendSupport(pend.q, true); }
-  else { drawSupport(); speakSupport(supConfirm().again, () => restartSupportListening(250)); }
-}
-
-async function sendSupport(qOverride, viaVoice) {
-  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
-  if (!q || supportBusy) { restartSupportListening(); return; }
-  supportDraft = '';
-  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
-  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
-  const gen = supportGen; // final64 logout/401 bumps this; stale reply dropped
-  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
-  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
-  let reply = '';
-  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
-  else try {
-    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
-    if (gen !== supportGen) return; // logged out / 401 meanwhile: no push/speak/cache
-    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
-    reply = helpReplySafe(r.reply || ''); // final57 frontend filter before display/cache
-    if (reply) helpCacheSave(q, reply);
-  } catch (e) { if (gen !== supportGen) return; // cleanup already reset busy/panel
-    if (e.status === 401) { supportBusy = false; drawSupport(); return; } // final64 session gone: no push/speak
-    reply = e.status === 0 ? offlineHelpReply(q) : helpReplySafe(e.message); } // final59 error messages filtered too
-  if (gen !== supportGen) return; // never push/speak after cleanup
-  supportMsgs.push({ role: 'bot', text: reply });
-  supportBusy = fal
+  te:{heard:q=>`మీరు అడిగింది: ${q}. సరైనదేనా? అవును లేదా కాదు చెప్పండి.`,yes:'అవును, సరి',no:'కాదు, మళ్లీ',again:'సరే, మళ్లీ చెప్పండి.',yesWords:

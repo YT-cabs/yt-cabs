@@ -1,4 +1,54 @@
-> { if (ytSessionStill('customer', cap) && e.status === 404) { hideActiveBooking(); ytBoundCacheDel('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final57 deleted trip off map
+DailyAd(); mountTurnstile();
+  // final59 M3 settings arrival: stale fare out, fresh estimate + cards
+  try { invalidateEstimate(); if (estKm) refreshEstimate(); else renderCatCards(); } catch {}
+}
+setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
+  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
+  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
+}, 1000);
+// Fast dispatch poll: driver lightweight poll every 1.5 s while online
+// (full state refresh only when offer/active changes, plus 5 s safety),
+// customer every 2 s while searching/assigned, Admin 5 s.
+let pollTick = 0, lastPollKey = '';
+function driverPollNow() { // final36: ring FIRST, refresh second
+  if (!token('driver')) return;
+  const cap = ytSessionCapture('driver');
+  api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
+    if (!ytSessionStill('driver', cap)) return; // stale poll: no offer/alert/redraw after logout/switch
+    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
+    else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
+    const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
+    const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
+    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
+    else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
+  }).catch(() => { if (ytSessionStill('driver', cap) && pollTick % 4 === 0) refreshDriver(); });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
+try { const _offerParam = new URLSearchParams(location.search).get('offer'); if (_offerParam) setTimeout(() => window.ytOpenOffer(_offerParam), 600); } catch {}
+window.addEventListener('focus', () => driverPollNow());
+window.addEventListener('pageshow', () => driverPollNow());
+setInterval(() => {
+  pollTick++;
+  if (pollTick % 3 === 0) pingDevice();
+  if (token('driver') && (view === 'driver' || ytAppMode === 'driver' || driverOnlineIntent || driverState?.me?.online || driverState?.active)) driverPollNow();
+  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
+  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
+    // final23: lookup every 1.5 s tick in every active status, so an
+    // offline/stale cab marker clears within ~2 s
+    const cap = ytSessionCapture('customer'), pollCode = trackBooking.code;
+    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
+      if (!ytSessionStill('customer', cap) || !trackBooking || trackBooking.code !== pollCode) return;
+      const prev = trackBooking.status;
+      const wasActive = prev !== 'completed';
+      trackBooking = r.booking;
+      if (['waiting', 'offered'].includes(prev) && trackBooking.status === 'accepted') assignedChime();
+      if (wasActive && ['completed', 'cancelled'].includes(trackBooking.status)) {
+        const done = trackBooking; hideActiveBooking(); ytBoundCacheDel('yt_track'); removeMarker('cab');
+        if (done.status === 'completed') maybeShowTripThanks(done, true);
+        loadMyTrips(); return;
+      }
+      drawTrack();
+    }).catch(e => { if (ytSessionStill('customer', cap) && e.status === 404) { hideActiveBooking(); ytBoundCacheDel('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final57 deleted trip off map
   }
 }, 1500);
 async function verifyRememberedLogin() { // background, all roles in parallel;

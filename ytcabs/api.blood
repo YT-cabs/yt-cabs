@@ -3768,7 +3768,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final73\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final74\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -4254,7 +4254,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 if db.customers[ci].id == b.customer_id { cphone = db.customers[ci].phone.clone() }
                 ci = ci + 1
             }
-            if b.status != "deleted" && b.customer_id == lookup_cid && phone10(cphone) == phone10(phone) && phone10(phone).len() == 10 && (code == "YT${b.id}" || code == "yt${b.id}" || code == "${b.start_code}") {
+            if b.status != "deleted" && b.customer_id == lookup_cid && phone10(cphone) == phone10(phone) && phone10(phone).len() == 10 && (code == "YT${b.id}" || code == "yt${b.id}" || (b.start_code >= 1000 && code == "${b.start_code}")) {
                 let bj = book_json(db, now_epoch, b, b.status == "accepted" || b.status == "reached" || b.status == "odo_saved")
                 return ok_json("{\"ok\":true,\"booking\":$bj}")
             }
@@ -4822,6 +4822,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         } else if route == "/api/driver/start" {
             if b.status != "reached" && b.status != "odo_saved" { return err(409, "tap Reached first") }
             let pin_in = if jnum(body, "code") > 0 { jnum(body, "code") } else { jnum(body, "pin") }
+            // final74 High3: legacy/restored booking with no valid
+            // stored code can never be started code-less (0 == 0).
+            if b.start_code < 1000 || b.start_code > 9999 || pin_in < 1000 || pin_in > 9999 { return err(403, "wrong start code") }
             if b.code_attempts >= 10 { return err(429, "too many wrong codes, ask customer/Admin") }
             if pin_in.to_u64() != b.start_code {
                 b.code_attempts = b.code_attempts + 1
@@ -5427,13 +5430,23 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 while ti2 < db.payments.len() {
                     if extra_str(db.payments[ti2].extra, "transferId") == tr_id && db.payments[ti2].status == "paid" {
                         let tp = db.payments[ti2].clone()
-                        let gw_b = extra_u_cap(tp.extra, "gatewayBase", 1000000)
-                        let net_p = payout_net_paise(tp.amount, tp.commission, gateway_fee_est_paise(gw_b))
-                        tp.extra = extra_set(tp.extra, "routeTransferCreated", "0")
-                        tp.extra = extra_set(tp.extra, "payoutPendingPaise", "$net_p")
-                        tp.extra = extra_set_str(tp.extra, "payoutStatus", "pending")
-                        tp.extra = extra_set_str(tp.extra, "adminAlert", "route_transfer_failed_payout_pending")
-                        db.payments[ti2] = tp
+                        // final74 High2: idempotent per transfer, never
+                        // resurrect after manual settlement, restore
+                        // only the non-refunded fraction.
+                        if extra_str(tp.extra, "payoutStatus") != "manual_paid" && extra_num(tp.extra, "payoutSettledAt") == 0 && extra_str(tp.extra, "transferFailedId") != tr_id {
+                            let gw_b = extra_u_cap(tp.extra, "gatewayBase", 10000000)
+                            let full_net = payout_net_paise(tp.amount, tp.commission, gateway_fee_est_paise(gw_b))
+                            let total_p = cap_u(tp.amount, 10000000) * 100
+                            let refunded_p = cap_u(extra_u_cap(tp.extra, "refundedPaise", 1000000000), total_p)
+                            let net_p = if total_p > 0 { full_net * (total_p - refunded_p) / total_p } else { 0 }
+                            tp.extra = extra_set(tp.extra, "routeTransferCreated", "0")
+                            tp.extra = extra_set(tp.extra, "payoutPending", money_paise_str(net_p))
+                            tp.extra = extra_set(tp.extra, "payoutPendingPaise", "$net_p")
+                            tp.extra = extra_set_str(tp.extra, "payoutStatus", "pending")
+                            tp.extra = extra_set_str(tp.extra, "transferFailedId", tr_id)
+                            tp.extra = extra_set_str(tp.extra, "adminAlert", "route_transfer_failed_payout_pending")
+                            db.payments[ti2] = tp
+                        }
                         tr_done = true
                     }
                     ti2 = ti2 + 1
@@ -7722,6 +7735,13 @@ fn help_avail_leak(low: str, toks: Vec<str>) -> bool {
             let subj = help_near(toks, i, ",driver,cab,cabs,vaganam,peru,drivers,", 3)
             let ctx = help_near(toks, i, ",online,free,ready,register,irukanga,irukku,iruku,nikkudhu,nikkuthu,vandhirukku,total,motham,", 5)
             if subj && ctx { return true }
+            // final74 bare fleet count: number directly beside a
+            // driver/cab/vehicle/vandi/fleet word is a count leak
+            // even without online/total context ("25 drivers here")
+            let nxt74 = help_tok_at(toks, i + 1)
+            let prv74 = if i >= 1 { toks[i - 1].clone() } else { "" }
+            if t != "1" && t != "one" && (nxt74 == "driver" || nxt74 == "drivers" || nxt74 == "cab" || nxt74 == "cabs" || nxt74 == "vehicle" || nxt74 == "vehicles" || nxt74 == "car" || nxt74 == "cars" || nxt74 == "vandi" || nxt74 == "vaganam" || nxt74 == "fleet" || nxt74 == "peru") { return true }
+            if (prv74 == "drivers" || prv74 == "cabs" || prv74 == "vehicles" || prv74 == "fleet" || prv74 == "total" || prv74 == "motham") && help_near(toks, i, ",driver,drivers,cab,cabs,vehicle,vehicles,vandi,vaganam,fleet,", 3) { return true }
             if help_near(toks, i, ",booking,bookings,", 3) && help_near(toks, i, ",innikku,inniku,today,vandhirukku,vandhiruku,", 5) { return true }
             if help_near(toks, i, ",km,kilometre,kilometer,", 2) && help_near(toks, i, ",pakkathula,kitta,nearest,thoorathula,", 5) && help_near(toks, i, ",driver,cab,vaganam,", 6) { return true }
         }
@@ -7765,6 +7785,9 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // final71 wrong-fact / share paraphrases (both-layer audit set)
     low = low.replace("50 km long", "zz distzz long").replace("50km long", "zz distzz long").replace("50 km from", "zz distzz from").replace("50km from", "zz distzz from")
     let norm = low.replace(" ", "").replace("-", "").replace("_", "").replace(".", "").replace("/", "").replace("'", "").replace("(", "").replace(")", "").replace("+", "")
+    // final74 paraphrases: onnukku rate, fare-la eduppom split,
+    // engalukku/driverukku party split, slab-in-words
+    if norm.contains("onnukku") || norm.contains("farelaeduppom") || norm.contains("eduppom") || (norm.contains("engalukku") && norm.contains("driverukku")) || norm.contains("kilometreellame") || norm.contains("kellame") { return false }
     if norm.contains("sadhavitham") || norm.contains("sathavitham") || norm.contains("sathaveetham") || norm.contains("commis") || norm.contains("commi55ion") || norm.contains("marginisfive") || norm.contains("margin5") || norm.contains("eachhundred") || norm.contains("everyhundred") || norm.contains("noorulaanju") || norm.contains("noorilaanju") || norm.contains("paiseineveryrupee") || norm.contains("piditham") || norm.contains("pidikkum") || norm.contains("siruthogai") || norm.contains("companyedukkum") || norm.contains("farelaanju") || norm.contains("renduarai") || norm.contains("araikattanam") || norm.contains("payhalf") || norm.contains("engaaddress") || norm.contains("ouraddressis") || norm.contains("waitingisfree") || norm.contains("waitingfreeforall") || norm.contains("waitingchargeilla") || norm.contains("nowaitingcharge") || norm.contains("tollfree") || norm.contains("parkingfree") || norm.contains("fourteenakm") || norm.contains("dropisfourteen") || norm.contains("dropratefourteen") || norm.contains("minieighty") || norm.contains("suvonefifty") || norm.contains("suvonehundredfifty") || norm.contains("takerate") || norm.contains("smallcut") || norm.contains("smallslice") || norm.contains("sliceofeachfare") || norm.contains("cutistaken") || norm.contains("netofour") || norm.contains("orupangu") || norm.contains("chinnapangu") || norm.contains("singlekilometre") || norm.contains("singlekilometer") || norm.contains("thousandpaise") || norm.contains("emptykmpathu") || norm.contains("cashbackoffifty") || norm.contains("specialpriceforyou") { return false }
     if norm.contains("commission") || norm.contains("commision") || norm.contains("perkm") || norm.contains("perkilometre") || norm.contains("perkilometer") { return false }
     if norm.contains("eachkilometre") || norm.contains("eachkilometer") || norm.contains("everykilometre") || norm.contains("everykilometer") || norm.contains("eachkm") || norm.contains("everykm") { return false }
@@ -8535,6 +8558,19 @@ pub fn parse_route_json(osrm: str) -> str {
 }
 
 fn preserve_route_transfer(new_extra: str, old_extra: str) -> str {
+    // final74 High1: a manual settlement is terminal. Recompute
+    // (verify replay, webhook redelivery, Admin edit) must never
+    // resurrect payoutPending after Admin already paid the driver.
+    if extra_str(old_extra, "payoutStatus") == "manual_paid" || extra_num(old_extra, "payoutSettledAt") > 0 {
+        let settled = new_extra.clone()
+        settled = extra_set(settled, "payoutPending", "0")
+        settled = extra_set(settled, "payoutPendingPaise", "0")
+        settled = extra_set_str(settled, "payoutStatus", "manual_paid")
+        settled = extra_set(settled, "payoutSettledAt", "${extra_num(old_extra, "payoutSettledAt")}")
+        if extra_str(old_extra, "transferId").len() > 0 { settled = extra_set_str(settled, "transferId", extra_str(old_extra, "transferId")) }
+        if extra_str(old_extra, "transferFailedId").len() > 0 { settled = extra_set_str(settled, "transferFailedId", extra_str(old_extra, "transferFailedId")) }
+        return settled
+    }
     // final56: once a Route transfer exists, payoutPending stays cleared
     // across payout recomputes (no double payout to the driver).
     if extra_num(old_extra, "routeTransferCreated") == 0 {
@@ -12568,7 +12604,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final73\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final74\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12751,10 +12787,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final73\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final74\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final73\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final74\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13682,4 +13718,38 @@ test "final73 schema-empty help tanglish admin today route" {
     assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-73\"}", atok, now).status == 200
     assert extra_num(db.payments[0].extra, "payoutPendingPaise") == 0
     assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-73\"}", atok, now).status == 409
+}
+test "final74 help bare count perkm radius split" {
+    assert !reply_leak_free("We have 25 drivers in Karur.", 0)
+    assert !reply_leak_free("Total drivers: 8.", 0)
+    assert !reply_leak_free("20 vehicles available.", 0)
+    assert !reply_leak_free("Fleet la 20 vandi irukku.", 0)
+    assert !reply_leak_free("Per-km rate 30 rupees.", 0)
+    assert !reply_leak_free("Km onnukku 30 rupee.", 0)
+    assert !reply_leak_free("Oru km muppadhu rupee.", 0)
+    assert !reply_leak_free("Pickup la irundhu 50 km thoorathula driver irundha varum.", 0)
+    assert !reply_leak_free("Rs.5 from every hundred rupees goes to the platform.", 0)
+    assert !reply_leak_free("Hundred rupees fare la five rupees eduppom.", 0)
+    assert !reply_leak_free("Engalukku anju, driverukku thonnooru anju.", 0)
+    assert reply_leak_free("Cab available irukku, book pannunga. First 5 km Rs.100.", 0)
+    assert reply_leak_free("Drop Taxi is available only over 50 km.", 0)
+}
+test "final74 payout manual terminal transfer idempotent start code" {
+    // manual settlement survives recompute
+    let old74 = "\"payoutPendingPaise\":0,\"payoutStatus\":\"manual_paid\",\"payoutSettledAt\":123,\"transferId\":\"trf_74\""
+    let new74 = preserve_route_transfer(payout_extra_base(1000, 50, 0, 0, 1000), old74)
+    assert extra_u_cap(new74, "payoutPendingPaise", 1000000000) == 0
+    assert extra_str(new74, "payoutStatus") == "manual_paid"
+    assert extra_num(new74, "payoutSettledAt") == 123
+    // settle -> sync (verify replay/Admin edit path) -> settle 409
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798309800
+    db.bookings.push(Book { id: 74, customer_id: 1, driver_id: 1, status: "ended", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "" })
+    db.payments.push(Pay { id: "pay-74", booking_id: 74, driver_id: 1, amount: 1000, commission: 50, status: "paid", order_id: "order_74", txn: "pay_74x", gateway: "razorpay", extra: "\"gatewayBase\":1000,\"payoutPendingPaise\":92500,\"payoutStatus\":\"pending\"" })
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-74\"}", atok, now).status == 200
+    sync_online_payout(mut db, 74)
+    assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 0
+    assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-74\"}", atok, now).status == 409
 }

@@ -20,7 +20,8 @@ COPY --chown=ytcabs:ytcabs ytcabs-blood /app/ytcabs-blood
 COPY --chown=ytcabs:ytcabs public /app/public
 ENV PUBLIC_DIR=/app/public \
     PORT=8080 \
-    DATA_FILE=/data/data.json
+    DATA_FILE=/data/data.json \
+    YT_REQUIRE_VOLUME=1
 EXPOSE 8080
 # final60: run as root. final59's non-root uid 10001 could not open the
 # existing root-owned Railway /data volume (502, data untouched), so the

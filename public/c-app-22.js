@@ -1,4 +1,7 @@
-en|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
+0\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
+    .replace(new RegExp('\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}\\b(drop|round\\s*trip)\\b' + stripFill + '{0,30}(waiting\\s*free|free)?', 'gi'), ' ')
+    .replace(new RegExp('\\b(round\\s*trip|drop)\\b' + stripFill + '{0,30}\\bfirst\\s*1\\s*hour\\b' + stripFill + '{0,20}\\bwaiting\\s*free\\b', 'gi'), ' ');
+  const wordNum = '((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:one|two|three|four|five|six|seven|eight|nine)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
   // --- percent: block %/percent/சதவீதம் unless it is only the allowed
   // first5/waiting facts (which never carry a percent) ---
   if (/%|percent|percentage|pct\b|sathaveetham|sathavitham|சதவீதம்|சதவிகிதம்/i.test(norm)) return true; // final69 unstripped + Tanglish percent
@@ -169,11 +172,4 @@ en|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eigh
       && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
   if (/(சலுகை|தள்ளுபடி)\s*\d/.test(r)) return true;
   // Discount paraphrases and cashback amounts.
-  if (/(₹|rs\.?|rupees?)\s*\d+\s*off\b/i.test(r)) return true;
-  if (/\b\d+\s*(rupees?|rs\.?)\s+off\b/i.test(r)) return true;
-  if (/\b(flat|get|save|extra|additional|up\s+to)\s+(₹|rs\.?|rupees?)?\s*\d+\s*off\b/i.test(r)) return true;
-  if (/\b(save|saving|savings)\s+(of\s+)?(₹|rs\.?|rupees?)\s*\d+/i.test(r)) return true;
-  if (/(₹|rs\.?|rupees?)?\s*\d+\s*(discount|offer|cashback)\b/i.test(r)
-      && !/no (offer|discount|cashback)|சலுகை எதுவும் இல்லை/i.test(r)) return true;
-  if (/\bcashback\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d)/i.test(r)) return true;
-  if (new RegExp('\\b' + wordNum + '\\s*(rupees?|rs\\.?)?\\s*(discount|offer|cashback|off)\\b', '
+  if (/(₹|rs\.?|rup

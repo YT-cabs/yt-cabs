@@ -39,7 +39,7 @@ import re
 import sys
 import tempfile
 
-DEFAULT_VERSION = "final73"
+DEFAULT_VERSION = "final74"
 CHUNK_CHARS = 20000
 ROOT = pathlib.Path(__file__).resolve().parent
 PUB = ROOT / "public"
@@ -66,6 +66,10 @@ FILE_ENTRIES = (
     ("/vendor/leaflet/images/marker-icon.png", "vendor/leaflet/images/marker-icon.png"),
     ("/vendor/leaflet/images/marker-icon-2x.png", "vendor/leaflet/images/marker-icon-2x.png"),
     ("/vendor/leaflet/images/marker-shadow.png", "vendor/leaflet/images/marker-shadow.png"),
+    ("/home.html", "home.html"),
+    ("/booking-new.css", "booking-new.css"),
+    ("/theme.css", "theme.css"),
+    ("/design-new.css", "design-new.css"),
 )
 
 LOADER_RE = re.compile(r"var V='(final[0-9]+[a-z]*)',S=(\d+),A=(\d+),CH=(\{[^;]*\});")
@@ -177,7 +181,11 @@ def build(version, inputs):
              "/vendor/leaflet/images/layers-2x.png",
              "/vendor/leaflet/images/marker-icon.png",
              "/vendor/leaflet/images/marker-icon-2x.png",
-             "/vendor/leaflet/images/marker-shadow.png"]
+             "/vendor/leaflet/images/marker-shadow.png",
+             "/home.html",
+             f"/booking-new.css?v={version}",
+             f"/theme.css?v={version}",
+             f"/design-new.css?v={version}"]
     # final62: single app.js/style.css NOT precached (duplicates of the
     # chunks, ~623KB); manifest entries stay for loader fallback checks.
     shell += [f"/c-style-{i}.css?v={version}" for i in range(len(style_chunks))]

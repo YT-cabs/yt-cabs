@@ -335,7 +335,9 @@ REQUIRED_FILES = {"Dockerfile", ".dockerignore", ".gitignore",
                   "ytcabs/api.blood", "public/index.html",
                   "public/app.js", "public/style.css", "public/sw.js",
                   "public/bug-ai.js", "public/manifest.json",
-                  "public/offline.html"}
+                  "public/offline.html", "public/home.html",
+                  "public/booking-new.css", "public/theme.css",
+                  "public/design-new.css"}
 for rel in sorted(REQUIRED_FILES):
     if not os.path.isfile(rel):
         problems.append(f"required file missing: {rel}")
@@ -1019,7 +1021,9 @@ REQUIRED_PATHS = ["Dockerfile", "ytcabs-blood", "public/index.html",
                   "public/downloads/yt-cabs-driver.apk",
                   "public/downloads/yt-cabs-admin.apk",
                   "public/vendor/leaflet/leaflet.js",
-                  "public/vendor/leaflet/LICENSE"]
+                  "public/vendor/leaflet/LICENSE", "public/home.html",
+                  "public/booking-new.css", "public/theme.css",
+                  "public/design-new.css"]
 for path in REQUIRED_PATHS:
     if is_ignored(docker_rules, path, git=False):
         fail(f".dockerignore ignores required runtime file: {path}")
@@ -2314,7 +2318,8 @@ case "$health" in
 esac
 for page in / /index.html /offline.html /manifest.json /contact.html \
             /privacy.html /terms.html /refund.html /svelte.html \
-            /bug-ai.js /sw.js /icons/icon-192.png /icons/logo.png; do
+            /bug-ai.js /sw.js /icons/icon-192.png /icons/logo.png \
+            /home.html /booking-new.css /theme.css /design-new.css; do
   curl -fsS -m 5 "http://127.0.0.1:$PORT$page" >"$TMP/logs/page.out" \
     || fail "GET $page failed"
   [ -s "$TMP/logs/page.out" ] || fail "GET $page returned empty body"

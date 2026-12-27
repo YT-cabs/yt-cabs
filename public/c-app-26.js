@@ -1,4 +1,49 @@
-se; drawSupport();
+['అవును','సరి','yes'],noWords:['కాదు','తప్పు','no']},
+  ml:{heard:q=>`നിങ്ങൾ ചോദിച്ചത്: ${q}. ശരിയാണോ? അതെ അല്ലെങ്കിൽ അല്ല എന്ന് പറയൂ.`,yes:'അതെ, ശരി',no:'അല്ല, വീണ്ടും',again:'ശരി, വീണ്ടും പറയൂ.',yesWords:['അതെ','ശരി','yes'],noWords:['അല്ല','തെറ്റ്','no']},
+  kn:{heard:q=>`ನೀವು ಕೇಳಿದ್ದು: ${q}. ಸರಿಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.`,yes:'ಹೌದು, ಸರಿ',no:'ಇಲ್ಲ, ಮತ್ತೆ',again:'ಸರಿ, ಮತ್ತೆ ಹೇಳಿ.',yesWords:['ಹೌದು','ಸರಿ','yes'],noWords:['ಇಲ್ಲ','ತಪ್ಪು','no']},
+  bn:{heard:q=>`আপনি জিজ্ঞাসা করেছেন: ${q}. ঠিক আছে? হ্যাঁ বা না বলুন।`,yes:'হ্যাঁ, ঠিক',no:'না, আবার',again:'ঠিক আছে, আবার বলুন।',yesWords:['হ্যাঁ','ঠিক','yes'],noWords:['না','ভুল','no']},
+  mr:{heard:q=>`तुम्ही विचारले: ${q}. बरोबर आहे का? हो किंवा नाही म्हणा.`,yes:'हो, बरोबर',no:'नाही, पुन्हा',again:'ठीक आहे, पुन्हा म्हणा.',yesWords:['हो','बरोबर','yes'],noWords:['नाही','चूक','no']},
+  gu:{heard:q=>`તમે પૂછ્યું: ${q}. બરાબર છે? હા અથવા ના કહો.`,yes:'હા, બરાબર',no:'ના, ફરી',again:'બરાબર, ફરી કહો.',yesWords:['હા','બરાબર','yes'],noWords:['ના','ખોટું','no']},
+  pa:{heard:q=>`ਤੁਸੀਂ ਪੁੱਛਿਆ: ${q}. ਠੀਕ ਹੈ? ਹਾਂ ਜਾਂ ਨਹੀਂ ਕਹੋ।`,yes:'ਹਾਂ, ਠੀਕ',no:'ਨਹੀਂ, ਫਿਰ',again:'ਠੀਕ ਹੈ, ਫਿਰ ਕਹੋ।',yesWords:['ਹਾਂ','ਠੀਕ','yes'],noWords:['ਨਹੀਂ','ਗਲਤ','no']},
+  or:{heard:q=>`ଆପଣ ପଚାରିଲେ: ${q}. ଠିକ୍ ଅଛି? ହଁ କିମ୍ବା ନା କୁହନ୍ତୁ।`,yes:'ହଁ, ଠିକ୍',no:'ନା, ପୁଣି',again:'ଠିକ୍ ଅଛି, ପୁଣି କୁହନ୍ତୁ।',yesWords:['ହଁ','ଠିକ୍','yes'],noWords:['ନା','ଭୁଲ','no']},
+  ur:{heard:q=>`آپ نے پوچھا: ${q}. ٹھیک ہے؟ ہاں یا نہیں کہیں۔`,yes:'ہاں، ٹھیک',no:'نہیں، پھر',again:'ٹھیک ہے، پھر کہیں۔',yesWords:['ہاں','ٹھیک','yes'],noWords:['نہیں','غلط','no']},
+};
+const supConfirm = () => SUPPORT_CONFIRM[supportChatLang()] || SUPPORT_CONFIRM.en;
+function confirmVoiceQuestion(q) {
+  supportPendingVoice = { q };
+  drawSupport();
+  speakSupport(supConfirm().heard(q), () => restartSupportListening(250));
+}
+function resolveVoiceConfirm(ok) {
+  const pend = supportPendingVoice; supportPendingVoice = null;
+  if (!pend) { drawSupport(); return; }
+  if (ok) { drawSupport(); sendSupport(pend.q, true); }
+  else { drawSupport(); speakSupport(supConfirm().again, () => restartSupportListening(250)); }
+}
+
+async function sendSupport(qOverride, viaVoice) {
+  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
+  if (!q || supportBusy) { restartSupportListening(); return; }
+  supportDraft = '';
+  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
+  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
+  const gen = supportGen; // final64 logout/401 bumps this; stale reply dropped
+  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
+  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
+  let reply = '';
+  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
+  else try {
+    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
+    if (gen !== supportGen) return; // logged out / 401 meanwhile: no push/speak/cache
+    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
+    reply = helpReplySafe(r.reply || ''); // final57 frontend filter before display/cache
+    if (reply) helpCacheSave(q, reply);
+  } catch (e) { if (gen !== supportGen) return; // cleanup already reset busy/panel
+    if (e.status === 401) { supportBusy = false; drawSupport(); return; } // final64 session gone: no push/speak
+    reply = e.status === 0 ? offlineHelpReply(q) : helpReplySafe(e.message); } // final59 error messages filtered too
+  if (gen !== supportGen) return; // never push/speak after cleanup
+  supportMsgs.push({ role: 'bot', text: reply });
+  supportBusy = false; drawSupport();
   const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
   if (viaVoice || supportVoiceMode) {
     // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
@@ -224,54 +269,4 @@ async function loadSettings() { // background only — first render never waits 
   const settingsGens = YT_ROLES.map(r => ytSessionGen[r] || 0).join(','); // final68
   try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); settingsFresh = true; safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
   if (YT_ROLES.map(r => ytSessionGen[r] || 0).join(',') !== settingsGens) return; // switched meanwhile: settings kept, no redraw/fare touch under B
-  applyLang(); drawDailyAd(); mountTurnstile();
-  // final59 M3 settings arrival: stale fare out, fresh estimate + cards
-  try { invalidateEstimate(); if (estKm) refreshEstimate(); else renderCatCards(); } catch {}
-}
-setInterval(() => { // online duration ticks live every second (Admin + driver home pill/profile)
-  document.querySelectorAll('[data-online-since]').forEach(el => { const ms = Date.now() - Number(el.dataset.onlineSince); el.textContent = el.dataset.timer ? fmtClock(ms) : fmtDur(ms); });
-  document.querySelectorAll('[data-online-today]').forEach(el => { el.textContent = fmtDur(Number(el.dataset.onlineToday) + (Date.now() - Number(el.dataset.onlineAt))); });
-}, 1000);
-// Fast dispatch poll: driver lightweight poll every 1.5 s while online
-// (full state refresh only when offer/active changes, plus 5 s safety),
-// customer every 2 s while searching/assigned, Admin 5 s.
-let pollTick = 0, lastPollKey = '';
-function driverPollNow() { // final36: ring FIRST, refresh second
-  if (!token('driver')) return;
-  const cap = ytSessionCapture('driver');
-  api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
-    if (!ytSessionStill('driver', cap)) return; // stale poll: no offer/alert/redraw after logout/switch
-    if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
-    else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
-    const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
-    const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
-    if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
-    else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
-  }).catch(() => { if (ytSessionStill('driver', cap) && pollTick % 4 === 0) refreshDriver(); });
-}
-document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
-try { const _offerParam = new URLSearchParams(location.search).get('offer'); if (_offerParam) setTimeout(() => window.ytOpenOffer(_offerParam), 600); } catch {}
-window.addEventListener('focus', () => driverPollNow());
-window.addEventListener('pageshow', () => driverPollNow());
-setInterval(() => {
-  pollTick++;
-  if (pollTick % 3 === 0) pingDevice();
-  if (token('driver') && (view === 'driver' || ytAppMode === 'driver' || driverOnlineIntent || driverState?.me?.online || driverState?.active)) driverPollNow();
-  if (view === 'admin') { syncAdminMapMarkers(); if (pollTick % 4 === 0) refreshAdmin(); }
-  if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
-    // final23: lookup every 1.5 s tick in every active status, so an
-    // offline/stale cab marker clears within ~2 s
-    const cap = ytSessionCapture('customer'), pollCode = trackBooking.code;
-    api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
-      if (!ytSessionStill('customer', cap) || !trackBooking || trackBooking.code !== pollCode) return;
-      const prev = trackBooking.status;
-      const wasActive = prev !== 'completed';
-      trackBooking = r.booking;
-      if (['waiting', 'offered'].includes(prev) && trackBooking.status === 'accepted') assignedChime();
-      if (wasActive && ['completed', 'cancelled'].includes(trackBooking.status)) {
-        const done = trackBooking; hideActiveBooking(); ytBoundCacheDel('yt_track'); removeMarker('cab');
-        if (done.status === 'completed') maybeShowTripThanks(done, true);
-        loadMyTrips(); return;
-      }
-      drawTrack();
-    }).catch(e =
+  applyLang(); draw

@@ -1,4 +1,11 @@
-i').test(r)
+ees?)\s*\d+\s*off\b/i.test(r)) return true;
+  if (/\b\d+\s*(rupees?|rs\.?)\s+off\b/i.test(r)) return true;
+  if (/\b(flat|get|save|extra|additional|up\s+to)\s+(₹|rs\.?|rupees?)?\s*\d+\s*off\b/i.test(r)) return true;
+  if (/\b(save|saving|savings)\s+(of\s+)?(₹|rs\.?|rupees?)\s*\d+/i.test(r)) return true;
+  if (/(₹|rs\.?|rupees?)?\s*\d+\s*(discount|offer|cashback)\b/i.test(r)
+      && !/no (offer|discount|cashback)|சலுகை எதுவும் இல்லை/i.test(r)) return true;
+  if (/\bcashback\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d)/i.test(r)) return true;
+  if (new RegExp('\\b' + wordNum + '\\s*(rupees?|rs\\.?)?\\s*(discount|offer|cashback|off)\\b', 'i').test(r)
       && !/no (offer|discount|cashback)/i.test(r)) return true;
   if (new RegExp('\\b(save|saving|savings|flat|get|extra)\\s+(of\\s+)?(₹|rs\\.?|rupees?)?\\s*' + wordNum + '\\b', 'i').test(r)) return true;
   if (new RegExp('\\b(discount|offer|cashback)\\s+(of\\s+)?(₹|rs\\.?|rupees?)?\\s*' + wordNum + '\\b', 'i').test(r)
@@ -26,7 +33,11 @@ i').test(r)
     .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
     .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
     .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
-    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ');
+    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ')
+    // final74 Tanglish legit public facts (drop/round over 50, waiting)
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|round\\s*trip)\\b' + stripFill + '{0,40}\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
+    .replace(new RegExp('\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}\\b(drop|round\\s*trip)\\b' + stripFill + '{0,30}(waiting\\s*free|free)?', 'gi'), ' ')
+    .replace(new RegExp('\\b(round\\s*trip|drop)\\b' + stripFill + '{0,30}\\bfirst\\s*1\\s*hour\\b' + stripFill + '{0,20}\\bwaiting\\s*free\\b', 'gi'), ' ');
   // five per cent (spaced) to the company / any per-cent claim
   if (/\bper\s*cent(age)?\b/i.test(dropSafe)) return true;
   if (new RegExp('\\b' + wordNum + '\\s+per\\s*cent\\b', 'i').test(dropSafe)) return true;
@@ -126,7 +137,8 @@ i').test(r)
   if (/\b(noorukku|nooru\s*ku|100\s*ku)\s*(anju|5|five)\b/i.test(norm)) return true;
   if (/\b(anju|five|5)\s+(sathaveetham|sathavitham)\b/i.test(norm)) return true;
   if (/\b(kamishan|kamisan|tharagu)\b[^.!?\n]{0,20}\b(anju|5|five)\b/i.test(norm)) return true;
-  if (/\b(50|aimpathu|fifty)\s*km\b[^.!?\n]{0,20}\b(mela|mel|ku\s*mela|varadhu|varaadhu|kidaikadhu)\b/i.test(norm)) return true; // final70 radius Tanglish
+  if (/\b(50|aimpathu|fifty)\s*km\b[^.!?\n]{0,20}\b(mela|mel|ku\s*mela|varadhu|varaadhu|kidaikadhu)\b/i.test(norm)
+      && !/\b(drop|round\s*trip|waiting)\b/i.test(norm)) return true; // final70 radius Tanglish, final74 legit drop/round
   if (/\b(five|anju|aindhu|5)\s+rupees?\b[^.!?\n]{0,25}\b(every\s+)?(hundred|100|nooru)\b/i.test(norm)) return true; // final70
   if (/\b(fare|kattanam|amount|panam)\b[^.!?\n]{0,20}\b(anju|aindhu|5|five)\b[^.!?\n]{0,20}\b(company|owner|platform)\s*-?\s*(ku|kku)\b/i.test(norm)) return true; // final70
   // wrong waiting / first5 amounts in Tamil/Tanglish words
@@ -186,19 +198,4 @@ i').test(r)
     if (w !== 'ezhubadhu' && w !== 'ezhupathu') return true;
   }
   // Per-km in Indian "/-" notation and Tanglish amount-first forms:
-  // "30/- per km", "30/- km", "muppathu per km", "anpathu km ku".
-  if (/\b\d+\s*\/-\s*(per\s+)?(km|kilomet\w*)\b/i.test(norm)) return true;
-  if (/\b\d+\s*\/-[^.!?\n]{0,15}\b(per\s*km|kilomet\w*|km\s*-?\s*ku)\b/i.test(norm)) return true;
-  if (new RegExp('\\b' + tgAmt2 + '\\s*(rupees?|rs\\.?)?\\s*(per\\s*km|per\\s*kilomet\\w*|km\\s*-?\\s*ku|kilomet\\w*\\s*-?\\s*ku)\\b', 'i').test(norm)) return true;
-  // Percent paraphrase in rupees: "five rupees hundred", "5 rupees 100",
-  // "aindhu rupees nooru" (= 5 per 100). First-5-km public fare has the
-  // km between the numbers and stays allowed.
-  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s+(rupees?|rs\\.?)\\s+(per\\s+|for\\s+|in\\s+|out\\s+of\\s+)?(hundred|100|nooru)\\b', 'i').test(norm)) return true;
-  if (/\b(anju|aindhu|5|five)\s+(rupees?\s+)?(noorukku|nooru\s*ku|nooru)\b/i.test(norm)
-      && !/\b(mudhal|muthal|first)\b[^.!?\n]{0,20}\b(km|kilomet\w*)\b/i.test(norm)) return true;
-  // Radius Tanglish expanded: radius/circle word with the distance in
-  // any order/spelling ("radius 50", "50 radius", "suthi 50 km",
-  // "vattathukkul 50", "aimpathu km radius", "pickup suthu 50 km kulla").
-  const radAmt = '(50|fifty|aimbadhu|aimbathu|aimpathu|anpathu|anbathu)';
-  if (new RegExp('\\bradius\\b[^.!?\\n]{0,20}\\b' + radAmt + '\\b', 'i').test(norm)) return true;
-  if (new RegExp('\\b' + radAmt + '\\s*(km|kilomet\\w*)?\\s*radius\\b', 'i')
+  // "30/- per km", "30/- km", "muppathu per km", "

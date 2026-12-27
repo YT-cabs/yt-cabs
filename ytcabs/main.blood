@@ -2195,6 +2195,18 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     }
     // final60: boot write probe (cached; health persistent reads it)
     db.data_writable = boot_write_probe(data_file)
+    // final74 packaging High: writable /data in the image layer is
+    // NOT persistent. When YT_REQUIRE_VOLUME=1 (Dockerfile), health
+    // must fail closed unless Railway's volume mount covers the
+    // data file directory, so an ephemeral deploy never promotes.
+    if env_or("YT_REQUIRE_VOLUME", "") == "1" {
+        let mount = env_or("RAILWAY_VOLUME_MOUNT_PATH", "")
+        let dir_ok = mount.len() > 0 && (data_file.starts_with("$mount/") || data_file == mount)
+        if !dir_ok {
+            db.data_writable = false
+            std.sys.Stdio.write_out("WARN volume mount missing/mismatched for $data_file (mount=$mount); health persistent:false\n")?
+        }
+    }
     if db_record_count(db) > 0 { set_recovered_empty(mut db, false) }
     // final57: restore persisted WAF counters/lockouts (see sync_waf_state)
     let boot_dummy: [u8; 8] = [0; 8]
