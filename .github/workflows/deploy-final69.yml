@@ -1,0 +1,33 @@
+name: Deploy final69
+on:
+  push:
+    paths: ['.github/workflows/deploy-final69.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify and unpack final69 (preserve persistent data)
+        run: |
+          set -euo pipefail
+          test -f yt-cabs-live-blood-final69.tar.gz
+          test "$(stat -c%s yt-cabs-live-blood-final69.tar.gz)" = "1947979"
+          echo "37c8b14e436d361aa94e0f2da5633cfc196ba005d5989a96a20e4d54a187db28  yt-cabs-live-blood-final69.tar.gz" | sha256sum -c -
+          rm -rf /tmp/yt-final69 && mkdir -p /tmp/yt-final69
+          tar -xzf yt-cabs-live-blood-final69.tar.gz -C /tmp/yt-final69
+          SRC=/tmp/yt-final69
+          [ -d "$SRC/yt-cabs-live-blood-final69" ] && SRC="$SRC/yt-cabs-live-blood-final69"
+          test -f "$SRC/ytcabs/app.py" && test -f "$SRC/Dockerfile"
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='public/uploads/' --exclude='uploads/' --exclude='*.db' --exclude='*.db.*' --exclude='*.sqlite*' --include='.env.example' --exclude='.env*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='data.json' "$SRC"/ ./
+          chmod +x start.sh 2>/dev/null || true
+          rm -f yt-cabs-live-blood-final69.tar.gz .github/workflows/deploy-final69.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy final69 live blood (preserve /data)"
+          git push origin HEAD:main
