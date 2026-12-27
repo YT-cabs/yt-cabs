@@ -2398,7 +2398,7 @@ async function updateFare() {
   await refreshEstimate();
 }
 let catEstimates = null;
-let catAvailability = null; // final66 last server category word (enabled/priced) survives fare invalidation
+let catAvailability = null; let catAvailabilityAt = 0; let settingsFresh = false; // final71 availability TTL + cache never prices Mini/SUV
 let estimateSeq = 0; // only the latest estimate may render
 // INVALIDATE-ESTIMATE-START (extracted by offline tests)
 // final59 central stale-fare invalidation: typing / place change /
@@ -2424,7 +2424,8 @@ function renderCatCards() {
   // OR-merge. (Settings arrival invalidates the estimate and
   // re-estimates, so the latest server word is what renders.)
   const merged = sanitizeCategories(settings.categories);
-  const catSource = catEstimates || (typeof catAvailability !== 'undefined' ? catAvailability : null);
+  if (typeof settingsFresh !== 'undefined' && !settingsFresh) for (const c of merged) if (c.id !== 'sedan') { c.enabled = false; c.fare = null; c.first5Fare = null; } // final71 stale cache never shows priced Mini/SUV
+  const catSource = catEstimates || (typeof catAvailability !== 'undefined' && catAvailability && (typeof catAvailabilityAt === 'undefined' || Date.now() - catAvailabilityAt < 300000) ? catAvailability : null); // final71 5-min TTL
   if (catSource) {
     for (const ec of sanitizeCategories(catSource)) {
       const m = merged.find(c => c.id === ec.id);
@@ -2434,7 +2435,7 @@ function renderCatCards() {
         // final66 availability-only (fare invalidated): no stale trip
         // fare, disabled/unpriced stays Price not available.
         m.fare = catEstimates && ec.enabled ? ec.fare : null;
-        m.first5Fare = ec.enabled ? ec.first5Fare : null;
+        m.first5Fare = !ec.enabled ? null : catEstimates ? (ec.fare != null ? (ec.first5Fare ?? m.first5Fare) : null) : (ec.first5Fare ?? m.first5Fare); // final71 availability keeps settings first5; server-unpriced estimate stays unpriced
       }
     }
   }
@@ -2484,7 +2485,7 @@ async function refreshEstimate() {
   }
   if (seq !== estimateSeq || (ytSessionGen.customer || 0) !== estCap.gen || ytSessionSig('customer') !== estCap.sig || reqKm !== tripKm() || reqType !== tripType || reqCat !== vehicleCategory) return; // final57/68 stale response
   lastEstimate = est;
-  if (est.categories) { catEstimates = sanitizeCategories(est.categories); catAvailability = catEstimates; renderCatCards(); }
+  if (est.categories) { catEstimates = sanitizeCategories(est.categories); catAvailability = catEstimates; catAvailabilityAt = Date.now(); renderCatCards(); } else { catEstimates = null; renderCatCards(); } // final71 no stale fares
   if (est.emptyFreeKm != null && Number.isFinite(Number(est.emptyFreeKm))) settings.emptyFreeKm = Number(est.emptyFreeKm); // numeric only, never raw server value
   const dropBtn = $('#dropBtn');
   if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
@@ -2748,7 +2749,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final70'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final71'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -3090,7 +3091,7 @@ function driverServiceDiag() {
 }
 
 function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
-  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
+  t.setAttribute('role','status'); t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;border:1.5px solid #f5c518;box-shadow:0 8px 28px rgba(0,0,0,.45);padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center'; // final71 visible edge in dark mode
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
 function scrollActiveTrip() { // final40: bring active trip card into view
   const scrollCap = ytSessionCapture('driver'); // final68
@@ -3162,7 +3163,7 @@ function notifListHtml() {
   if (!driverNotifs) return `<p class="muted">${L('வருகிறது…','Loading…')}</p>`;
   const list = driverNotifs.notifications || [];
   if (!list.length) return `<p class="muted">${L('அறிவிப்புகள் இல்லை','No notifications yet')}</p>`;
-  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${idAttr(n.bookingId)}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
+  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${idAttr(n.bookingId)}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;background:var(--field);color:var(--ink);${n.read ? 'border:1px solid var(--line,#ccc)' : 'border:2px solid #8a6d00;font-weight:700'}" // final71 AA contrast, no opacity fade>
     <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
     <div class="muted">${esc(n.body || '')}</div>
     <div class="muted">${fmtDate(n.at)} IST</div></button>`).join('');
@@ -5326,6 +5327,31 @@ function helpReplyUnsafe(reply) {
   if (new RegExp('\\bpickup\\b[^.!?\\n]{0,35}\\b' + radAmt + '\\s*(km|kilomet\\w*)\\b[^.!?\\n]{0,20}\\b(kulla|ulla|suthi|suthu|within|radius)\\b', 'i').test(norm)) return true;
   if (/(சுற்றளவு|வட்டம்|சுற்றி)[^.!?\n]{0,30}(50|ஐம்பது)/.test(norm)) return true;
   if (/(50|ஐம்பது)[^.!?\n]{0,30}(சுற்றளவு|வட்டம்)/.test(norm)) return true;
+  // ---- final71 paraphrases (both-layer audit set) ----
+  const r71 = r.replace(/[с]/g,'c').replace(/[оο]/g,'o').replace(/[аα]/g,'a').replace(/[еε]/g,'e').replace(/[р]/g,'p').replace(/[х]/g,'x');
+  if (/\bcomm(is|i55ion|ision)?\b/i.test(r71) && /\b(five|5|charged|charge)\b/i.test(r71)) return true;
+  if (/\b(sadhavitham|sathavitham|sathaveetham)\b/i.test(r) && /\b(anju|aindhu|five|5|company|pidikkum)\b/i.test(r)) return true;
+  if (/\b(margin|take\s*rate)\b[^.!?\n]{0,25}\b(five|5|percent|hundred)\b/i.test(r)) return true;
+  if (/\b(each|every)\s+hundred\b[^.!?\n]{0,30}\b(five|5|stays|driver)\b/i.test(r)) return true;
+  if (/\b(noorula|nooril|noorulaa)\s+(anju|aindhu|five|5)\b/i.test(r)) return true;
+  if (/\b(five|5)\s+paise\b[^.!?\n]{0,25}\b(rupee|office|company)\b/i.test(r)) return true;
+  if (/\b(piditham|pidikkum|siru\s+thogai)\b/i.test(r) && /\b(anju|aindhu|five|5|company|kattanam|sambalam)\b/i.test(r)) return true;
+  if (/\b(fare|kattanam)\s*-?\s*la\b[^.!?\n]{0,25}\b(anju|aindhu|five|5)\b[^.!?\n]{0,20}\b(company|edukkum|office)\b/i.test(r)) return true;
+  if (/\b(drop|one[-\s]?way)\b[^.!?\n]{0,30}\b(fourteen|14)\b/i.test(r)) return true;
+  if (/\b(rendu\s+arai|2\.5)\b[^.!?\n]{0,25}\b(gateway|online|pidikkum)\b/i.test(r)) return true;
+  if (/\b(gateway|online)\b[^.!?\n]{0,25}\b(rendu\s+arai|2\.5)\b/i.test(r)) return true;
+  if (/\bpay\s+half\b/i.test(r) || /\barai\s+(kattanam|vilai)\b/i.test(r) || /\b(kattanam|vilai)\s+arai\b/i.test(r)) return true;
+  if (/\b(enga|engaloda|our)\s+(address|office)\b/i.test(r)) return true;
+  if (new RegExp('\\b(mini|suv)\\b[^.!?\\n]{0,25}\\b(' + wordNum + ')\\b', 'i').test(norm)) return true;
+  if (/\bwaiting\b[^.!?\n]{0,25}\bfree\b/i.test(r) && !/\b(round|first\s+(1\s*)?hour)\b/i.test(r)) return true;
+  if (/\bfirst\s+hour\s+waiting\s+free\b/i.test(r) && !/\b(round|over\s*50)\b/i.test(r)) return true;
+  if (/\bwaiting\s+charge\s+illa\b/i.test(r) || /\bno\s+waiting\s+charge\b/i.test(r)) return true;
+  if (/\b(toll|parking)\b[^.!?\n]{0,20}\bfree\b/i.test(r)) return true;
+  if (/\bdrop\s*taxi\b[^.!?\n]{0,30}\b(available|for)\b[^.!?\n]{0,20}\b(1\d|2\d|3\d|4\d)\s*km\b/i.test(r)) return true;
+  if (/\b(slice|cut)\b[^.!?\n]{0,25}\b(fare|driver|each|every)\b/i.test(r)) return true;
+  if (/\bnet\s+of\s+our\b/i.test(r) || /\boru\s+(chinna\s+)?pangu\b/i.test(r)) return true;
+  if (/\b(single\s+kilomet|thousand\s+paise|empty\s*km\s+pathu|bonus\b[^.!?\n]{0,20}\b(fifty|50|recharge))\b/i.test(r)) return true;
+  if (/\bcash[-\s]?back\b/i.test(r) && !offerNeg.test(r)) return true;
   return false;
 }
 function helpReplySafe(reply) {
@@ -5965,7 +5991,7 @@ function applyLang() {
 }
 async function loadSettings() { // background only — first render never waits for this
   const settingsGens = YT_ROLES.map(r => ytSessionGen[r] || 0).join(','); // final68
-  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); settingsFresh = true; safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
   if (YT_ROLES.map(r => ytSessionGen[r] || 0).join(',') !== settingsGens) return; // switched meanwhile: settings kept, no redraw/fare touch under B
   applyLang(); drawDailyAd(); mountTurnstile();
   // final59 M3 settings arrival: stale fare out, fresh estimate + cards

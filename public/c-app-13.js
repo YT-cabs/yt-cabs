@@ -1,4 +1,7 @@
-eading')}</button>
+e customer location. Tap below when you reach.')}</b></p><button class="big green" id="reachedBtn">📍 ${L('வந்துவிட்டேன்', 'Reached')}</button><p class="muted" id="odoMsg"></p>`
+    : (active.status === 'reached' || active.status === 'odo_saved') ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். கார் தூரமானி தொடக்க எண்ணைப் போடுங்கள், பிறகு வாடிக்கையாளர் குறியீட்டைப் போட்டு பயணத்தைத் தொடங்குங்கள்.', 'You have reached. Enter the car odometer start reading, then the customer code to start.')}</b></p>
+    <div class="odo-box"><label>🚗 ${L('கார் தூரமானி — தொடக்க எண் km', 'Car odometer — START km')}</label><input id="odoStartOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startOdo != null ? num(active.startOdo) : ''}">
+    <button type="button" class="big" id="saveStartOdoBtn">💾 ${L('தொடக்க எண்ணைச் சேமி', 'Save start reading')}</button>
     <button type="button" class="ghost" id="skipStartOdoBtn">${L('தூரமானி இல்லாமல் தொடங்கு (Skip)', 'Skip odometer')}</button></div>
     <label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" class="pin-input" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"><p class="muted" id="odoMsg">${active.startOdo != null ? '✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + num(active.startOdo) + ' km' : ''}</p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`
     : `
@@ -117,13 +120,3 @@ eading')}</button>
     if (sec === 'wallet') driverWalletTab = 'wallet';
     const list = $('#drvMenuList'); if (list) list.hidden = !!sec;
     document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
-    const dr = document.querySelector('#drvDrawer .drawer'); if (dr) dr.scrollTop = 0;
-  };
-  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
-  document.querySelectorAll('.drv-back').forEach(b => b.onclick = () => setMenuSection(''));
-  $('#drvBurger').onclick = () => { setMenuSection(''); setDrvMenu(true); };
-  $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
-  $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
-  if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
-  $('#dlogout').onclick = () => { driverMenuOpen = false; logoutRole('driver', renderDriver); }; // final59 shared cleanup
-  if ($('#goOnline')) $('#goOnline').onclick = async e => { ensureAudio(); e.currentTarget.disabled=true; const onlineCa

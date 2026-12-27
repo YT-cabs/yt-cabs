@@ -1,4 +1,20 @@
-is usually the permission race, not permission really being
+}
+}
+function requestFreshGpsFix(capIn) { // one throttled fresh fix instead of resending stale
+  const now = Date.now();
+  if (now - gpsFreshReqAt < 10000 || !navigator.geolocation) return;
+  gpsFreshReqAt = now;
+  const cap = capIn || ytSessionCapture('driver');
+  navigator.geolocation.getCurrentPosition(
+    p => { if (ytSessionStill('driver', cap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, true, cap); },
+    e => { if (ytSessionStill('driver', cap)) gpsError(e, cap); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+}
+function gpsError(e, capIn) {
+  if (capIn && !ytSessionStill('driver', capIn)) return; // final68
+  const m = $('#gpsMsg');
+  // final35: code 1 right after tapping ONLINE / granting permission in
+  // the APK is usually the permission race, not permission really being
   // off. Retry quietly a few times (native also fires
   // 'yt-location-granted' on grant / return from Settings); only after
   // the retries still fail do we say permission is off.
@@ -258,20 +274,4 @@ function adminErrorBox(e) {
     <p>${esc(e.message || e)}</p>
     <p class="muted">${L('இணையப் பிரச்சினையாக இருக்கலாம். மீண்டும் முயலுங்கள்.', 'It may be a connection problem. Please try again.')}</p>
     <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
-    <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
-  const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => logoutRole('admin', renderAdmin); // final59
-}
-
-// final31: loud repeating Admin SOS alert (sound + vibration) until OK.
-let seenSosKeys = null;
-function checkAdminSosAlert() {
-  const list = (adminState && adminState.sos) || [];
-  const keys = list.map(x => x.id + ':' + (x.sosAt || x.at || 0));
-  if (seenSosKeys === null) { seenSosKeys = new Set(keys); return; } // seed: no blast for old SOS on open
-  const fresh = list.filter((x, i) => !seenSosKeys.has(keys[i]));
-  keys.forEach(k => seenSosKeys.add(k));
-  if (!fresh.length) return;
-  const x = fresh[0];
-  ensureAudio(); startAlert('sos-' + x.id + '-' + (x.sosAt || ''));
-  
+    <button class="ghost" 

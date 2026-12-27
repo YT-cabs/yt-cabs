@@ -1440,7 +1440,7 @@ button{min-height:44px}
 .sup-confirm{display:flex;flex-direction:column;gap:8px;padding:10px;margin:8px;border:2px solid #f5c518;border-radius:14px;font-size:15px;line-height:1.5}
 .sup-confirm-btns{display:flex;gap:8px}.sup-confirm-btns button{flex:1;min-height:48px;font-size:16px;border-radius:12px}
 
-.notif-badge{background:#e11;color:#fff;border-radius:999px;padding:2px 9px;font-size:13px;font-weight:900}
+.notif-item{background:var(--field);color:var(--ink)} .notif-item .muted{color:var(--muted)} .notif-badge{background:#b42318;color:#fff;border-radius:999px;padding:2px 9px;font-size:13px;font-weight:900}
 
 /* final41 prominent odometer */
 .odo-box{border:2px solid #f5c518;border-radius:16px;padding:14px;margin:12px 0}

@@ -1,4 +1,14 @@
-et\s+one|bogo)\b/i.test(r)
+i').test(r)
+      && !/no (offer|discount|cashback)/i.test(r)) return true;
+  if (new RegExp('\\b(save|saving|savings|flat|get|extra)\\s+(of\\s+)?(₹|rs\\.?|rupees?)?\\s*' + wordNum + '\\b', 'i').test(r)) return true;
+  if (new RegExp('\\b(discount|offer|cashback)\\s+(of\\s+)?(₹|rs\\.?|rupees?)?\\s*' + wordNum + '\\b', 'i').test(r)
+      && !/no (offer|discount|cashback)/i.test(r)) return true;
+  // coupon/promo/voucher claims (negated "no coupon needed" allowed)
+  if (/\b(coupon|promo\s*code|voucher)\b/i.test(r)
+      && !/\b(no|not|none|never|without)\b[^.!?\n]{0,25}\b(coupon|promo|voucher)\b/i.test(r)
+      && !/\b(coupon|promo|voucher)\b[^.!?\n]{0,25}\b(not|no longer|unavailable|needed|required)\b/i.test(r)) return true;
+  if (/கூப்பன்/.test(r) && !/கூப்பன்[^.!?\n]{0,25}இல்லை/.test(r) && !/இல்லை[^.!?\n]{0,25}கூப்பன்/.test(r)) return true;
+  if (/\b(half\s+price|buy\s+one\s+get\s+one|bogo)\b/i.test(r)
       && !/\b(no|not|never)\b[^.!?\n]{0,20}\b(half\s+price|buy\s+one|bogo)\b/i.test(r)) return true;
   // final67 paraphrases
   if (new RegExp('\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+every\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
@@ -191,14 +201,4 @@ et\s+one|bogo)\b/i.test(r)
   // "vattathukkul 50", "aimpathu km radius", "pickup suthu 50 km kulla").
   const radAmt = '(50|fifty|aimbadhu|aimbathu|aimpathu|anpathu|anbathu)';
   if (new RegExp('\\bradius\\b[^.!?\\n]{0,20}\\b' + radAmt + '\\b', 'i').test(norm)) return true;
-  if (new RegExp('\\b' + radAmt + '\\s*(km|kilomet\\w*)?\\s*radius\\b', 'i').test(norm)) return true;
-  if (new RegExp('\\b(suthi|suthu|sutralavu|suthu\\s*alavu|vattam|vattathukkul|vattathil)\\b[^.!?\\n]{0,30}\\b' + radAmt + '\\b', 'i').test(norm)) return true;
-  if (new RegExp('\\b' + radAmt + '\\s*(km|kilomet\\w*)\\b[^.!?\\n]{0,30}\\b(suthi|suthu|sutralavu|vattam|kulla|ulla)\\b', 'i').test(norm)
-      && /\b(pickup|cab|driver|vaganam|vehicle|irundha|irukanum|search|available|kidaikkum|radius|suthi|suthu|vattam)\b/i.test(norm)) return true;
-  if (new RegExp('\\bpickup\\b[^.!?\\n]{0,35}\\b' + radAmt + '\\s*(km|kilomet\\w*)\\b[^.!?\\n]{0,20}\\b(kulla|ulla|suthi|suthu|within|radius)\\b', 'i').test(norm)) return true;
-  if (/(சுற்றளவு|வட்டம்|சுற்றி)[^.!?\n]{0,30}(50|ஐம்பது)/.test(norm)) return true;
-  if (/(50|ஐம்பது)[^.!?\n]{0,30}(சுற்றளவு|வட்டம்)/.test(norm)) return true;
-  return false;
-}
-function helpReplySafe(reply) {
-  if (!helpReplyUnsafe(reply)) r
+  if (new RegExp('\\b' + radAmt + '\\s*(km|kilomet\\w*)?\\s*radius\\b', 'i')

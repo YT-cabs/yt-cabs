@@ -1,4 +1,64 @@
-...supportMsgs].reverse().find(m => m.role === 'bot');
+q.toLowerCase(), c = supConfirm();
+          if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
+          else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
+          else { supportPendingVoice = null; confirmVoiceQuestion(q); }
+        } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
+          const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
+          if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
+        } else confirmVoiceQuestion(q);
+      } else { drawSupport(); restartSupportListening(600); }
+    };
+    try { nativeMic.startVoiceInput(supportSpeechLang()); }
+    catch { supportListening = false; restartSupportListening(800); }
+    return;
+  }
+  if (!SR) {
+    supportVoiceMode = false;
+    supportMsgs.push({ role: 'bot', text: supT('noVoice') });
+    drawSupport(); const i = $('#supInput'); if (i) i.focus(); return;
+  }
+  if (!supportSpeaking) stopSupportSpeech();
+  const rec = new SR();
+  supportRecog = rec;
+  const myGen = supportGen, mySession = ++supportVoiceSession; // final65 logout/401/stop invalidates these callbacks
+  const staleRec = () => myGen !== supportGen || mySession !== supportVoiceSession || supportRecog !== rec;
+  rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
+  let finalText = '', fatal = false;
+  rec.onresult = e => {
+    if (staleRec()) return; // final65 heard before logout must not refill draft/input
+    let interim = '';
+    for (const r of e.results) {
+      // pick clearest alternative: confidence + native-script match for chat language
+      let best = r[0], bestScore = -1;
+      for (let ai = 0; ai < r.length; ai++) { const a = r[ai]; let sc = (a.confidence || 0.5);
+        if (/[\u0900-\u0D7F\u0600-\u06FF]/.test(a.transcript || '')) sc += 0.15;
+        if (sc > bestScore) { bestScore = sc; best = a; } }
+      if (r.isFinal) finalText += best.transcript; else interim += best.transcript;
+    }
+    supportDraft = (finalText || interim).trim();
+    const i = $('#supInput'); if (i) i.value = supportDraft;
+  };
+  rec.onerror = e => {
+    if (staleRec()) return; // final65 no bot message pushed after logout/401 cleanup
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      fatal = true; supportVoiceMode = false;
+      supportMsgs.push({ role: 'bot', text: supT('noMic') });
+    }
+    // no-speech / aborted / network: silent auto-restart in onend, conversation continues
+  };
+  rec.onend = () => {
+    if (staleRec()) return; // final65 old session must not confirm/restart into a new account
+    supportListening = false; if (supportRecog === rec) supportRecog = null;
+    const q = finalText.trim();
+    if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+    if (q) {
+      if (supportPendingVoice) { // user answering yes/no to repeat-confirm
+        const low = q.toLowerCase(), c = supConfirm();
+        if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
+        else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
+        else { supportPendingVoice = null; confirmVoiceQuestion(q); } // said a new question instead
+      } else if (/^(மறுபடி|மீண்டும்|repeat|again|फिर से|మళ్లీ|വീണ്ടും|ಮತ್ತೆ)/i.test(q)) {
+        const last = [...supportMsgs].reverse().find(m => m.role === 'bot');
         if (last) speakSupport(last.text, () => restartSupportListening(), true, null, true); else restartSupportListening(400);
       } else confirmVoiceQuestion(q); // always repeat + confirm voice questions
     }
@@ -134,7 +194,7 @@ function applyLang() {
 }
 async function loadSettings() { // background only — first render never waits for this
   const settingsGens = YT_ROLES.map(r => ytSessionGen[r] || 0).join(','); // final68
-  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); settingsFresh = true; safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
   if (YT_ROLES.map(r => ytSessionGen[r] || 0).join(',') !== settingsGens) return; // switched meanwhile: settings kept, no redraw/fare touch under B
   applyLang(); drawDailyAd(); mountTurnstile();
   // final59 M3 settings arrival: stale fare out, fresh estimate + cards
@@ -207,35 +267,4 @@ async function verifyRememberedLogin() { // background, all roles in parallel;
     try {
       const me = await api('/api/me?role=' + role, { timeoutMs: 8000 }, role);
       if (probeStale()) return; // just-logged-out: never resurrect
-      if (claimPendingOf(me)) { if (had) { cleanupRole(role); if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); } return; }
-      // Per-role cookie probe: the session that answered must BE this
-      // role. A different role's session never sets this role's flag
-      // (api() already adopted/discarded any fresh token).
-      if (!me || me.role !== role) {
-        if (had) { cleanupRole(role); if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
-        else { clearToken(role); }
-        return;
-      }
-      if (probeStale()) return;
-      const idSwitched = !ytIdentityMatches(role, me.phone || me.id || me.username || '');
-      if (idSwitched) cleanupRole(role, { keepStoredSession: true });
-      if (store.get('yt_session_out_' + role) === '1' && !had) return;
-      saveToken(role, me.token, me.role, false, me.phone || me.id || me.username || ''); // verified session: renew flag, keep other roles
-      try { ytPurgeStaleBoundCaches(); } catch {} // final68
-      if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {} }
-      if ((!had || idSwitched) && ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book'))) render();
-    } catch (e) {
-      if (probeStale()) return;
-      if (e.status === 401 && had) { cleanupRole(role); // stale login: full cleanup + redraw to login form
-        if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
-      // anonymous probe 401 / network error: keep page as rendered
-    }
-  }));
-}
-// INSTANT first render with built-in defaults; settings/login-verify/ad all
-// load in the background and update the page when they arrive.
-safeSettingsCacheLoad(); ytSnapshotSigs(); try { store.set('yt_daily_ad_cache',''); } catch {} // final66 multi-tab snapshot
-applyLang(); render(); drawSupport(); drawOfflineBar(); drawDailyAd();
-pingDevice(true);
-loadSettings();
-verifyRememberedLogin().then(() => pingDevice());
+      if (claimPendingOf(me)) { if (had) { cleanupRole(role); if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) rende

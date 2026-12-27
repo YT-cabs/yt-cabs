@@ -1,4 +1,20 @@
-const m = showModal(`<h3>🆘 ${L('அவசர SOS!', 'Emergency SOS!')}</h3>
+id="alogout">${t('logout')}</button></div></div>`;
+  const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => logoutRole('admin', renderAdmin); // final59
+}
+
+// final31: loud repeating Admin SOS alert (sound + vibration) until OK.
+let seenSosKeys = null;
+function checkAdminSosAlert() {
+  const list = (adminState && adminState.sos) || [];
+  const keys = list.map(x => x.id + ':' + (x.sosAt || x.at || 0));
+  if (seenSosKeys === null) { seenSosKeys = new Set(keys); return; } // seed: no blast for old SOS on open
+  const fresh = list.filter((x, i) => !seenSosKeys.has(keys[i]));
+  keys.forEach(k => seenSosKeys.add(k));
+  if (!fresh.length) return;
+  const x = fresh[0];
+  ensureAudio(); startAlert('sos-' + x.id + '-' + (x.sosAt || ''));
+  const m = showModal(`<h3>🆘 ${L('அவசர SOS!', 'Emergency SOS!')}</h3>
     <p><b>${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))}</b> · ${esc(x.name || '')} · ${esc(x.phone || '')}</p>
     <p>${esc(x.pickup || '')} → ${esc(x.drop || '')} · ${x.sosAt || x.at ? fmtTime(x.sosAt || x.at) : ''}</p>
     ${x.lat ? `<p><a target="_blank" rel="noopener" href="https://maps.google.com/?q=${num(x.lat)},${num(x.lng)}"><button class="danger big">📍 ${L('இருப்பிடம் வரைபடம்', 'Location map')}</button></a></p>` : ''}
@@ -162,13 +178,4 @@ function drawAdminInner(s, box) {
       box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
       <div class="card"><p><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
       <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
-      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.phone))}
-      ${kv(L('ஓட்டுநர்', 'Driver'), b.driver?.name ? esc(b.driver.name) + ' · ' + esc(b.driver.phone || '') + (b.driver.vehicleNo ? ' · ' + esc(b.driver.vehicleNo) : '') : '—')}
-      ${kv('🟢 ' + L('ஏறும் இடம்', 'Pickup point'), esc(b.pickup))}
-      ${kv('🔴 ' + L('இறங்கும் இடம்', 'Drop / end point'), esc(b.drop))}
-      ${kv(L('தூரம்', 'Distance'), (b.km != null ? num(b.km) : '-') + ' km')}
-      ${kv(L('முன்பதிவு நேரம்', 'Booked at'), b.createdAt ? fmtDate(b.createdAt) + ' IST' : '—')}
-      ${b.completedAt ? kv(L('முடிந்த நேரம்', 'Completed at'), fmtDate(b.completedAt) + ' IST') : ''}
-      ${b.cancelledAt ? kv(L('ரத்து நேரம்', 'Cancelled at'), fmtDate(b.cancelledAt) + ' IST') : ''}
-      ${b.rating ? kv(L('மதிப்பீடு', 'Rating'), '⭐' + num(b.rating)) : ''}
-      ${b.bill ? kv(L('கட்டணம்', 'Fare'), money(b.bill.distanceFare)) + kv(L('காத்
+      ${kv(L('வாடிக்கையாளர்', 'Customer'),

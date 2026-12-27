@@ -1,4 +1,17 @@
-nsureAudio(); ringOnce(); }
+t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+      o.connect(g); g.connect(comp); o.start(t0); o.stop(t0 + 0.16);
+    });
+  } catch {}
+  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
+}
+function startAlert(offerId) {
+  if (alertTimer && alertOfferId === offerId) return; // already ringing for this offer
+  stopAlert(); alertOfferId = offerId; ringOnce();
+  alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
+}
+function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
+function beep() { ensureAudio(); ringOnce(); }
 function assignedChime() { // short two-tone: driver assigned (customer)
   const ctx = ensureAudio(); if (!ctx || ctx.state === 'suspended') { if (navigator.vibrate) navigator.vibrate(200); return; }
   try { [1047, 1568].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.18;
@@ -49,7 +62,7 @@ function driverServiceDiag() {
 }
 
 function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
-  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
+  t.setAttribute('role','status'); t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;border:1.5px solid #f5c518;box-shadow:0 8px 28px rgba(0,0,0,.45);padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center'; // final71 visible edge in dark mode
   document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
 function scrollActiveTrip() { // final40: bring active trip card into view
   const scrollCap = ytSessionCapture('driver'); // final68
@@ -121,7 +134,7 @@ function notifListHtml() {
   if (!driverNotifs) return `<p class="muted">${L('வருகிறது…','Loading…')}</p>`;
   const list = driverNotifs.notifications || [];
   if (!list.length) return `<p class="muted">${L('அறிவிப்புகள் இல்லை','No notifications yet')}</p>`;
-  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${idAttr(n.bookingId)}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
+  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${idAttr(n.bookingId)}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;background:var(--field);color:var(--ink);${n.read ? 'border:1px solid var(--line,#ccc)' : 'border:2px solid #8a6d00;font-weight:700'}" // final71 AA contrast, no opacity fade>
     <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
     <div class="muted">${esc(n.body || '')}</div>
     <div class="muted">${fmtDate(n.at)} IST</div></button>`).join('');
@@ -217,7 +230,4 @@ function drawDriver() {
     <p class="muted" id="drvEta"></p>
     <div class="row"><button class="ghost" id="drvMapBtn">🗺 ${L('வரைபடத்தில் பார்', 'View on map')}</button>${active.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${num(active.pickupLat)},${num(active.pickupLng)}&travelmode=driving" target="_blank" rel="noopener"><button class="green">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}${active.dropLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${num(active.dropLat)},${num(active.dropLng)}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost">🧭 ${L('இறங்கும் இடத்திற்கு வழி', 'Navigate to drop')}</button></a>` : ''}</div>
     ${emptyLine(active) ? `<p>${emptyLine(active)}</p>` : ''}
-    ${active.status === 'accepted' ? `<p><b>${L('வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள். அடைந்ததும் கீழே அழுத்துங்கள்.', 'Go to the customer location. Tap below when you reach.')}</b></p><button class="big green" id="reachedBtn">📍 ${L('வந்துவிட்டேன்', 'Reached')}</button><p class="muted" id="odoMsg"></p>`
-    : (active.status === 'reached' || active.status === 'odo_saved') ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். கார் தூரமானி தொடக்க எண்ணைப் போடுங்கள், பிறகு வாடிக்கையாளர் குறியீட்டைப் போட்டு பயணத்தைத் தொடங்குங்கள்.', 'You have reached. Enter the car odometer start reading, then the customer code to start.')}</b></p>
-    <div class="odo-box"><label>🚗 ${L('கார் தூரமானி — தொடக்க எண் km', 'Car odometer — START km')}</label><input id="odoStartOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startOdo != null ? num(active.startOdo) : ''}">
-    <button type="button" class="big" id="saveStartOdoBtn">💾 ${L('தொடக்க எண்ணைச் சேமி', 'Save start r
+    ${active.status === 'accepted' ? `<p><b>${L('வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள். அடைந்ததும் கீழே அழுத்துங்கள்.', 'Go to th

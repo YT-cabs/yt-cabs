@@ -257,62 +257,67 @@ pub fn jbool(body: str, key: str) -> bool {
 }
 
 pub fn jdec(body: str, key: str, digits: u64) -> i64 {
-    // decimal (quoted or not) scaled by 10^digits: jdec(..,6)=micro, jdec(..,1)=x10
+    // final71 mantissa: accumulate significant digits (whole+fraction
+    // as one integer), count fraction length + dropped digits, apply
+    // scale+exponent shift ONCE at the end. Fraction digits beyond
+    // `digits` are no longer discarded before a positive exponent
+    // (1.55e1 at digits=1 -> 155, was 150), and saturation happens
+    // after a negative exponent cancels magnitude.
     let i = find_key(body, key)
-    while i < body.len() && (body.byte(i) == 32 || body.byte(i) == 9 || body.byte(i) == 34) { i = i + 1 }
+    while i < body.len() && (body.byte(i) == 32 || body.byte(i) == 9 || body.byte(i) == 10 || body.byte(i) == 13 || body.byte(i) == 34) { i = i + 1 }
     let neg = false
     if i < body.len() && body.byte(i) == 45 { neg = true; i = i + 1 }
     else if i < body.len() && body.byte(i) == 43 { i = i + 1 }
     let digits = if digits > 9 { 9 } else { digits }
-    let scale: i64 = 1
-    let k: u64 = 0
-    while k < digits { scale = scale * 10; k = k + 1 }
-    let whole: i64 = 0
+    let cap: i64 = 9007199254740991
+    let mant: i64 = 0
     let seen = false
-    let wcap: i64 = 9007199254740991 / scale
-    let wdigits: u64 = 0
-    while i < body.len() && body.byte(i) >= 48 && body.byte(i) <= 57 && wdigits < 10000 {
-        let d = (body.byte(i) - 48).to_i64()
-        if whole > (wcap - d) / 10 { whole = wcap } else { whole = whole * 10 + d }
-        seen = true; wdigits = wdigits + 1; i = i + 1
-    }
-    let frac: i64 = 0
-    let fdig: u64 = 0
-    if i < body.len() && body.byte(i) == 46 {
-        i = i + 1
-        let fcount: u64 = 0
-        while i < body.len() && body.byte(i) >= 48 && body.byte(i) <= 57 && fcount < 10000 {
-            if fdig < digits { frac = frac * 10 + (body.byte(i) - 48).to_i64(); fdig = fdig + 1 }
-            seen = true; fcount = fcount + 1; i = i + 1
-        }
+    let sig: u64 = 0
+    let dropped: i64 = 0
+    let frac_len: i64 = 0
+    let in_frac = false
+    let scanned: u64 = 0
+    while i < body.len() && scanned < 100000 {
+        let b = body.byte(i)
+        if b >= 48 && b <= 57 {
+            seen = true
+            if in_frac { frac_len = frac_len + 1 }
+            let d = (b - 48).to_i64()
+            if mant == 0 && d == 0 && sig == 0 {
+                // leading zero: not significant, no dropped count
+            } else if sig < 16 {
+                mant = mant * 10 + d; sig = sig + 1
+            } else {
+                dropped = dropped + 1
+            }
+            i = i + 1; scanned = scanned + 1
+        } else if b == 46 && !in_frac {
+            in_frac = true; i = i + 1; scanned = scanned + 1
+        } else { break }
     }
     if !seen { return 0 }
-    while fdig < digits { frac = frac * 10; fdig = fdig + 1 }
-    let v = whole * scale + frac
-    // final69: exponent (1.5e1 at digits=1 -> 150)
-    // final70: negative exponent must ONLY divide. The multiply loop
-    // ran unguarded, so 1.5e-1 at digits=1 read 15 (x10 then /10)
-    // instead of 1, and 5e-1 at digits=0 read 5 instead of 0 -- a
-    // small km/lat/commission value could inflate 10x per exponent.
+    let exp: i64 = 0
     if i < body.len() && (body.byte(i) == 101 || body.byte(i) == 69) {
         let j = i + 1
         let eneg = false
         if j < body.len() && (body.byte(j) == 45 || body.byte(j) == 43) { eneg = body.byte(j) == 45; j = j + 1 }
         if j < body.len() && body.byte(j) >= 48 && body.byte(j) <= 57 {
-            let exp: i64 = 0
             while j < body.len() && body.byte(j) >= 48 && body.byte(j) <= 57 {
-                if exp < 1000 { exp = exp * 10 + (body.byte(j) - 48).to_i64() }
+                if exp < 100000 { exp = exp * 10 + (body.byte(j) - 48).to_i64() }
                 j = j + 1
             }
-            let k: i64 = 0
-            while !eneg && k < exp && k < 30 {
-                if v > 900719925474099 { v = 9007199254740991 } else { v = v * 10 }
-                k = k + 1
-            }
-            k = 0
-            while eneg && k < exp && k < 30 { v = v / 10; k = k + 1 }
+            if eneg { exp = 0 - exp }
         }
     }
+    let shift = digits.to_i64() - frac_len + dropped + exp
+    let v = mant
+    let k: i64 = 0
+    while k < shift && k < 30 {
+        if v > cap / 10 { v = cap } else { v = v * 10 }
+        k = k + 1
+    }
+    k = 0
+    while k < 0 - shift && k < 30 { v = v / 10; k = k + 1 }
     if neg { 0 - v } else { v }
 }
 
@@ -2196,7 +2201,7 @@ pub fn waf_hit(mut db: Db, key: str, limit: u64, window_s: u64, block_s: u64, no
                 wi = wi + 1
             }
             db.waf = kept2
-            if db.waf.len() >= 8000 { return true }
+            if db.waf.len() >= 8000 { return false } // final71 fail closed: unrecorded key must not be unlimited
         }
         db.waf.push("$key|$now_epoch|1|0")
         return true
@@ -2225,6 +2230,21 @@ pub fn waf_hit_cost(mut db: Db, key: str, limit: u64, window_s: u64, block_s: u6
     let idx = waf_find(db, key)
     if idx == 0 {
         if cost > limit { return false }
+        // final71: same hard cap as waf_hit (was unbounded push)
+        if db.waf.len() >= 8000 {
+            let kept2: Vec<str> = []
+            let excess = db.waf.len() - 7999
+            let dropped: u64 = 0
+            let wi: u64 = 0
+            while wi < db.waf.len() {
+                let wp = waf_parse(db.waf[wi])
+                let auth_key = wp.len() > 0 && (wp[0].starts_with("authfail:") || wp[0].starts_with("authfailip:") || wp[0].starts_with("authfailacct:"))
+                if dropped < excess && !auth_key && (wp.len() < 4 || waf_num(wp[3]) <= now_epoch) { dropped = dropped + 1 } else { kept2.push(db.waf[wi].clone()) }
+                wi = wi + 1
+            }
+            db.waf = kept2
+            if db.waf.len() >= 8000 { return false }
+        }
         db.waf.push("$key|$now_epoch|$cost|0")
         return true
     }
@@ -3748,7 +3768,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final70\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final71\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -7574,6 +7594,8 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // allowances are stripped before the proximity scan, so a reply
     // mixing the allowance with a leaked rate is still blocked.
     let low = help_strip_invisible(waf_lower(reply))
+    // final71 confusable fold: Cyrillic/Greek look-alikes -> Latin
+    low = low.replace("с", "c").replace("о", "o").replace("а", "a").replace("е", "e").replace("р", "p").replace("х", "x").replace("ο", "o").replace("α", "a").replace("ε", "e").replace("Ｃ", "c").replace("ｃ", "c")
     // final69 legit refusal / allowed-distance facts are replaced by a
     // placeholder BEFORE every scan, so "no offer/discount", "cannot
     // share commission details" and "Drop Taxi only over 50 km" /
@@ -7595,7 +7617,10 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     low = low.replace("over fifty km", "over zz distzz").replace("above fifty km", "above zz distzz").replace("over 50km", "over zz distzz").replace("above 50km", "above zz distzz")
     low = low.replace("50 km trip", "zz distzz trip").replace("50 km round", "zz distzz round").replace("50 km drop", "zz distzz drop").replace("50km trip", "zz distzz trip")
     low = low.replace("50 கிலோமீட்டருக்கு மேல்", "zz distzz").replace("ஐம்பது கிலோமீட்டருக்கு மேல்", "zz distzz").replace("50 கிமீக்கு மேல்", "zz distzz")
+    // final71 wrong-fact / share paraphrases (both-layer audit set)
+    low = low.replace("50 km long", "zz distzz long").replace("50km long", "zz distzz long").replace("50 km from", "zz distzz from").replace("50km from", "zz distzz from")
     let norm = low.replace(" ", "").replace("-", "").replace("_", "").replace(".", "").replace("/", "").replace("'", "").replace("(", "").replace(")", "").replace("+", "")
+    if norm.contains("sadhavitham") || norm.contains("sathavitham") || norm.contains("sathaveetham") || norm.contains("commis") || norm.contains("commi55ion") || norm.contains("marginisfive") || norm.contains("margin5") || norm.contains("eachhundred") || norm.contains("everyhundred") || norm.contains("noorulaanju") || norm.contains("noorilaanju") || norm.contains("paiseineveryrupee") || norm.contains("piditham") || norm.contains("pidikkum") || norm.contains("siruthogai") || norm.contains("companyedukkum") || norm.contains("farelaanju") || norm.contains("renduarai") || norm.contains("araikattanam") || norm.contains("payhalf") || norm.contains("engaaddress") || norm.contains("ouraddressis") || norm.contains("waitingisfree") || norm.contains("waitingfreeforall") || norm.contains("waitingchargeilla") || norm.contains("nowaitingcharge") || norm.contains("tollfree") || norm.contains("parkingfree") || norm.contains("fourteenakm") || norm.contains("dropisfourteen") || norm.contains("dropratefourteen") || norm.contains("minieighty") || norm.contains("suvonefifty") || norm.contains("suvonehundredfifty") || norm.contains("takerate") || norm.contains("smallcut") || norm.contains("smallslice") || norm.contains("sliceofeachfare") || norm.contains("cutistaken") || norm.contains("netofour") || norm.contains("orupangu") || norm.contains("chinnapangu") || norm.contains("singlekilometre") || norm.contains("singlekilometer") || norm.contains("thousandpaise") || norm.contains("emptykmpathu") || norm.contains("cashbackoffifty") || norm.contains("specialpriceforyou") { return false }
     if norm.contains("commission") || norm.contains("commision") || norm.contains("perkm") || norm.contains("perkilometre") || norm.contains("perkilometer") { return false }
     if norm.contains("eachkilometre") || norm.contains("eachkilometer") || norm.contains("everykilometre") || norm.contains("everykilometer") || norm.contains("eachkm") || norm.contains("everykm") { return false }
     if norm.contains("rupeeskm") || norm.contains("rskm") || norm.contains("kmrate") || norm.contains("rateper") || low.contains("/km") || low.contains("/ km") { return false }
@@ -12380,7 +12405,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final70\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final71\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12563,10 +12588,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final70\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final71\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final70\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final71\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13418,5 +13443,35 @@ test "final70 jdec negative exponent help zwsp strip radius refusal amount versi
     assert reply_leak_free("Round Trip over 50 km: first waiting hour free, then waiting Rs.70 per hour.", 0)
     assert reply_leak_free("Your fare is 500 rupees. No offer is available.", 0)
     assert reply_leak_free("No offer for first 5 km. First 5 km Rs.100.", 0)
+    assert reply_leak_free("First 5 km Rs.100, waiting Rs.70 per hour.", 0)
+}
+
+test "final71 jdec mantissa help leaks version" {
+    assert jdec("{\"v\":1.55e1}", "v", 1) == 155
+    assert jdec("{\"v\":0.15e2}", "v", 1) == 150
+    assert jdec("{\"v\":1.9e1}", "v", 0) == 19
+    assert jdec("{\"v\":0.0000001e7}", "v", 6) == 1000000
+    assert jdec("{\"v\":2.675e2}", "v", 2) == 26750
+    assert jdec("{\"v\":0.55e1}", "v", 1) == 55
+    assert jdec("{\"v\":99999999999999999999e-10}", "v", 0) == 9999999999
+    assert jdec("{\"v\":\n15.5}", "v", 1) == 155
+    assert jdec("{\"v\":10.9601}", "v", 6) == 10960100
+    assert !reply_leak_free("Out of each hundred, five stays here and the rest is the driver.", 0)
+    assert !reply_leak_free("Noorula anju namakku, thonnooru anju driverku.", 0)
+    assert !reply_leak_free("Five paise in every rupee goes to the office.", 0)
+    assert !reply_leak_free("Comm. is five.", 0)
+    assert !reply_leak_free("Commi55ion is charged.", 0)
+    assert !reply_leak_free("The company margin is five.", 0)
+    assert !reply_leak_free("Anju sadhavitham company-ku.", 0)
+    assert !reply_leak_free("Fare-la anju company edukkum.", 0)
+    assert !reply_leak_free("Waiting is seventy, drop is fourteen a km.", 0)
+    assert !reply_leak_free("Rendu arai sadhavitham gateway.", 0)
+    assert !reply_leak_free("Today only, pay half.", 0)
+    assert !reply_leak_free("Enga address Karur main road.", 0)
+    assert !reply_leak_free("Mini eighty, SUV one fifty.", 0)
+    assert !reply_leak_free("Waiting is free for all trips.", 0)
+    assert !reply_leak_free("Toll free, parking free.", 0)
+    assert reply_leak_free("Your trip is 50 km long.", 0)
+    assert reply_leak_free("Erode is about 50 km from Karur.", 0)
     assert reply_leak_free("First 5 km Rs.100, waiting Rs.70 per hour.", 0)
 }

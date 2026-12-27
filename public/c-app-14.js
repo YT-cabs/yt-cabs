@@ -1,4 +1,13 @@
-p = ytSessionCapture('driver'); if(driverState?.me)driverState.me.online=true; syncBubbleOnline(true); drawDriver();
+    const dr = document.querySelector('#drvDrawer .drawer'); if (dr) dr.scrollTop = 0;
+  };
+  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
+  document.querySelectorAll('.drv-back').forEach(b => b.onclick = () => setMenuSection(''));
+  $('#drvBurger').onclick = () => { setMenuSection(''); setDrvMenu(true); };
+  $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
+  $('#drvBackdrop').onclick = () => { setDrvMenu(false); setMenuSection(''); };
+  if ($('#openWalletBtn')) $('#openWalletBtn').onclick = () => { setWalletTab(); setDrvMenu(true); };
+  $('#dlogout').onclick = () => { driverMenuOpen = false; logoutRole('driver', renderDriver); }; // final59 shared cleanup
+  if ($('#goOnline')) $('#goOnline').onclick = async e => { ensureAudio(); e.currentTarget.disabled=true; const onlineCap = ytSessionCapture('driver'); if(driverState?.me)driverState.me.online=true; syncBubbleOnline(true); drawDriver();
     try { await api('/api/driver/online',{body:{}},'driver'); }
     catch(err) { // final69 Go Online FAILED: revert optimistic online, NO GPS/heartbeat start
       if (!ytSessionStill('driver', onlineCap)) return;
@@ -189,8 +198,4 @@ function walletHistoryHtml(history) {
     const amt = Math.abs(h.amount);
     let detail = '';
     if (h.type === 'commission') {
-      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
-        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ${h.fare != null ? money(h.fare) : '—'} · ${L('தரகு கணக்கு', 'commission on')} ${h.commissionBase != null ? money(h.commissionBase) : '—'} × ${h.commissionPct != null ? num(h.commissionPct) : '—'}% = <b>${money(h.commission ?? amt)} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
-    } else if (h.type === 'commission_refund') {
-      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
-        `<br>${h.commissionVia === 'online-split' ? L('பணப்பைத் தரகு (ஆன்லைன் பிரிவில் எடுக்கப்பட்டது)', 'Wallet commission (taken in online split)') : L('தரகு', 'Commission')} <b>${money(h.commission ?? amt)} ${L('பணப்பைக்குத் திரும்ப வ
+      d

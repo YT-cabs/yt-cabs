@@ -587,18 +587,37 @@ pub fn waf_bound(mut db: Db, now_epoch: u64) {
                 live.push(rec.clone())
                 live_win.push(win)
                 let key = if parts.len() > 0 { parts[0].clone() } else { "" }
-                live_cls.push(if until > now_epoch { 0 } else if waf_is_security_key(key) { 1 } else { 2 })
+                live_cls.push(if until > now_epoch { 0 } else if key.starts_with("authfailacct:") { 2 } else if waf_is_security_key(key) { 1 } else { 3 }) // final71 quotas: acct flood cannot starve lockouts/counters
             }
         }
         i = i + 1
     }
     if live.len() <= 4000 { db.waf = live; return }
     let kept: Vec<str> = []
+    let picked_flag: Vec<u64> = []
+    i = 0
+    while i < live.len() { picked_flag.push(0); i = i + 1 }
+    // final71 partitioned quotas (active 1000 / auth 1500 / acct 500 /
+    // rest 1000), then fill unused quota by priority (rest via heap).
+    let quotas: Vec<u64> = [1000, 1500, 500, 1000]
     let pass: u64 = 0
-    while pass < 2 {
+    while pass < 4 {
+        let in_class: u64 = 0
         i = 0
-        while i < live.len() && kept.len() < 4000 {
-            if live_cls[i] == pass { kept.push(live[i].clone()) }
+        while i < live.len() && kept.len() < 4000 && in_class < quotas[pass] {
+            if live_cls[i] == pass && picked_flag[i] == 0 {
+                // rest quota keeps most-recent via heap below, not first-seen
+                if pass < 3 { kept.push(live[i].clone()); picked_flag[i] = 1; in_class = in_class + 1 }
+            }
+            i = i + 1
+        }
+        pass = pass + 1
+    }
+    pass = 0
+    while pass < 2 { // fill only active+auth; acct stays at quota
+        i = 0
+        while i < live.len() && kept.len() < 3000 {
+            if live_cls[i] == pass && picked_flag[i] == 0 { kept.push(live[i].clone()); picked_flag[i] = 1 }
             i = i + 1
         }
         pass = pass + 1
@@ -613,7 +632,7 @@ pub fn waf_bound(mut db: Db, now_epoch: u64) {
         let h_idx: Vec<u64> = []
         i = 0
         while i < live.len() {
-            if live_cls[i] == 2 {
+            if live_cls[i] == 3 && picked_flag[i] == 0 {
                 if h_win.len() < need {
                     h_win.push(live_win[i]); h_idx.push(i)
                     let c = h_win.len() - 1
@@ -666,6 +685,13 @@ pub fn waf_bound(mut db: Db, now_epoch: u64) {
         }
         let k = picked.len()
         while k > 0 { k = k - 1; kept.push(live[picked[k]].clone()) }
+    }
+    // final71 unused quota fill: acct records may use space rest/auth
+    // did not need, but never the reserved rest/auth quotas above.
+    i = 0
+    while i < live.len() && kept.len() < 4000 {
+        if picked_flag[i] == 0 && live_cls[i] == 2 { kept.push(live[i].clone()); picked_flag[i] = 1 }
+        i = i + 1
     }
     db.waf = kept
 }
@@ -1955,7 +1981,7 @@ pub fn boot_fresh_allowed(rescue_or_corrupt_exists: bool) -> bool { !rescue_or_c
 fn rescue_or_corrupt_exists(data_file: str) -> bool needs { std.sys.Process } {
     let cmd = std.sys.command("sh")
     cmd.args.push("-c")
-    cmd.args.push("for pat in rescue corrupt bak.rescue bak.corrupt; do for f in \"$$1.$$pat-\"*; do [ -e \"$$f\" ] && exit 0; done; done; exit 1")
+    cmd.args.push("for pat in rescue corrupt bak.rescue bak.corrupt tmp pre-encryption.bak rescue; do for f in \"$$1.$$pat-\"* \"$$1.$$pat\"; do [ -e \"$$f\" ] || [ -L \"$$f\" ] && exit 0; done; done; exit 1")
     cmd.args.push("sh")
     cmd.args.push(data_file.clone())
     try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => true, std.sys.Nonzero => false }
@@ -2162,6 +2188,13 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     // once the recovered records are actually on disk as main. On
     // failure persistError pins health persistent:false and the serve
     // loop retry (persist_failed_flag) keeps trying.
+    // final71 HIGH fail-closed: zero salvaged records with corrupt /
+    // rescue evidence must NEVER persist or serve an empty DB (the
+    // final70 gate only fired when persist itself failed).
+    if db_record_count(db) == 0 && (choice == "refuse" || (choice == "bak" && ((main_exists && existing.trim().len() > 2 && !main_valid) || rescue_or_corrupt_exists(data_file))) || (choice == "main" && rescue_or_corrupt_exists(data_file) && !(existing.contains("\"customers\"") && existing.contains("\"nextId\":1")))) {
+        std.sys.Stdio.write_out("FATAL recovery: no records salvaged and corrupt/rescue data exists for $data_file; refusing to serve or persist an empty DB - restore a rescue copy manually and restart\n")?
+        return
+    }
     if choice == "bak" || choice == "refuse" {
         set_persist_error(mut db, false, 0)
         if persist_db(mut db, data_file) {
@@ -2820,11 +2853,40 @@ test "final70 waf bound linear capped heap priority tie eviction" {
     assert db4.waf.len() == 8000
     assert waf_blocked(db4, "authfail:8.8.8.8:9000000003", now)
     assert waf_count(db4, "api:newkey", 60, now) == 1
-    // all-protected list: new key not added, request still allowed
+    // final71 all-protected list: fail closed, new key not added
     let db5 = empty_db()
     i = 0
     while i < 8000 { db5.waf.push("authfail:10.0.3.$i:9000000004|${now - 100}|9|${now + 900}"); i = i + 1 }
-    assert waf_hit(mut db5, "api:otherkey", 600, 60, 60, now)
+    assert !waf_hit(mut db5, "api:otherkey", 600, 60, 60, now)
     assert db5.waf.len() == 8000
     assert waf_count(db5, "api:otherkey", 60, now) == 0
+}
+
+test "final71 waf quotas acct flood cannot starve lockout or counters" {
+    let now: u64 = 1798224000
+    let db = empty_db()
+    let i: u64 = 0
+    while i < 5000 { db.waf.push("authfailacct:900000$i|${now - 60}|1|0"); i = i + 1 }
+    db.waf.push("authfail:1.2.3.4:9000000001|${now - 60}|8|0")
+    i = 0
+    while i < 2000 { db.waf.push("api:10.1.0.$i|${now - 30}|1|0"); i = i + 1 }
+    waf_bound(mut db, now)
+    assert db.waf.len() == 4000
+    assert waf_count(db, "authfail:1.2.3.4:9000000001", 600, now) == 8
+    let acct: u64 = 0
+    let rest: u64 = 0
+    i = 0
+    while i < db.waf.len() {
+        if db.waf[i].starts_with("authfailacct:") { acct = acct + 1 }
+        if db.waf[i].starts_with("api:") { rest = rest + 1 }
+        i = i + 1
+    }
+    assert acct <= 2000
+    assert rest >= 1000
+    // waf_hit_cost hard cap fail-closed
+    let db2 = empty_db()
+    i = 0
+    while i < 8000 { db2.waf.push("authfail:10.0.9.$i:9000000004|${now - 100}|9|${now + 900}"); i = i + 1 }
+    assert !waf_hit_cost(mut db2, "extsec:new", 100, 60, 60, now, 1)
+    assert db2.waf.len() == 8000
 }

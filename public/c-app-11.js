@@ -1,4 +1,14 @@
-) => {
+190).length;
+  const vehStripH = Math.max(100, 30 + vehNoLines * 50 + vehModelLines * 40);
+  rr(M, y, CW, vehStripH, 18, LGY, '#e5c84f');
+  drawCar(M + 22, y + 24, 110);
+  let vy = wrapped(d.vehicleNo || '-', M + 156, y + 46, CW - 190, { w: 900, s: 40, lh: 50 });
+  wrapped([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), M + 158, vy + 4, CW - 190, { w: 600, s: 29, c: GRY, lh: 40 });
+  y += vehStripH + 36;
+  // Route
+  text(L('பயண விவரம்', 'Trip Details'), M, y, { w: 800, s: 34 }); y += 26;
+  x.strokeStyle = YEL; x.lineWidth = 5; x.beginPath(); x.moveTo(M, y); x.lineTo(M + 120, y); x.stroke(); y += 52;
+  const routeRow = (dot, label, val) => {
     x.beginPath(); x.arc(M + 16, y - 10, 13, 0, Math.PI * 2); x.fillStyle = dot; x.fill(); x.strokeStyle = BLK; x.lineWidth = 3; x.stroke();
     text(label, M + 52, y, { w: 700, s: 25, c: GRY });
     y = wrapped(val, M + 52, y + 42, CW - 60, { w: 600, s: 33 }) + 22;
@@ -203,17 +213,4 @@ function ringOnce() { // loud multi-tone ring (layered, compressor) — not a si
     [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
       const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
       o.type = 'square'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
-      o.connect(g); g.connect(comp); o.start(t0); o.stop(t0 + 0.16);
-    });
-  } catch {}
-  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
-}
-function startAlert(offerId) {
-  if (alertTimer && alertOfferId === offerId) return; // already ringing for this offer
-  stopAlert(); alertOfferId = offerId; ringOnce();
-  alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
-}
-function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
-function beep() { e
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, 

@@ -1,4 +1,8 @@
-ந்தது', 'refunded to wallet')}</b>`;
+etail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ${h.fare != null ? money(h.fare) : '—'} · ${L('தரகு கணக்கு', 'commission on')} ${h.commissionBase != null ? money(h.commissionBase) : '—'} × ${h.commissionPct != null ? num(h.commissionPct) : '—'}% = <b>${money(h.commission ?? amt)} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
+    } else if (h.type === 'commission_refund') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
+        `<br>${h.commissionVia === 'online-split' ? L('பணப்பைத் தரகு (ஆன்லைன் பிரிவில் எடுக்கப்பட்டது)', 'Wallet commission (taken in online split)') : L('தரகு', 'Commission')} <b>${money(h.commission ?? amt)} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
     } else if (h.type === 'recharge') {
       detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
     }
@@ -230,20 +234,4 @@ function markGpsStale() { // final69 no fresh fix: show stale/offline, drop own 
   if (gpsStale) return; gpsStale = true;
   const m = $('#gpsMsg');
   if (m) m.textContent = '📍 ' + L('GPS பழையது — புதிய இருப்பிடம் வரும் வரை நீங்கள் வரைபடத்தில் தெரியமாட்டீர்கள் (offline).', 'GPS is stale — you are offline on the map until a fresh fix arrives.');
-  try { removeMarker('me'); } catch {}
-}
-function requestFreshGpsFix(capIn) { // one throttled fresh fix instead of resending stale
-  const now = Date.now();
-  if (now - gpsFreshReqAt < 10000 || !navigator.geolocation) return;
-  gpsFreshReqAt = now;
-  const cap = capIn || ytSessionCapture('driver');
-  navigator.geolocation.getCurrentPosition(
-    p => { if (ytSessionStill('driver', cap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, true, cap); },
-    e => { if (ytSessionStill('driver', cap)) gpsError(e, cap); },
-    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
-}
-function gpsError(e, capIn) {
-  if (capIn && !ytSessionStill('driver', capIn)) return; // final68
-  const m = $('#gpsMsg');
-  // final35: code 1 right after tapping ONLINE / granting permission in
-  // the APK 
+  try { removeMarker('me'); } catch {

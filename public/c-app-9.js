@@ -65,7 +65,7 @@ async function updateFare() {
   await refreshEstimate();
 }
 let catEstimates = null;
-let catAvailability = null; // final66 last server category word (enabled/priced) survives fare invalidation
+let catAvailability = null; let catAvailabilityAt = 0; let settingsFresh = false; // final71 availability TTL + cache never prices Mini/SUV
 let estimateSeq = 0; // only the latest estimate may render
 // INVALIDATE-ESTIMATE-START (extracted by offline tests)
 // final59 central stale-fare invalidation: typing / place change /
@@ -91,7 +91,8 @@ function renderCatCards() {
   // OR-merge. (Settings arrival invalidates the estimate and
   // re-estimates, so the latest server word is what renders.)
   const merged = sanitizeCategories(settings.categories);
-  const catSource = catEstimates || (typeof catAvailability !== 'undefined' ? catAvailability : null);
+  if (typeof settingsFresh !== 'undefined' && !settingsFresh) for (const c of merged) if (c.id !== 'sedan') { c.enabled = false; c.fare = null; c.first5Fare = null; } // final71 stale cache never shows priced Mini/SUV
+  const catSource = catEstimates || (typeof catAvailability !== 'undefined' && catAvailability && (typeof catAvailabilityAt === 'undefined' || Date.now() - catAvailabilityAt < 300000) ? catAvailability : null); // final71 5-min TTL
   if (catSource) {
     for (const ec of sanitizeCategories(catSource)) {
       const m = merged.find(c => c.id === ec.id);
@@ -101,7 +102,7 @@ function renderCatCards() {
         // final66 availability-only (fare invalidated): no stale trip
         // fare, disabled/unpriced stays Price not available.
         m.fare = catEstimates && ec.enabled ? ec.fare : null;
-        m.first5Fare = ec.enabled ? ec.first5Fare : null;
+        m.first5Fare = !ec.enabled ? null : catEstimates ? (ec.fare != null ? (ec.first5Fare ?? m.first5Fare) : null) : (ec.first5Fare ?? m.first5Fare); // final71 availability keeps settings first5; server-unpriced estimate stays unpriced
       }
     }
   }
@@ -151,7 +152,7 @@ async function refreshEstimate() {
   }
   if (seq !== estimateSeq || (ytSessionGen.customer || 0) !== estCap.gen || ytSessionSig('customer') !== estCap.sig || reqKm !== tripKm() || reqType !== tripType || reqCat !== vehicleCategory) return; // final57/68 stale response
   lastEstimate = est;
-  if (est.categories) { catEstimates = sanitizeCategories(est.categories); catAvailability = catEstimates; renderCatCards(); }
+  if (est.categories) { catEstimates = sanitizeCategories(est.categories); catAvailability = catEstimates; catAvailabilityAt = Date.now(); renderCatCards(); } else { catEstimates = null; renderCatCards(); } // final71 no stale fares
   if (est.emptyFreeKm != null && Number.isFinite(Number(est.emptyFreeKm))) settings.emptyFreeKm = Number(est.emptyFreeKm); // numeric only, never raw server value
   const dropBtn = $('#dropBtn');
   if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
@@ -248,7 +249,4 @@ function drawTrack() {
   out.innerHTML = `<p><span class="pill">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span></p>
   <p>🟢 <b>${L('ஏறும் இடம்', 'Pickup point')}:</b> ${esc(b.pickup)}<br>🔴 <b>${L('இறங்கும் இடம்', 'Drop / end point')}:</b> ${esc(b.drop)}</p>
   <p class="muted" id="cabLiveNote"></p>${etaMin && ['offered', 'accepted', 'reached', 'odo_saved'].includes(b.status) ? `<p>⏱ ${L('வரும் நேரம் சுமார்', 'ETA ~')}${num(etaMin)} ${L('நிமிடம்', 'min')}</p>` : ''}
-  ${['waiting', 'offered'].includes(b.status) ? `<p>${t('waiting')}</p>` : ''}
-  ${d && ['accepted', 'reached', 'odo_saved', 'started'].includes(b.status) ? `<div class="driver-row">${safeImgSrc(d.photo) ? `<img class="avatar" src="${imgSrcAttr(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}${safeImgSrc(d.vehiclePhoto) ? `<img class="avatar" src="${imgSrcAttr(d.vehiclePhoto)}" title="${L('வாகனப் படம்', 'Vehicle photo')}">` : ''}<div class="grow">
-    <b style="font-size:17px">${esc(d.name)}</b> ${d.rating ? '⭐' + num(d.rating) : ''}<br><span class="muted">${esc(d.carModel)} · </span><b>${esc(d.vehicleNo)}</b></div>
-    <a href="${telHref(d.ph
+  ${['waiting', 'offered'].includes(b.status) ? `<p>

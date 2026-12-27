@@ -950,7 +950,7 @@ console.log('OFFLINE TESTS final67 PASSED (final67 regressions: ' + final67Count
 // final68 after it are both accepted, cache strings must match it.
 let final68Count = 0;
 const t68 = (cond, msg) => { final68Count++; assert(cond, 'final68: ' + msg); };
-t68(['final68','final69','final70'].includes(VER),
+t68(['final68','final69','final70','final71'].includes(VER),
   'build-info version final68/69/70, got ' + VER);
 t68(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER)
   && staleVers(idxHtml + sw).length === 0,
@@ -1113,7 +1113,7 @@ console.log('OFFLINE TESTS final68 PASSED (final68 regressions: ' + final68Count
 // End/Skip double-submit, Admin cache passwords, toast logout clear.
 let final69Count = 0;
 const t69 = (cond, msg) => { final69Count++; assert(cond, 'final69: ' + msg); };
-t69(['final69','final70'].includes(VER), 'build-info version final69/70, got ' + VER);
+t69(['final69','final70','final71'].includes(VER), 'build-info version final69/70, got ' + VER);
 t69(idxHtml.includes("V='"+VER+"'") && sw.includes('yt-cabs-'+VER)
   && bugAi.includes("VERSION = '"+VER+"'") && staleVers(idxHtml + sw + app).length === 0,
   'frontend/cache/SW assets match VER, no stale ?v=');
@@ -1643,7 +1643,7 @@ for (const good of [
 // ================= final70 regressions =================
 let final70Count = 0;
 const t70 = (cond, msg) => { final70Count++; assert(cond, 'final70: ' + msg); };
-t70(VER === 'final70', 'build-info version final70, got ' + VER);
+t70(['final70','final71'].includes(VER), 'build-info version final70, got ' + VER);
 t70(app.includes('v5.0') && !app.includes('v4.9'), 'APK cards v5.0');
 t70(app.includes('YTCabsNative') && app.includes('ytAppUpdateCheck'), 'native banner skip present');
 for (const bad of ['Flat 50 rupees discount','Half fare today','Waiting charge 75 rupees per hour','30/- per km','Fare-la anju company-ku pogum','Five rupees from every hundred goes to us','50 km mela cab varadhu'])
@@ -1651,3 +1651,17 @@ for (const bad of ['Flat 50 rupees discount','Half fare today','Waiting charge 7
 for (const good of ['First 5 km ₹100 only.','Waiting ₹70 per hour.','No offer or discount.'])
   t70(helpReplyUnsafe(good) === false, 'help allows: ' + good);
 console.log('OFFLINE TESTS final70 PASSED (final70 regressions: ' + final70Count + ')');
+
+// ================= final71 regressions =================
+let final71Count = 0;
+const t71 = (cond, msg) => { final71Count++; assert(cond, 'final71: ' + msg); };
+t71(VER === 'final71', 'build-info version final71, got ' + VER);
+for (const bad of ['Out of each hundred, five stays here and the rest is the driver.','Noorula anju namakku, thonnooru anju driverku.','Five paise in every rupee goes to the office.','Comm. is five.','Commi55ion is charged.','The company margin is five.','Anju sadhavitham company-ku.','Fare-la anju company edukkum.','Waiting is seventy, drop is fourteen a km.','Rendu arai sadhavitham gateway.','Today only, pay half.','Enga address Karur main road.','Mini eighty, SUV one fifty.','Waiting is free for all trips.','Toll free, parking free.','We retain a small slice of each fare.','Cash-back of fifty rupees.'])
+  t71(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+for (const good of ['First 5 km ₹100 only.','Waiting ₹70 per hour.','No offer or discount.','Your trip is 50 km long.','Drop Taxi is available only over 50 km.'])
+  t71(helpReplyUnsafe(good) === false, 'help allows: ' + good);
+t71(app.includes('ec.first5Fare ?? m.first5Fare'), 'Mini/SUV first5 preserved across estimate');
+t71(app.includes('catAvailabilityAt') && app.includes('settingsFresh'), 'category TTL + fresh-settings gate');
+t71(app.includes("role','status'") && css.includes('.notif-item{') && css.includes('#b42318'), 'notification contrast');
+t71(!app.includes('opacity:.65'), 'read notifications not faded');
+console.log('OFFLINE TESTS final71 PASSED (final71 regressions: ' + final71Count + ')');
