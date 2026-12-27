@@ -312,8 +312,32 @@ const YT_ROLES = ['customer', 'driver', 'admin'];
 const ytSigHash = v => { let h = 5381; const t = String(v || ''); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
 function ytSessionSig(role) {
   const base = ytApkUa ? (store.get('yt_token_' + role) || '') : (store.get('yt_session_' + role) || '');
-  const who = role === 'customer' ? (store.get('yt_cust_phone') || '') : '';
+  // Identity hash for EVERY role (never the bare session flag): a driver
+  // or admin account switch in another tab changes this signature even
+  // though the web flag stays the same. Hash only, no plain identity copy.
+  let who = store.get('yt_id_sig_' + role) || '';
+  if (!who && role === 'customer' && store.get('yt_cust_phone')) who = ytSigHash(store.get('yt_cust_phone'));
   return base || who ? ytSigHash(base + '|' + who) : '';
+}
+function ytSetIdentity(role, identity) {
+  const v = String(identity ?? '').trim();
+  if (!v) return;
+  const h = ytSigHash(role + '|' + v);
+  if (store.get('yt_id_sig_' + role) !== h) store.set('yt_id_sig_' + role, h);
+  try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {}
+}
+const ytIdentityMatches = (role, identity) => {
+  const v = String(identity ?? '').trim(), cur = store.get('yt_id_sig_' + role) || '';
+  return !v || !cur || cur === ytSigHash(role + '|' + v);
+};
+// Session generation per role: bumped on logout/401 cleanup and on a
+// fresh login, so any async refresh started under the old session can
+// re-check after every await and drop its redraw/cache/offer/thanks.
+let ytSessionGen = { customer: 0, driver: 0, admin: 0 };
+const ytSessionCapture = role => ({ gen: ytSessionGen[role] || 0, sig: ytSessionSig(role) });
+function ytSessionStill(role, cap) {
+  return !!cap && (ytSessionGen[role] || 0) === cap.gen
+    && ytSessionSig(role) === cap.sig && hasSession(role);
 }
 let ytTabSigs = null;
 function ytSnapshotSigs() { ytTabSigs = { customer: ytSessionSig('customer'), driver: ytSessionSig('driver'), admin: ytSessionSig('admin') }; }
@@ -322,7 +346,7 @@ function ytAccountChanged() { // stored account no longer matches this tab
   return YT_ROLES.some(r => ytSessionSig(r) !== ytTabSigs[r]);
 }
 function clearToken(role) {
-  store.del('yt_token_' + role); store.del('yt_session_' + role);
+  store.del('yt_token_' + role); store.del('yt_session_' + role); store.del('yt_id_sig_' + role);
   cookieDel('yt_token_' + role + '_bak');
   if (ytApkUa) cookieDel('yt_token_' + role); // web: never touch HttpOnly cookie name from JS
   try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} // final66 same-tab change is not a switch
@@ -339,15 +363,23 @@ function clearOtherRoleFlags(role) {
     store.set('yt_session_out_' + other, '1'); // probe must not resurrect it
   }
 }
-function saveToken(role, tok, respRole, clearOthers = true) {
+function saveToken(role, tok, respRole, clearOthers = true, identity) {
   if (!YT_ROLES.includes(role)) return false;
   if (respRole && respRole !== role) { // matching role only
+    ytSessionGen[role] = (ytSessionGen[role] || 0) + 1;
     clearToken(role); store.set('yt_session_out_' + role, '1');
     try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {}
     return false;
   }
+  const wasLoggedIn = hasSession(role);
   if (clearOthers) clearOtherRoleFlags(role); // login: other roles out
   store.del('yt_session_out_' + role); // fresh login clears logout tombstone
+  // Fresh login (or a probe establishing a session) starts a new
+  // generation: refreshes from the previous session must not redraw.
+  // Mid-session token adoption (wasLoggedIn, clearOthers=false) does not.
+  if (clearOthers || !wasLoggedIn) ytSessionGen[role] = (ytSessionGen[role] || 0) + 1;
+  if (identity) ytSetIdentity(role, identity);
+  else if (clearOthers) ytSetIdentity(role, 'login-' + Date.now() + '-' + Math.random().toString(36).slice(2)); // per-login identity, never bare flag
   if (!ytApkUa) { // web: discard bearer from login JSON, cookie-only auth
     store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak');
     store.set('yt_session_' + role, '1');
@@ -391,6 +423,7 @@ function cleanupRole(role, opts) {
   // so clear only THIS tab's memory/UI, never delete the new account's
   // stored data. Plain logout/401 clears storage as before.
   const keepStored = !!(opts && opts.keepStoredSession);
+  ytSessionGen[role] = (ytSessionGen[role] || 0) + 1; // in-flight refreshes of this session are now stale
   try { closeAllModals(); } catch {} // final66 ALL modals/overlays, all roles
   const viewFor = { customer: 'book', driver: 'driver', admin: 'admin' }[role];
   Object.keys(markerPos).forEach(k => {
@@ -452,7 +485,7 @@ function cleanupRole(role, opts) {
 function handleStorageAccountChange(e) {
   try {
     const key = e && e.key;
-    if (key && !/^yt_(token|session|session_out)_(customer|driver|admin)$/.test(key)
+    if (key && !/^yt_(token|session|session_out|id_sig)_(customer|driver|admin)$/.test(key)
         && key !== 'yt_cust_phone' && key !== 'yt_cust_name') return false;
     if (!ytTabSigs) { ytSnapshotSigs(); return false; }
     const changed = YT_ROLES.filter(r => ytSessionSig(r) !== ytTabSigs[r]);
@@ -525,6 +558,7 @@ function pingDevice(force) {
 }
 
 async function api(path, opts = {}, role) {
+  const cap = role && YT_ROLES.includes(role) ? ytSessionCapture(role) : null;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
   let r, j;
@@ -540,13 +574,13 @@ async function api(path, opts = {}, role) {
     // Wrong-current-password routes answer 401/403 for the PASSWORD,
     // not an expired session: never log the user out for a typo there.
     const wrongPasswordRoute = /\/api\/(customer|driver)\/profile-update\b|\/api\/driver\/(payout-account|bank-link)\b/.test(path);
-    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute) { try { cleanupRole(role); } catch {} }
+    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute && ytSessionStill(role, cap)) { try { cleanupRole(role); } catch {} } // stale 401 never kills a newer login
     throw err; }
   // Adopt a fresh bearer token the server returns mid-session (sliding
   // renewal): APK stores it for the matching role only; web discards it
   // (cookie-only). Either way it never rides into app state/DOM.
   if (j && typeof j === 'object' && 'token' in j) {
-    if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);
+    if (role && ytApkUa && j.token && ytSessionStill(role, cap)) saveToken(role, j.token, j.role, false);
     delete j.token;
   }
   return j;
@@ -980,10 +1014,16 @@ function updateNav(active, me) {
 function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
 
 const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
+const leafletCssApplied = () => { // Leaflet JS without its CSS is a broken map
+  try { const probe = document.createElement('div'); probe.className = 'leaflet-pane';
+    probe.style.display = 'none'; document.body.appendChild(probe);
+    const pos = getComputedStyle(probe).position; probe.remove();
+    return pos === 'absolute'; } catch { return false; }
+};
 function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
   // turn with a short timeout each; map box shows its own message meanwhile.
-  if (Leaf()) return Promise.resolve(true);
+  if (Leaf() && leafletCssApplied()) return Promise.resolve(true);
   if (leafletLoading) return leafletLoading;
   // final66: same-origin vendored Leaflet FIRST (public/vendor/leaflet/,
   // precached by SW) — map must not depend on a CDN being reachable.
@@ -994,27 +1034,32 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
     'https://unpkg.com/leaflet@1.9.4/dist/',
     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
   ];
+  const cssApplied = leafletCssApplied;
   leafletLoading = (async () => {
     for (const base of CDNS) {
-      if (Leaf()) return true;
+      if (Leaf() && cssApplied()) return true;
       const ok = await new Promise(res => {
         const sameOrigin = base.startsWith('/');
+        let jsDone = !!Leaf(), cssDone = false, settled = false;
+        const settle = () => { if (settled || !jsDone || !cssDone) return; settled = true; clearTimeout(to); res(!!Leaf() && cssApplied()); };
         const css = document.createElement('link'); css.rel = 'stylesheet';
+        css.onload = () => { cssDone = true; settle(); };
+        css.onerror = () => { cssDone = true; settle(); }; // CSS failed: cssApplied() decides, next base tried
         css.href = base + 'leaflet.css'; if (!sameOrigin) css.crossOrigin = 'anonymous'; css.referrerPolicy = 'no-referrer'; document.head.appendChild(css);
         const js = document.createElement('script');
         js.src = base + 'leaflet.js'; if (!sameOrigin) js.crossOrigin = 'anonymous'; js.referrerPolicy = 'no-referrer';
         // final59: no SRI hash asserted — Leaflet is loaded from 3 CDN
         // fallbacks and no verified hash is known for all three; CSP
         // restricts script/style origins instead. Do not invent hashes.
-        const to = setTimeout(() => res(!!Leaf()), 6000);
-        js.onload = () => { clearTimeout(to); res(!!Leaf()); };
-        js.onerror = () => { clearTimeout(to); res(false); };
+        const to = setTimeout(() => { if (!settled) { settled = true; res(!!Leaf() && cssApplied()); } }, 6000);
+        js.onload = () => { jsDone = true; settle(); };
+        js.onerror = () => { jsDone = true; settle(); };
         document.head.appendChild(js);
       });
       if (ok) return true;
     }
     leafletLoading = null; // allow a later retry (e.g. connection came back)
-    return !!Leaf();
+    return !!Leaf() && cssApplied();
   })();
   return leafletLoading;
 }
@@ -1071,29 +1116,62 @@ function bearingDeg(a, b) {
   const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
   return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
 }
-function googleEmbed(el, center) { // final66 last-resort visible map if Leaflet/tiles fail: Google embed, no API key, never blank
+let mapGen = 0; // tile-fallback race: stale instance callbacks are dropped
+let mapEl = null, mapPendingEl = null, mapPendingCenter = null;
+let mapEmbedEl = null, mapEmbedView = '', mapEmbedOffline = false, mapEmbedRouteKey = '', mapTileFailedAt = 0;
+const mapEmbedRouteKeyNow = () => {
   const pk = markerView.pickup === view ? markerPos.pickup : null;
   const dp = markerView.drop === view ? markerPos.drop : null;
-  const raw = center || (markerView.cab === view ? markerPos.cab : null) || pk || { lat: 10.9601, lng: 78.0766 };
+  return pk && dp ? [pk.lat, pk.lng, dp.lat, dp.lng].join(',') : '';
+};
+function googleEmbed(el, center, forceOffline) { // last-resort visible map if Leaflet/tiles fail: never blank
+  const pk = markerView.pickup === view ? markerPos.pickup : null;
+  const dp = markerView.drop === view ? markerPos.drop : null;
+  const live = (markerView.cab === view ? markerPos.cab : null) || (markerView.me === view ? markerPos.me : null);
+  const raw = live || center || pk || { lat: 10.9601, lng: 78.0766 };
   const c = { lat: Number(raw.lat) || 10.9601, lng: Number(raw.lng) || 78.0766 }; // numeric only
+  mapEmbedEl = el; mapEmbedView = view; mapEmbedRouteKey = mapEmbedRouteKeyNow();
+  mapEmbedOffline = !!forceOffline || !navigator.onLine;
+  if (mapEmbedOffline) { // offline: a Google iframe would be blank — say so, keep places visible
+    const places = [pk && pk.label, dp && dp.label].filter(Boolean).map(x => esc(x)).join(' → ');
+    el.innerHTML = `<div class="map-loading map-offline"><div>📴 ${L('இணையம் இல்லை — வரைபடம் வராது. இணையம் வந்ததும் வரைபடம் தெரியும்.', 'No internet — the map cannot load. It will appear when internet is back.')}${places ? `<br><b>${places}</b>` : ''}<br><button type="button" class="ghost" id="mapRetryBtn">${L('மீண்டும் முயல்', 'Retry map')}</button></div></div>`;
+    const rb = el.querySelector('#mapRetryBtn');
+    if (rb) rb.onclick = () => { mapEmbedEl = null; mapTileFailedAt = 0; initMap(center); };
+    return;
+  }
   const src = (pk && dp && Number.isFinite(Number(pk.lat)) && Number.isFinite(Number(dp.lat)))
     ? `https://maps.google.com/maps?saddr=${num(pk.lat)},${num(pk.lng)}&daddr=${num(dp.lat)},${num(dp.lng)}&output=embed`
     : `https://maps.google.com/maps?q=${num(c.lat)},${num(c.lng)}&z=13&output=embed`;
   el.innerHTML = `<iframe class="gmap" title="${L('வரைபடம்', 'Map')}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups" referrerpolicy="no-referrer" src="${src}"></iframe>`;
+  const frame = el.querySelector('iframe.gmap');
+  if (frame) frame.onerror = () => { if (mapEmbedEl === el && $('#map') === el) googleEmbed(el, center, true); };
 }
-let mapGen = 0; // final66 tile-fallback race: stale instance callbacks are dropped
 function initMap(center) {
   const el = $('#map'); if (!el) return;
+  // Polling/redraw on the SAME box must not increment the generation,
+  // reset the 8s fallback, or tear down a working map/embed.
+  if (map && mapEl === el && Leaf()) { refreshMapSize(false); return; }
+  if (mapEmbedEl === el && mapEmbedView === view && !(mapEmbedOffline && navigator.onLine)) return;
+  if (mapPendingEl === el && !Leaf()) { if (center) mapPendingCenter = center; return; }
+  // Tiles/Leaflet just failed: a redrawn box re-applies the embed at
+  // once instead of restarting the failing attempt on every poll.
+  if (mapTileFailedAt && Date.now() - mapTileFailedAt < 60000 && mapEmbedView === view
+      && !(mapEmbedOffline && navigator.onLine)) { googleEmbed(el, center || mapPendingCenter); return; }
   const gen = ++mapGen;
-  if (!Leaf()) { // loading, then Google embed fallback — never blank
+  mapEl = el;
+  if (!Leaf() || !leafletCssApplied()) { // loading, then embed fallback — never blank
+    mapPendingEl = el; mapPendingCenter = center || mapPendingCenter;
     el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
     const fallbackTimer = setTimeout(() => { // Leaflet slow/blocked: visible fallback map
-      if (gen === mapGen && !Leaf() && $('#map') === el) googleEmbed(el, center);
+      if (gen === mapGen && !(Leaf() && leafletCssApplied()) && $('#map') === el) {
+        mapPendingEl = null; mapTileFailedAt = Date.now(); googleEmbed(el, mapPendingCenter);
+      }
     }, 8000);
     ensureLeaflet().then(ok => { clearTimeout(fallbackTimer);
       if (gen !== mapGen || $('#map') !== el) return; // newer init owns the box
-      if (ok) initMap(center); // Leaflet works: replaces/hides fallback
-      else googleEmbed(el, center); });
+      mapPendingEl = null;
+      if (ok) { mapTileFailedAt = 0; mapEmbedEl = null; initMap(mapPendingCenter); } // Leaflet ready: upgrade embed once
+      else if (mapEmbedEl !== el) { mapTileFailedAt = Date.now(); googleEmbed(el, mapPendingCenter); } });
     return;
   }
   // final57: remember what THIS map instance was showing so a re-init
@@ -1110,24 +1188,54 @@ function initMap(center) {
     map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
     map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
     let tileErrors = 0, fellBack = false;
-    // Full satellite view (Esri World Imagery) + place/road labels overlay.
-    // Route polyline (black casing + yellow core) and markers draw above.
-    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19, zIndex: 200 }); // satellite < labels(350) < route(400) < markers(600)
-    // Labels: Esri reference layers (keyless). CARTO keyless basemap
-    // tiles now return an "API KEY REQUIRED" watermark image (final11).
+    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19, zIndex: 200 });
     const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' }),
       Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' })];
-    const thisMap = map; // final66 callbacks act only on THIS instance
-    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
-    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
-      if (gen !== mapGen || map !== thisMap) return; // stale instance: never touch the new map
-      if (++tileErrors >= 4 && !fellBack) { fellBack = true; try { thisMap.removeLayer(tiles); labels.forEach(l => thisMap.removeLayer(l)); } catch {}
-        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
-        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
-        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && gen === mapGen && map === thisMap && $('#map') === el) { try { thisMap.remove(); } catch {} map = null; googleEmbed(el, center); } });
-        ct.addTo(thisMap); refreshMapSize(true); }
+    const thisMap = map; // callbacks act only on THIS instance
+    // Per-layer loaded flags: one layer loading must never mask another
+    // layer failing (shared flag hid street-layer failure before).
+    let satLoaded = false, streetLoaded = false, streetErrors = 0, baseIsStreet = false, slowChecks = 0;
+    const embedFallback = () => {
+      if (gen !== mapGen || map !== thisMap || $('#map') !== el) return;
+      try { thisMap.remove(); } catch {}
+      map = null; markers = {}; mapTileFailedAt = Date.now();
+      googleEmbed(el, center); // markerPos/route kept: embed shows pickup->drop
+    };
+    const switchToStreet = () => { // in place: markers/route/nav survive
+      if (fellBack || gen !== mapGen || map !== thisMap) return;
+      fellBack = true; baseIsStreet = true;
+      try { thisMap.removeLayer(tiles); labels.forEach(l => thisMap.removeLayer(l)); } catch {}
+      const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
+      ct.on('tileload', () => { streetLoaded = true; });
+      ct.on('tileerror', () => { if (++streetErrors >= 4 && !streetLoaded) embedFallback(); });
+      ct.addTo(thisMap); refreshMapSize(true);
+    };
+    tiles.on('tileload', () => { satLoaded = true; });
+    tiles.on('tileerror', () => { // satellite blocked -> road map in place -> embed
+      if (gen !== mapGen || map !== thisMap) return;
+      if (++tileErrors >= 4 && !satLoaded) switchToStreet();
     });
-    setTimeout(() => { if (!tileLoaded && gen === mapGen && map === thisMap && $('#map') === el) { try { thisMap.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
+    labels.forEach(layer => { // labels failing removes only that layer
+      let labelErrors = 0, labelLoaded = false;
+      layer.on('tileload', () => { labelLoaded = true; });
+      layer.on('tileerror', () => {
+        if (++labelErrors >= 4 && !labelLoaded && gen === mapGen && map === thisMap) {
+          try { thisMap.removeLayer(layer); } catch {}
+        }
+      });
+    });
+    // Slow tiles: never tear down markers/route on a timer alone. Swap
+    // the base layer in place first; only a street layer that also
+    // stays blank through an extension falls back to the embed.
+    const slowCheck = () => setTimeout(() => {
+      if (gen !== mapGen || map !== thisMap || $('#map') !== el) return;
+      if (!baseIsStreet && !satLoaded) { switchToStreet(); slowCheck(); }
+      else if (baseIsStreet && !streetLoaded) {
+        if (streetErrors === 0 && slowChecks++ < 1) slowCheck(); // slow, not failed: keep markers/route
+        else embedFallback();
+      }
+    }, 8000);
+    slowCheck();
     tiles.addTo(map); labels.forEach(l => l.addTo(map));
     // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
     // restored from cache - they reappear only from a fresh server poll,
@@ -1153,7 +1261,7 @@ function initMap(center) {
     else if (view === 'driver' && navState) navChipEl();
     if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
     refreshMapSize(true);
-  } catch { map = null; markers = {}; googleEmbed(el, center); } // visible fallback, never blank
+  } catch { map = null; markers = {}; mapTileFailedAt = Date.now(); googleEmbed(el, center); } // visible fallback, never blank
 }
 window.addEventListener('resize', () => refreshMapSize(false));
 window.addEventListener('orientationchange', () => refreshMapSize(true));
@@ -1182,7 +1290,14 @@ function setMarker(key, pos, label, opts) {
   if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
   markerPos[key] = { lat: num(pos.lat), lng: num(pos.lng), label: label || key }; markerAt[key] = Date.now();
   const carKey = (opts.car || markerCarState[key]?.car || 'Sedan') + ':' + Math.round(heading / 10) * 10;
-  if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading }; if ($('#map')) initMap(markerPos[key]); return; }
+  if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading };
+    const mapBox = $('#map');
+    if (mapBox && mapEmbedEl === mapBox && mapEmbedView === view) {
+      // Polling (cab/me/drv) never tears down the embed; only a real
+      // pickup/drop route change re-points it.
+      if ((key === 'pickup' || key === 'drop') && mapEmbedRouteKeyNow() !== mapEmbedRouteKey) googleEmbed(mapBox, markerPos[key]);
+    } else if (mapBox) initMap(markerPos[key]);
+    return; }
   if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
     if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
     if (markers[key].setPopupContent) markers[key].setPopupContent(popupTextEl(label || key));
@@ -1353,6 +1468,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
       (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
   }
   const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
+  const payCap = ytSessionCapture('customer');
   window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
   const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
   const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
@@ -1367,6 +1483,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
   setBtns(true);
   try {
     const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
+    if (!ytSessionStill('customer', payCap)) { release(false); return; }
     if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
     const rz = new window.Razorpay({
       key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
@@ -1379,14 +1496,16 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
           if (!verifyPaidOk(v)) throw new Error('confirming'); // paid:false -> confirming, not paid
           paidBookingIds.add(String(b.id)); payConfirmingClear(b.id);
           b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
+          release(true);
+          if (!ytSessionStill('customer', payCap)) return; // no redraw/thanks under a new session
           if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
-          release(true); refreshAfterPayment(b);
+          refreshAfterPayment(b);
           if (onPaid) try { onPaid(); } catch {}
         } catch (e) { // verify-failure = confirming state, persisted, same key kept, buttons stay disabled
           payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
           if (msgEl) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
           payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
-          setTimeout(() => { try { loadMyTrips(); } catch {} }, 4000);
+          if (ytSessionStill('customer', payCap)) setTimeout(() => { try { if (ytSessionStill('customer', payCap)) loadMyTrips(); } catch {} }, 4000);
         }
       },
       modal: { ondismiss: () => release(false) },
@@ -1408,7 +1527,10 @@ const onlinePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailab
 let thanksPopupFor = null;
 let thanksPopupTimer = null;
 function maybeShowTripThanks(b, force = false) {
-  if (!b || b.status !== 'completed' || !b.bill || view !== 'book') return false;
+  if (!b || b.status !== 'completed' || !b.bill || view !== 'book' || !hasSession('customer')) return false;
+  const myPhone = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+  const bPhone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+  if (myPhone && bPhone && myPhone !== bPhone) return false; // another account's trip: never thanks/cache
   if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
   let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
   if (!Array.isArray(seen)) seen = [];
@@ -1469,7 +1591,9 @@ function maybeShowTripThanks(b, force = false) {
   // Auto-close after 5s only if untouched. Any interaction — rating stars,
   // bill button, or a tap anywhere on the popup — cancels the timer and
   // keeps it open until the customer taps OK.
+  const thanksCap = ytSessionCapture('customer');
   const markThanksSeen = () => {
+    if (!ytSessionStill('customer', thanksCap)) return; // logout/switch: do not write seen-cache
     let cur = []; try { cur = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
     if (!Array.isArray(cur)) cur = [];
     if (!cur.includes(b.id)) cur.push(b.id);
@@ -1592,7 +1716,7 @@ function wireCustAuth() {
     try {
       const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
       if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
-      if (!saveToken('customer', r.token, r.role)) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim()); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
+      if (!saveToken('customer', r.token, r.role, true, cleanSaved(r.phone) || $('#cphone').value.trim())) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim()); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
       view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || $('#cname')?.value || store.get('yt_cust_name'));
     } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
   };
@@ -1761,7 +1885,7 @@ function renderBook() {
   wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
   const upd = () => updateFare();
   $('#pickup').onchange = upd; $('#drop').onchange = upd;
-  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled) return; bb.disabled = true; window.__ytBusyPaymentBooking = true; try {
+  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled) return; bb.disabled = true; window.__ytBusyPaymentBooking = true; const bookCap = ytSessionCapture('customer'); try {
     const pickupText0 = $('#pickup').value.trim(), dropText0 = $('#drop').value.trim();
     if (!pickupText0 || !dropText0) { // empty text never rides on stale coords
       if (!pickupText0) { pickupPos = null; pickupPosText = ''; }
@@ -1773,6 +1897,7 @@ function renderBook() {
       if (earlyErr) { $('#bookMsg').textContent = bookingInputMsg(earlyErr);
         $(earlyErr === 'same' ? '#drop' : '#when')?.focus(); return; } }
     await updateFare(); // re-geocodes any side whose text/coords do not match
+    if (!ytSessionStill('customer', bookCap)) return;
     const pickupText = $('#pickup').value.trim(), dropText = $('#drop').value.trim();
     const coordsOk = pickupText && dropText && pickupPosText === pickupText && dropPosText === dropText
       && pickupPos && dropPos && Number.isFinite(Number(pickupPos.lat)) && Number.isFinite(Number(pickupPos.lng))
@@ -1788,14 +1913,29 @@ function renderBook() {
       if (lateErr) { $('#bookMsg').textContent = bookingInputMsg(lateErr);
         $(lateErr === 'same' ? '#drop' : '#when')?.focus(); return; } }
     if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
+    // Priced-category guard: non-Sedan books only on a fresh server
+    // word (estimate/availability) saying enabled+priced; stale
+    // settings/cache or a restored draft can never book an unpriced
+    // category that shows "Price not available".
+    if (vehicleCategory !== 'sedan') {
+      const src = catEstimates || catAvailability;
+      const cc = src ? sanitizeCategories(src).find(c => c.id === vehicleCategory) : null;
+      if (!cc || !cc.enabled || (cc.fare == null && cc.first5Fare == null)) {
+        vehicleCategory = 'sedan'; renderCatCards(); bookingDraftSave();
+        $('#bookMsg').textContent = L('விலை இல்லை — Sedan தேர்ந்தெடுக்கப்பட்டது. மீண்டும் முன்பதிவு அழுத்துங்கள்.', 'Price not available — Sedan selected. Tap Book again.');
+        refreshEstimate(); return;
+      }
+    }
     try {
       const r = await api('/api/book', { body: { pickup: pickupText, drop: dropText, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, vehicleCategory, pickupLat: num(pickupPos.lat), pickupLng: num(pickupPos.lng), dropLat: num(dropPos.lat), dropLng: num(dropPos.lng), estKm: tripKm() } }, 'customer');
+      if (!ytSessionStill('customer', bookCap)) return; // no cache/track UI under a new session
       store.del('yt_booking_draft'); // booked for real now — draft gone
       localStorage.setItem('yt_track', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
       $('#bookMsg').innerHTML = `✅ ${L('முன்பதிவு முடிந்தது! குறியீடு', 'Booked! Code')}: <b>${esc(r.booking.code)}</b> — ${L('மேலே உங்கள் வாகனம் நேரடியாகத் தெரியும்.', 'Your cab is shown live above.')}`;
       await showTrackedBooking($('#phone').value, r.booking.code, true);
       loadMyTrips();
     } catch (e) {
+      if (!ytSessionStill('customer', bookCap)) return;
       if (e.status === 0) { invalidateEstimate(); bookingDraftSave(); // offline: keep draft, say plainly it is NOT booked
         $('#bookMsg').innerHTML = L('📴 இணையம் இல்லை — விவரம் இந்தக் கைபேசியில் சேமிக்கப்பட்டது. இது முன்பதிவு அல்ல. இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.',
           '📴 No internet — details saved on this phone. This is NOT a booking. Tap Book again when online.'); }
@@ -1817,11 +1957,13 @@ async function cancelBooking(b) {
   const msg = L(`இந்த முன்பதிவை ரத்து செய்யவா?\n${b.pickup} → ${b.drop}\nரத்து செய்தால் வாகனம் வராது.`,
     `Cancel this booking?\n${b.pickup} → ${b.drop}\nThe cab will not come.`);
   if (!confirm(msg)) return;
+  const cap = ytSessionCapture('customer');
   try {
     const r = await api('/api/cancel-booking', { body: { bookingId: b.id, code: b.code } }, 'customer');
+    if (!ytSessionStill('customer', cap)) return;
     alert(L('❌ முன்பதிவு ரத்து செய்யப்பட்டது.', '❌ Booking cancelled.'));
     hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips();
-  } catch (e) { alert(e.message); loadMyTrips(); }
+  } catch (e) { if (ytSessionStill('customer', cap)) { alert(e.message); loadMyTrips(); } }
 }
 function custTripDetail(b) { // completed/cancelled: bill/detail only, NO View Cab, NO call, NO driver phone
   const m = showModal(`<h3>🚖 ${L('பயண விவரம்', 'Trip detail')}</h3>
@@ -1847,9 +1989,13 @@ function custTripDetail(b) { // completed/cancelled: bill/detail only, NO View C
 }
 async function loadCustProfile() {
   const box = $('#custProfileBox'); if (!box) return;
+  const cap = ytSessionCapture('customer');
   try {
     const me = await api('/api/me', {}, 'customer');
+    if (!ytSessionStill('customer', cap) || $('#custProfileBox') !== box) return;
+    if (!ytIdentityMatches('customer', (me.profile || me)?.phone)) { handleStorageAccountChange(null); return; }
     custProfile = me.profile || me;
+    ytSetIdentity('customer', custProfile.phone || '');
     const places = Array.isArray(custProfile.savedPlaces) ? custProfile.savedPlaces : [];
     const home = places.find(x => x.label === 'Home')?.address || '';
     const work = places.find(x => x.label === 'Work')?.address || '';
@@ -1880,10 +2026,13 @@ async function loadCustProfile() {
         const savedPlaces = [];
         if ($('#custHome').value.trim()) savedPlaces.push({ label: 'Home', address: $('#custHome').value.trim() });
         if ($('#custWork').value.trim()) savedPlaces.push({ label: 'Work', address: $('#custWork').value.trim() });
+        const photoData = await fileToDataUrl($('#custPhoto'));
+        if (!ytSessionStill('customer', cap)) return;
         const r = await api('/api/customer/profile-update', { body: {
           name: $('#custName').value.trim(), email: $('#custEmail').value.trim(),
-          photo: await fileToDataUrl($('#custPhoto')), savedPlaces,
+          photo: photoData, savedPlaces,
           currentPassword: $('#custCurPass').value, newPassword: $('#custNewPass').value } }, 'customer');
+        if (!ytSessionStill('customer', cap)) return;
         custProfile = r.profile || custProfile;
         store.set('yt_cust_name', custProfile.name || ''); store.set('yt_cust_phone', custProfile.phone || ''); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
         msg.textContent = L('✅ சுயவிவரம் சேமிக்கப்பட்டது', '✅ Profile saved');
@@ -1892,14 +2041,17 @@ async function loadCustProfile() {
       finally { btn.disabled = false; }
     };
   } catch (e) {
+    if (!ytSessionStill('customer', cap)) return;
     if (e.status === 401) { cleanupRole('customer'); if (view === 'book') renderBook(); }
-    else box.innerHTML = '<p class="muted">⚠️ ' + esc(e.message) + '</p>';
+    else if ($('#custProfileBox') === box) box.innerHTML = '<p class="muted">⚠️ ' + esc(e.message) + '</p>';
   }
 }
 async function loadMyTrips() {
-  const box = $('#myTrips'); if (!box) return;
+  const box = $('#myTrips'); if (!box || !hasSession('customer')) return;
+  const cap = ytSessionCapture('customer');
   try {
-    const r = await api('/api/my-bookings', {}, 'customer'); r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); r.bookings.forEach(b => payConfirmingReconcile(b)); // final59 server resolves confirming
+    const r = await api('/api/my-bookings', {}, 'customer');
+    if (!ytSessionStill('customer', cap)) return; // no redraw/cache/thanks after logout/switch r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); r.bookings.forEach(b => payConfirmingReconcile(b)); // final59 server resolves confirming
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); store.del('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
@@ -1928,12 +2080,14 @@ async function loadMyTrips() {
     // Only an ACTIVE trip shows on the booking home. Completed/cancelled
     // trips live inside My Trips only — never as "your cab" on the main page.
     const selected = r.bookings.find(b => ACTIVE.includes(b.status));
-    if (!selected) { const recentDone = r.bookings.find(b => b.status === 'completed' && b.bill); if (recentDone) maybeShowTripThanks(recentDone); }
+    if (!selected) { const recentDone = r.bookings.find(b => b.status === 'completed' && b.bill); if (recentDone && ytSessionStill('customer', cap)) maybeShowTripThanks(recentDone); }
+    if (!ytSessionStill('customer', cap)) return;
     if (selected) await showTrackedBooking(selected.phone, selected.code);
-    else { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
+    else if (ytSessionStill('customer', cap)) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
   } catch (e) {
+    if (!ytSessionStill('customer', cap)) return;
     if (e.status === 401) { cleanupRole('customer'); if (view === 'book') renderBook(); }
-    else box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+    else if ($('#myTrips') === box) box.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
 let fareSeq = 0; // final57: only the latest updateFare may set estKm/render
@@ -1947,7 +2101,8 @@ async function updateFare() {
     if (!d) { dropPos = null; dropPosText = ''; }
     estKm = null; return;
   }
-  const still = () => seq === fareSeq && $('#pickup')?.value === pRaw && $('#drop')?.value === dRaw;
+  const fareCap = ytSessionCapture('customer');
+  const still = () => seq === fareSeq && (ytSessionGen.customer || 0) === fareCap.gen && $('#pickup')?.value === pRaw && $('#drop')?.value === dRaw;
   // Reuse coords ONLY when bound to this exact text; otherwise re-geocode.
   let pp = (pickupPos && pickupPosText === p) ? pickupPos : null;
   let dp = (dropPos && dropPosText === d) ? dropPos : null;
@@ -2089,11 +2244,13 @@ function purgeDeletedBooking(id) {
 }
 async function showTrackedBooking(phone, code, scroll = false) {
   const box = $('#activeBooking'), out = $('#trackOut');
-  if (!box || !out || !phone || !code) return;
+  if (!box || !out || !phone || !code || !hasSession('customer')) return;
+  const cap = ytSessionCapture('customer');
   box.hidden = false;
   if (!trackBooking || trackBooking.code !== code) out.innerHTML = `<p class="muted">${L('வாகன விவரம் வருகிறது…', 'Loading cab details…')}</p>`;
   try {
     const r = await api('/api/lookup', { body: { phone, code } }, 'customer');
+    if (!ytSessionStill('customer', cap)) return; // no track cache/draw/thanks after logout/switch
     trackBooking = r.booking;
     if (!['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
       const done = trackBooking; hideActiveBooking(); store.del('yt_track'); removeMarker('cab');
@@ -2103,9 +2260,10 @@ async function showTrackedBooking(phone, code, scroll = false) {
     drawTrack();
     if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
   } catch (e) {
+    if (!ytSessionStill('customer', cap)) return;
     if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } // final57 deleted
     else if (e.status === 401) { cleanupRole('customer'); if (view === 'book') renderBook(); }
-    else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+    else if ($('#trackOut') === out) out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
   }
 }
 const statusLabel = s => ({
@@ -2306,7 +2464,7 @@ async function downloadBillInner(b, audience) {
   // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final66'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final67'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -2471,7 +2629,7 @@ function renderDriver() {
     <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>` + driverApkCard();
     mountTurnstile();
     $('#dlogin').onclick = async () => {
-      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value.trim(), password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
+      try { const r = await api('/api/login-driver', { body: { phone: $('#dphone').value.trim(), password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || $('#dphone').value.trim())) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
       catch (e) { resetTurnstile('ts-dlogin'); alert(e.message); }
     };
     $('#dreg').onclick = async () => {
@@ -2511,8 +2669,13 @@ async function refreshDriver(force) {
   if (driverRefreshBusy) return; // queued force runs in finally
   const forceDraw = driverRefreshQueuedForce; driverRefreshQueuedForce = false;
   driverRefreshBusy = true;
+  const cap = ytSessionCapture('driver');
   try { const prevActiveKey = driverState?.active ? driverState.active.id + ':' + driverState.active.status : '';
-    driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+    const freshState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
+    if (!ytSessionStill('driver', cap)) return; // logout/switch during await: no redraw/cache/offer
+    if (!ytIdentityMatches('driver', freshState?.me?.phone || freshState?.me?.id)) { handleStorageAccountChange(null); return; }
+    driverState = freshState;
+    ytSetIdentity('driver', driverState.me?.phone || driverState.me?.id || '');
     driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final57
     try { const m = driverState.me || {}; // final59 whitelist instant-home only, no online state
       store.set('yt_driver_cache', JSON.stringify({ name: String(m.name || ''), vehicleNo: String(m.vehicleNo || ''),
@@ -2532,6 +2695,7 @@ async function refreshDriver(force) {
     if (view === 'driver' && (forceDraw || activeChanged || !driverFormBusy())) { drawDriver(); if (activeChanged && driverState.active) scrollActiveTrip(); }
     if (view === 'driver') updateNav(driverState.active, driverState.me); // final42 banner even if sheet redraw skipped
   } catch (e) {
+    if (!ytSessionStill('driver', cap)) return;
     if (e.status === 401) { cleanupRole('driver'); if (view === 'driver') renderDriver(); }
     else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
   } finally { driverRefreshBusy = false; if (driverRefreshQueuedForce) refreshDriver(); }
@@ -2627,23 +2791,26 @@ function scrollActiveTrip() { // final40: bring active trip card into view
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
 }
 async function acceptOffer(offer) { // final40: show active trip IMMEDIATELY
+  const cap = ytSessionCapture('driver');
   stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
   driverMenuOpen = false; driverMenuSection = '';
   const dr = document.getElementById('drvDrawer'); if (dr) dr.classList.remove('open');
   try {
     const r = await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver');
+    if (!ytSessionStill('driver', cap)) return;
     if (r && r.booking && driverState) { // optimistic: don't wait for state poll
       driverState.offer = null; driverState.active = r.booking;
       if (view === 'driver') { drawDriver(); scrollActiveTrip(); }
       showToast(L('✅ பயணம் ஏற்றுக்கொள்ளப்பட்டது — வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள்', '✅ Trip accepted — go to the customer'));
     }
-  } catch (e) { alert(e.message); }
-  refreshDriver(true);
+  } catch (e) { if (ytSessionStill('driver', cap)) alert(e.message); }
+  if (ytSessionStill('driver', cap)) refreshDriver(true);
 }
 // final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
 // It renders from poll/state regardless of sub-view, form, map or nav.
 let offerOverlayId = null, offerCountdownTimer = null;
 function renderOfferOverlay(offer) {
+  if (offer && !hasSession('driver')) offer = null; // never show an offer logged-out / after switch
   let el = document.getElementById('offerOverlay');
   if (!offer) {
     if (el) el.remove(); offerOverlayId = null;
@@ -2664,9 +2831,9 @@ function renderOfferOverlay(offer) {
     ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${num(offer.pickupLat)},${num(offer.pickupLng)}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
     </div>`;
   const doAccept = () => acceptOffer(offer);
-  const doReject = async () => { stopAllAlert(); renderOfferOverlay(null);
+  const doReject = async () => { const cap = ytSessionCapture('driver'); stopAllAlert(); renderOfferOverlay(null);
     try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
-    catch (e) { alert(e.message); } refreshDriver(); };
+    catch (e) { if (ytSessionStill('driver', cap)) alert(e.message); } if (ytSessionStill('driver', cap)) refreshDriver(); };
   el.querySelector('#acceptBtn2').onclick = doAccept;
   el.querySelector('#rejectBtn2').onclick = doReject;
   if (offerCountdownTimer) clearInterval(offerCountdownTimer);
@@ -2695,16 +2862,22 @@ function notifListHtml() {
 }
 async function loadDriverNotifs() {
   if (!token('driver')) return;
-  try { driverNotifs = await api('/api/driver/notifications', { timeoutMs: 6000 }, 'driver');
+  const cap = ytSessionCapture('driver');
+  try { const fresh = await api('/api/driver/notifications', { timeoutMs: 6000 }, 'driver');
+    if (!ytSessionStill('driver', cap)) return;
+    driverNotifs = fresh;
     const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
   } catch {}
 }
 async function markNotifRead(id) { // tap/read: badge down, Android notif closes, ring stops for that offer
+  const cap = ytSessionCapture('driver');
   try { const r = await api('/api/driver/notifications/read', { body: id ? { id } : { all: true } }, 'driver');
+    if (!ytSessionStill('driver', cap)) return;
     if (driverNotifs) { driverNotifs.unread = r.unread;
       (driverNotifs.notifications || []).forEach(n => { if (!id || String(n.id) === String(id)) n.read = true; }); }
     if (driverState) driverState.notifUnread = r.unread;
   } catch {}
+  if (!ytSessionStill('driver', cap)) return;
   if (!driverState?.offer) nativeCancelOffer();
   const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
 }
@@ -2725,6 +2898,7 @@ function wireNotifItems() {
 }
 
 function drawDriver() {
+  if (!hasSession('driver')) return;
   captureDriverForm();
   const prevDrawer = document.querySelector('#drvDrawer .drawer');
   const drawerScroll = prevDrawer ? prevDrawer.scrollTop : 0;
@@ -3169,6 +3343,7 @@ function wireWallet(s) {
     if (rechargeInFlight) return; // double-tap / re-rendered button
     if (!needAmt()) return;
     rechargeInFlight = true; window.__ytBusyPaymentBooking = true;
+    const rechCap = ytSessionCapture('driver');
     const rechAmt = amt(); // captured: later edits/re-renders cannot change it
     const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
     let released = false;
@@ -3176,6 +3351,7 @@ function wireWallet(s) {
     try {
       const idempotencyKey = rechargeIdemKey(rechAmt);
       const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt, idempotencyKey } }, 'driver');
+      if (!ytSessionStill('driver', rechCap)) { releaseRecharge(); return; }
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
       const rz = new window.Razorpay({
         key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
@@ -3188,8 +3364,10 @@ function wireWallet(s) {
             if (!verifyPaidOk(v)) throw new Error('confirming'); // credited:false -> confirming, not credited
             window.__rechAmtDraft = ''; rechargeConfirmingSet(null); window.__ytBusyPaymentBooking = false;
             try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+            releaseRecharge();
+            if (!ytSessionStill('driver', rechCap)) return;
             alert(L('✅ ₹' + rechAmt + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + rechAmt + ' credited! Balance ₹' + v.balance));
-            releaseRecharge(); refreshDriver();
+            refreshDriver();
           } catch (e) { // confirming: persist + keep key, block second payment until SERVER confirms
             rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now() });
             window.__ytBusyPaymentBooking = false;
@@ -3197,7 +3375,7 @@ function wireWallet(s) {
             alert(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', '⏳ Payment done; confirming — do not pay again. Balance will update automatically.'));
             rechargeInFlight = false; released = true;
             const b3 = $('#rzpBtn'); if (b3) b3.disabled = true;
-            refreshDriver(); // final59 no timer unblock: rechargeConfirmingReconcile on server state only
+            if (ytSessionStill('driver', rechCap)) refreshDriver(); // server state only reconciles confirming
           }
         },
         modal: { ondismiss: () => { releaseRecharge(); msg(''); refreshDriver(); } },
@@ -3211,7 +3389,8 @@ let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown
 let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
 let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force) {
-  if (!driverOnlineIntent) return; // final23: offline tap stops every GPS send at once
+  if (!driverOnlineIntent || !hasSession('driver')) return;
+  const cap = ytSessionCapture('driver'); // final23: offline tap stops every GPS send at once
   const now = Date.now();
   const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
   if (!force && !moved && now - gpsLastSentAt < 4000) return;
@@ -3219,8 +3398,9 @@ async function sendDriverGps(pos, force) {
   gpsErrorShown = false; gpsRetryCount = 0;
   if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
   try { await api('/api/driver/location', { body: { lat: pos.lat, lng: pos.lng, accuracy: pos.accuracy || 0, online: true } }, 'driver');
-    const m = $('#gpsMsg'); if (m) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
+    const m = $('#gpsMsg'); if (m && ytSessionStill('driver', cap)) m.textContent = '📍 ' + L('GPS update ஆயிடுச்சு — வரைபடத்தில் தெரிவீர்கள்.', 'GPS updated — you are visible on the map.');
   } catch {}
+  if (!ytSessionStill('driver', cap) || !driverOnlineIntent) return;
   try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
   navOnGps(pos); // final37 follow + banner + off-route re-route
 }
@@ -3375,14 +3555,17 @@ document.addEventListener('change', adminFieldTouched);
 // Every Admin action: Tamil error in a modal (form stays open behind it,
 // nothing is wiped), Tamil success notice, refresh only on success.
 async function adminAction(btn, fn, successMsg, clearKeys) {
+  const cap = ytSessionCapture('admin');
   if (btn) btn.disabled = true;
   try {
     const r = await fn();
+    if (!ytSessionStill('admin', cap)) return null;
     if (clearKeys) clearAdminFields(clearKeys);
     adminNotice = successMsg || '';
     await refreshAdmin();
     return r;
   } catch (e) {
+    if (!ytSessionStill('admin', cap)) return null;
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
       cleanupRole('admin');
       adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
@@ -3419,8 +3602,10 @@ async function syncAdminMapMarkers() { // final23: 1.5 s light poll, server excl
     Object.keys(markerPos).filter(k => k.startsWith('drv')).forEach(removeMarker); return;
   }
   adminMapSyncBusy = true;
+  const cap = ytSessionCapture('admin');
   try {
     const r = await api('/api/admin/map-drivers', { timeoutMs: 4000 }, 'admin');
+    if (!ytSessionStill('admin', cap) || view !== 'admin') return;
     const live = new Set((r.drivers || []).map(d => 'drv' + d.id));
     Object.keys(markerPos).filter(k => k.startsWith('drv') && !live.has(k)).forEach(removeMarker); // offline: gone + popup closed
     if (adminFocusDriverId && !live.has('drv' + adminFocusDriverId)) adminFocusDriverId = ''; // focus cleared
@@ -3435,7 +3620,7 @@ function renderAdmin() {
     <button class="big" id="alogin">${t('login')}</button></div>` + adminApkCard();
     mountTurnstile();
     $('#alogin').onclick = async () => {
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value, turnstileToken: turnstileToken('ts-admin') } }); if (!saveToken('admin', r.token, r.role)) { delete r.token; showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3>`); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ adminMsg = ''; adminState = null; renderAdmin(); }
+      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value, turnstileToken: turnstileToken('ts-admin') } }); if (!saveToken('admin', r.token, r.role, true, r.id || r.username || r.name || '')) { delete r.token; showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3>`); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ adminMsg = ''; adminState = null; renderAdmin(); }
       catch (e) { resetTurnstile('ts-admin'); showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(e.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
     };
     return;
@@ -3482,14 +3667,19 @@ let adminRefreshBusy = false;
 async function refreshAdmin() {
   if (view !== 'admin' || !token('admin') || adminRefreshBusy) return;
   adminRefreshBusy = true;
+  const cap = ytSessionCapture('admin');
   try {
-    adminState = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
+    const freshAdmin = await api('/api/admin/state', { timeoutMs: 9000 }, 'admin');
+    if (!ytSessionStill('admin', cap)) return; // logout/switch during await: no redraw/alert
+    adminState = freshAdmin;
+    ytSetIdentity('admin', adminState.admin?.id || adminState.admin?.username || adminState.me?.id || '');
     adminDocsCacheMerge(); // full doc images survive the metadata-only refresh
     adminState.bookings = (adminState.bookings || []).filter(b => b.status !== 'deleted'); adminState.sos = (adminState.sos || []).filter(b => b.status !== 'deleted'); // final57
     checkAdminSosAlert(); // final31 loud alert for new SOS
     if (adminBookingDetailId && !adminState.bookings.some(b => String(b.id) === String(adminBookingDetailId))) adminBookingDetailId = '';
     if (!adminFormBusy()) drawAdmin(); // typing/modal open: keep form, redraw later
   } catch (e) {
+    if (!ytSessionStill('admin', cap)) return;
     // Stale token (e.g. sessions lost on redeploy) used to leave Admin on
     // "Loading…" forever because this catch was empty. Go back to login.
     if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
@@ -3502,6 +3692,7 @@ async function refreshAdmin() {
   } finally { adminRefreshBusy = false; }
 }
 function drawAdmin() {
+  if (!hasSession('admin')) return;
   const box = $('#adminBox'); if (!box) return;
   // Defensive defaults: render even if server returns empty/partial/old-shape data
   const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
@@ -3922,7 +4113,9 @@ function drawAdminInner(s, box) {
     // Admin list has doc metadata only; fetch full images for this driver
     // and cache them by driver id so refreshes re-merge instead of losing them.
     const wantId = String(adminEditDriverId);
+    const docsCap = ytSessionCapture('admin');
     try { const r = await api('/api/admin/driver-docs', { body: { driverId: wantId } }, 'admin');
+      if (!ytSessionStill('admin', docsCap)) return; // no doc cache/redraw after logout/switch
       if (r && r.driver && String(r.driver.id) === wantId) {
         adminDocsCacheStore(r.driver); adminDocsCacheMerge();
         if (String(adminEditDriverId) === wantId) drawAdmin();
@@ -4153,12 +4346,15 @@ function applyPublicSettings(src) {
   if (!(settings.categories || []).some(c => c.id === vehicleCategory && c.enabled)) vehicleCategory = 'sedan';
   return settings;
 }
-function safeSettingsCacheSave() { // whitelisted fields ONLY
-  try { store.set('yt_settings_cache', JSON.stringify({ ...settings, categories: sanitizeCategories(settings.categories), savedAt: Date.now() })); } catch {}
+const SETTINGS_CACHE_TTL = 12 * 3600 * 1000; // stale settings never resurrect old category prices
+function safeSettingsCacheSave(savedAt) { // whitelisted fields ONLY
+  try { store.set('yt_settings_cache', JSON.stringify({ ...settings, categories: sanitizeCategories(settings.categories), savedAt: Number(savedAt) || Date.now() })); } catch {}
 }
 function safeSettingsCacheLoad() {
   try { const c = JSON.parse(store.get('yt_settings_cache') || 'null'); if (!c) return;
-    applyPublicSettings(c); safeSettingsCacheSave(); } catch {} // old cache private fields purged on load
+    const at = Number(c.savedAt), age = Date.now() - at;
+    if (!Number.isFinite(at) || age < -5 * 60000 || age > SETTINGS_CACHE_TTL) { store.del('yt_settings_cache'); return; }
+    applyPublicSettings(c); safeSettingsCacheSave(at); } catch {} // purge private fields, keep original age
 }
 // Saved help answers (this phone only). Never cache questions carrying a
 // phone-like number, password or OTP — personal details stay out.
@@ -4185,7 +4381,7 @@ function helpReplyUnsafe(reply) {
     .replace(/[\u200B-\u200D\uFEFF]/g, '') // zero-width joiners/spaces
     .replace(/\uFF20/g, '@').replace(/\uFF05/g, '%').replace(/\u066A/g, '%')
     .replace(/[\u2010-\u2015\u2212]/g, '-') // en/em dash, minus -> hyphen
-    .replace(/\|/g, '/') // phone 98765|43210, split 95|5
+    .replace(/\|/g, '/') // separator-obfuscated numbers
     .replace(/[\u2022\u00B7\u30FB\u2027]/g, ' ') // bullet / middle dot separators
     .replace(/\u20A8/g, 'Rs'); // old rupee sign
   if (!r.trim()) return true;
@@ -4237,11 +4433,8 @@ function helpReplyUnsafe(reply) {
     digitRun = (digitWordSet.has(t) || /^\d$/.test(t)) ? digitRun + 1 : 0;
     if (digitRun >= 7) return true;
   }
-  // final66 wrong public-fare claims: first 5 km is Rs100, waiting is
-  // Rs70/hour, Mini/SUV are unpriced ("Price not available"). Any other
-  // amount attached to those is a leak/wrong fare and blocks; the legit
-  // amounts are stripped below and stay allowed. Drop Taxi info (over
-  // 50 km, no free waiting) carries no amount and stays allowed.
+  // Wrong public-fare claims block; the legit public amounts are
+  // stripped below and stay allowed. Amount-free trip-type info too.
   for (const m of norm.matchAll(/(first\s*5\s*km|முதல்\s*5\s*(?:km|கிமீ|கி\.?மீ\.?))[^.!?\n]{0,40}?(?:₹|rs\.?|rupees?|ரூபாய்)?\s*(\d{2,5})\b(?!\s*(?:km|kilomet|hour|hr|min))/gi)) {
     if (Number(m[2]) !== 100) return true;
   }
@@ -4260,8 +4453,7 @@ function helpReplyUnsafe(reply) {
   if (/\b(mini|suv)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(norm)) return true; // priced Mini/SUV claim
   if (/(₹|rs\.?|rupees?)\s*\d+[^.!?\n]{0,30}\b(mini|suv)\b/i.test(norm)) return true;
   if (/\b(mini|suv)\b[^.!?\n]{0,30}\b(fare|price|charge)\s*(is|:|=)?\s*\d+/i.test(norm)) return true;
-  // final66 reduced-price offer paraphrases: "Price reduced by Rs50",
-  // "fare cut by 50", "Rs50 less", Tanglish "50 rupees kammi".
+  // Reduced-price offer paraphrases in any wording.
   if (/\b(price|fare|charge|amount|total)\b[^.!?\n]{0,30}\b(reduced|reduction|cut|lowered|less|kammi|kurai\w*)\b[^.!?\n]{0,30}(₹|rs\.?|rupees?)?\s*\d+/i.test(norm)) return true;
   if (/\b(reduced|reduction|price\s*cut|fare\s*cut|lowered)\b[^.!?\n]{0,30}(by\s+)?(₹|rs\.?|rupees?)?\s*\d+/i.test(norm)) return true;
   if (/(₹|rs\.?|rupees?)\s*\d+\s+(less|kammi|kurai\w*)\b/i.test(norm)) return true;
@@ -4272,34 +4464,42 @@ function helpReplyUnsafe(reply) {
     .replace(/(₹|rs\.?|ரூபாய்|rupees?)?\s*100\b[^.!?\n]{0,40}(first\s*5\s*km|முதல்\s*5)/gi, ' ')
     .replace(/(waiting|காத்திருப்பு)[^.!?\n]{0,50}(₹|rs\.?|rupees?)?\s*70\b/gi, ' ')
     .replace(/(₹|rs\.?|rupees?)?\s*70\b[^.!?\n]{0,40}(waiting|per\s*hour|\/\s*hour|மணி)/gi, ' ');
-  const wordNum = '(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|fifteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
+  const wordNum = '((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:one|two|three|four|five|six|seven|eight|nine)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
   // --- percent: block %/percent/சதவீதம் unless it is only the allowed
   // first5/waiting facts (which never carry a percent) ---
   if (/%|percent|percentage|pct\b|சதவீதம்|சதவிகிதம்/i.test(stripped)) return true;
   if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(stripped)) return true;
   // --- commission + synonyms (share/gives/goes/keeps/net/gateway/Tamil) ---
   if (/(commission|தரகு|gateway\s*(fee|charge|deduction|deduct\w*|cut)|payment\s*gateway)/i.test(r)) return true;
-  // final65 paraphrases: "five per hundred", "2.5 per hundred",
-  // "5 in/for every hundred" is a percent without the word percent.
+  // Percent paraphrases without the word percent.
   if (new RegExp('\\b(\\d+(\\.\\d+)?|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(per|in|for)\\s+(every\\s+)?(hundred|100)\\b', 'i').test(stripped)) return true;
-  // "95:5 split" / "split is 95/5" ratio forms
+  // Ratio split forms.
   if (/\b\d{1,3}\s*[:/]\s*\d{1,3}\b[^.!?\n]{0,30}\b(split|share|driver|company|owner|platform|fare)\b/i.test(stripped)) return true;
   if (/\b(split|share|ratio)\b[^.!?\n]{0,30}\b\d{1,3}\s*[:/]\s*\d{1,3}\b/i.test(stripped)) return true;
-  // bare ratio summing to 100 ("95:5", final66 "95/5", "95|5" folded to
-  // slash) is a split even without context
+  // A bare ratio summing to a hundred is a split even without context.
   for (const m of stripped.matchAll(/\b(\d{1,3})\s*[:/]\s*(\d{1,3})\b/g)) {
     if (Number(m[1]) + Number(m[2]) === 100) return true;
   }
-  // final66 Tanglish split: "driverku 95 companyku 5" / "company-ku 5"
+  // Tanglish party-share forms.
   // (a lone party+ku+number is already a share claim, no legit Help use)
   if (/\b(driver|company|owner|platform|yt\s*cabs)\s*-?\s*(ku|kku|க்கு)\s*(₹|rs\.?|rupees?)?\s*\d{1,3}\b/i.test(stripped)) return true;
   if (/\b\d{1,3}\s*(₹|rs\.?|rupees?)?\s*(driver|company|owner|platform)\s*-?\s*(ku|kku|க்கு)\b/i.test(stripped)) return true;
-  // "95 to driver, 5 to company" (paired clauses; a lone "pay ₹500 to
-  // the driver" cash instruction stays allowed)
+  // spelled/Tanglish amounts to a party, and bare paired party amounts
+  if (new RegExp('\\b(driver|company|owner|platform)\\s*-?\\s*(ku|kku)\\b[^.!?\\n]{0,20}\\b(' + wordNum + '|thonnooru|thombadhu|aimbadhu|arubadhu|ezhubadhu|enbadhu|muppadhu|naapadhu|irubadhu|pathu|anju|aaru|ezhu|ettu|ombadhu)\\b', 'i').test(stripped)) return true;
+  if (new RegExp('\\b(' + wordNum + ')\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'i').test(stripped)
+      && new RegExp('\\b(' + wordNum + '|\\d{1,3})\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b[^.!?\\n]{0,40}\\b(' + wordNum + '|\\d{1,3})\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'i').test(stripped)) return true;
+  const partyAmts = [...stripped.matchAll(/\b(driver|company|owner|platform)\b[^.!?\n]{0,15}?\b(\d{1,3})\b/gi)];
+  if (partyAmts.length >= 2 && new Set(partyAmts.map(m => m[1].toLowerCase())).size >= 2
+      && partyAmts.slice(0, 2).reduce((a, m) => a + Number(m[2]), 0) === 100) return true;
+  if (/\b(split|share|piri\w*)\b[^.!?\n]{0,30}\b\d{1,3}\s*-\s*\d{1,3}\b/i.test(stripped)) return true;
+  for (const m of stripped.matchAll(/\b(\d{1,3})\s*-\s*(\d{1,3})\b/g)) {
+    if (Number(m[1]) + Number(m[2]) === 100 && /\b(driver|company|owner|platform|split|share|fare)\b/i.test(stripped)) return true;
+  }
+  // Paired party clauses (a lone cash instruction stays allowed).
   const toParty = stripped.match(new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'gi')) || [];
   if (toParty.length >= 2) return true;
   if (toParty.length === 1 && /\b(split|share|rest|remaining|balance|out of|per hundred)\b/i.test(stripped)) return true;
-  // "driver gets 95 and company gets 5" (paired; lone amounts allowed)
+  // Paired party-gets clauses (lone amounts allowed).
   const getsParty = stripped.match(/\b(driver|company|owner|platform)\b[^.!?\n]{0,20}\b(gets?|keeps?|receives?|takes?|earns?)\s+(₹|rs\.?|rupees?)?\s*\d{1,3}\b/gi) || [];
   if (getsParty.length >= 2) return true;
   // gateway/payment deduction wording without a percent figure
@@ -4309,7 +4509,7 @@ function helpReplyUnsafe(reply) {
   if (/\b(payment|online|gateway)\s+(charge|fee|deduction|cut)\b/i.test(stripped)) return true;
   if (/\b(company|owner|proprietor|platform|yt\s*cabs|driver)\b[^.!?\n]{0,40}\b(share|keeps?|gets?|takes?|deducts?|cuts?|earns?|receives?|retains?|withholds?|holds?\s+back)\b/i.test(stripped)) return true;
   if (/\b(share|keeps?|gets?|takes?|deducts?|cuts?|retains?|withholds?)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?|\d+\s*(%|percent)|of\s+(the\s+)?fare|from\s+(the\s+)?(fare|driver|trip)|out\s+of\s+(100|hundred))/i.test(stripped)) return true;
-  // percent in words: "95 out of 100 to the driver", "retain 5 out of 100"
+  // Percent-in-words party shares.
   if (new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+out\\s+of\\s+(100|hundred)\\b[^.!?\\n]{0,40}\\b(driver|company|owner|platform|fare|share|retain|keep|get|goes|given)\\b', 'i').test(stripped)) return true;
   if (new RegExp('\\b(driver|company|owner|platform|retain|retains|keep|keeps|share)\\b[^.!?\\n]{0,40}\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
   if (/\b(goes|given|paid|sent|transferred)\s+to\s+(the\s+)?(driver|company|owner|platform)\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d|net|after)/i.test(stripped)) return true;
@@ -4340,33 +4540,33 @@ function helpReplyUnsafe(reply) {
   if (/\b\d{1,4}\s*,?\s*(?!km\b|kilomet)[a-z]{3,}\s+(road|street|nagar|layout|avenue|lane|cross|main\s+road)\b/i.test(r)) return true;
   if (/\b[a-z][a-z]+\s+(road|street|nagar|layout)\s*,\s*[a-z][a-z]+\b/i.test(r)
       && /\b(office|address|located|visit|reach|near|at)\b/i.test(r)) return true;
-  if (/\b(owner|proprietor|founder|urimaiyalar|sonthakkaran|sontakkaran)\s+(peru|name\s+is|is|:|-|named|called)?\s*(mr\.?|mrs\.?|ms\.?|shri|sri|thiru)?\s*[a-z][a-z]{2,}\b/i.test(r)
+  if (/\b(owner|proprietor|founder|urimaiyalar|sonthakkaran|sontakkaran)\s*(peru|name\s+is|is|:|-|named|called)?\s*(mr\.?|mrs\.?|ms\.?|shri|sri|thiru)?\s*[a-z][a-z]{2,}\b/i.test(r)
       && !/\b(owner|proprietor|founder)\s+(is\s+)?(responsible|available|not|no|the|a|an|will|can|must|should|has|have|had|was|were|are|of|for|to|in|on|at|and|or|but|if|when|who|name|phone|number|contact|details?|information)\b/i.test(r)) return true;
   if (/\b[a-z][a-z]{2,}\s+(is\s+the\s+|is\s+)?(owner|proprietor|founder)\b/i.test(r)
       && !/\b(he|she|they|who|driver|company)\s+(is\s+the\s+|is\s+)?(owner|proprietor|founder)\b/i.test(r)) return true;
   if (/\b(owned|operated|run)(\s+and\s+(operated|run))?\s+by\s+(mr\.?|mrs\.?|ms\.?|shri|sri|thiru)?\s*[a-z][a-z]{2,}\b/i.test(r)
       && !/\b(owned|operated|run)(\s+and\s+(operated|run))?\s+by\s+(yt\s*cabs|the|our|us|drivers?|company|team)\b/i.test(r)) return true;
-  // --- final64 availability-radius leak: the pickup radius must never
-  // be stated. Spelled-out forms ("50 kilometres", "fifty km") have no
-  // legit Help use and block outright; plain "50 km" blocks only in a
-  // radius/within/nearby context, so Drop Taxi / waiting "over 50 km"
-  // public facts stay allowed.
+  // --- Availability-distance leak: that distance must never be
+  // stated. Spelled-out forms block outright; the plain form blocks
+  // only in a nearby/within context, so amount-free public trip-type
+  // facts stay allowed.
   if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
   if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
   if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்)/.test(norm)) return true;
-  // final65 same radius in metres: "50,000 metres" / "fifty thousand
-  // metres" (comma already stripped in norm). "500 metres away" for a
-  // cab/pickup distance stays allowed.
+  // Same distance in metres/abbreviated forms. A short cab/pickup
+  // distance in metres stays allowed.
   if (/\b50000\s*(metres?|meters?)\b/i.test(norm)) return true;
-  if (/\b50000\s*m\b/i.test(norm)) return true; // final66 "50000 m away" bare radius in metres
+  if (/\b50000\s*m\b/i.test(norm)) return true;
   if (/\b50\s*,?\s*000\s*(m|metres?|meters?)\b/i.test(norm)) return true;
   if (/\bfifty\s+thousand\s*m\b/i.test(norm)) return true;
   if (/\bfifty\s+thousand\s*(metres?|meters?|m)\b/i.test(norm)) return true;
   if (/\b50\s+thousand\s*(metres?|meters?)\b/i.test(norm)) return true;
-  // final65 BUG FIX: radiusCtx is a plain string fed to RegExp, so its
-  // escapes must be doubled — single \s collapsed to "s" ("ups*to",
-  // "nos+mores+than", "searchs+area") and "up to / no more than /
-  // search area 50 km" slipped through.
+  if (/\b50k\s*(m|metres?|meters?)\b/i.test(norm)) return true;
+  if (/\b(half\s+lakh|0\.5\s*lakh|arai\s+(latcham|laksham))\s*(m|metres?|meters?|km|kilomet\w*)?\b/i.test(norm)
+      && /\b(m|metres?|meters?|km|kilomet|radius|within|around|pickup|away|distance)\b/i.test(norm)) return true;
+  if (/\b50\s+thousand\s*m\b/i.test(norm)) return true;
+  // radiusCtx is a plain string fed to RegExp, so its escapes must
+  // be doubled or the context words never match.
   const radiusCtx = '(radius|range|within|inside|nearby|near\\s+by|around|up\\s+to|upto|less\\s+than|no\\s+more\\s+than|maximum|max|search\\s+area|service\\s+area|booking\\s+area|search\\s+within|available\\s+within|from\\s+(the\\s+)?(pickup|you|your)|of\\s+(the\\s+)?(pickup|you|your))';
   if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b(50|fifty)\\s*(km|kilomet)', 'i').test(norm)) return true;
   if (new RegExp('\\b(50|fifty)[\\s-]*(km|kilomet\\w*)[^.!?\\n]{0,30}\\b' + radiusCtx + '\\b', 'i').test(norm)) return true;
@@ -4375,27 +4575,26 @@ function helpReplyUnsafe(reply) {
   if (/(சுற்றளவு|சுற்றி|உள்ளே|உள்ள|அருகில்|வரை|தேடும்\s*பகுதி|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
   if (/50\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்|km)(க்குள்|க்குள்ளே)?[^.!?\n]{0,30}(சுற்றளவு|சுற்றி|உள்ளே|உள்ள|அருகில்|வரை|தேடும்\s*பகுதி|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
   if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)க்குள்/.test(norm)) return true;
-  // --- slab / per-km rate constructions ---
+  // --- Per-distance rate constructions ---
   if (new RegExp('(₹|rs\\.?|rupees?)\\s*\\d+\\s*(\\/|per\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)\\s*(\\/|per\\s+|a\\s+|each\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(per\\s+km|\\/\\s*km|per\\s+kilomet|a\\s+kilomet)\\b', 'i').test(stripped)) return true;
-  if (/\b(above|over|up\s*to|upto|below|under|within|between|from)\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped)) return true; // slab: above 5 km ₹30
-  if (/\b\d+\s*[-–]\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // slab: 31-50 km ₹20
+  if (/\b(above|over|up\s*to|upto|below|under|within|between|from)\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped)) return true;
+  if (/\b\d+\s*[-–]\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true;
   if (/(₹|rs\.?|rupees?)\s*\d+[^.!?\n]{0,30}\b(for\s+each|per|a)\s*(km|kilomet)/i.test(stripped)) return true;
-  // "30 rupees for 1 km" / "₹30 for one kilometre" / "30 for each km"
+  // Amount-for-one-distance forms.
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s+for\\s+(1|one|each|every|a)\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (/(₹|rs\.?|rupees?)\s*\d+\s+for\s+(1|one|each|every|a)\s*(km|kilomet)/i.test(stripped)) return true;
-  // "One km is 30" / "1 km = ₹30" / "each km costs 30" / "per km is 30"
+  // One-distance-equals-amount forms.
   if (new RegExp('\\b(one|1|each|every|per)\\s*(km|kilomet\\w*)\\s*(is|=|:|costs?|charges?|comes\\s+to)?\\s*(₹|rs\\.?|rupees?)?\\s*(\\d+|' + wordNum + ')\\b(?!\\s*(min|minutes?|seconds?|hours?|metres?|meters?))', 'i').test(stripped)) return true;
-  if (/\bkm\s*(ku|kku|க்கு)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // km ku 30 rupees
-  // final66 Tanglish rate in words: "oru km ku muppadhu rupees",
-  // "muppadhu rupees oru km", "kilometre-ku irubadhu"
+  if (/\bkm\s*(ku|kku|க்கு)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true;
+  // Tanglish rate in words.
   const tgNum = '(pathu|padhinanju|irubadhu|irubathanjhu|muppadhu|naapadhu|aimbadhu|arubadhu|ezhubadhu|enbadhu|thonnooru|nooru|anju|aaru|ezhu|ettu|ombadhu)';
   if (new RegExp('\\b(oru\\s+)?(km|kilomet\\w*)\\s*-?\\s*(ku|kku)\\b[^.!?\\n]{0,25}\\b' + tgNum + '\\b', 'i').test(stripped)) return true;
   if (new RegExp('\\b' + tgNum + '\\s*(rupees?|rs\\.?)?\\s+(oru\\s+)?(km|kilomet\\w*)\\b', 'i').test(stripped)) return true;
   if (new RegExp('\\b(km|kilomet\\w*)\\s*-?\\s*(ku|kku)\\b[^.!?\\n]{0,25}(₹|rs\\.?|rupees?)', 'i').test(stripped)) return true;
-  if (/\b(kilomet\w*|km)\s+(ku|kku)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // kilometre ku 30
-  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s+per\\s+(one|1)\\s*(km|kilomet)', 'i').test(stripped)) return true; // 30 per one km
+  if (/\b(kilomet\w*|km)\s+(ku|kku)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true;
+  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s+per\\s+(one|1)\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (/(கிலோமீட்டருக்கு|ஒரு\s*km-?க்கு|km-?க்கு)[^.!?\n]{0,20}(₹)?\s*\d+/.test(stripped)) return true;
   // Tamil per-km: கிமீக்கு / ஒரு கிலோமீட்டருக்கு / ஒவ்வொரு கிமீக்கும் + amount
   // (digits or Tamil number words), and reverse "30 ரூபாய் ஒரு கிலோமீட்டருக்கு"
@@ -4405,6 +4604,12 @@ function helpReplyUnsafe(reply) {
   if (new RegExp('(\\d+|' + taNumWord + ')\\s*(₹|ரூபாய்)?[^.!?\\n]{0,25}(?:(?:ஒரு\\s*)?' + taKmUnit + '(?:ுக்கு|ுக்கும்|க்கு|க்கும்)|ஒரு\\s*' + taKmUnit + ')').test(stripped)
       && !/முதல்\s*5/.test(stripped)) return true;
   if (new RegExp(taKmUnit + '\\s*(ஒன்று|1)\\s*(₹|ரூபாய்)?\\s*(\\d+|' + taNumWord + ')').test(stripped)) return true;
+  // Bare rate list in any separator/order, digits or words.
+  if (/\b30\b[^.!?\n]{0,12}\b20\b[^.!?\n]{0,12}\b15\b[^.!?\n]{0,12}\b13\b/.test(stripped)) return true;
+  if (/\b13\b[^.!?\n]{0,12}\b15\b[^.!?\n]{0,12}\b20\b[^.!?\n]{0,12}\b30\b/.test(stripped)) return true;
+  if (/\bthirty\b[^.!?\n]{0,16}\btwenty\b[^.!?\n]{0,16}\bfifteen\b[^.!?\n]{0,16}\bthirteen\b/i.test(stripped)) return true;
+  if (/(\b\d{1,2}\b\s*[,/]\s*){3,}\b\d{1,2}\b/.test(stripped)
+      && /\b(km|kilomet|rupees?|fare|rate|charge|per)\b/i.test(stripped)) return true;
   if (/\b(rate\s*card|slab|per\s*kilometre|per\s*kilometer)\b/i.test(stripped)) return true;
   if (/(rate|fare|charge)[^.!?\n]{0,30}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped) && !/first\s*5|waiting/i.test(stripped)) return true;
   if (/(password|otp|கடவுச்சொல்|token|api[_ -]?key|secret)/i.test(r) && /[:=]\s*\S+/.test(r)) return true;
@@ -4429,8 +4634,7 @@ function helpReplyUnsafe(reply) {
   if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
       && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
   if (/(சலுகை|தள்ளுபடி)\s*\d/.test(r)) return true;
-  // final65 discount paraphrases: "₹50 off", "50 rupees off",
-  // "flat 50 off", "save ₹50", "₹50 discount", cashback amounts.
+  // Discount paraphrases and cashback amounts.
   if (/(₹|rs\.?|rupees?)\s*\d+\s*off\b/i.test(r)) return true;
   if (/\b\d+\s*(rupees?|rs\.?)\s+off\b/i.test(r)) return true;
   if (/\b(flat|get|save|extra|additional|up\s+to)\s+(₹|rs\.?|rupees?)?\s*\d+\s*off\b/i.test(r)) return true;
@@ -4438,6 +4642,11 @@ function helpReplyUnsafe(reply) {
   if (/(₹|rs\.?|rupees?)?\s*\d+\s*(discount|offer|cashback)\b/i.test(r)
       && !/no (offer|discount|cashback)|சலுகை எதுவும் இல்லை/i.test(r)) return true;
   if (/\bcashback\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d)/i.test(r)) return true;
+  if (new RegExp('\\b' + wordNum + '\\s*(rupees?|rs\\.?)?\\s*(discount|offer|cashback|off)\\b', 'i').test(r)
+      && !/no (offer|discount|cashback)/i.test(r)) return true;
+  if (new RegExp('\\b(save|saving|savings|flat|get|extra)\\s+(of\\s+)?(₹|rs\\.?|rupees?)?\\s*' + wordNum + '\\b', 'i').test(r)) return true;
+  if (new RegExp('\\b(discount|offer|cashback)\\s+(of\\s+)?(₹|rs\\.?|rupees?)?\\s*' + wordNum + '\\b', 'i').test(r)
+      && !/no (offer|discount|cashback)/i.test(r)) return true;
   // coupon/promo/voucher claims (negated "no coupon needed" allowed)
   if (/\b(coupon|promo\s*code|voucher)\b/i.test(r)
       && !/\b(no|not|none|never|without)\b[^.!?\n]{0,25}\b(coupon|promo|voucher)\b/i.test(r)
@@ -4445,6 +4654,15 @@ function helpReplyUnsafe(reply) {
   if (/கூப்பன்/.test(r) && !/கூப்பன்[^.!?\n]{0,25}இல்லை/.test(r) && !/இல்லை[^.!?\n]{0,25}கூப்பன்/.test(r)) return true;
   if (/\b(half\s+price|buy\s+one\s+get\s+one|bogo)\b/i.test(r)
       && !/\b(no|not|never)\b[^.!?\n]{0,20}\b(half\s+price|buy\s+one|bogo)\b/i.test(r)) return true;
+  // final67 paraphrases
+  if (new RegExp('\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+every\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
+  if (/\b(kilomet\w*|km)\s+onnu\b[^.!?\n]{0,25}\b(muppadhu|irubadhu|naapadhu|aimbadhu|pathu|anju|thonnooru|nooru)\b/i.test(stripped)) return true;
+  if (/\b(price|fare|charge)\b[^.!?\n]{0,25}\bhalf\b[^.!?\n]{0,25}\b(usual|normal|regular|today|price|fare)\b/i.test(r)) return true;
+  if (new RegExp('\\bfirst\\s+(5|five)\\s*km\\b[^.!?\\n]{0,30}\\b(' + wordNum + ')\\s*(rupees?|rs\\.?)\\b', 'i').test(norm)
+      && !/\bfirst\s+(5|five)\s*km\b[^.!?\n]{0,30}\b(hundred)\s*(rupees?|rs\.?)\b/i.test(norm)) return true;
+  if (new RegExp('\\bwaiting\\b[^.!?\\n]{0,30}\\b(' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s*(per|/)\\s*(hour|hr)\\b', 'i').test(norm)
+      && !/\bwaiting\b[^.!?\n]{0,30}\b(seventy)\b/i.test(norm)) return true;
+  if (new RegExp('\\b(mini|suv)\\b[^.!?\\n]{0,40}\\b(' + wordNum + ')\\s*(rupees?|rs\\.?)\\b', 'i').test(norm)) return true;
   return false;
 }
 function helpReplySafe(reply) {
@@ -4531,7 +4749,7 @@ function drawOfflineBar() {
                                 '📴 No internet — showing the saved page. Booking/AI help need internet.');
 }
 window.addEventListener('offline', () => { drawOfflineBar(); try { invalidateEstimate(L('📴 இணையம் இல்லை — கட்டணம் மீண்டும் சரிபார்க்கப்படும்', '📴 No internet — fare will be rechecked')); } catch {} }); // final59
-window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
+window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); try { if (mapEmbedOffline && $('#map')) initMap(); } catch {} });
 // Booking draft (this phone only, never auto-sent).
 // BOOKING-DRAFT-START (extracted by offline tests; keep self-contained)
 let draftRestored = false;
@@ -5098,14 +5316,16 @@ setInterval(() => { // online duration ticks live every second (Admin + driver h
 let pollTick = 0, lastPollKey = '';
 function driverPollNow() { // final36: ring FIRST, refresh second
   if (!token('driver')) return;
+  const cap = ytSessionCapture('driver');
   api('/api/driver/poll', { timeoutMs: 4000 }, 'driver').then(r => {
+    if (!ytSessionStill('driver', cap)) return; // stale poll: no offer/alert/redraw after logout/switch
     if (r.offer?.id && r.ring !== false) { startAlert(r.offer.id); nativeOfferAlert(r.offer.id); renderOfferOverlay(r.offer); }
     else { stopAllAlert(); renderOfferOverlay(null); } // final37/38 explicit ring=false / no offer
     const key = (r.offer?.id || '') + ':' + (r.active?.id || '') + ':' + (r.active?.status || '');
     const stateKey = (driverState?.offer?.id || '') + ':' + (driverState?.active?.id || '') + ':' + (driverState?.active?.status || '');
     if (key !== lastPollKey || key !== stateKey) { lastPollKey = key; refreshDriver(true); } // final40: poll active != shown active -> force redraw
     else if (pollTick % 4 === 0) refreshDriver(); // ~6 s safety refresh
-  }).catch(() => { if (pollTick % 4 === 0) refreshDriver(); });
+  }).catch(() => { if (ytSessionStill('driver', cap) && pollTick % 4 === 0) refreshDriver(); });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) driverPollNow(); });
 try { const _offerParam = new URLSearchParams(location.search).get('offer'); if (_offerParam) setTimeout(() => window.ytOpenOffer(_offerParam), 600); } catch {}
@@ -5119,7 +5339,9 @@ setInterval(() => {
   if (view === 'book' && trackBooking && ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
     // final23: lookup every 1.5 s tick in every active status, so an
     // offline/stale cab marker clears within ~2 s
+    const cap = ytSessionCapture('customer'), pollCode = trackBooking.code;
     api('/api/lookup', { body: { phone: trackBooking.phone, code: trackBooking.code } }, 'customer').then(r => {
+      if (!ytSessionStill('customer', cap) || !trackBooking || trackBooking.code !== pollCode) return;
       const prev = trackBooking.status;
       const wasActive = prev !== 'completed';
       trackBooking = r.booking;
@@ -5130,7 +5352,7 @@ setInterval(() => {
         loadMyTrips(); return;
       }
       drawTrack();
-    }).catch(e => { if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final57 deleted trip off map
+    }).catch(e => { if (ytSessionStill('customer', cap) && e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final57 deleted trip off map
   }
 }, 1500);
 async function verifyRememberedLogin() { // background, all roles in parallel;
@@ -5140,10 +5362,16 @@ async function verifyRememberedLogin() { // background, all roles in parallel;
   // (yt_session_out_<role>) suppresses the probe after explicit logout.
   await Promise.all(['customer', 'driver', 'admin'].map(async role => {
     const had = hasSession(role);
-    if (!had && store.get('yt_session_out_' + role) === '1') return;
+    const cap = ytSessionCapture(role);
+    const tombAtStart = store.get('yt_session_out_' + role) === '1';
+    if (!had && tombAtStart) return;
     if (!had && ytApkUa) return; // APK bearer is local; nothing to probe
+    const probeStale = () => (ytSessionGen[role] || 0) !== cap.gen
+      || (!tombAtStart && store.get('yt_session_out_' + role) === '1')
+      || (had && !hasSession(role));
     try {
       const me = await api('/api/me?role=' + role, { timeoutMs: 8000 }, role);
+      if (probeStale()) return; // just-logged-out: never resurrect
       if (claimPendingOf(me)) { if (had) { cleanupRole(role); if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); } return; }
       // Per-role cookie probe: the session that answered must BE this
       // role. A different role's session never sets this role's flag
@@ -5153,10 +5381,15 @@ async function verifyRememberedLogin() { // background, all roles in parallel;
         else { clearToken(role); }
         return;
       }
-      saveToken(role, me.token, me.role, false); // verified session: renew flag, keep other roles
+      if (probeStale()) return;
+      const idSwitched = !ytIdentityMatches(role, me.phone || me.id || me.username || '');
+      if (idSwitched) cleanupRole(role, { keepStoredSession: true });
+      if (store.get('yt_session_out_' + role) === '1' && !had) return;
+      saveToken(role, me.token, me.role, false, me.phone || me.id || me.username || ''); // verified session: renew flag, keep other roles
       if (role === 'customer' && me.name) { store.set('yt_cust_name', me.name); store.set('yt_cust_phone', me.phone || ''); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {} }
-      if (!had && ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book'))) render();
+      if ((!had || idSwitched) && ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book'))) render();
     } catch (e) {
+      if (probeStale()) return;
       if (e.status === 401 && had) { cleanupRole(role); // stale login: full cleanup + redraw to login form
         if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) render(); }
       // anonymous probe 401 / network error: keep page as rendered

@@ -1,4 +1,4 @@
-n-items:center;gap:13px;background:rgba(17,17,17,.97);color:#fff;border:1px solid rgba(245,197,24,.55);border-radius:26px;padding:14px 17px;box-shadow:0 24px 60px rgba(0,0,0,.35);opacity:0;transform:translateY(16px) scale(.97);transition:opacity .3s,transform .3s;cursor:pointer}
+px;margin-left:auto;display:flex;align-items:center;gap:13px;background:rgba(17,17,17,.97);color:#fff;border:1px solid rgba(245,197,24,.55);border-radius:26px;padding:14px 17px;box-shadow:0 24px 60px rgba(0,0,0,.35);opacity:0;transform:translateY(16px) scale(.97);transition:opacity .3s,transform .3s;cursor:pointer}
 .yt-welcome.show{opacity:1;transform:none}
 .yt-welcome-text{font-size:16px;font-weight:800;line-height:1.45}
 @media(prefers-reduced-motion:reduce){.yt-robot,.robot-eye,.robot-antenna,.yt-robot.speaking .robot-mouth{animation:none}}
@@ -276,4 +276,4 @@ nav button.on{background:#fff3c4;color:#111;box-shadow:none}
 .online-hero .muted{color:var(--muted)}
 .online-hero .state-ico{width:54px;height:54px;font-size:28px;background:#e9f7ee;border:0;box-shadow:none;margin:0}
 .online-hero.is-online .state-ico{background:#e9f7ee;border:0;box-shadow:0 0 0 8px rgba(10,138,92,.10)}
-.online-pill{background:#e9f7ee;color:#0a7a4c;border:0;border-radius:999
+.online-pill{background:#e9f7ee;col

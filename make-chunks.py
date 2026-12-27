@@ -39,7 +39,7 @@ import re
 import sys
 import tempfile
 
-DEFAULT_VERSION = "final66"
+DEFAULT_VERSION = "final67"
 CHUNK_CHARS = 20000
 ROOT = pathlib.Path(__file__).resolve().parent
 PUB = ROOT / "public"

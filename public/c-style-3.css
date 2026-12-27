@@ -1,4 +1,4 @@
-ba(255,246,214,.98),rgba(255,233,138,.96));
+{background:linear-gradient(150deg,rgba(255,246,214,.98),rgba(255,233,138,.96));
   box-shadow:0 16px 36px rgba(245,197,24,.3),inset 0 1px 0 rgba(255,255,255,.95)}
 .stat:nth-child(3){background:linear-gradient(150deg,rgba(30,30,32,.98),rgba(11,11,12,.97));color:#fff;
   box-shadow:0 16px 36px rgba(11,11,12,.36),inset 0 1px 0 rgba(255,255,255,.26)}
@@ -277,4 +277,4 @@ footer{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-web
   .sup-msg.bot{background:#2a250f;color:#fff}
   footer{color:#aeaeb2}
 }
-/* bright1: thank-you popup also single-
+/* 

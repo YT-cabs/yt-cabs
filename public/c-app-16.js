@@ -1,4 +1,85 @@
-ase().includes(adminCommSearch.toLowerCase())
+ம் பயணம் இருந்தால் நீக்க முடியாது.','Removing stops this driver logging in. Past trips, revenue, commission and wallet history stay. A driver on an active trip cannot be removed.')}</p>
+      <p class="muted">${L('ஆவணம்/படம் மாறினால் மீண்டும் சரிபார்க்கப்படும். காலியாக விட்ட படம்/கடவுச்சொல் பழையதே இருக்கும்.','Changed documents/picture are re-checked. Blank picture/password keeps the old one.')}</p></div>`;
+    } else {
+      box.innerHTML = `<div class="card"><h3>🧑‍✈️ ${L('ஓட்டுநர்கள்','Drivers')} (${s.drivers.length})</h3>
+      <p class="muted">${L('சுயவிவரத்தைத் திருத்த ஓட்டுநரைத் தட்டுங்கள்.','Tap a driver to edit their profile.')}</p>
+      <p class="muted">📍 ${L('இயங்கும் ஓட்டுநரின் 📍 அழுத்தினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போகும். பெயரைத் தட்டினால் சுயவிவரம் திருத்தலாம்.','Tap 📍 on an online driver and the map goes straight to where they are. Tap the name to edit the profile.')}</p>
+      ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
+      ${s.drivers.map(d => `<div class="admin-driver-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}">
+        <button type="button" class="admin-driver-main" data-edit-driver="${idAttr(d.id)}">
+        ${safeImgSrc(d.photo) ? `<img class="avatar" src="${imgSrcAttr(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
+        <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.phone)} · ${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})</span>
+        <span><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + num(d.rating) : ''} · 👛 ${money(d.walletBalance ?? 0)}${d.blocked ? ' · ' + L('பணப்பை 0 — பயணம் வராது','wallet 0 — no orders') : ''}</span>${onlineDurLine(d)}</span>
+        <span class="admin-edit-ico">✏️<i>›</i></span></button>
+        ${d.online ? `<button type="button" class="admin-locate" data-locate-driver="${idAttr(d.id)}" title="${L('வரைபடத்தில் காட்டு','Show on map')}">📍</button>` : ''}</div>`).join('') || '<p class="muted">—</p>'}</div>` +
+      `<div class="card"><h3>${L('ஓட்டுநரைச் சேர்','Add driver')}</h3><label>${t('name')}</label><input id="adName"><label>${t('phone')}</label><input id="adPhone">
+       <label>${t('password')}</label><input id="adPass" type="password" autocomplete="new-password">
+       <label>${L('வாகன எண்','Vehicle number')}</label><input id="adVeh">
+       <label>${L('வாகன மாதிரி','Car model')}</label><input id="adModel">
+       <label>${L('வாகன வகை','Car type')}</label><select id="adType">${['Mini','Sedan','SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
+       <p class="muted">${L('ஆவணங்கள்: உரிமம், RC, permit, insurance, pollution படம் + காலாவதி கொடுத்தால் சரிபார்க்கப்படும். ஆவணம் இல்லாமல் சேர்த்தால் ஒப்புதலுக்கு முன் ஓட்டுநர் சுயவிவரத்தில் சேர்க்க வேண்டும்.','Documents: licence, RC, permit, insurance and pollution photo + expiry are checked. If added without documents, add them in the driver profile before approval.')}</p>
+       ${['licence','rc','permit','insurance','pollution'].map(k => `<label>${docLabel(k)} ${L('படம்','photo')}</label>${photoField('adNewDoc_' + k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="adNewExp_${k}" type="date">`).join('')}
+       <button class="big" id="adAdd">${L('சேர்','Add')}</button></div>`;
+    }
+  }
+  if (adminTab === 'bookings' && adminBookingDetailId) {
+    const b = s.bookings.find(x => String(x.id) === String(adminBookingDetailId));
+    if (!b) adminBookingDetailId = '';
+    else {
+      const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
+      box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
+      <div class="card"><p><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
+      <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
+      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.phone))}
+      ${kv(L('ஓட்டுநர்', 'Driver'), b.driver?.name ? esc(b.driver.name) + ' · ' + esc(b.driver.phone || '') + (b.driver.vehicleNo ? ' · ' + esc(b.driver.vehicleNo) : '') : '—')}
+      ${kv('🟢 ' + L('ஏறும் இடம்', 'Pickup point'), esc(b.pickup))}
+      ${kv('🔴 ' + L('இறங்கும் இடம்', 'Drop / end point'), esc(b.drop))}
+      ${kv(L('தூரம்', 'Distance'), (b.km != null ? num(b.km) : '-') + ' km')}
+      ${kv(L('முன்பதிவு நேரம்', 'Booked at'), b.createdAt ? fmtDate(b.createdAt) + ' IST' : '—')}
+      ${b.completedAt ? kv(L('முடிந்த நேரம்', 'Completed at'), fmtDate(b.completedAt) + ' IST') : ''}
+      ${b.cancelledAt ? kv(L('ரத்து நேரம்', 'Cancelled at'), fmtDate(b.cancelledAt) + ' IST') : ''}
+      ${b.rating ? kv(L('மதிப்பீடு', 'Rating'), '⭐' + num(b.rating)) : ''}
+      ${b.bill ? kv(L('கட்டணம்', 'Fare'), money(b.bill.distanceFare)) + kv(L('காத்திருப்பு', 'Waiting'), money(b.bill.waitingCharge)) + kv(L('கூடுதல் தூரம்', 'Empty'), money(b.bill.emptyCharge)) + kv(L('சுங்கம் / நிறுத்தம்', 'Toll / parking'), money(b.bill.toll) + ' / ' + money(b.bill.parking)) + kv(L('மொத்தம்', 'TOTAL'), money(b.bill.total)) + kv(L('தரகு', 'Commission'), money(b.bill.commission) + (commissionViaLabel(b) ? ' · ' + commissionViaLabel(b) : '')) + kv(L('ஓட்டுநருக்கு', 'Driver net'), b.bill.driverNet != null ? money(b.bill.driverNet) : '-') + (b.onlinePayment?.gatewayFee != null ? kv(L('Razorpay கட்டணம் (ஓட்டுநர்)', 'Razorpay fee (driver)'), money(b.onlinePayment.gatewayFee)) + kv(L('ஓட்டுநருக்கு (ஆன்லைன்)', 'Driver net (online)'), money(b.onlinePayment.driverNet)) + kv(L('Payout pending', 'Payout pending'), money(b.onlinePayment.payoutPending)) : '') : kv(L('மதிப்பீட்டுக் கட்டணம்', 'Estimated fare'), (b.estFare ?? b.total) != null ? money(b.estFare ?? b.total) : '-')}
+      ${b.gpsKm || b.mapKm ? kv('🛰 ' + L('AI துல்லியச் சரிபார்ப்பு (server-உள்ளேயே)', 'AI accuracy check (on-server)'), 'GPS ' + Number(b.gpsKm || 0).toFixed(1) + ' km · ' + L('வரைபடம்', 'map') + ' ' + Number(b.mapKm || 0).toFixed(1) + ' km · ' + L('வேறுபாடு', 'deviation') + ' ' + num(b.gpsDeviationPct) + '% · ' + L('காத்திருப்பு', 'waiting') + ' ' + num(b.gpsWaitMin) + ' min' + (b.fareKmSource === 'odometer' ? ' · 🚗 ' + L('GPS நம்பகமில்லை — கார் தூரமானி km-ல் கட்டணம்', 'GPS unreliable — fare on car odometer km') + ' ' + Number(b.odoKm || 0).toFixed(1) + ' km' : b.gpsFlag ? ' · ⚠️ ' + L('பெரிய வேறுபாடு — வரைபட km-ல் கட்டணம், சரிபாருங்கள்', 'large deviation — fare on map km, please check') : b.gpsReliable ? ' · ✅ GPS km' : ' · ' + L('GPS நம்பகமில்லை — வரைபட km', 'GPS unreliable — map km'))) : ''}
+      ${gpsTripHtml(b)}
+      
+      <div class="row">${b.bill ? `<button class="big yellow" id="bkBill">⬇️ ${L('ரசீது download', 'Download bill')}</button>` : ''}</div></div>
+      <div class="card"><h3>✏️ ${L('திருத்து', 'Edit')}</h3>
+      <label>${L('ஏறும் இடம்', 'Pickup')}</label><input id="bkPickup" value="${esc(b.pickup)}">
+      <label>${L('இறங்கும் இடம்', 'Drop')}</label><input id="bkDrop" value="${esc(b.drop)}">
+      <label>${L('தூரம் km', 'Distance km')}</label><input id="bkKm" type="number" step="any" min="0" value="${b.km != null ? num(b.km) : ''}">
+      ${b.bill ? `<label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="bkWait" type="number" step="0.5" min="0" value="${num(b.bill.waitingMin) / 60}">
+      <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="bkToll" type="number" min="0" value="${num(b.bill.toll)}"></div>
+      <div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="bkPark" type="number" min="0" value="${num(b.bill.parking)}"></div></div>
+      ${tollParkFlagsHtml('bkTp', b)}
+      <p class="muted">${L('சேமித்தால் கட்டணம் மீண்டும் கணக்காகும்; தரகு வித்தியாசம் ஓட்டுநர் பணப்பையில் சரியாகும்.', 'Saving recalculates the fare; the commission difference settles in the driver wallet.')}</p>` : ''}
+      <button class="big" id="bkSave">${L('சேமி', 'Save')}</button>
+      <button class="danger" id="bkDelete">🗑 ${L('முன்பதிவை நீக்கு', 'Delete booking')}</button></div>`;
+    }
+  }
+  if (adminTab === 'bookings' && !adminBookingDetailId) { const bkF = s.bookings.filter(b => onHistDay(adminHistDate, b.completedAt || b.cancelledAt || b.createdAt));
+    const bkDone = bkF.filter(b => b.status === 'completed');
+    box.innerHTML = `<div class="card"><h3>📋 ${L('முன்பதிவுகள்', 'Bookings')}</h3>${histFilterHtml(adminHistDate, 'admin-hist-input')}
+    <div class="stat-grid"><div class="stat"><b>${bkDone.length}</b><span>${adminHistDate ? L('அன்றைய பயணங்கள்', "That day's trips") : L('முடிந்த பயணங்கள்', 'Completed trips')}</span></div>
+    <div class="stat"><b>${money(bkDone.reduce((a, b) => a + num(b.bill?.total), 0))}</b><span>${L('வருவாய்', 'Revenue')}</span></div>
+    <div class="stat"><b>${money(bkDone.reduce((a, b) => a + num(b.bill?.commission), 0))}</b><span>${L('மொத்த தரகு', 'Total commission')}</span></div></div></div>` +
+    (bkF.map(b => `<div class="card booking-card" data-booking-open="${idAttr(b.id)}" role="button" tabindex="0">
+    <p><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span></p><p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
+    <p class="muted">${histDate('பயணத் தேதி', 'Trip date', b.completedAt || b.cancelledAt || b.createdAt)}${b.driver?.name ? ' · 🧑‍✈️ ' + esc(b.driver.name) : ''}</p><p class="muted">${esc(b.name)} · ${esc(b.phone)} · ${L('குறியீடு', 'code')} ${esc(b.code)}
+    ${b.status === 'cancelled' ? `<br>❌ ${L('வாடிக்கையாளர் ரத்து செய்தார்', 'Cancelled by customer')}${b.cancelledAt ? ' · ' + fmtDate(b.cancelledAt) : ''}` : ''}${b.bill ? `<br>${money(b.bill.total)} · ${L('கட்டணம்', 'fare')} ${money(b.bill.distanceFare)} · ${L('காத்திருப்பு', 'waiting')} ${money(b.bill.waitingCharge)} · ${L('கூடுதல் தூரம்', 'empty')} ${money(b.bill.emptyCharge || 0)} · ${L('சுங்கம்', 'toll')} ${money(b.bill.toll)} · ${L('நிறுத்தம்', 'parking')} ${money(b.bill.parking)} (${L('தரகு', 'commission')} ${money(b.bill.commission)} ${commissionViaLabel(b) || (b.commissionPaid ? L('செலுத்தப்பட்டது', 'paid') : L('நிலுவை', 'due'))})` : ''} ${b.rating ? '⭐' + num(b.rating) : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
+    ${safeImgSrc(b.startPhoto) ? `<img class="doc" src="${imgSrcAttr(b.startPhoto)}">` : ''}${safeImgSrc(b.endPhoto) ? `<img class="doc" src="${imgSrcAttr(b.endPhoto)}">` : ''}
+    ${['waiting', 'offered'].includes(b.status) ? `<div class="row"><select id="asg_${idAttr(b.id)}">${s.drivers.filter(d => d.status === 'approved').map(d => `<option value="${idAttr(d.id)}">${esc(d.name)}</option>`).join('')}</select>
+    <button class="assignBtn" data-id="${idAttr(b.id)}">${L('ஓட்டுநரை அமர்த்து', 'Assign')}</button><button class="ghost restartBtn" data-id="${idAttr(b.id)}">${L('மீண்டும் தேடு', 'Restart dispatch')}</button></div>` : ''}
+    <div class="row"><button class="ghost bookingOpenBtn" data-id="${idAttr(b.id)}">👁 ${L('விவரம் பார்', 'View detail')}</button>${b.bill ? `<button class="ghost billBtn" data-id="${idAttr(b.id)}">⬇️ ${t('bill')}</button>` : ''}<button class="danger delBookingBtn" data-id="${idAttr(b.id)}">🗑 ${L('நீக்கு', 'Delete')}</button></div></div>`).join('') || `<div class="card"><p class="muted">${adminHistDate ? L('அந்தத் தேதியில் முன்பதிவு இல்லை.', 'No bookings on that date.') : '—'}</p></div>`); }
+  if (adminTab === 'commission') {
+    const allHist = s.commissionHistory || [];
+    const inPeriod = h => { const d = istDay(h.at); if (!d) return adminCommPeriod === 'all';
+      const today = istDay(Date.now()), yday = istDay(Date.now() - 86400000), weekAgo = istDay(Date.now() - 6 * 86400000);
+      return adminCommPeriod === 'all' ? true : adminCommPeriod === 'today' ? d === today : adminCommPeriod === 'yesterday' ? d === yday : (d >= weekAgo && d <= today); };
+    const allHistF = allHist.filter(h => inPeriod(h) && onHistDay(adminHistDate, h.at)
+      && (adminCommType === 'all' || h.type === adminCommType)
+      && (!adminCommSearch || (h.driverName || '').toLowerCase().includes(adminCommSearch.toLowerCase())
+          || (h.code || '').toLowerCase().includes(adminCommSearch.toLowerCase())
           || (h.pickup || '').toLowerCase().includes(adminCommSearch.toLowerCase())
           || (h.drop || '').toLowerCase().includes(adminCommSearch.toLowerCase())));
     const commNet = list => list.filter(h => h.type === 'commission').reduce((a, h) => a + (h.commission != null ? num(h.commission) : Math.abs(num(h.amount))), 0) - list.filter(h => h.type === 'commission_refund' && h.commissionVia !== 'online-split').reduce((a, h) => a + Math.abs(num(h.amount)), 0); // final53: online-split commission still earned; only wallet part refunded
@@ -47,76 +128,4 @@ ase().includes(adminCommSearch.toLowerCase())
     <p><b>${L('தேர்ந்தவற்றின் மொத்தம்', 'Filtered total')}:</b> ${L('தரகு', 'commission')} <b>${money(commNet(allHistF))}</b> · ${L('நிரப்பல்', 'recharge')} <b>${money(rechTot(allHistF))}</b> · ${allHistF.length} ${L('பதிவுகள்', 'entries')}</p></div>` +
     `<div class="card"><h3>🧑‍✈️ ${L('ஓட்டுநர் வாரியாக', 'Per driver')} <span class="muted">(${periodBtns.find(x => x[0] === adminCommPeriod)?.[1] || ''})</span></h3>
     ${driverCards.length ? `<div class="comm-driver-grid">${driverCards.map(({ d, comm, rech, trips }) => `
-      <button type="button" class="comm-driver-card" data-comm-driver="${esc(d.name)}">
-      ${safeImgSrc(d.photo) ? `<img class="avatar" src="${imgSrcAttr(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}</span>
-      <span>${L('தரகு', 'Commission')} <b>${money(comm)}</b> · ${trips} ${L('பயணம்', 'trips')}</span>
-      <span>${L('நிரப்பல்', 'Recharge')} ${money(rech)}</span>
-      <span>👛 ${L('இருப்பு', 'Balance')} <b>${money(d.walletBalance ?? 0)}</b>${(d.walletBalance ?? 0) <= 0 ? ` <span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</span>
-      </button>`).join('')}</div><p class="muted">${L('ஓட்டுநர் அட்டையைத் தட்டினால் அவர் பதிவுகள் மட்டும் தெரியும்.', 'Tap a driver card to see only that driver\u2019s entries.')}</p>`
-      : `<p class="muted">${L('ஓட்டுநர் யாரும் இல்லை.', 'No drivers yet.')}</p>`}</div>` +
-    `<div class="card"><h3>🧾 ${L('தரகு வரலாறு', 'Commission History')}</h3>${allHistF.length ? allHistF.slice(0, 200).map(commEntryHtml).join('') : `<p class="muted">${L('தரகு பதிவு எதுவும் இல்லை. பயணம் முடிந்ததும் தரகு, நிரப்பல், திரும்ப வந்தது எல்லாம் இங்கே தெரியும்.', 'No commission entries yet. Commission deductions, refunds and recharges will appear here after trips complete.')}</p>`}</div>` +
-    `<div class="card"><h3>${L('ஓட்டுநர் பணப்பை இருப்பு', 'Driver wallet balances')}</h3>${s.drivers.map(d => `<p><b>${esc(d.name)}</b> · 👛 ${money(d.walletBalance ?? 0)} ${d.blocked ? `<span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</p>
-      <div class="row"><input class="adjAmt" data-id="${idAttr(d.id)}" type="number" placeholder="+500 / -100"><input class="adjNote" data-id="${idAttr(d.id)}" placeholder="${L('குறிப்பு', 'note')}"><button class="ghost adjBtn" data-id="${idAttr(d.id)}">${L('சரிசெய்', 'Adjust')}</button></div>
-      ${walletHistoryHtml(allHist.filter(h => String(h.driverId) === String(d.id) && onHistDay(adminHistDate, h.at)).slice(0, 50).map(h => ({ ...h, note: h.note || (h.type === 'commission' ? 'Trip commission' : h.type === 'commission_refund' ? (h.commissionVia === 'online-split' ? 'Commission refund (online split)' : 'Commission refund (booking deleted)') : h.type === 'adjust' ? 'Admin manual adjust' : 'Wallet recharge approved') }))) || (adminHistDate ? `<p class="muted">${L('அந்தத் தேதியில் பதிவு இல்லை', 'No entries on that date')}</p>` : '')}`).join('') || '—'}</div>` +
-    ''; }
-
-  if (adminTab === 'devices') { const dv = s.devices || { total: 0, driver: 0, customer: 0, web: 0, known: 0, unknown: 0, todayActive: 0, todayDriver: 0, todayCustomer: 0, todayWeb: 0, totalOpens: 0, versions: [], last7: [], devices: [] };
-    const bar = (label, n, max) => `<div class="dev-bar-row"><span>${label}</span><div class="dev-bar"><i style="width:${num(max) ? Math.max(3, Math.min(100, Math.round(num(n) * 100 / num(max)))) : 0}%"></i></div><b>${num(n)}</b></div>`;
-    const flavorLabel = f => ({ driver: '🧑‍✈️ ' + L('ஓட்டுநர் செயலி', 'Driver app'), customer: '👤 ' + L('வாடிக்கையாளர் செயலி', 'Customer app'), web: '🌐 ' + L('இணையதளம்', 'Website') }[f] || ('❔ ' + esc(f ?? ''))); // final59 whitelist + escaped fallback
-    const roleLabel = r => ({ driver: L('ஓட்டுநர்', 'Driver'), customer: L('வாடிக்கையாளர்', 'Customer'), admin: L('நிர்வாகி', 'Admin') }[r] || ''); // whitelist, unknown = blank
-    const maxFlavor = Math.max(num(dv.driver), num(dv.customer), num(dv.web), 1);
-    const maxVer = Math.max(...dv.versions.map(v => num(v.count)), 1);
-    const max7 = Math.max(...dv.last7.map(x => num(x.active)), 1);
-    box.innerHTML = `<div class="card"><h3>📱 ${L('சாதனப் பயன்பாடு', 'Device usage')}</h3>
-    <div class="stat-grid">
-      <div class="stat"><b>${num(dv.total)}</b><span>${L('மொத்த சாதனங்கள்', 'Total devices')}</span></div>
-      <div class="stat"><b>${num(dv.todayActive)}</b><span>${L('இன்று பயன்படுத்தியவை', 'Active today')}</span></div>
-      <div class="stat"><b>${num(dv.totalOpens)}</b><span>${L('மொத்த திறப்புகள்', 'Total opens')}</span></div>
-      <div class="stat"><b>${num(dv.driver)}</b><span>🧑‍✈️ ${L('ஓட்டுநர் செயலி', 'Driver app')}</span></div>
-      <div class="stat"><b>${num(dv.customer)}</b><span>👤 ${L('வாடிக்கையாளர் செயலி', 'Customer app')}</span></div>
-      <div class="stat"><b>${num(dv.web)}</b><span>🌐 ${L('இணையதளம்', 'Website')}</span></div></div>
-    <p class="muted">${L('இன்று', 'Today')}: 🧑‍✈️ ${num(dv.todayDriver)} · 👤 ${num(dv.todayCustomer)} · 🌐 ${num(dv.todayWeb)} · ${L('யார் எனத் தெரிந்தவை', 'Known users')} ${num(dv.known)} · ${L('தெரியாத விருந்தினர்', 'Unknown guests')} ${num(dv.unknown)}</p>
-    ${bar(flavorLabel('driver'), dv.driver, maxFlavor)}${bar(flavorLabel('customer'), dv.customer, maxFlavor)}${bar(flavorLabel('web'), dv.web, maxFlavor)}
-    <h4>${L('பதிப்பு வாரியாக', 'By version')}</h4>
-    ${dv.versions.map(v => bar(`${flavorLabel(v.flavor)} v${esc(v.versionName || '?')}`, v.count, maxVer)).join('') || '<p class="muted">—</p>'}
-    <h4>${L('கடைசி 7 நாட்கள் — தினசரி பயன்படுத்திய சாதனங்கள்', 'Last 7 days — devices active per day')}</h4>
-    ${dv.last7.map(x => bar(esc(x.day), x.active, max7)).join('')}
-    <p class="muted">${L('புதிய செயலிப் பதிப்பை நிறுவியவர்கள் மட்டும் இங்கே வருவார்கள்; பழைய பதிப்பில் இந்த எண்ணிக்கை இல்லை.', 'Only devices on the new app version are counted here; older versions do not report.')}</p></div>
-    <div class="card"><h3>${L('யார் பயன்படுத்துகிறார்கள்', 'Who is using')}</h3>
-    ${dv.devices.map(d => `<div class="list-row driver-row"><span class="avatar" style="width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:20px;background:var(--yellow-soft);border-color:var(--yellow)">${d.flavor === 'driver' ? '🧑‍✈️' : d.flavor === 'customer' ? '👤' : d.flavor === 'web' ? '🌐' : '❔'}</span>
-      <div class="grow"><b>${d.userName ? esc(d.userName) : L('தெரியாத விருந்தினர்', 'Unknown guest')}</b>${d.userRole ? ` <span class="pill">${roleLabel(d.userRole)}</span>` : ''}<br>
-      <span class="muted">${d.userPhone ? esc(d.userPhone) + ' · ' : ''}${flavorLabel(d.flavor)}${d.versionName ? ' v' + esc(d.versionName) : ''}${d.model ? ' · ' + esc(d.model) : ''}</span><br>
-      <span class="muted">📥 ${L('முதலில் நிறுவிய / வந்தது', 'First seen')}: <b>${fmtDate(d.firstSeen)}</b> IST · 👁 ${L('கடைசியாகப் பயன்படுத்தியது', 'Last used')}: <b>${fmtDate(d.lastSeen)}</b> IST · ${L('திறந்தது', 'Opens')}: <b>${num(d.opens)}</b></span></div>
-      ${d.userPhone ? `<a href="${telHref(d.userPhone)}"><button class="ghost">📞</button></a>` : ''}</div>`).join('') || `<p class="muted">${L('இன்னும் சாதனம் எதுவும் வரவில்லை. புதிய செயலி திறந்ததும் இங்கே காட்டும்.', 'No devices yet. They appear here when the new app is opened.')}</p>`}</div>`; }
-
-  if (adminTab === 'security') { const sc = s.security || { todayEvents: 0, highToday: 0, activeBlocks: 0, byType: [], events: [], blocks: [] };
-    const typeLabel = ty => ({ tamper_signature: L('மாற்றப்பட்ட செயலி', 'Tampered APK'), rooted_debug: L('ரூட் செய்யப்பட்ட சாதனம்', 'Rooted/debug device'),
-      fake_gps: L('போலி இருப்பிடம்', 'Fake GPS'), duplicate_device: L('ஒரே சாதனம் பலர் / பல சாதனம்', 'Duplicate device'),
-      brute_login: L('கடவுச்சொல் ஊக முயற்சி', 'Brute-force login'), auto_block: L('தானியங்கித் தடை', 'Auto block'),
-      admin_unblock: L('நிர்வாகி தடை நீக்கம்', 'Admin unblock'), bill_check_corrected: L('Bill Check AI திருத்தம்', 'Bill Check AI correction'), bill_check_issue: L('Bill Check AI குறிப்பு', 'Bill Check AI note'), bug_ai: L('Bug Check AI', 'Bug Check AI') }[ty] || esc(ty ?? '')); // final59 escaped fallback
-    const sevPill = sv => sv === 'high' ? `<span class="pill off">🔴 ${L('அபாயம்', 'High')}</span>`
-      : sv === 'medium' ? `<span class="pill">🟠 ${L('கவனம்', 'Medium')}</span>` : `<span class="pill on">🟢 ${L('சாதாரணம்', 'Low')}</span>`;
-    box.innerHTML = `<div class="card"><h3>🛡️ ${L('AI பாதுகாப்புக் காவல்', 'AI Security Guard')}</h3>
-    <p class="muted">${L('மாற்றப்பட்ட செயலி, ரூட் சாதனம், போலி இருப்பிடம், ஒரே சாதனம் பலர், கடவுச்சொல் ஊக முயற்சி — எல்லாம் தானாகக் கண்டறிந்து, அபாயமானதைத் தானாகத் தடுக்கும்.',
-      'Automatically detects tampered APK, root/debug, fake GPS, duplicate devices and brute-force login — and auto-blocks the dangerous ones.')}</p>
-    <div class="stat-grid">
-      <div class="stat"><b>${num(sc.todayEvents)}</b><span>${L('இன்றைய நிகழ்வுகள்', 'Events today')}</span></div>
-      <div class="stat"><b>${num(sc.highToday)}</b><span>🔴 ${L('அபாய நிகழ்வுகள்', 'High risk today')}</span></div>
-      <div class="stat"><b>${num(sc.activeBlocks)}</b><span>⛔ ${L('தடுக்கப்பட்டவை', 'Active blocks')}</span></div></div>
-    ${sc.byType.map(x => `<p>${esc(typeLabel(x.type))}: <b>${num(x.count)}</b></p>`).join('') || `<p class="muted">✅ ${L('இதுவரை சந்தேக நிகழ்வு எதுவும் இல்லை.', 'No suspicious events yet.')}</p>`}</div>
-    ${(() => { const bc = s.billCheck || { checked: 0, pass: 0, fail: 0, corrected: 0, issues: [] };
-      const issueLabel = c => ({ fare_math: L('கட்டணக் கணக்கு', 'Fare math'), offer_not_customer_only: L('தரகு', 'Commission'), commission_mismatch: L('தரகு மாற்றம்', 'Commission mismatch'), missing_start_time: L('தொடங்கிய நேரம் இல்லை', 'Missing start time'), missing_end_time: L('முடிந்த நேரம் இல்லை', 'Missing end time'), end_before_start: L('நேரம் தலைகீழ்', 'End before start'), missing_vehicle_number: L('வாகன எண் இல்லை', 'Missing vehicle number'), customer_privacy: L('வாடிக்கையாளர் தனியுரிமை', 'Customer privacy'), template_mismatch: L('Bill வடிவம்', 'Bill template') }[c] || esc(c ?? '')); // final59 escaped fallback
-      return `<div class="card"><h3>🧾 ${L('Bill Check AI — பில் சரிபார்ப்பு', 'Bill Check AI')}</h3>
-      <p class="muted">${L('ஒவ்வொரு bill-ம் download-க்கு முன்னாடி நம்ம server-லயே சரிபார்க்கும்: கட்டணக் கணக்கு, முழு தரகு %, start/end நேரம், வாகன எண், ஒரே மொழி, logo + சின்ன car, address/phone/email/பெயர் இல்லை, footer சரியாக. தப்பு இருந்தா தானா திருத்தி இங்கே பதிவு பண்ணும்.', 'Every bill is verified on our own server before download: fare math, full commission %, start/end time, vehicle number, single language, logo + small car, no address/phone/email/name, exact footer. Mismatches auto-correct and are logged here.')}</p>
-      <div class="stat-grid">
-        <div class="stat"><b>${num(bc.checked)}</b><span>${L('சரிபார்த்த bill', 'Bills checked')}</span></div>
-        <div class="stat"><b>${num(bc.pass)}</b><span>✅ ${L('சரி', 'Pass')}</span></div>
-        <div class="stat"><b>${num(bc.fail)}</b><span>⚠️ ${L('குறிப்பு', 'Notes')}</span></div>
-        <div class="stat"><b>${num(bc.corrected)}</b><span>🔧 ${L('தானா திருத்தியது', 'Auto-corrected')}</span></div></div>
-      ${(bc.issues || []).map(x => `<div class="list-row"><div class="grow"><b>${esc(x.code)}</b> · ${(x.issues || []).map(c => issueLabel(c)).join(', ')}<br><span class="muted">${L('மொத்தம்', 'Total')} ${money(x.total)} → ${money(x.expectedTotal)} · ${L('தரகு', 'Commission')} ${money(x.commission)} → ${money(x.expectedCommission)}</span></div></div>`).join('')
-        || `<p class="muted">✅ ${L('எல்லா bill-ம் சரியாக இருக்கு.', 'All bills are correct.')}</p>`}</div>`; })()}
-    ${(() => { const m = s.museAi || {}; return `<div class="card"><h3>🛡️ Muse AI</h3><p class="muted">${L('Coding உள்ளே Muse AI மட்டும் — வெளி AI இல்லை, data வெளியே போகாது. Stuck trip, stale driver, fare/commission, privacy தானா check பண்ணி safe fix பண்ணும்.','Only Muse AI inside coding — no external AI, no data leaves. Auto-checks stuck trips, stale drivers, fare/commission, privacy and safely repairs.')}</p><div class="stat-grid"><div class="stat"><b>${m.ok ? '✅' : '⚠️ ' + num(m.issues)}</b><span>${L('நிலை','Status')}</span></div><div class="stat"><b>${num(m.activeTrips)}</b><span>${L('Active trip','Active trips')}</span></div><div class="stat"><b>${m.fareOk ? '✅' : '⚠️'}</b><span>Fare</span></div><div class="stat"><b>${m.privacyOk ? '✅' : '⚠️'}</b><span>Privacy</span></div></div></div>`; })()}
-    ${(() => { const bg = s.bugCheck || { total: 0, fixed: 0, unresolved: 0, recent: [] };
-      return `<div class="card"><h3>🐞 ${L('Muse AI — Bug Check', 'Muse AI — Bug Check')}</h3>
-      <p class="muted">${L('Option தொட்டு work ஆகலனா தானா கண்டுபிடிச்சு, மீண்டும் முயற்சி / fallback / cache clear பண்ணி சரி பண்ணும். என்ன option, என்ன error, சரி ஆச்சா — எல்லாம் இங்கே IST நேரத்தோட வரும். Personal data வராது.', 'If an option is tapped and does not work, it auto-detects, retries / falls back / 
+      <button type="button" class="comm-drive

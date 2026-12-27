@@ -93,8 +93,32 @@ const YT_ROLES = ['customer', 'driver', 'admin'];
 const ytSigHash = v => { let h = 5381; const t = String(v || ''); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
 function ytSessionSig(role) {
   const base = ytApkUa ? (store.get('yt_token_' + role) || '') : (store.get('yt_session_' + role) || '');
-  const who = role === 'customer' ? (store.get('yt_cust_phone') || '') : '';
+  // Identity hash for EVERY role (never the bare session flag): a driver
+  // or admin account switch in another tab changes this signature even
+  // though the web flag stays the same. Hash only, no plain identity copy.
+  let who = store.get('yt_id_sig_' + role) || '';
+  if (!who && role === 'customer' && store.get('yt_cust_phone')) who = ytSigHash(store.get('yt_cust_phone'));
   return base || who ? ytSigHash(base + '|' + who) : '';
+}
+function ytSetIdentity(role, identity) {
+  const v = String(identity ?? '').trim();
+  if (!v) return;
+  const h = ytSigHash(role + '|' + v);
+  if (store.get('yt_id_sig_' + role) !== h) store.set('yt_id_sig_' + role, h);
+  try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {}
+}
+const ytIdentityMatches = (role, identity) => {
+  const v = String(identity ?? '').trim(), cur = store.get('yt_id_sig_' + role) || '';
+  return !v || !cur || cur === ytSigHash(role + '|' + v);
+};
+// Session generation per role: bumped on logout/401 cleanup and on a
+// fresh login, so any async refresh started under the old session can
+// re-check after every await and drop its redraw/cache/offer/thanks.
+let ytSessionGen = { customer: 0, driver: 0, admin: 0 };
+const ytSessionCapture = role => ({ gen: ytSessionGen[role] || 0, sig: ytSessionSig(role) });
+function ytSessionStill(role, cap) {
+  return !!cap && (ytSessionGen[role] || 0) === cap.gen
+    && ytSessionSig(role) === cap.sig && hasSession(role);
 }
 let ytTabSigs = null;
 function ytSnapshotSigs() { ytTabSigs = { customer: ytSessionSig('customer'), driver: ytSessionSig('driver'), admin: ytSessionSig('admin') }; }
@@ -103,7 +127,7 @@ function ytAccountChanged() { // stored account no longer matches this tab
   return YT_ROLES.some(r => ytSessionSig(r) !== ytTabSigs[r]);
 }
 function clearToken(role) {
-  store.del('yt_token_' + role); store.del('yt_session_' + role);
+  store.del('yt_token_' + role); store.del('yt_session_' + role); store.del('yt_id_sig_' + role);
   cookieDel('yt_token_' + role + '_bak');
   if (ytApkUa) cookieDel('yt_token_' + role); // web: never touch HttpOnly cookie name from JS
   try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} // final66 same-tab change is not a switch
@@ -120,15 +144,23 @@ function clearOtherRoleFlags(role) {
     store.set('yt_session_out_' + other, '1'); // probe must not resurrect it
   }
 }
-function saveToken(role, tok, respRole, clearOthers = true) {
+function saveToken(role, tok, respRole, clearOthers = true, identity) {
   if (!YT_ROLES.includes(role)) return false;
   if (respRole && respRole !== role) { // matching role only
+    ytSessionGen[role] = (ytSessionGen[role] || 0) + 1;
     clearToken(role); store.set('yt_session_out_' + role, '1');
     try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {}
     return false;
   }
+  const wasLoggedIn = hasSession(role);
   if (clearOthers) clearOtherRoleFlags(role); // login: other roles out
   store.del('yt_session_out_' + role); // fresh login clears logout tombstone
+  // Fresh login (or a probe establishing a session) starts a new
+  // generation: refreshes from the previous session must not redraw.
+  // Mid-session token adoption (wasLoggedIn, clearOthers=false) does not.
+  if (clearOthers || !wasLoggedIn) ytSessionGen[role] = (ytSessionGen[role] || 0) + 1;
+  if (identity) ytSetIdentity(role, identity);
+  else if (clearOthers) ytSetIdentity(role, 'login-' + Date.now() + '-' + Math.random().toString(36).slice(2)); // per-login identity, never bare flag
   if (!ytApkUa) { // web: discard bearer from login JSON, cookie-only auth
     store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak');
     store.set('yt_session_' + role, '1');
@@ -172,6 +204,7 @@ function cleanupRole(role, opts) {
   // so clear only THIS tab's memory/UI, never delete the new account's
   // stored data. Plain logout/401 clears storage as before.
   const keepStored = !!(opts && opts.keepStoredSession);
+  ytSessionGen[role] = (ytSessionGen[role] || 0) + 1; // in-flight refreshes of this session are now stale
   try { closeAllModals(); } catch {} // final66 ALL modals/overlays, all roles
   const viewFor = { customer: 'book', driver: 'driver', admin: 'admin' }[role];
   Object.keys(markerPos).forEach(k => {
@@ -233,7 +266,7 @@ function cleanupRole(role, opts) {
 function handleStorageAccountChange(e) {
   try {
     const key = e && e.key;
-    if (key && !/^yt_(token|session|session_out)_(customer|driver|admin)$/.test(key)
+    if (key && !/^yt_(token|session|session_out|id_sig)_(customer|driver|admin)$/.test(key)
         && key !== 'yt_cust_phone' && key !== 'yt_cust_name') return false;
     if (!ytTabSigs) { ytSnapshotSigs(); return false; }
     const changed = YT_ROLES.filter(r => ytSessionSig(r) !== ytTabSigs[r]);
@@ -250,39 +283,4 @@ function handleStorageAccountChange(e) {
     return true;
   } catch { return false; }
 }
-try { window.addEventListener('storage', handleStorageAccountChange); } catch {}
-// STORAGE-SWITCH-END
-async function logoutRole(role, renderFn) {
-  // final59: local clear FIRST (UI logged out immediately, nothing of the
-  // old session left on screen/storage), then notify the server. The
-  // HttpOnly cookie is still sent with the notify (JS cannot clear it);
-  // on APK the captured bearer is passed explicitly. A logout tombstone
-  // stops the cookie-probe resurrecting the session if notify fails.
-  const bearer = ytApkUa ? token(role) : null;
-  cleanupRole(role);
-  clearOtherRoleFlags(role); // logout: no other role flag left behind either
-  store.set('yt_session_out_' + role, '1');
-  if (renderFn) renderFn();
-  try { closeAllModals(); } catch {} // final66 nothing over the login screen
-  const auth = bearer ? { authToken: bearer } : {};
-  if (role === 'driver') { try { await api('/api/driver/offline', { body: {}, ...auth }); } catch {} }
-  try { await api('/api/logout', { body: { role }, ...auth }); } catch {}
-}
-
-// ---- Device usage ping (Admin -> Devices chart) ----
-// APK: native ping on open (anonymous) + this web ping with the SAME install
-// id (JS bridge) links the device to the logged-in driver/customer.
-// Browser: anonymous web install id, linked the same way. Guests = unknown.
-let lastDevicePingSig = '';
-function deviceIdentity() {
-  if (view === 'driver' && token('driver') && driverState?.me)
-    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
-  if (view === 'admin' && token('admin'))
-    return { userRole: 'admin', userName: 'Admin', userPhone: '' };
-  if (token('customer') && (store.get('yt_cust_name') || store.get('yt_cust_phone')))
-    return { userRole: 'customer', userName: store.get('yt_cust_name') || '', userPhone: store.get('yt_cust_phone') || '' };
-  if (token('driver') && driverState?.me)
-    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
-  return { userRole: '', userName: '', userPhone: '' };
-}
-function pingDevice(f
+try { window.addEventListener('storage',

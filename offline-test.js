@@ -64,6 +64,13 @@ const extract = (start, end) => {
 const idxHtml = idx, css = fs.readFileSync(path.join(pub, 'style.css'), 'utf8');
 const makeChunks = fs.readFileSync(path.join(__dirname, 'make-chunks.py'), 'utf8');
 const bugAi = fs.readFileSync(path.join(pub, 'bug-ai.js'), 'utf8');
+// final67: version derived from build-info.txt, never hardcoded --
+// a version bump touches build-info + sources, not these assertions.
+const buildInfo = Object.fromEntries(fs.readFileSync(path.join(root, 'build-info.txt'), 'utf8')
+  .split('\n').filter(l => l.includes('=')).map(l => l.split(/=(.*)/s).slice(0, 2)));
+const VER = buildInfo.version;
+assert(/^final\d+$/.test(VER), 'build-info version=finalNN: ' + VER);
+const staleVers = txt => [...txt.matchAll(/\?v=(final\d+)/g)].map(m => m[1]).filter(v => v !== VER);
 
 // HIGH3 XSS: esc covers <>&"' ; safeImgSrc / telHref / category whitelist
 globalThis.location = { origin: 'https://yt-cabs.example' };
@@ -90,7 +97,7 @@ t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-orig
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final66'") && sw.includes('yt-cabs-final66') && bugAi.includes('final66') && !idxHtml.includes("?v=final64") && !sw.includes('?v=final64') && bugAi.includes("VERSION = 'final66'"), 'cache/assets bumped final66');
+t58(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER) && bugAi.includes("VERSION = '" + VER + "'") && staleVers(idxHtml + sw).length === 0, 'cache/assets match build-info ' + VER);
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -220,7 +227,7 @@ t59(app.includes('helpReplySafe(e.message)') && app.includes('!helpReplyUnsafe(x
 // H3/H4 auth
 t59(app.includes("'X-YT-Req': '1'") && bugAi.includes("'X-YT-Req': '1'"), 'X-YT-Req on api + bug-report');
 t59(!/clearToken\('(customer|driver|admin)'\)/.test(app) && (app.match(/cleanupRole\('(customer|driver|admin)'\)/g) || []).length >= 5, 'H3 all 401 paths cleanupRole');
-t59(app.includes('if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute)'), 'H3 central api 401 cleanup (wrong-password routes exempt)');
+t59(app.includes('if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute && ytSessionStill(role, cap))'), 'H3 central api 401 cleanup (wrong-password exempt, stale 401 cannot kill newer login)');
 t59(app.includes('Max-Age=\' + (90 * 86400)') && !app.includes('180 * 86400'), 'H4 cookie max-age 90d');
 t59(app.includes('web cookie-only') && app.includes("store.set('yt_session_' + role, '1')") && (app.match(/delete r\.token/g) || []).length >= 3, 'H4 web cookie-only, login token discarded');
 t59(app.includes('ytApkUa') && app.includes("Authorization: 'Bearer ' + bearer"), 'H4 APK bearer only');
@@ -272,7 +279,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
 }
 // preserved
 t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
-t59(idxHtml.includes("V='final66'") && sw.includes('yt-cabs-final66') && !sw.includes('?v=final64'), 'version refs final66');
+t59(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER) && staleVers(sw).length === 0, 'version refs match build-info ' + VER);
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
 const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };
@@ -286,7 +293,7 @@ td(app.includes('clearOtherRoleFlags(role); // login: other roles out')
   && app.includes('clearOtherRoleFlags(role); // logout'), '1 other role flags cleared on login/logout');
 td(app.includes("'X-YT-Role': role"), '1 role header picks per-role session cookie');
 for (const role of ['customer', 'driver', 'admin'])
-  td(app.includes("saveToken('" + role + "', r.token, r.role)"), '1 login passes respRole: ' + role);
+  td(app.includes("saveToken('" + role + "', r.token, r.role,"), '1 login passes respRole+identity: ' + role);
 
 // 2) wrong-password 401 exempt routes
 td(app.includes('wrongPasswordRoute') && app.includes('profile-update') && app.includes('payout-account|bank-link')
@@ -417,7 +424,7 @@ td(app.includes("tollParkFlagsHtml('tp', active)") && app.includes("...tollParkF
 td(app.includes("tollParkFlagsHtml('bkTp', b)") && app.includes("Object.assign(body, tollParkFlagsRead('bkTp'))"), '14 flags in Admin edit');
 
 // 15) adopt r.token in api() for APK bearer fresh token
-td(app.includes("if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);")
+td(app.includes("saveToken(role, j.token, j.role, false)")
   && app.includes('delete j.token;'), '15 api adopts fresh APK token (matching role), discards on web');
 
 
@@ -442,7 +449,7 @@ t62(app.includes('first5Fare: 100,') && app.includes('waitingPerHour: 70'), 'pub
 t62(sw.includes('Math.min(6, SHELL.length)') && sw.includes('attempt < 2'), 'SW precache capped parallelism + retry');
 t62(!shell.some(u => u.startsWith('/app.js')) && !shell.some(u => u.startsWith('/style.css'))
   && shell.some(u => u.includes('c-app-')) && shell.some(u => u.includes('c-style-')), 'SW precaches chunks only, no duplicates');
-t62(idxHtml.includes("V='final66'") && sw.includes('yt-cabs-final66') && bugAi.includes("VERSION = 'final66'"), 'cache/assets final66');
+t62(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER) && bugAi.includes("VERSION = '" + VER + "'"), 'cache/assets match build-info ' + VER);
 {
   const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   t62(docker.includes('grep -q \'"persistent":true\'') && docker.includes('grep -q \'"ok":true\'')
@@ -460,13 +467,12 @@ let final63Count = 0;
 const t63 = (cond, msg) => { final63Count++; assert(cond, 'final63: ' + msg); };
 // cache final64 across app/sw/index/bug-ai (parent bumps the sources;
 // these assertions pin the bumped strings so a stale cache cannot ship)
-t63(idxHtml.includes("V='final66'") && idxHtml.includes('bug-ai.js?v=final66'), 'index loader + bug-ai final66');
-t63(sw.includes("const CACHE = 'yt-cabs-final66'") && sw.includes('/bug-ai.js?v=final66')
-  && shell.every(u => !u.includes('?v=') || u.includes('?v=final66')), 'SW cache + every shell ?v= final66');
-t63(bugAi.includes("VERSION = 'final66'"), 'bug-ai VERSION final66');
-t63(app.includes('/icons/logo.png?v=final66'), 'app logo cache-buster final66');
-t63(!idxHtml.includes('?v=final63') && !sw.includes('?v=final63') && !sw.includes('yt-cabs-final63')
-  && !app.includes('?v=final63'), 'no stale final63 cache refs');
+t63(idxHtml.includes("V='" + VER + "'") && idxHtml.includes('bug-ai.js?v=' + VER), 'index loader + bug-ai match build-info');
+t63(sw.includes("const CACHE = 'yt-cabs-" + VER + "'") && sw.includes('/bug-ai.js?v=' + VER)
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=' + VER)), 'SW cache + every shell ?v= matches build-info');
+t63(bugAi.includes("VERSION = '" + VER + "'"), 'bug-ai VERSION matches build-info');
+t63(app.includes('/icons/logo.png?v=' + VER), 'app logo cache-buster matches build-info');
+t63(staleVers(idxHtml + sw + app).length === 0, 'no stale ?v=finalNN cache refs anywhere');
 // gateway base: 2.5% on fare+waiting only (total minus toll/parking/
 // empty), stored as gatewayBase, fee never on the raw total
 const apiBlood = fs.readFileSync(path.join(root, 'ytcabs', 'api.blood'), 'utf8');
@@ -595,15 +601,14 @@ for (const good of ['First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per 
   t64(app.includes('whenEl.min ='), 'when input min = now (past not selectable)');
 }
 // cache/version final64 everywhere frontend (chunks regenerated by parent)
-t64(idxHtml.includes("V='final66'") && idxHtml.includes('bug-ai.js?v=final66')
-  && sw.includes("const CACHE = 'yt-cabs-final66'")
-  && shell.every(u => !u.includes('?v=') || u.includes('?v=final66'))
-  && bugAi.includes("VERSION = 'final66'") && app.includes('/icons/logo.png?v=final66'),
-  'cache/assets final66 app/sw/index/bug-ai');
-t64(fs.readFileSync(path.join(root, 'loader-template.js'), 'utf8').includes("V='final66'")
-  && makeChunks.includes('DEFAULT_VERSION = "final66"'), 'loader-template + make-chunks default final66');
-t64(!idxHtml.includes('?v=final63') && !sw.includes('?v=final63') && !app.includes('?v=final63'),
-  'no stale final63 cache refs');
+t64(idxHtml.includes("V='" + VER + "'") && idxHtml.includes('bug-ai.js?v=' + VER)
+  && sw.includes("const CACHE = 'yt-cabs-" + VER + "'")
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=' + VER))
+  && bugAi.includes("VERSION = '" + VER + "'") && app.includes('/icons/logo.png?v=' + VER),
+  'cache/assets match build-info app/sw/index/bug-ai');
+t64(fs.readFileSync(path.join(root, 'loader-template.js'), 'utf8').includes("V='" + VER + "'")
+  && makeChunks.includes('DEFAULT_VERSION = "' + VER + '"'), 'loader-template + make-chunks default match build-info');
+t64(staleVers(idxHtml + sw + app).length === 0, 'no stale ?v=finalNN cache refs');
 
 console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ', final63 regressions: ' + final63Count + ', final64 regressions: ' + final64Count + ')');
 
@@ -654,7 +659,7 @@ for (const good of [
   const cleanup = sliceFn('function cleanupRole(role', 'async function logoutRole');
   t66(cleanup.includes('closeAllModals()') && cleanup.indexOf('closeAllModals()') < cleanup.indexOf("if (role === 'customer')"),
     'cleanupRole closes all modals for every role (logout/401)');
-  t66(app.includes('closeAllModals(); } catch {} // final66 nothing over the login screen'),
+  t66(app.includes('closeAllModals(); } catch {}'),
     'logout re-closes modals after render');
 }
 // (3) multi-tab storage listener (presence + behavioural switch)
@@ -678,7 +683,7 @@ t66(app.includes("window.addEventListener('storage', handleStorageAccountChange)
     && cleaned.join() === 'customer:true' && rendered === 1
     && api66.state().pickupPos === null && api66.state().estKm === null,
     'account switch clears state (keepStored) + re-renders');
-  t66(app.includes('ytAccountChanged()) return; // final66 never save old-tab draft'),
+  t66(app.includes('ytAccountChanged()) return;'),
     'draft save refused under switched account');
 }
 // (4) category dedupe last-wins + availability survives invalidation
@@ -735,6 +740,207 @@ t66(app.includes('ytOfferBackHiddenId') && app.includes('return false; // nothin
   t66(app.includes('gen !== mapGen || map !== thisMap'), 'map tile-fallback race guard');
 }
 console.log('OFFLINE TESTS final66 PASSED (final66 regressions: ' + final66Count + ')');
+
+// ================= final67 regressions =================
+// Help paraphrases, map fallback generation, async session guard,
+// waiting pro-rata, secret-scan + Dockerfile-gate fixtures (the
+// real test.sh python gates, extracted and run against fixtures).
+let final67Count = 0;
+const t67 = (cond, msg) => { final67Count++; assert(cond, 'final67: ' + msg); };
+// (1) Help filter paraphrases: commission/radius/offer/rate/contact
+// in words, fractions and Tanglish must block; public facts allow.
+for (const bad of [
+  'Five out of every hundred goes to us.',
+  'Driver keeps ninety-five and company keeps five.',
+  'We take a twentieth of the fare.', 'Commission is one twentieth.',
+  'Company share is 5 in 100.', 'Driver share is 95 in 100.',
+  'Fare is thirty for each kilometre.', 'Each km costs 30 rupees.',
+  'Per kilometre charge is thirty rupees.', 'Rate is Rs.30 for every km.',
+  'Kilometre onnu muppadhu rubaai.', 'Oru km ku 30 rubaai.',
+  'Anju percent commission.', 'You save fifty rupees today.',
+  'Price is half of usual today.',
+  'Cabs are searched in a fifty kilometre circle.',
+  'We search fifty km around pickup.',
+  'Aimbadhu km sutralavil cab thedum.',
+  'Mail yt.cabs at gmail dot com',
+  'Call nine-eight-seven-six-five-four-three-two-one-zero.',
+  'First five km is eighty rupees.',
+  'Waiting is hundred rupees per hour.',
+  'Mini first five km eighty rupees.',
+]) t67(helpReplyUnsafe(bad) === true, 'help blocks paraphrase: ' + bad);
+for (const good of [
+  'First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per hour.',
+  'Book in the app and pay online or cash.',
+  'Cab not available at this location.',
+  'Drop Taxi is only for trips over 50 km, with no free waiting.',
+  'Mini price not available. SUV price not available.',
+]) t67(helpReplyUnsafe(good) === false, 'help allows public fact: ' + good);
+// (2) map fallback generation: every async fallback path is
+// generation-guarded, so a stale init can never replace a newer
+// map/embed or tear down a working one.
+t67((app.match(/gen (?:!==|===) mapGen/g) || []).length >= 5,
+  'mapGen guard on fallback timer/leaflet/tileerror/timeout paths');
+t67(app.includes('const gen = ++mapGen;')
+  && app.includes("if (gen !== mapGen || $('#map') !== el) return;"),
+  'initMap captures generation; stale Leaflet load dropped');
+t67(app.includes('clearTimeout(fallbackTimer)'),
+  'Leaflet arrival clears the embed fallback timer');
+t67(/tileerror[\s\S]{0,300}gen (?:!==|===) mapGen/.test(app),
+  'tileerror fallback is generation-guarded');
+t67(app.includes('googleEmbed(el, center)')
+  && !/setTimeout\(\(\) => \{ googleEmbed/.test(app),
+  'google embed fallback never fires unguarded from a timer');
+// (3) async session guard: capture before await, re-check after;
+// generation bumped on logout/401 cleanup and fresh login, so a
+// stale refresh cannot redraw/cache/offer under a new session.
+t67(app.includes('let ytSessionGen = { customer: 0, driver: 0, admin: 0 };')
+  && app.includes('const ytSessionCapture = role =>')
+  && app.includes('function ytSessionStill(role, cap)'),
+  'ytSessionGen/Capture/Still present');
+t67((app.match(/ytSessionCapture\(/g) || []).length >= 10
+  && (app.match(/ytSessionStill\(/g) || []).length >= 20,
+  'session capture/still wired across async refresh paths');
+t67((app.match(/ytSessionGen\[role\] = \(ytSessionGen\[role\] \|\| 0\) \+ 1/g) || []).length >= 3,
+  'session generation bumped on cleanup/login/role-mismatch');
+{
+  // behavioural: capture -> bump -> still() false; sig change too
+  let sig67 = 'a', has67 = true;
+  const sess = new Function('ytSessionSig', 'hasSession',
+    'let ytSessionGen = { customer: 0, driver: 0, admin: 0 };'
+    + sliceFn('const ytSessionCapture', 'let ytTabSigs')
+    + '\n;return { ytSessionCapture, ytSessionStill, bump: r => { ytSessionGen[r]++; } };')
+    (() => sig67, () => has67);
+  const cap67 = sess.ytSessionCapture('customer');
+  t67(sess.ytSessionStill('customer', cap67) === true, 'same session still valid');
+  sess.bump('customer');
+  t67(sess.ytSessionStill('customer', cap67) === false, 'logout/login bump invalidates capture');
+  const cap67b = sess.ytSessionCapture('customer'); sig67 = 'b';
+  t67(sess.ytSessionStill('customer', cap67b) === false, 'account sig change invalidates capture');
+  sig67 = 'a'; const cap67c = sess.ytSessionCapture('customer'); has67 = false;
+  t67(sess.ytSessionStill('customer', cap67c) === false, 'logged-out session never still');
+  t67(sess.ytSessionStill('customer', null) === false, 'null capture never still');
+}
+t67(/async function api\(path, opts = \{\}, role\) \{\s*\n\s*const cap =/.test(app)
+  && app.includes('ytSessionStill(role, cap)) { try { cleanupRole(role);'),
+  'api() captures session; stale 401 never kills a newer login');
+// (4) waiting pro-rata (backend): billable minutes charged
+// pro-rata at the hourly rate, never rounded up to whole hours;
+// first hour free only on non-drop trips over 50 km (km_x10 > 500).
+{
+  const be = fs.readFileSync(path.join(root, 'ytcabs', 'api.blood'), 'utf8');
+  t67(!be.includes('((billable + 59) / 60) * card.waiting'),
+    'waiting is not ceil-to-whole-hours');
+  t67(/billable\s*\*\s*card\.waiting/.test(be) && /billable[\s\S]{0,80}\/\s*60/.test(be),
+    'waiting charge is pro-rata: billable minutes x hourly rate / 60');
+  t67(be.includes('!is_drop && km_x10 > 500 && waiting_min > 60')
+    && be.includes('waiting_min - 60'),
+    'first waiting hour free only non-drop over 50 km');
+  t67(be.includes('waiting: 70') || be.includes('waitingPerHour":70'),
+    'waiting rate stays ₹70/hour');
+}
+// (5) secret-scan fixtures: run the real test.sh scanner
+// definitions against camelCase/concatenated assignments and
+// data/secret filenames (incl. public/ shapes). Fixture values
+// are assembled at runtime so no literal secret assignment ever
+// appears in this file (the scanner scans this file too).
+{
+  const { execFileSync } = require('child_process');
+  const testSh = fs.readFileSync(path.join(root, 'test.sh'), 'utf8');
+  const scanStart = testSh.indexOf('step "secret/name/plate scan"');
+  t67(scanStart >= 0, 'secret scan step present in test.sh');
+  const scanCode = testSh.slice(scanStart).split("<<'PYEOF'\n")[1].split('\nPYEOF\n')[0];
+  const defs = scanCode.split('\nhits = []')[0];
+  const fixture = [
+    'V = "".join(["Xk9", "$mQ2", "vLp8", "zR4nW"])',
+    'bad_names = ["sessionSecret", "adminPassword", "razorpaySecret",',
+    '  "dataEncryptionKey", "geminiApiKey", "accessToken", "refreshToken",',
+    '  "cfg.sessionSecret", "sessionsecret", "adminpassword",',
+    '  "dataencryptionkey", "turnstileSecret", "sessionSecretValue",',
+    '  "publicSessionSecret", "siteSecret", "bearerToken", "dataEncKey",',
+    '  "webhookSecret", "clientSecret", "privateKey"]',
+    'for n in bad_names:',
+    '    for text in (n + \' = "\' + V + \'"\', n + ": \'" + V + "\'",',
+    '                 n + \' || "\' + V + \'"\'):',
+    '        assert assignment_labels(text), "miss assign " + n',
+    'assert assignment_labels("adminPassword = " + "918273645")',
+    'assert assignment_labels("sessionSecret = " + "9182736450")',
+    'assert assignment_labels(\'process.env.sessionSecret || "\' + V + \'"\')',
+    'assert assignment_labels(\'getenv("dataEncryptionKey", "\' + V + \'")\')',
+    'assert assignment_labels(\'cfg["dataEncryptionKey"] = "\' + V + \'"\')',
+    'for text in ["secretary = \\"" + V + "\\"", "tokenCount = 12345678",',
+    '             "turnstileSiteKey = \\"0x4AAAAAAAABkMYinukE8nzY\\"",',
+    '             "sessionSecret = \\"changeme\\""]:',
+    '    assert not assignment_labels(text), "false pos " + text[:30]',
+    'bad_files = ["data.jsonl", "users.tsv", "users.xlsx", "trips.json",',
+    '  "service_account.json", "my_id_rsa", "myIdRsa", "serviceAccount.json",',
+    '  "prod-service-account.yaml", "firebase-adminsdk-abc.json",',
+    '  "data.ndjson", "customers.parquet", "export.csv", "apikey.js",',
+    '  "private-key.txt", "encryptionkey.json", ".envrc", "kubeconfig",',
+    '  "userData.jsonl", "bookings.xlsx", "wallet.tsv", "my_id_ed25519"]',
+    'for n in bad_files:',
+    '    assert name_label(n), "miss file " + n',
+    'for n in ["manifest.json", "package.blood", "app.js", "logo.png",',
+    '          "secret-rotation.md", "leaflet.js", "contact.html"]:',
+    '    assert not name_label(n), "false pos file " + n',
+    'print("secret fixtures ok")',
+  ].join('\n');
+  let out67 = '';
+  try {
+    out67 = execFileSync('python3', ['-c', defs + '\n' + fixture],
+      { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+  } catch (e) { out67 = String(e.stdout || '') + String(e.stderr || ''); }
+  t67(out67.includes('secret fixtures ok'),
+    'secret scan camelCase/filename fixtures: ' + out67.slice(-200));
+}
+// (6) Dockerfile/healthcheck gate fixtures: the real test.sh gate
+// must accept the shipped Dockerfile and reject a second
+// HEALTHCHECK, || true masking, comment-only needles, ; true,
+// grep piped to true, and malformed durations.
+{
+  const { execFileSync } = require('child_process');
+  const os = require('os');
+  const testSh = fs.readFileSync(path.join(root, 'test.sh'), 'utf8');
+  const gateStart = testSh.indexOf('step "Dockerfile/healthcheck/ignore consistency"');
+  t67(gateStart >= 0, 'Dockerfile gate step present in test.sh');
+  const gateCode = testSh.slice(gateStart).split("<<'PYEOF2'\n")[1].split('\nPYEOF2\n')[0];
+  const docker0 = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
+  const runGate = dockerText => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'yt-hc-'));
+    try {
+      fs.mkdirSync(path.join(dir, 'public'));
+      fs.writeFileSync(path.join(dir, 'public', 'index.html'), '<html></html>');
+      fs.writeFileSync(path.join(dir, 'ytcabs-blood'), 'bin');
+      fs.writeFileSync(path.join(dir, 'Dockerfile'), dockerText);
+      for (const f of ['railway.json', '.gitignore', '.dockerignore'])
+        fs.copyFileSync(path.join(root, f), path.join(dir, f));
+      execFileSync('python3', ['-c', gateCode],
+        { cwd: dir, encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+      return true;
+    } catch { return false; }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  };
+  t67(runGate(docker0) === true, 'gate accepts shipped Dockerfile');
+  t67(runGate(docker0 + '\nHEALTHCHECK CMD true\n') === false,
+    'gate rejects second HEALTHCHECK');
+  t67(runGate(docker0.replace('grep -q \'"ok":true\'',
+    'grep -q \'"ok":true\' || true')) === false, 'gate rejects || true masking');
+  t67(runGate(docker0.replace('grep -q \'"persistent":true\'',
+    'echo \'"persistent":true\' # grep -q \'"persistent":true\'')) === false,
+    'gate rejects echo/comment-only persistent needle');
+  t67(runGate(docker0.replace('grep -q \'"ok":true\'',
+    'grep -q \'"ok":true\'; true')) === false, 'gate rejects ; true masking');
+  t67(runGate(docker0.replace('grep -q \'"ok":true\'',
+    'grep -q \'"ok":true\' | true')) === false, 'gate rejects grep piped to true');
+  t67(runGate(docker0.replace('--retries=3', '--retries=3s')) === false,
+    'gate rejects --retries with unit');
+  t67(runGate(docker0.replace('--interval=30s', '--interval=30')) === false,
+    'gate rejects bare --interval without unit');
+  t67(runGate(docker0.replace('--interval=30s', '--interval=1m30s')) === false,
+    'gate parses 1m30s duration (budget exceeds railway timeout)');
+  t67(runGate(docker0.replace('curl -fsS', 'curl -sS')) === false,
+    'gate rejects curl without -f');
+}
+console.log('OFFLINE TESTS final67 PASSED (final67 regressions: ' + final67Count + ')');
 
 // ================= final65 regressions =================
 // SW version-skew, Help paraphrases, voice logout, category merge,

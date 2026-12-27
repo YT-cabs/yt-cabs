@@ -1,4 +1,4 @@
-# YT Cabs Blood server image (final66).
+# YT Cabs Blood server image (final67).
 # Runtime needs only the Blood binary + public/; docs, tests, sources and
 # caches are excluded from the build context by .dockerignore.
 # curl + ca-certificates are required at runtime: the Blood server shells

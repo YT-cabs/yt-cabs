@@ -1,4 +1,37 @@
-tch.key === key && routeFetch.promise) return routeFetch.promise;
+== seq || input.value.trim() !== q) return; // stale response
+        if (!results.length) { list.innerHTML = `<div class="place-note">${L('இடம் கிடைக்கவில்லை — வேறு பெயரை முயலுங்கள்', 'No place found — try another name')}</div>`; return; }
+        showResults(results, false);
+      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq) list.innerHTML = `<div class="place-note">${L('தேடல் வேலை செய்யவில்லை — இணையத்தைச் சரிபாருங்கள்', 'Search failed — check connection')}</div>`; }
+    }, 350);
+  });
+  input.addEventListener('blur', () => setTimeout(hide, 200));
+}
+// ---- Pickup -> drop route line on the map ----
+// The road geometry comes from the same free OSRM call that measures the
+// fare distance (overview=full + geojson), so no extra service/key. A bold
+// straight line is drawn the moment both places are known, then replaced by
+// the real road shape; if OSRM fails the straight line stays visible.
+const routeKeyFor = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(n => (+n).toFixed(5)).join(',');
+function clearRouteLayers() {
+  if (map) routeLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
+  routeLayers = [];
+}
+function clearRouteLine() { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+function drawRouteLine() {
+  clearRouteLayers();
+  if (!map || !Leaf()) return;
+  if (markerView.pickup !== view || markerView.drop !== view) return; // final59 ownership
+  const a = markerPos.pickup, b = markerPos.drop;
+  if (!a || !b) return;
+  const pts = (routeKey === routeKeyFor(a, b) && routePts.length >= 2) ? routePts : [[a.lat, a.lng], [b.lat, b.lng]];
+  const casing = Leaf().polyline(pts, { color: '#111111', weight: 8, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  const core = Leaf().polyline(pts, { color: '#f5c518', weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
+  routeLayers = [casing, core];
+  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
+}
+function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
+  const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
+  if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
   const promise = (async () => {
     try {
       const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
@@ -195,10 +228,16 @@ function updateNav(active, me) {
 function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
 
 const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
+const leafletCssApplied = () => { // Leaflet JS without its CSS is a broken map
+  try { const probe = document.createElement('div'); probe.className = 'leaflet-pane';
+    probe.style.display = 'none'; document.body.appendChild(probe);
+    const pos = getComputedStyle(probe).position; probe.remove();
+    return pos === 'absolute'; } catch { return false; }
+};
 function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
   // turn with a short timeout each; map box shows its own message meanwhile.
-  if (Leaf()) return Promise.resolve(true);
+  if (Leaf() && leafletCssApplied()) return Promise.resolve(true);
   if (leafletLoading) return leafletLoading;
   // final66: same-origin vendored Leaflet FIRST (public/vendor/leaflet/,
   // precached by SW) — map must not depend on a CDN being reachable.
@@ -209,27 +248,32 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
     'https://unpkg.com/leaflet@1.9.4/dist/',
     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
   ];
+  const cssApplied = leafletCssApplied;
   leafletLoading = (async () => {
     for (const base of CDNS) {
-      if (Leaf()) return true;
+      if (Leaf() && cssApplied()) return true;
       const ok = await new Promise(res => {
         const sameOrigin = base.startsWith('/');
+        let jsDone = !!Leaf(), cssDone = false, settled = false;
+        const settle = () => { if (settled || !jsDone || !cssDone) return; settled = true; clearTimeout(to); res(!!Leaf() && cssApplied()); };
         const css = document.createElement('link'); css.rel = 'stylesheet';
+        css.onload = () => { cssDone = true; settle(); };
+        css.onerror = () => { cssDone = true; settle(); }; // CSS failed: cssApplied() decides, next base tried
         css.href = base + 'leaflet.css'; if (!sameOrigin) css.crossOrigin = 'anonymous'; css.referrerPolicy = 'no-referrer'; document.head.appendChild(css);
         const js = document.createElement('script');
         js.src = base + 'leaflet.js'; if (!sameOrigin) js.crossOrigin = 'anonymous'; js.referrerPolicy = 'no-referrer';
         // final59: no SRI hash asserted — Leaflet is loaded from 3 CDN
         // fallbacks and no verified hash is known for all three; CSP
         // restricts script/style origins instead. Do not invent hashes.
-        const to = setTimeout(() => res(!!Leaf()), 6000);
-        js.onload = () => { clearTimeout(to); res(!!Leaf()); };
-        js.onerror = () => { clearTimeout(to); res(false); };
+        const to = setTimeout(() => { if (!settled) { settled = true; res(!!Leaf() && cssApplied()); } }, 6000);
+        js.onload = () => { jsDone = true; settle(); };
+        js.onerror = () => { jsDone = true; settle(); };
         document.head.appendChild(js);
       });
       if (ok) return true;
     }
     leafletLoading = null; // allow a later retry (e.g. connection came back)
-    return !!Leaf();
+    return !!Leaf() && cssApplied();
   })();
   return leafletLoading;
 }
@@ -254,20 +298,4 @@ function fitMapMarkers() {
 }
 function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
   if (!map) return;
-  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { map && map.invalidateSize(); if (fit) fitMapMarkers(); } catch {} }, ms));
-}
-// Top-view car icons by category (owner request): Mini = small hatchback,
-// Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
-// up; rotated to heading when known. Pickup = green point dot, Drop = red
-// point dot (no flag).
-function carSvg(cat) {
-  const c = String(cat || 'Sedan').toLowerCase();
-  if (c === 'mini') return { w: 34, h: 46, svg: `<svg viewBox="0 0 34 46" width="34" height="46" aria-label="Mini"><rect x="4" y="3" width="26" height="40" rx="10" fill="#f5c518" stroke="#111" stroke-width="2.5"/><path d="M7 15 Q17 10 27 15 L26 21 L8 21 Z" fill="#111"/><rect x="8" y="22" width="18" height="9" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M8 33 L26 33 L25 39 Q17 42 9 39 Z" fill="#111"/><circle cx="9" cy="7" r="2.4" fill="#fff" stroke="#111"/><circle cx="25" cy="7" r="2.4" fill="#fff" stroke="#111"/><rect x="1" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="10" width="4" height="8" rx="2" fill="#111"/><rect x="1" y="30" width="4" height="8" rx="2" fill="#111"/><rect x="29" y="30" width="4" height="8" rx="2" fill="#111"/></svg>` };
-  if (c === 'suv') return { w: 44, h: 58, svg: `<svg viewBox="0 0 44 58" width="44" height="58" aria-label="SUV"><rect x="4" y="2" width="36" height="54" rx="8" fill="#f5c518" stroke="#111" stroke-width="3"/><path d="M8 15 L36 15 L34 22 L10 22 Z" fill="#111"/><rect x="9" y="23" width="26" height="20" rx="3" fill="#fff" stroke="#111" stroke-width="1.8"/><line x1="13" y1="24" x2="13" y2="42" stroke="#111" stroke-width="2.4"/><line x1="31" y1="24" x2="31" y2="42" stroke="#111" stroke-width="2.4"/><path d="M10 45 L34 45 L35 52 L9 52 Z" fill="#111"/><circle cx="11" cy="7" r="3" fill="#fff" stroke="#111"/><circle cx="33" cy="7" r="3" fill="#fff" stroke="#111"/><rect x="0" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="11" width="5" height="11" rx="2" fill="#111"/><rect x="0" y="38" width="5" height="11" rx="2" fill="#111"/><rect x="39" y="38" width="5" height="11" rx="2" fill="#111"/></svg>` };
-  return { w: 38, h: 56, svg: `<svg viewBox="0 0 38 56" width="38" height="56" aria-label="Sedan"><rect x="5" y="2" width="28" height="52" rx="11" fill="#f5c518" stroke="#111" stroke-width="2.7"/><path d="M9 19 Q19 14 29 19 L28 25 L10 25 Z" fill="#111"/><rect x="10" y="26" width="18" height="11" rx="3" fill="#fff" stroke="#111" stroke-width="1.6"/><path d="M10 39 L28 39 L29 46 Q19 50 9 46 Z" fill="#111"/><circle cx="11" cy="7" r="2.7" fill="#fff" stroke="#111"/><circle cx="27" cy="7" r="2.7" fill="#fff" stroke="#111"/><rect x="1" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="13" width="4.5" height="9" rx="2" fill="#111"/><rect x="1" y="36" width="4.5" height="9" rx="2" fill="#111"/><rect x="32.5" y="36" width="4.5" height="9" rx="2" fill="#111"/></svg>` };
-}
-const markerCarState = {};
-function markerIcon(k, opts) {
-  opts = opts || {};
-  if (k === 'pickup' || k === 'drop') { // round point dots, distinct colours
-    const col = k ===
+  [0, 120, 400, 900].forEach

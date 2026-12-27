@@ -1,4 +1,4 @@
-colour (no rainbow) */
+bright1: thank-you popup also single-colour (no rainbow) */
 .modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fffdf2,#fff3b0)}
 .thanks-rainbow .thanks-ray,.thanks-rainbow .thanks-ray:nth-child(n){background:var(--yellow)}
 .thanks-rainbow .thanks-center{background:linear-gradient(160deg,#ffe95c,var(--yellow))}
@@ -293,4 +293,4 @@ button{min-height:44px}
 .yt-robot.speaking .robot-mouth{animation:robotMouth .28s ease-in-out infinite alternate}
 @keyframes robotMouth{from{transform:scaleY(.5)}to{transform:scaleY(2.6)}}
 @keyframes robotTalkBob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
-.yt-welcome{position:fixed;left:12px;right:12px;bottom:calc(152px + env(safe-area-inset-bottom));z-index:1300;max-width:420px;margin-left:auto;display:flex;alig
+.yt-welcome{position:fixed;left:12px;right:12px;bottom:calc(152px + env(safe-area-inset-bottom));z-index:1300;max-width:420

@@ -25,7 +25,12 @@
 #      api-key/client-secret/webhook-secret/token/secret/password
 #      assignments fail by content, including symbol-bearing,
 #      short high-entropy and long numeric values, bare
-#      assignments, and UTF-16LE/BE-encoded copies. A placeholder
+#      assignments, and UTF-16LE/BE-encoded copies. final67:
+#      camelCase/concatenated names (sessionSecret, adminPassword,
+#      razorpaySecret, dataEncryptionKey, cfg.sessionSecret),
+#      literal || / ?? fallback defaults, and data/secret files
+#      data.jsonl, users.tsv/xlsx, trips.json, service_account.json,
+#      my_id_rsa (incl. public/) fail too. A placeholder
 #      word spliced onto a real value does not exempt it: filler
 #      words plus a non-trivial digit run are a real value.
 #      No archive other than the 3 known APKs may ship: zip/tar/
@@ -301,6 +306,67 @@ for root, dirs, files in os.walk(".", followlinks=True):
 for rel in sorted(EXECUTABLES):
     if not os.path.isfile(rel):
         problems.append(f"known executable missing: {rel}")
+# final67 packaging completeness: required files must exist AND be
+# listed -- deleting a required file together with its SHA256SUMS
+# line must not pass. build-info must be self-consistent
+# (version/cache/app/code), entry names must be portable (no ./
+# prefix, //, trailing space/dot, control chars, case collisions
+# that break case-insensitive filesystems), and no listed file may
+# be empty (a truncated chunk/APK/source is not a shipment).
+REQUIRED_FILES = {"Dockerfile", ".dockerignore", ".gitignore",
+                  "railway.json", "build-info.txt", "test.sh",
+                  "offline-test.js", "watchdog-test.js", "nav-test.js",
+                  "make-chunks.py", "loader-template.js", "watch.sh",
+                  "watch-http.sh", "ytcabs-blood",
+                  "ytcabs/package.blood", "ytcabs/main.blood",
+                  "ytcabs/api.blood", "public/index.html",
+                  "public/app.js", "public/style.css", "public/sw.js",
+                  "public/bug-ai.js", "public/manifest.json",
+                  "public/offline.html"}
+for rel in sorted(REQUIRED_FILES):
+    if not os.path.isfile(rel):
+        problems.append(f"required file missing: {rel}")
+    elif rel not in listed:
+        problems.append(f"required file not in SHA256SUMS: {rel}")
+seen_lower = {}
+for entry in listed:
+    low = entry.lower()
+    if low in seen_lower and seen_lower[low] != entry:
+        problems.append(f"case-colliding SHA256SUMS entries: "
+                        f"{seen_lower[low]} vs {entry}")
+    seen_lower[low] = entry
+    if entry.startswith("./") or "//" in entry or entry.endswith("/") \
+            or any(ord(c) < 32 or ord(c) == 127 for c in entry) \
+            or any(part in ("", ".") or part != part.strip()
+                   or part.endswith(".")
+                   for part in entry.split("/")):
+        problems.append(f"non-portable SHA256SUMS entry name: {entry!r}")
+    elif os.path.isfile(entry) and os.path.getsize(entry) == 0:
+        problems.append(f"empty file in package: {entry}")
+try:
+    info = dict(line.split("=", 1) for line in
+                pathlib.Path("build-info.txt").read_text(
+                    encoding="utf-8").splitlines() if "=" in line)
+except Exception:
+    info = {}
+    problems.append("build-info.txt unreadable")
+info_version = info.get("version", "")
+if not re.fullmatch(r"final[0-9]+[a-z]?", info_version):
+    problems.append(f"build-info.txt version= is not finalNN: {info_version!r}")
+if info.get("cache") != f"yt-cabs-{info_version}":
+    problems.append(f"build-info.txt cache={info.get('cache')!r} "
+                    f"!= yt-cabs-{info_version}")
+if not re.fullmatch(r"[0-9]+\.[0-9]+", info.get("app", "")):
+    problems.append(f"build-info.txt app= malformed: {info.get('app')!r}")
+if not re.fullmatch(r"[0-9]+", info.get("code", "")):
+    problems.append(f"build-info.txt code= malformed: {info.get('code')!r}")
+if info_version and info_version != version:
+    msg = (f"build-info.txt version {info_version} != version under "
+           f"test {version} (transition run?)")
+    if packaging:
+        problems.append(msg)
+    else:
+        print("packaging WARNING: " + msg, file=sys.stderr)
 # final66: exactly the 3 known APKs, no other .apk at any depth
 # or case, in both the pre check and the end recheck.
 KNOWN_APKS = {"public/downloads/yt-cabs-customer.apk",
@@ -398,58 +464,444 @@ PYEOF2
 }
 packaging_check pre
 
-# --- 0b. healthcheck consistency (Dockerfile vs railway.json) ----------
+# --- 0b. Dockerfile + healthcheck consistency ---------------------------
 # final64: Railway's healthcheck only sees the HTTP status of
 # /api/health, while the Dockerfile HEALTHCHECK also greps the body
 # for "ok":true + "persistent":true. They agree only if (a) both use
 # /api/health, (b) the Dockerfile keeps both body greps, and (c) the
 # backend returns a non-200 status whenever persistent is false
-# (backend requirement; this gate cannot prove it from config, but
-# it pins (a)+(b) and the timeout budget so the configs cannot drift
-# apart silently again).
-step "healthcheck config consistency"
+# (backend requirement; this gate cannot prove it from config).
+# final67: this gate PARSES the Dockerfile instead of grepping it.
+# Comment lines are stripped before any check, so a needle that
+# only appears in a comment does not count; there must be exactly
+# one FROM / CMD / HEALTHCHECK (a second HEALTHCHECK would win in
+# Docker and silently replace the checked one); the healthcheck
+# command must be an &&-chain of one curl -f capture plus grep -q
+# body checks -- `|| true`, `; true`, backgrounding, echo/printf
+# needles, a grep piped into anything, or a second curl all fail.
+# Durations are parsed as full Go durations (1m30s, 500ms), never
+# by prefix, and --retries must be a bare integer. COPY sources
+# must exist, be runtime-only (ytcabs-blood + public/), and ADD /
+# COPY . / --from are rejected. .gitignore/.dockerignore are
+# simulated (last-match-wins, negation, **, dir patterns): secret
+# fixture paths must be ignored by both, required shipped files
+# must be ignored by neither, and tests/sources/docs must be
+# excluded from the Docker context.
+step "Dockerfile/healthcheck/ignore consistency"
 python3 - <<'PYEOF2'
-import json, pathlib, re, sys
-docker = pathlib.Path("Dockerfile").read_text(encoding="utf-8")
-railway = json.loads(pathlib.Path("railway.json").read_text(encoding="utf-8"))
+import json, os, pathlib, re, shlex, sys
 problems = []
-if railway.get("deploy", {}).get("healthcheckPath") != "/api/health":
-    problems.append("railway.json deploy.healthcheckPath is not /api/health")
-hc = re.search(r"^HEALTHCHECK\b(.*?)(?=^\S|\Z)", docker, re.M | re.S)
-if not hc:
-    problems.append("Dockerfile has no HEALTHCHECK")
-else:
-    body = hc.group(1)
-    if "/api/health" not in body:
-        problems.append("Dockerfile HEALTHCHECK does not call /api/health")
-    for needle in ('"persistent":true', '"ok":true'):
-        if needle not in body:
-            problems.append(f"Dockerfile HEALTHCHECK lost its {needle} body check")
-    def secs(flag, default):
-        # Durations may be 30s or 1m; --retries is a bare count
-        # with no unit (final66: the old parser required a
-        # trailing s, so retries always fell back to the default
-        # and a retries bump silently broke the budget check).
-        m = re.search(re.escape(flag) + r"=(\d+)([smh]?)", body)
+def fail(msg):
+    problems.append(msg)
+
+# --- parse Dockerfile logical lines (comments stripped first) ---
+raw_lines = pathlib.Path("Dockerfile").read_text(encoding="utf-8").splitlines()
+logical, buf = [], ""
+for line in raw_lines:
+    if line.lstrip().startswith("#"):
+        continue  # comment (incl. parser directives): never counts
+    stripped = line.rstrip()
+    if stripped.endswith("\\"):
+        buf += stripped[:-1] + " "
+        continue
+    buf += stripped
+    if buf.strip():
+        logical.append(buf.strip())
+    buf = ""
+if buf.strip():
+    logical.append(buf.strip())
+instructions = []
+for line in logical:
+    m = re.match(r"([A-Za-z]+)\s+(.*)$", line, re.S)
+    if not m:
+        fail(f"Dockerfile unparseable line: {line[:60]!r}")
+        continue
+    instructions.append((m.group(1).upper(), m.group(2).strip()))
+by_kw = {}
+for kw, rest in instructions:
+    by_kw.setdefault(kw, []).append(rest)
+for kw in ("FROM", "CMD", "HEALTHCHECK", "USER", "EXPOSE", "WORKDIR"):
+    if len(by_kw.get(kw, [])) != 1:
+        fail(f"Dockerfile must have exactly one {kw} "
+             f"(found {len(by_kw.get(kw, []))})")
+if by_kw.get("ADD"):
+    fail("Dockerfile ADD is forbidden (URL fetch / archive extract); use COPY")
+order = [kw for kw, _ in instructions]
+if "HEALTHCHECK" in order and "FROM" in order \
+        and order.index("HEALTHCHECK") < order.index("FROM"):
+    fail("Dockerfile HEALTHCHECK before FROM")
+
+# FROM: pinned, never latest / untagged.
+if by_kw.get("FROM"):
+    toks = [t for t in shlex.split(by_kw["FROM"][0])
+            if not t.startswith("--")]
+    image = toks[0] if toks else ""
+    if "@sha256:" not in image:
+        last = image.rsplit("/", 1)[-1]
+        if ":" not in last or last.rsplit(":", 1)[-1] in ("", "latest"):
+            fail(f"Dockerfile FROM image not pinned to a release tag: {image!r}")
+# CMD: exec form naming the shipped binary.
+if by_kw.get("CMD"):
+    cmd = by_kw["CMD"][0]
+    if not cmd.startswith("["):
+        fail("Dockerfile CMD must be exec form [...]")
+    else:
+        try:
+            argv = json.loads(cmd)
+        except Exception:
+            argv = []
+            fail("Dockerfile CMD exec form is not valid JSON")
+        if not any("ytcabs-blood" in str(a) for a in argv):
+            fail("Dockerfile CMD does not run ytcabs-blood")
+# ENV PORT vs EXPOSE agreement.
+env_port = None
+for rest in by_kw.get("ENV", []):
+    for tok in shlex.split(rest):
+        if tok.startswith("PORT="):
+            env_port = tok.split("=", 1)[1]
+exposed = set()
+for rest in by_kw.get("EXPOSE", []):
+    for tok in shlex.split(rest):
+        exposed.add(tok.split("/")[0])
+if env_port and env_port not in exposed:
+    fail(f"Dockerfile ENV PORT={env_port} not in EXPOSE {sorted(exposed)}")
+if not exposed:
+    fail("Dockerfile exposes no port")
+# COPY: runtime-only sources that exist; no glob/dot/from.
+copy_sources = []
+for rest in by_kw.get("COPY", []):
+    toks = shlex.split(rest)
+    flags = [t for t in toks if t.startswith("--")]
+    args = [t for t in toks if not t.startswith("--")]
+    for flag in flags:
+        if flag.startswith("--from"):
+            fail("Dockerfile COPY --from is forbidden (single-stage image)")
+        elif not (flag.startswith("--chown=") or flag.startswith("--chmod=")):
+            fail(f"Dockerfile COPY unknown flag: {flag}")
+    if len(args) < 2:
+        fail(f"Dockerfile COPY needs source(s) + dest: {rest!r}")
+        continue
+    sources, dest = args[:-1], args[-1]
+    if not dest.startswith("/"):
+        fail(f"Dockerfile COPY dest not absolute: {dest!r}")
+    for src in sources:
+        copy_sources.append(src)
+        if src in (".", "./", "*", "**") or any(c in src for c in "*?["):
+            fail(f"Dockerfile COPY source is a glob/dot (whole context "
+                 f"would ship): {src!r}")
+        elif src.startswith("/") or ".." in pathlib.PurePosixPath(src).parts:
+            fail(f"Dockerfile COPY source escapes context: {src!r}")
+        elif not (src == "ytcabs-blood" or src == "public"
+                  or src.startswith("public/")):
+            fail(f"Dockerfile COPY source is not runtime-only "
+                 f"(ytcabs-blood + public/ only): {src!r}")
+        elif not os.path.lexists(src):
+            fail(f"Dockerfile COPY source missing on disk: {src!r}")
+        if re.search(r"(?i)secret|password|credential|\.env|data\.json"
+                     r"|id_rsa|\.pem$|\.key$", src):
+            fail(f"Dockerfile COPY source looks secret/data: {src!r}")
+for needed in ("ytcabs-blood", "public"):
+    if needed not in copy_sources:
+        fail(f"Dockerfile does not COPY {needed}")
+
+# --- HEALTHCHECK: exactly one, strict flags, real command chain ---
+budget = None
+if len(by_kw.get("HEALTHCHECK", [])) == 1:
+    hc = by_kw["HEALTHCHECK"][0]
+    if hc.upper() == "NONE":
+        fail("Dockerfile HEALTHCHECK NONE disables the healthcheck")
+    m = re.match(r"((?:--[A-Za-z-]+=[^\s]+\s+)*)CMD\s+(.*)$", hc, re.S)
+    if not m:
+        fail("Dockerfile HEALTHCHECK must be: HEALTHCHECK --flags CMD <shell chain>")
+    else:
+        flag_text, cmd = m.group(1), m.group(2).strip()
+        flags = {}
+        for tok in flag_text.split():
+            name, _, value = tok[2:].partition("=")
+            if name in flags:
+                fail(f"Dockerfile HEALTHCHECK duplicate flag --{name}")
+            flags[name] = value
+        for name in flags:
+            if name not in ("interval", "timeout", "start-period", "retries"):
+                fail(f"Dockerfile HEALTHCHECK unknown flag --{name}")
+        for name in ("interval", "timeout", "start-period", "retries"):
+            if name not in flags:
+                fail(f"Dockerfile HEALTHCHECK missing explicit --{name} "
+                     "(defaults must not drift silently)")
+        def duration(name):
+            # Full Go duration: 30s, 1m30s, 500ms, 1.5s. A bare
+            # number, a prefix match (1m of 1m30s), or junk (30x)
+            # all fail instead of silently using a default.
+            value = flags.get(name, "")
+            if not re.fullmatch(r"(\d+(?:\.\d+)?(?:ns|us|µs|ms|s|m|h))+", value):
+                fail(f"Dockerfile HEALTHCHECK --{name}={value!r} is not "
+                     "a full duration with unit (e.g. 30s, 1m30s)")
+                return None
+            total = 0.0
+            for num, unit in re.findall(r"(\d+(?:\.\d+)?)(ns|us|µs|ms|s|m|h)", value):
+                total += float(num) * {"ns": 1e-9, "us": 1e-6, "µs": 1e-6,
+                                        "ms": 1e-3, "s": 1, "m": 60,
+                                        "h": 3600}[unit]
+            return total
+        interval = duration("interval")
+        timeout_s = duration("timeout")
+        start = duration("start-period")
+        retries = None
+        if "retries" in flags:
+            if not re.fullmatch(r"[0-9]+", flags["retries"]):
+                fail(f"Dockerfile HEALTHCHECK --retries={flags['retries']!r} "
+                     "is not a bare integer")
+            else:
+                retries = int(flags["retries"])
+        if interval is not None and interval < 1:
+            fail("Dockerfile HEALTHCHECK --interval < 1s")
+        if timeout_s is not None and timeout_s < 1:
+            fail("Dockerfile HEALTHCHECK --timeout < 1s")
+        if retries is not None and retries < 1:
+            fail("Dockerfile HEALTHCHECK --retries < 1")
+        if None not in (interval, start, retries):
+            budget = start + interval * retries
+        # Command chain: no masking operators, no comment needles.
+        if cmd.startswith("["):
+            fail("Dockerfile HEALTHCHECK CMD must be shell form "
+                 "(grep body checks need a shell pipeline)")
+        for bad, why in (("||", "|| masks a failed check (e.g. || true)"),
+                         (";", "; masks all but the last command"),
+                         ("#", "# comments out the rest of the check"),
+                         ("`", "backtick substitution in healthcheck"),
+                         (">", "redirection in healthcheck"),
+                         ("\n", "newline in healthcheck")):
+            if bad in cmd:
+                fail(f"Dockerfile HEALTHCHECK contains {bad!r}: {why}")
+        if re.search(r"(?<!&)&(?!&)", cmd):
+            fail("Dockerfile HEALTHCHECK backgrounds a command with &")
+        if re.search(r"\bexit\s+0\b", cmd):
+            fail("Dockerfile HEALTHCHECK contains exit 0")
+        if cmd.count("$(") != 1 or not re.search(r"\$\(\s*curl\b", cmd):
+            fail("Dockerfile HEALTHCHECK must capture exactly one "
+                 "$(curl ...) and nothing else in $()")
+        if len(re.findall(r"\bcurl\b", cmd)) != 1:
+            fail("Dockerfile HEALTHCHECK must call curl exactly once")
+        curl_m = re.search(r"\bcurl\b([^)]*)\)", cmd)
+        curl_args = curl_m.group(1) if curl_m else ""
+        flag_toks = [t for t in shlex.split(curl_args) if t.startswith("-")]
+        if not any(t == "--fail" or (not t.startswith("--") and "f" in t[1:])
+                   for t in flag_toks):
+            fail("Dockerfile HEALTHCHECK curl lacks -f/--fail "
+                 "(HTTP error status would pass)")
+        if any(t in ("-k", "--insecure") for t in flag_toks):
+            fail("Dockerfile HEALTHCHECK curl must not use -k/--insecure")
+        if cmd.count("/api/health") != 1 or not re.search(
+                r"https?://(127\.0\.0\.1|localhost)"
+                r"(:\$\{PORT:-\d+\}|:\d+)?/api/health(?=[\"'\s]|$)", cmd):
+            fail("Dockerfile HEALTHCHECK curl must call exactly "
+                 "http://127.0.0.1:${PORT:-8080}/api/health")
+        var_m = re.match(r"([A-Za-z_][A-Za-z0-9_]*)=\$\(\s*curl\b", cmd)
+        if not var_m:
+            fail("Dockerfile HEALTHCHECK must capture curl output: "
+                 "h=$(curl -fsS .../api/health) && printf ... | grep -q ...")
+        var = var_m.group(1) if var_m else "h"
+        segments = [seg.strip() for seg in cmd.split("&&")]
+        if len(segments) < 3:
+            fail("Dockerfile HEALTHCHECK must be an && chain: curl "
+                 "capture && ok grep && persistent grep")
+        grep_needles = []
+        for i, seg in enumerate(segments):
+            parts = [part.strip() for part in seg.split("|")]
+            for j, part in enumerate(parts):
+                head = part.split(None, 1)[0] if part else ""
+                if i == 0 and j == 0 and re.match(
+                        r"[A-Za-z_][A-Za-z0-9_]*=\$\(\s*curl\b", part):
+                    continue
+                if head == "printf" and j < len(parts) - 1:
+                    if not re.search(r"\$\{?" + re.escape(var) + r"\}?", part):
+                        fail("Dockerfile HEALTHCHECK printf does not print "
+                             f"the captured ${var} health body")
+                    continue
+                if head == "grep" and j == len(parts) - 1:
+                    gm = re.fullmatch(
+                        r"grep\s+(?:-[A-Za-z]+\s+)*-[A-Za-z]*q[A-Za-z]*\s+"
+                        r"(['\"])(.*)\1", part)
+                    if not gm:
+                        fail(f"Dockerfile HEALTHCHECK grep segment is not "
+                             f"exactly grep -q '<needle>': {part!r}")
+                    else:
+                        grep_needles.append(gm.group(2))
+                    continue
+                fail(f"Dockerfile HEALTHCHECK segment is not part of the "
+                     f"curl/grep chain (echo/true/pipe-mask?): {seg!r}")
+        for needle in ('"ok":true', '"persistent":true'):
+            if grep_needles.count(needle) != 1:
+                fail(f"Dockerfile HEALTHCHECK must grep -q {needle} exactly "
+                     "once as a real &&-chained command (a comment/echo "
+                     "mention does not count)")
+            if cmd.count(needle) != 1:
+                fail(f"Dockerfile HEALTHCHECK mentions {needle} outside "
+                     "its grep check")
+
+# --- railway.json agreement ---
+try:
+    railway = json.loads(pathlib.Path("railway.json").read_text(encoding="utf-8"))
+except Exception as exc:
+    railway = {}
+    fail(f"railway.json unreadable: {exc}")
+build_cfg = railway.get("build", {})
+if build_cfg.get("builder") != "DOCKERFILE" \
+        or build_cfg.get("dockerfilePath") != "Dockerfile":
+    fail("railway.json build must be DOCKERFILE builder + Dockerfile path")
+deploy = railway.get("deploy", {})
+if deploy.get("healthcheckPath") != "/api/health":
+    fail("railway.json deploy.healthcheckPath is not /api/health")
+timeout = deploy.get("healthcheckTimeout")
+if not isinstance(timeout, int) or isinstance(timeout, bool) or timeout < 1:
+    fail(f"railway.json healthcheckTimeout is not a positive integer: {timeout!r}")
+elif budget is not None and timeout < budget:
+    fail(f"railway healthcheckTimeout {timeout}s < Dockerfile health "
+         f"budget {budget:g}s (start-period + interval x retries)")
+if deploy.get("restartPolicyType") != "ON_FAILURE":
+    fail("railway.json restartPolicyType is not ON_FAILURE")
+max_retries = deploy.get("restartPolicyMaxRetries")
+if not isinstance(max_retries, int) or isinstance(max_retries, bool) \
+        or max_retries < 1:
+    fail("railway.json restartPolicyMaxRetries is not a positive integer")
+
+# --- ignore-file simulation -------------------------------------------
+def glob_regex(pat):
+    out, i = "", 0
+    while i < len(pat):
+        c = pat[i]
+        if pat.startswith("**/", i):
+            out += "(?:.*/)?"; i += 3
+        elif pat.startswith("/**", i) and i + 3 == len(pat):
+            out += "(?:/.*)?"; i += 3
+        elif pat.startswith("**", i):
+            out += ".*"; i += 2
+        elif c == "*":
+            out += "[^/]*"; i += 1
+        elif c == "?":
+            out += "[^/]"; i += 1
+        elif c == "[":
+            j = pat.find("]", i + 1)
+            if j < 0:
+                out += re.escape(c); i += 1
+            else:
+                inner = pat[i + 1:j]
+                if inner.startswith("!"):
+                    inner = "^" + inner[1:]
+                out += "[" + inner + "]"; i = j + 1
+        else:
+            out += re.escape(c); i += 1
+    return re.compile("^" + out + "$")
+
+def load_ignore(name):
+    rules = []
+    for line in pathlib.Path(name).read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        neg = line.startswith("!")
+        pat = line[1:] if neg else line
+        dir_only = pat.endswith("/")
+        core = pat.rstrip("/")
+        anchored = core.startswith("/") or "/" in core
+        core = core.lstrip("/")
+        rules.append((neg, dir_only, anchored, glob_regex(core)))
+    return rules
+
+def is_ignored(rules, path, git):
+    ignored = False
+    prefixes = ["/".join(path.split("/")[:k])
+                for k in range(1, len(path.split("/")) + 1)]
+    for neg, dir_only, anchored, rx in rules:
+        matched = False
+        for idx, prefix in enumerate(prefixes):
+            is_dir_prefix = idx < len(prefixes) - 1
+            if dir_only and not is_dir_prefix and prefix != path:
+                continue
+            if anchored:
+                hit = bool(rx.match(prefix))
+            elif git:
+                hit = bool(rx.match(prefix.rsplit("/", 1)[-1]))
+            else:  # docker: no-slash pattern matches at context root
+                hit = bool(rx.match(prefix)) and "/" not in prefix
+            if hit:
+                # A pattern matching a parent directory ignores the
+                # whole subtree; matching the path itself counts too.
+                matched = True
+                break
+        if matched:
+            ignored = not neg
+    return ignored
+
+git_rules = load_ignore(".gitignore")
+docker_rules = load_ignore(".dockerignore")
+SECRET_PATHS = ["data.json", "data.jsonl", "public/data.jsonl",
+                "public/users.tsv", "users.xlsx", "public/users.xlsx",
+                "trips.json", "public/trips.json", "service_account.json",
+                "public/service_account.json", "my_id_rsa",
+                "public/my_id_rsa", "public/id_rsa", "credentials.json",
+                "public/credentials.json", ".env", "public/.env.production",
+                "env.production", "backup.zip", "public/downloads/evil.apk",
+                "password.txt", "public/password.txt", "secrets.json",
+                "dump.sql", "signing.p12", ".envrc", "public/users.json",
+                "prod-data.json", "public/session-secret",
+                "public/admin-password", "users.json", "export.csv",
+                "public/customers.json", "id_ed25519", "mykeystore",
+                "bundle.tar.gz", "public/token.txt"]
+for path in SECRET_PATHS:
+    if not is_ignored(git_rules, path, git=True):
+        fail(f".gitignore does not ignore secret/data path: {path}")
+    if not is_ignored(docker_rules, path, git=False):
+        fail(f".dockerignore does not ignore secret/data path: {path}")
+REQUIRED_PATHS = ["Dockerfile", "ytcabs-blood", "public/index.html",
+                  "public/app.js", "public/sw.js", "public/manifest.json",
+                  "public/downloads/yt-cabs-customer.apk",
+                  "public/downloads/yt-cabs-driver.apk",
+                  "public/downloads/yt-cabs-admin.apk",
+                  "public/vendor/leaflet/leaflet.js"]
+for path in REQUIRED_PATHS:
+    if is_ignored(docker_rules, path, git=False):
+        fail(f".dockerignore ignores required runtime file: {path}")
+    if is_ignored(git_rules, path, git=True):
+        fail(f".gitignore ignores required shipped file: {path}")
+for path in ["test.sh", "offline-test.js", "build-info.txt", "SHA256SUMS",
+             "railway.json", ".gitignore", ".dockerignore",
+             "ytcabs/api.blood", "make-chunks.py", "loader-template.js"]:
+    if is_ignored(git_rules, path, git=True):
+        fail(f".gitignore ignores required package file: {path}")
+for path in ["test.sh", "offline-test.js", "ytcabs/api.blood",
+             "README.md", "make-chunks.py", "build-info.txt", "SHA256SUMS"]:
+    if not is_ignored(docker_rules, path, git=False):
+        fail(f".dockerignore does not exclude non-runtime file: {path}")
+# Packaging completeness vs ignore files: no SHA256SUMS-listed
+# file may be git-ignored (it would silently drop out of the repo
+# deploy), and no runtime file (binary, public/, Dockerfile) may
+# be docker-ignored (it would silently drop out of the image).
+if pathlib.Path("SHA256SUMS").is_file():
+    for line in pathlib.Path("SHA256SUMS").read_text(
+            encoding="utf-8").splitlines():
+        m = re.fullmatch(r"[0-9a-f]{64} [ *](.+)", line)
         if not m:
-            return default
-        return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
-    retries = secs("--retries", 3)
-    interval = secs("--interval", 30)
-    if retries < 1:
-        problems.append("Dockerfile HEALTHCHECK --retries < 1")
-    if interval < 1:
-        problems.append("Dockerfile HEALTHCHECK --interval < 1s")
-    budget = secs("--start-period", 0) + interval * retries
-    timeout = railway.get("deploy", {}).get("healthcheckTimeout", 0)
-    if timeout < budget:
-        problems.append(f"railway healthcheckTimeout {timeout}s < Dockerfile health budget {budget}s")
+            continue
+        entry = m.group(1)
+        if is_ignored(git_rules, entry, git=True):
+            fail(f".gitignore ignores SHA256SUMS-listed file: {entry}")
+        if (entry == "ytcabs-blood" or entry == "Dockerfile"
+                or entry.startswith("public/")) \
+                and is_ignored(docker_rules, entry, git=False):
+            fail(f".dockerignore ignores runtime file: {entry}")
+
+problems = list(dict.fromkeys(problems))
 if problems:
-    print("healthcheck consistency FAILED:", file=sys.stderr)
+    print("Dockerfile/healthcheck/ignore consistency FAILED:", file=sys.stderr)
     for x in problems:
         print("  " + x, file=sys.stderr)
     sys.exit(1)
-print("healthcheck consistency ok: /api/health both sides, Dockerfile greps ok+persistent, timeouts aligned")
+print("Dockerfile/healthcheck/ignore consistency ok: one pinned FROM, "
+      "runtime-only COPY, one parsed HEALTHCHECK (curl -f /api/health "
+      "&& grep ok+persistent, no ||/;/comment needles, durations "
+      "parsed), railway timeout covers budget, ignore files simulated "
+      "(secret paths ignored, required files kept)")
 PYEOF2
 
 # --- 1+2. blood check/test/lint/build ---------------------------------
@@ -651,41 +1103,70 @@ def is_real_value(value, kind, quoted=False):
     # Short high-entropy quoted token/secret/key literal.
     return quoted and len(v) >= 8 and classes(v) >= 3
 
+# final67: camelCase and concatenated names are secret names too
+# (sessionSecret, adminPassword, razorpaySecret, dataEncryptionKey,
+# geminiApiKey, accessToken, sessionsecret, adminpassword,
+# dataencryptionkey, cfg.sessionSecret). The camel alternative is
+# case-SENSITIVE ((?-i:...)) so secretary/tokenize/passwordless do
+# not match: a capitalised Secret/Password/Token/Key component (or
+# the whole concatenated word) must end the name, optionally with
+# a Value/Key/Hash suffix or digits. Dot/hyphen before the name no
+# longer exempts it (cfg.sessionSecret = ... is an assignment).
 SECRET_NAME = (
-    r"(?:[A-Za-z0-9]+[_.\-])*(?:api[_.\-]?key|apikey|"
+    r"(?:(?:[A-Za-z0-9]+[_.\-])*(?:api[_.\-]?key|apikey|"
     r"access[_.\-]?key|secret[_.\-]?key|private[_.\-]?key|"
     r"encryption[_.\-]?key|signing[_.\-]?key|auth[_.\-]?key|"
     r"client[_.\-]?secret|webhook[_.\-]?secret|"
     r"(?:mistral|gemini|groq|openrouter|cerebras|cohere|together|"
     r"huggingface|cloudflare|razorpay|turnstile)[_.\-]?key|"
     r"passphrase|password|passwd|pwd|token|secret|"
-    r"admin[_.\-]?pass)\d*")
+    r"admin[_.\-]?pass)"
+    r"|(?-i:[A-Za-z][A-Za-z0-9]*?(?:Secret|Password|Passphrase|"
+    r"Passwd|Pwd|Token|ApiKey|AccessKey|PrivateKey|EncryptionKey|"
+    r"SigningKey|AuthKey|EncKey|MacKey|AdminPassword|AdminPass)"
+    r"(?:Value|Key|Hash)?)"
+    r"|[A-Za-z0-9]*?(?:secret|password|passphrase|passwd|token|"
+    r"apikey|accesskey|privatekey|encryptionkey|signingkey|"
+    r"authkey|enckey|mackey|adminpassword))\d*")
 ASSIGN_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_.\-/])[\"']?(" + SECRET_NAME + r")[\"']?\s*(?::=|=>|[:=])\s*"
+    r"(?i)(?<![A-Za-z0-9_/])[\"']?(" + SECRET_NAME + r")[\"']?\s*(?::=|=>|[:=])\s*"
     r"(?:\"([^\"\n\x00-\x1f\x7f]{6,200})\"|'([^'\n]{6,200})'|`([^`\n\x00-\x1f\x7f]{6,200})`)")
 BARE_ASSIGN_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_.\-])(" + SECRET_NAME + r")"
+    r"(?i)(?<![A-Za-z0-9_/])(" + SECRET_NAME + r")"
     r"\s*(?::=|=>|[:=])\s*([A-Za-z0-9!@#$%^*_~+./=\-]{8,})")
 ENVIRON_RE = re.compile(
     r"(?i)\[\s*[\"']([A-Za-z0-9_.\-]*(?:token|secret|password|"
-    r"passwd|passphrase|pwd|api[_.\-]?key))\d*[\"']\s*\]\s*=\s*"
+    r"passwd|passphrase|pwd|api[_.\-]?key|access[_.\-]?key|"
+    r"private[_.\-]?key|encryption[_.\-]?key|signing[_.\-]?key|"
+    r"auth[_.\-]?key))\d*[\"']\s*\]\s*=\s*"
     r"(?:\"([^\"\n\x00-\x1f\x7f]{6,200})\"|'([^'\n]{6,200})')")
 SETENV_RE = re.compile(
     r"(?i)\b(?:setenv|putenv|define)\s*\(\s*[\"']"
     r"([A-Za-z0-9_.\-]*(?:token|secret|password|passwd|"
-    r"passphrase|pwd|api[_.\-]?key))\d*[\"']\s*,\s*"
+    r"passphrase|pwd|api[_.\-]?key|access[_.\-]?key|"
+    r"private[_.\-]?key|encryption[_.\-]?key|signing[_.\-]?key|"
+    r"auth[_.\-]?key))\d*[\"']\s*,\s*"
     r"(?:\"([^\"\n\x00-\x1f\x7f]{6,200})\"|'([^'\n]{6,200})')")
 NUMERIC_ASSIGN_RE = re.compile(
-    r"(?i)(?<![A-Za-z0-9_.\-])(" + SECRET_NAME + r")"
+    r"(?i)(?<![A-Za-z0-9_/])(" + SECRET_NAME + r")"
     r"[\"']?\s*(?::=|=>|[:=])\s*[\"']?([0-9]{6,})[\"']?")
+# final67: literal fallback defaults -- sessionSecret || "real...",
+# adminPassword ?? 'real...', dataEncryptionKey || `real...`.
+FALLBACK_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_/])(" + SECRET_NAME + r")"
+    r"\s*(?:\|\||\?\?)\s*"
+    r"(?:\"([^\"\n]{6,200})\"|'([^'\n]{6,200})'|`([^`\n]{6,200})`)")
 MISTRAL_BARE_RE = re.compile(
     r"""(?i)["']?mistral["']?\s*[:=]\s*["'`]([A-Za-z0-9]{32})["'`]""")
 ENV_FALLBACK_RE = re.compile(
     r"""(?i)(?:env_or|getenv|environ\.get|env\.get)\(\s*["']"""
-    r"""[A-Z0-9_]*(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD|PASSPHRASE|PWD)["']"""
+    r"""[A-Za-z0-9_.\-]*(?:api[_\-]?key|token|secret|password|"""
+    r"""passphrase|passwd|pwd|encryption[_\-]?key|private[_\-]?key)"""
+    r"""[A-Za-z0-9_.\-]*["']"""
     r"""\s*,\s*(?:"([^"\n]{8,200})"|'([^'\n]{8,200})')"""
-    r"""|process\.env\.[A-Z0-9_]*"""
-    r"""(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD|PASSPHRASE|PWD)"""
+    r"""|process\.env\.[A-Za-z0-9_]*"""
+    r"""(?:api[_]?key|token|secret|password|passphrase|passwd|pwd|"""
+    r"""encryption[_]?key|private[_]?key)[A-Za-z0-9_]*"""
     r"""\s*(?:\|\||\?\?)\s*(?:"([^"\n]{8,200})"|'([^'\n]{8,200})')""")
 
 def kind_of(name_):
@@ -708,27 +1189,42 @@ LABEL = {"password": "generic-password-assignment",
          "secret": "generic-secret-assignment",
          "key": "generic-api-key-assignment"}
 
+def _exempt_name(name_):
+    # final67: public/site/cache/csrf keys are public by design,
+    # but the exemption never covers a secret/password/private
+    # name (publicSessionSecret, siteSecret still fail).
+    return bool(re.search(r"(?i)cache|site|public|csrf|xsrf", name_)) \
+        and not re.search(r"(?i)secret|password|passphrase|passwd|private",
+                          name_)
+
 def assignment_labels(text):
     labels = set()
-    for rx in (ASSIGN_RE, ENVIRON_RE, SETENV_RE):
+    for rx in (ASSIGN_RE, ENVIRON_RE, SETENV_RE, FALLBACK_RE):
         for m in rx.finditer(text):
             name_ = m.group(1)
             value = next(g for g in m.groups()[1:] if g is not None)
-            if re.search(r"(?i)cache|site|public|csrf|xsrf", name_):
+            if _exempt_name(name_):
                 continue
             kind = kind_of(name_)
+            # A fallback default with whitespace is prose for
+            # password names (password || "must be 8+ chars");
+            # secret/token/key literals never contain whitespace
+            # (is_real_value already enforces that for those).
+            if rx is FALLBACK_RE and kind == "password" \
+                    and re.search(r"\s", value):
+                continue
             if is_real_value(value, kind, quoted=True):
                 labels.add(LABEL[kind])
     for m in NUMERIC_ASSIGN_RE.finditer(text):
         name_, value = m.group(1), m.group(2)
-        if re.search(r"(?i)cache|site|public|csrf|xsrf", name_):
+        if _exempt_name(name_):
             continue
         kind = kind_of(name_)
         if is_real_value(value, kind, quoted=True):
             labels.add(LABEL[kind])
     for m in BARE_ASSIGN_RE.finditer(text):
         name_, value = m.group(1), m.group(2).rstrip(".")
-        if re.search(r"(?i)cache|site|public|csrf|xsrf", name_):
+        if _exempt_name(name_):
             continue
         # A bare value that is only letters/underscores/dots is a
         # variable or prose, not a literal secret; a literal bare
@@ -770,16 +1266,26 @@ SECRET_NAMES = {"credentials.json", "dump.sql", "backup.json",
                 "drivers.json", "accounts.json", "sessions.json",
                 "tokens.json", "token.txt", "secret.txt",
                 "secrets.txt", "auth.json", "htpasswd", ".htpasswd",
-                "shadow", ".netrc", "_netrc", ".npmrc", ".pypirc"}
+                "shadow", ".netrc", "_netrc", ".npmrc", ".pypirc",
+                ".envrc", "envrc", ".pgpass", "pgpass", "kubeconfig",
+                ".git-credentials", "git-credentials"}
 DATA_STEMS = {"password", "passwords", "passwd", "secret",
               "secrets", "token", "tokens", "auth", "users",
-              "user", "customers", "customer", "drivers",
-              "accounts", "sessions", "bookings", "payments",
-              "wallet", "export", "exports", "dump", "database",
-              "db", "store", "backup", "backups", "data"}
-DATA_EXTS = {"", ".txt", ".json", ".csv", ".xml", ".yaml", ".yml",
-             ".toml", ".env", ".ini", ".cfg", ".conf", ".properties",
-             ".sql", ".bak", ".dump", ".dmp", ".log"}
+              "user", "customers", "customer", "drivers", "driver",
+              "accounts", "account", "sessions", "session",
+              "bookings", "booking", "trips", "trip", "rides",
+              "ride", "orders", "order", "records", "record",
+              "payments", "payment", "recharges", "recharge",
+              "wallet", "wallets", "export", "exports", "dump",
+              "database", "db", "store", "backup", "backups", "data"}
+# final67: jsonl/ndjson/tsv/spreadsheet/parquet/pickle exports are
+# data files too (data.jsonl, users.tsv, users.xlsx, trips.json).
+DATA_EXTS = {"", ".txt", ".json", ".jsonl", ".ndjson", ".csv",
+             ".tsv", ".xlsx", ".xls", ".xlsm", ".xlsb", ".ods",
+             ".parquet", ".avro", ".pkl", ".pickle", ".dat", ".bin",
+             ".xml", ".yaml", ".yml", ".toml", ".env", ".ini",
+             ".cfg", ".conf", ".properties", ".sql", ".bak",
+             ".dump", ".dmp", ".log"}
 SECRET_COMPONENTS = {"password", "passwords", "passwd",
                      "passphrase", "pwd", "secret", "secrets",
                      "credential", "credentials", "token",
@@ -792,7 +1298,10 @@ NAME_ALLOWLIST = {"manifest.json", "package.blood",
                   "env.template"}
 DATA_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm",
                  ".db-journal", ".sqlite-wal", ".sqlite-shm",
-                 ".sqlite-journal")
+                 ".sqlite-journal", ".mdb", ".accdb", ".realm",
+                 ".jsonl", ".ndjson", ".tsv", ".xlsx", ".xls",
+                 ".xlsm", ".xlsb", ".ods", ".parquet", ".avro",
+                 ".pkl", ".pickle")
 ARCHIVE_SUFFIXES = (".zip", ".tar", ".tgz", ".tar.gz", ".tar.bz2",
                     ".tar.xz", ".gz", ".bz2", ".xz", ".zst", ".7z",
                     ".rar", ".jar", ".war", ".ear", ".aab", ".apks",
@@ -812,9 +1321,20 @@ def name_label(filename):
     else:
         ext = "." + ext
     # Components with trailing digits stripped: secrets2, data2,
-    # token3 all reduce to their secret/data component.
-    components = {re.sub(r"[0-9]+$", "", c)
-                  for c in re.split(r"[-_.]", stem) if c}
+    # token3 all reduce to their secret/data component. final67:
+    # camelCase components split too (serviceAccount, userData,
+    # myIdRsa), and the ordered component list is kept so adjacent
+    # pairs (service+account, id+rsa) can be recognised under any
+    # prefix (my_id_rsa, prod-service-account.json).
+    raw_stem = filename.rpartition(".")[0] if dot else filename
+    ordered = []
+    for part in re.split(r"[-_.]", raw_stem):
+        for piece in re.findall(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+"
+                                r"|[A-Z]+|[0-9]+", part):
+            ordered.append(re.sub(r"[0-9]+$", "", piece.lower()))
+    ordered = [c for c in ordered if c]
+    components = set(ordered)
+    pairs = set(zip(ordered, ordered[1:]))
     if low.endswith(DATA_SUFFIXES) \
             or ("data" in components and ext in DATA_EXTS) \
             or (ext in DATA_EXTS
@@ -829,9 +1349,14 @@ def name_label(filename):
             or low.endswith((".pem", ".key", ".p12", ".pfx", ".sql",
                               ".ppk", ".kdbx", ".bak", ".backup",
                               ".dump", ".dmp")) \
-            or re.match(r"id_(rsa|ed25519|ecdsa|dsa)([-_.0-9]|$)", low) \
+            or re.search(r"(?:^|[-_.])id[-_]?(rsa|ed25519|ecdsa|dsa)"
+                         r"(?:[-_.0-9]|$)", low) \
+            or pairs.intersection({("id", "rsa"), ("id", "ed25519"),
+                                   ("id", "ecdsa"), ("id", "dsa")}) \
             or low.startswith(("credentials", "credential")) \
-            or (low.startswith("service-account")
+            or ("service", "account") in pairs \
+            or "serviceaccount" in stem or "adminsdk" in stem \
+            or (low.startswith(("service-account", "service_account"))
                 and low.endswith(".json")) \
             or ("backup" in stem and ext in DATA_EXTS) \
             or ("dump" in stem and ext in DATA_EXTS) \
@@ -853,6 +1378,17 @@ def name_label(filename):
     if ext in DATA_EXTS and any(
             s in stem for s in ("secret", "password", "passphrase",
                                 "credential", "token")):
+        return "secret-file-name"
+    # final67: key/secret substring shapes under ANY extension
+    # except documentation (apikey.js, private-key.txt,
+    # encryptionkey.json, sessionsecret.cfg); .md/.rst may
+    # discuss them, they may not be secret files.
+    if ext not in (".md", ".rst") and any(
+            s in stem for s in ("secret", "password", "passphrase",
+                                "credential", "apikey", "api-key",
+                                "privatekey", "private-key",
+                                "accesskey", "encryptionkey",
+                                "signingkey", "authkey", "kubeconfig")):
         return "secret-file-name"
     return None
 
@@ -1055,6 +1591,7 @@ for root, dirs, files in os.walk(".", followlinks=True):
         scan_bytes(str(p), data, hits)
 for missing in sorted(KNOWN_APKS - found_apks):
     hits.append(f"{missing}: known-apk-missing")
+hits = list(dict.fromkeys(hits))
 if hits:
     print("secret/name/plate scan FAILED:", file=sys.stderr)
     for h in hits:
@@ -1062,11 +1599,13 @@ if hits:
     sys.exit(1)
 print("secret/name/plate scan ok (no owner name/plate, no live-key/JWT/"
       "bearer/basic/x-api-key formats, no generic passphrase/pwd/"
-      "token/secret/password assignments incl. symbol, short and "
+      "token/secret/password assignments incl. camelCase/"
+      "concatenated names, fallback defaults, symbol, short and "
       "numeric values and UTF-16 copies, no shipped data/keystore/"
-      "secret/user-export files under any name shape, no archives "
-      "other than the 3 known APKs, no dangerous archive-member "
-      "modes, no .git, no symlinks)")
+      "secret/user-export files under any name shape incl. "
+      "data.jsonl/users.tsv/trips/service_account/my_id_rsa, no "
+      "archives other than the 3 known APKs, no dangerous "
+      "archive-member modes, no .git, no symlinks)")
 PYEOF
 
 # Per-run test secrets, generated once and reused by the smoke server

@@ -40,7 +40,10 @@ pub fn waiting_charge(waiting_min: u64, km_x10: u64, free_first_hour: bool) -> u
     } else {
         waiting_min
     }
-    if billable == 0 { 0 } else { ((billable + 59) / 60) * 70 } // final58: waiting Rs.70/hr everywhere, no legacy 100
+    // pro-rata Rs.70/hr (nearest rupee): a few grace minutes must
+    // never monetise as a full hour (15 min = Rs.18, 61 min round
+    // >50 km with first hour free = 1 billable min = Rs.1)
+    (billable * 70 + 30) / 60
 }
 
 pub fn empty_charge(empty_km_x10: u64) -> u64 {
@@ -272,9 +275,12 @@ test "drop only over 50 km, full fare" {
 
 test "waiting first hour free only over 50 km round" {
     assert waiting_charge(60, 600, true) == 0
-    assert waiting_charge(61, 600, true) == 70
+    assert waiting_charge(61, 600, true) == 1
+    assert waiting_charge(120, 600, true) == 70
     assert waiting_charge(60, 400, true) == 70
-    assert waiting_charge(30, 600, false) == 70
+    assert waiting_charge(30, 600, false) == 35
+    assert waiting_charge(15, 400, true) == 18
+    assert waiting_charge(0, 400, true) == 0
 }
 
 test "empty travel first 2 km free then 10 per km" {
@@ -1429,6 +1435,28 @@ fn read_data_lossy(path: str) -> str needs { std.sys.Fs } {
     let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError => return "probe-read-failed" }
     lossy_utf8(bytes)
 }
+// An invalid byte INSIDE a JSON string lossy-decodes to a space, so
+// the text still parses as valid JSON - but the file is corrupt and
+// must never be treated as authoritative (recovered:false), never
+// rotated over a good .bak, and its records must salvage-merge over
+// .bak with the original bytes rescue-preserved. Cleanliness is a
+// property of the RAW bytes: valid UTF-8 and no control bytes that
+// lossy decode would blank (tab/LF/CR are the only kept controls).
+pub fn data_bytes_clean(bytes: Vec<u8>) -> bool {
+    if !utf8_valid(bytes) { return false }
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if (b < 32 && b != 9 && b != 10 && b != 13) || b == 127 { return false }
+        i = i + 1
+    }
+    true
+}
+pub struct DataRead { text: str, clean: bool }
+fn read_data_state(path: str) -> DataRead needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError => return DataRead { text: "probe-read-failed", clean: false } }
+    DataRead { text: lossy_utf8(bytes), clean: data_bytes_clean(bytes) }
+}
 // final66 Low: rescue/corrupt copies must not accumulate forever on
 // the small volume. After a verified rescue + successful recovery
 // persist, keep the newest 4 of each kind, prune older. Fixed shell
@@ -1494,9 +1522,13 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         // corrupt main must never overwrite a good .bak. A valid main
         // is authoritative even when poorer than .bak (deletions are
         // real), so it always becomes the new .bak.
-        let cur = read_data_lossy(data_file)
+        let cur_read = read_data_state(data_file)
+        let cur = cur_read.text
         let cur_opened = open_data_text(db, cur)
-        if cur_opened.ok && db_text_valid(cur_opened.text) {
+        // raw-byte cleanliness required too: a non-UTF8 main whose
+        // lossy text happens to parse is corrupt - rescue-preserve
+        // it below, never rotate it over the good .bak
+        if cur_read.clean && cur_opened.ok && db_text_valid(cur_opened.text) {
             if !run_mv(data_file, "$data_file.bak") { return false }
             rotated = true
         } else if cur.trim().len() > 2 {
@@ -1887,11 +1919,18 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     // sentinel so boot_choice refuses instead of overwriting real data.
     let main_exists = try { std.sys.Fs.exists(data_file)? } catch { std.sys.IoError => true }
     let bak_exists = try { std.sys.Fs.exists("$data_file.bak")? } catch { std.sys.IoError => true }
-    let existing = if main_exists { read_data_lossy(data_file) } else { "" }
-    let bak_text = if bak_exists { read_data_lossy("$data_file.bak") } else { "" }
+    let main_read = if main_exists { read_data_state(data_file) } else { DataRead { text: "", clean: true } }
+    let bak_read = if bak_exists { read_data_state("$data_file.bak") } else { DataRead { text: "", clean: true } }
+    let existing = main_read.text
+    let bak_text = bak_read.text
     let opened = open_data_text(db, existing)
     let bak_opened = open_data_text(db, bak_text)
-    let choice = boot_choice(existing.trim().len() > 2, opened.ok && opened.text.len() > 2, bak_text.trim().len() > 2, bak_opened.ok && bak_opened.text.len() > 2)
+    // a non-UTF8/control-corrupt file is corrupt even when its lossy
+    // text parses: it goes through rescue + salvage-merge over .bak
+    // with recovered=true, never authoritative recovered:false
+    let main_valid = main_read.clean && opened.ok && opened.text.len() > 2
+    let bak_valid = bak_read.clean && bak_opened.ok && bak_opened.text.len() > 2
+    let choice = boot_choice(existing.trim().len() > 2, main_valid, bak_text.trim().len() > 2, bak_valid)
     // deep-check High2: recovery ONLY when main is corrupt/unparseable
     // (or missing/short). A valid main with fewer records than .bak is
     // authoritative - deletions must never be resurrected by merging
@@ -1933,11 +1972,11 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         ls_cmd.args.push(data_file.clone())
         ls_cmd.args.push("$data_file.bak")
         let ls_out = try { std.sys.Process.run(ls_cmd)?.stdout.clone() } catch { std.sys.IoError => "ls-failed", std.sys.Nonzero => "ls-failed" }
-        std.sys.Stdio.write_out("RECOVERY data corrupt/unopenable mainExists=$main_exists mainBytes=${existing.len()} mainEnvelope=${is_data_envelope(existing)} mainValid=${db_text_valid(existing)} bakExists=$bak_exists bakBytes=${bak_text.len()} bakEnvelope=${is_data_envelope(bak_text)} bakValid=${db_text_valid(bak_text)} rescueMain=$cp1 rescueBak=$cp2 ls=$ls_out\n")?
+        std.sys.Stdio.write_out("RECOVERY data corrupt/unopenable mainExists=$main_exists mainBytes=${existing.len()} mainEnvelope=${is_data_envelope(existing)} mainValid=${db_text_valid(existing)} mainClean=${main_read.clean} bakExists=$bak_exists bakBytes=${bak_text.len()} bakEnvelope=${is_data_envelope(bak_text)} bakValid=${db_text_valid(bak_text)} bakClean=${bak_read.clean} rescueMain=$cp1 rescueBak=$cp2 ls=$ls_out\n")?
         let enc_k2 = db.data_enc_key.clone()
         let mac_k2 = db.data_mac_key.clone()
-        let salv_main = if opened.ok && opened.text.len() > 2 { db_decode(opened.text) } else if is_data_envelope(existing) { empty_db() } else { db_decode(existing) }
-        let salv_bak = if bak_opened.ok && bak_opened.text.len() > 2 { db_decode(bak_opened.text) } else if is_data_envelope(bak_text) { empty_db() } else { db_decode(bak_text) }
+        let salv_main = if main_valid { db_decode(opened.text) } else if is_data_envelope(existing) { empty_db() } else { db_decode(existing) }
+        let salv_bak = if bak_valid { db_decode(bak_opened.text) } else if is_data_envelope(bak_text) { empty_db() } else { db_decode(bak_text) }
         db = db_salvage_merge(salv_main, salv_bak)
         db.data_enc_key = enc_k2
         db.data_mac_key = mac_k2
@@ -1957,7 +1996,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     if choice == "main" || choice == "bak" {
         let enc_k = db.data_enc_key.clone()
         let mac_k = db.data_mac_key.clone()
-        if choice == "bak" && main_exists && existing.trim().len() > 2 && !(opened.ok && opened.text.len() > 2) {
+        if choice == "bak" && main_exists && existing.trim().len() > 2 && !main_valid {
             // final65 High1: corrupt main + valid .bak is NOT a plain
             // rollback. Rescue-copy the corrupt bytes (verified, unique
             // name, never overwritten) BEFORE anything replaces main,
@@ -2584,4 +2623,27 @@ test "final65 corrupt main salvage over bak tombstones newer records" {
     // overlong / surrogate / truncated sequences are blanked, not kept
     let bad: Vec<u8> = [97, 192, 175, 237, 160, 128, 226, 130, 98]
     assert lossy_utf8(bad) == "a       b"
+    // invalid byte INSIDE a string: lossy text still parses as valid
+    // JSON, but raw bytes are not clean, so boot must not treat it
+    // as authoritative - it salvage-merges over .bak, recovered
+    let in_str = "{\"settings\":{\"nextId\":20,\"tombstones\":\"customer:2\"},\"customers\":[{\"id\":1,\"name\":\"Newer\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[],\"bookings\":[]}"
+    let raw2 = std.bytes.of_str(in_str)
+    let poisoned2: Vec<u8> = []
+    let pj: u64 = 0
+    while pj < raw2.len() {
+        // corrupt one byte inside the "Newer" name string
+        if pj == 83 { poisoned2.push(255) } else { poisoned2.push(raw2[pj]) }
+        pj = pj + 1
+    }
+    assert !data_bytes_clean(poisoned2)
+    assert data_bytes_clean(raw2)
+    assert data_bytes_clean(std.bytes.of_str("கரூர்"))
+    let lossy2 = lossy_utf8(poisoned2)
+    assert db_text_valid(lossy2)
+    let merged_str = boot_bak_salvage(lossy2, bak)
+    assert merged_str.recovered
+    let names_str = ""
+    for c in merged_str.customers { names_str.push(c.name); names_str.push(",") }
+    assert !names_str.contains("Gone") && !names_str.contains("Older")
+    assert merged_str.bookings.len() == 2
 }

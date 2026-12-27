@@ -1,4 +1,39 @@
-orce) {
+ handleStorageAccountChange); } catch {}
+// STORAGE-SWITCH-END
+async function logoutRole(role, renderFn) {
+  // final59: local clear FIRST (UI logged out immediately, nothing of the
+  // old session left on screen/storage), then notify the server. The
+  // HttpOnly cookie is still sent with the notify (JS cannot clear it);
+  // on APK the captured bearer is passed explicitly. A logout tombstone
+  // stops the cookie-probe resurrecting the session if notify fails.
+  const bearer = ytApkUa ? token(role) : null;
+  cleanupRole(role);
+  clearOtherRoleFlags(role); // logout: no other role flag left behind either
+  store.set('yt_session_out_' + role, '1');
+  if (renderFn) renderFn();
+  try { closeAllModals(); } catch {} // final66 nothing over the login screen
+  const auth = bearer ? { authToken: bearer } : {};
+  if (role === 'driver') { try { await api('/api/driver/offline', { body: {}, ...auth }); } catch {} }
+  try { await api('/api/logout', { body: { role }, ...auth }); } catch {}
+}
+
+// ---- Device usage ping (Admin -> Devices chart) ----
+// APK: native ping on open (anonymous) + this web ping with the SAME install
+// id (JS bridge) links the device to the logged-in driver/customer.
+// Browser: anonymous web install id, linked the same way. Guests = unknown.
+let lastDevicePingSig = '';
+function deviceIdentity() {
+  if (view === 'driver' && token('driver') && driverState?.me)
+    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
+  if (view === 'admin' && token('admin'))
+    return { userRole: 'admin', userName: 'Admin', userPhone: '' };
+  if (token('customer') && (store.get('yt_cust_name') || store.get('yt_cust_phone')))
+    return { userRole: 'customer', userName: store.get('yt_cust_name') || '', userPhone: store.get('yt_cust_phone') || '' };
+  if (token('driver') && driverState?.me)
+    return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
+  return { userRole: '', userName: '', userPhone: '' };
+}
+function pingDevice(force) {
   try {
     const appMode = (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : /YTCabsApp\/admin/.test(navigator.userAgent) ? 'admin' : ''); // final59 APK UA only
     let installId = '';
@@ -19,6 +54,7 @@ orce) {
 }
 
 async function api(path, opts = {}, role) {
+  const cap = role && YT_ROLES.includes(role) ? ytSessionCapture(role) : null;
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
   let r, j;
@@ -34,13 +70,13 @@ async function api(path, opts = {}, role) {
     // Wrong-current-password routes answer 401/403 for the PASSWORD,
     // not an expired session: never log the user out for a typo there.
     const wrongPasswordRoute = /\/api\/(customer|driver)\/profile-update\b|\/api\/driver\/(payout-account|bank-link)\b/.test(path);
-    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute) { try { cleanupRole(role); } catch {} }
+    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute && ytSessionStill(role, cap)) { try { cleanupRole(role); } catch {} } // stale 401 never kills a newer login
     throw err; }
   // Adopt a fresh bearer token the server returns mid-session (sliding
   // renewal): APK stores it for the matching role only; web discards it
   // (cookie-only). Either way it never rides into app state/DOM.
   if (j && typeof j === 'object' && 'token' in j) {
-    if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);
+    if (role && ytApkUa && j.token && ytSessionStill(role, cap)) saveToken(role, j.token, j.role, false);
     delete j.token;
   }
   return j;
@@ -244,37 +280,4 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
       if (ctl) ctl.abort(); ctl = new AbortController();
       try {
         const results = await searchPlaces(q, ctl.signal, anchorFor());
-        if (mySeq !== seq || input.value.trim() !== q) return; // stale response
-        if (!results.length) { list.innerHTML = `<div class="place-note">${L('இடம் கிடைக்கவில்லை — வேறு பெயரை முயலுங்கள்', 'No place found — try another name')}</div>`; return; }
-        showResults(results, false);
-      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq) list.innerHTML = `<div class="place-note">${L('தேடல் வேலை செய்யவில்லை — இணையத்தைச் சரிபாருங்கள்', 'Search failed — check connection')}</div>`; }
-    }, 350);
-  });
-  input.addEventListener('blur', () => setTimeout(hide, 200));
-}
-// ---- Pickup -> drop route line on the map ----
-// The road geometry comes from the same free OSRM call that measures the
-// fare distance (overview=full + geojson), so no extra service/key. A bold
-// straight line is drawn the moment both places are known, then replaced by
-// the real road shape; if OSRM fails the straight line stays visible.
-const routeKeyFor = (a, b) => [a.lat, a.lng, b.lat, b.lng].map(n => (+n).toFixed(5)).join(',');
-function clearRouteLayers() {
-  if (map) routeLayers.forEach(l => { try { map.removeLayer(l); } catch {} });
-  routeLayers = [];
-}
-function clearRouteLine() { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
-function drawRouteLine() {
-  clearRouteLayers();
-  if (!map || !Leaf()) return;
-  if (markerView.pickup !== view || markerView.drop !== view) return; // final59 ownership
-  const a = markerPos.pickup, b = markerPos.drop;
-  if (!a || !b) return;
-  const pts = (routeKey === routeKeyFor(a, b) && routePts.length >= 2) ? routePts : [[a.lat, a.lng], [b.lat, b.lng]];
-  const casing = Leaf().polyline(pts, { color: '#111111', weight: 8, opacity: 0.92, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
-  const core = Leaf().polyline(pts, { color: '#f5c518', weight: 4.5, opacity: 1, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(map);
-  routeLayers = [casing, core];
-  Object.values(markers).forEach(m => { try { m.bringToFront && m.bringToFront(); } catch {} }); // markers above the line
-}
-function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
-  const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
-  if (routeFe
+        if (mySeq !
