@@ -1,4 +1,32 @@
-q.toLowerCase(), c = supConfirm();
+se; drawSupport();
+  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
+  if (viaVoice || supportVoiceMode) {
+    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
+    speakSupport(reply, () => restartSupportListening());
+    if (supportOpen) drawSupport();
+  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
+}
+function startSupportListening() {
+  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const nativeMic = ytNative();
+  if (!SR && nativeMic && nativeMic.startVoiceInput) {
+    if (!supportSpeaking) stopSupportSpeech();
+    supportListening = true; drawSupport();
+    const myGen = supportGen, mySession = ++supportVoiceSession; // final65 logout/stop invalidates this callback
+    window.__ytVoiceResult = (text, err) => {
+      if (myGen !== supportGen || mySession !== supportVoiceSession) return; // logged out / stopped meanwhile
+      supportListening = false;
+      if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
+      const q = String(text || '').trim();
+      if (err === 'not-allowed') {
+        supportVoiceMode = false;
+        supportMsgs.push({ role: 'bot', text: supT('noMic') }); drawSupport(); return;
+      }
+      if (q) {
+        supportDraft = q; const i = $('#supInput'); if (i) i.value = q;
+        if (supportPendingVoice) {
+          const low = q.toLowerCase(), c = supConfirm();
           if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
           else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
           else { supportPendingVoice = null; confirmVoiceQuestion(q); }
@@ -246,25 +274,4 @@ setInterval(() => {
         loadMyTrips(); return;
       }
       drawTrack();
-    }).catch(e => { if (ytSessionStill('customer', cap) && e.status === 404) { hideActiveBooking(); ytBoundCacheDel('yt_track'); removeMarker('cab'); loadMyTrips(); } }); // final57 deleted trip off map
-  }
-}, 1500);
-async function verifyRememberedLogin() { // background, all roles in parallel;
-  // a slow/hung /api/me must NEVER delay the first render.
-  // final59 web cookie-only: probe /api/me even without a local flag so a
-  // surviving HttpOnly cookie restores the session; a logout tombstone
-  // (yt_session_out_<role>) suppresses the probe after explicit logout.
-  await Promise.all(['customer', 'driver', 'admin'].map(async role => {
-    const had = hasSession(role);
-    const cap = ytSessionCapture(role);
-    const tombAtStart = store.get('yt_session_out_' + role) === '1';
-    if (!had && tombAtStart) return;
-    if (!had && ytApkUa) return; // APK bearer is local; nothing to probe
-    const probeStale = () => (ytSessionGen[role] || 0) !== cap.gen
-      || (had && ytSessionSig(role) !== cap.sig) // final68 account switched in another tab
-      || (!tombAtStart && store.get('yt_session_out_' + role) === '1')
-      || (had && !hasSession(role));
-    try {
-      const me = await api('/api/me?role=' + role, { timeoutMs: 8000 }, role);
-      if (probeStale()) return; // just-logged-out: never resurrect
-      if (claimPendingOf(me)) { if (had) { cleanupRole(role); if ((role === 'driver' && view === 'driver') || (role === 'admin' && view === 'admin') || (role === 'customer' && view === 'book')) rende
+    }).catch(e =

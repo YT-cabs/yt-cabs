@@ -3768,7 +3768,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final72\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final73\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -5258,7 +5258,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let ppi: u64 = 0
         while ppi < db.payments.len() {
             if db.payments[ppi].booking_id == b.id && db.payments[ppi].status == "pending" && db.payments[ppi].order_id.len() > 0 {
-                if db.payments[ppi].amount == b.total && db.payments[ppi].commission == b.commission {
+                let cur_acct = if db.route_enabled { let di0 = drv_by_id(db, b.driver_id); if di0 > 0 { db.drivers[di0 - 1].rzp_account.clone() } else { "" } } else { "" }
+                let split_ok = extra_str(db.payments[ppi].extra, "splitAccount") == cur_acct && extra_u_cap(db.payments[ppi].extra, "gatewayBase", 1000000) == booking_gateway_base(b)
+                if db.payments[ppi].amount == b.total && db.payments[ppi].commission == b.commission && split_ok {
                     let amt_p = b.total * 100
                     return ok_json("{\"ok\":true,\"keyId\":\"${esc(db.rzp_key_id)}\",\"orderId\":\"${esc(db.payments[ppi].order_id)}\",\"amount\":$amt_p,\"amountPaise\":$amt_p,\"amountRupees\":${b.total},\"currency\":\"INR\",\"name\":\"YT Cabs\",\"description\":\"YT Cabs trip payment\",\"reused\":true}")
                 }
@@ -5289,7 +5291,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         if pending_count >= 3 { return err(429, "too many pending payments, please wait a few minutes") }
         let pid = "pay-${b.id}-$now_epoch-${alloc_id(mut db)}"
-        db.payments.push(Pay { id: pid.clone(), booking_id: b.id, driver_id: b.driver_id, amount: b.total, commission: b.commission, status: "pending", order_id: "", txn: "", gateway: "razorpay", extra: "\"createdAt\":${now_epoch * 1000},\"gatewayBase\":$gw_base" })
+        db.payments.push(Pay { id: pid.clone(), booking_id: b.id, driver_id: b.driver_id, amount: b.total, commission: b.commission, status: "pending", order_id: "", txn: "", gateway: "razorpay", extra: "\"createdAt\":${now_epoch * 1000},\"gatewayBase\":$gw_base,\"splitAccount\":\"${esc(account)}\"" })
         let driver_amount_paise = payout_net_paise(b.total, b.commission, gateway_fee_est_paise(gw_base))
         return ext_resp("{\"kind\":\"razp_order_customer\",\"paymentId\":\"${esc(pid)}\",\"amount\":${b.total},\"receipt\":\"trip-${b.id}\",\"transferAccount\":\"${esc(account)}\",\"transferAmountPaise\":$driver_amount_paise,\"gatewayFeePaise\":${gateway_fee_est_paise(gw_base)},\"commission\":${b.commission}}")
     }
@@ -5415,6 +5417,30 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             return ok_json("{\"ok\":true,\"processed\":$r_done,\"status\":\"$r_state\"}")
         }
+        if event.starts_with("transfer.") {
+            // final73 R2: transfer failure/reversal restores pending
+            let tent = webhook_entity(body, "transfer")
+            let tr_id = jstr(tent, "id")
+            let tr_done = false
+            if tr_id.starts_with("trf_") && tr_id.len() <= 64 && (event.contains("failed") || event.contains("reversed") || event.contains("reversal")) {
+                let ti2: u64 = 0
+                while ti2 < db.payments.len() {
+                    if extra_str(db.payments[ti2].extra, "transferId") == tr_id && db.payments[ti2].status == "paid" {
+                        let tp = db.payments[ti2].clone()
+                        let gw_b = extra_u_cap(tp.extra, "gatewayBase", 1000000)
+                        let net_p = payout_net_paise(tp.amount, tp.commission, gateway_fee_est_paise(gw_b))
+                        tp.extra = extra_set(tp.extra, "routeTransferCreated", "0")
+                        tp.extra = extra_set(tp.extra, "payoutPendingPaise", "$net_p")
+                        tp.extra = extra_set_str(tp.extra, "payoutStatus", "pending")
+                        tp.extra = extra_set_str(tp.extra, "adminAlert", "route_transfer_failed_payout_pending")
+                        db.payments[ti2] = tp
+                        tr_done = true
+                    }
+                    ti2 = ti2 + 1
+                }
+            }
+            return ok_json("{\"ok\":true,\"processed\":$tr_done,\"status\":\"transfer\"}")
+        }
         if event != "payment.captured" && event != "order.paid" {
             return ok_json("{\"ok\":true,\"ignored\":true}")
         }
@@ -5532,9 +5558,24 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             while i < db.drivers.len() { if db.drivers[i].online { online = online + 1 }; i = i + 1 }
             let revenue: u64 = 0
             let commission: u64 = 0
+            // final73: today = IST calendar day of completedAt
+            // (createdAt fallback), NOT all-time totals
+            let today_trips: u64 = 0
+            let today_revenue: u64 = 0
+            let today_commission: u64 = 0
+            let ist_today = (now_epoch + 19800) / 86400
             let j: u64 = 0
             while j < db.bookings.len() {
-                if db.bookings[j].status == "ended" { revenue = revenue + cap_u(db.bookings[j].total, 1000000); commission = commission + cap_u(db.bookings[j].commission, 1000000) }
+                if db.bookings[j].status == "ended" {
+                    revenue = revenue + cap_u(db.bookings[j].total, 1000000); commission = commission + cap_u(db.bookings[j].commission, 1000000)
+                    let at_ms = extra_num(db.bookings[j].extra, "completedAt")
+                    if at_ms == 0 { at_ms = extra_num(db.bookings[j].extra, "createdAt") }
+                    if at_ms > 0 && (at_ms / 1000 + 19800) / 86400 == ist_today.to_i64() {
+                        today_trips = today_trips + 1
+                        today_revenue = today_revenue + cap_u(db.bookings[j].total, 1000000)
+                        today_commission = today_commission + cap_u(db.bookings[j].commission, 1000000)
+                    }
+                }
                 j = j + 1
             }
             let custs = "["
@@ -5621,11 +5662,9 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let sj = settings_json(db, 0)
             let dv = devices_json(db, now_epoch)
             let sc = security_json(db)
-            let trips_done: u64 = 0
-            i = 0
-            while i < db.bookings.len() { if db.bookings[i].status == "ended" { trips_done = trips_done + 1 }; i = i + 1 }
+            let trips_done = today_trips
             let persist_err = esc(trunc_str(extra_str(db.settings_extra, "persistError"), 300))
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":0,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"counts\":{\"customers\":${db.customers.len()},\"drivers\":${db.drivers.len()},\"bookings\":$books_total,\"recharges\":${db.recharges.len()},\"payments\":${db.payments.len()},\"limit\":$limit,\"offset\":$offset},\"persistError\":\"$persist_err\",\"today\":{\"trips\":$trips_done,\"revenue\":$revenue,\"commission\":$commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"payments\":$pays,\"claims\":$claims,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)},\"museAi\":${muse_ai_check_json(db, now_epoch)}}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":0,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"counts\":{\"customers\":${db.customers.len()},\"drivers\":${db.drivers.len()},\"bookings\":$books_total,\"recharges\":${db.recharges.len()},\"payments\":${db.payments.len()},\"limit\":$limit,\"offset\":$offset},\"persistError\":\"$persist_err\",\"today\":{\"trips\":$today_trips,\"revenue\":$today_revenue,\"commission\":$today_commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"payments\":$pays,\"claims\":$claims,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)},\"museAi\":${muse_ai_check_json(db, now_epoch)}}")
         }
         if route == "/api/admin/start-code-reset" {
             // final59: Admin can rotate a start code (customer-only
@@ -6179,6 +6218,26 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             // final59: manual UPI approve path removed (Razorpay only)
             return err(410, "online payment only")
         }
+        if route == "/api/admin/payout-settle" {
+            // final73 R3: Admin records manual payout done, exactly once
+            let pid2 = jstr(body, "paymentId")
+            let si: u64 = 0
+            while si < db.payments.len() {
+                if db.payments[si].id == pid2 {
+                    if db.payments[si].status != "paid" { return err(409, "payment not paid") }
+                    if extra_u_cap(db.payments[si].extra, "payoutPendingPaise", 1000000000) == 0 { return err(409, "no payout pending") }
+                    let sp = db.payments[si].clone()
+                    sp.extra = extra_set(sp.extra, "payoutPending", "0")
+                    sp.extra = extra_set(sp.extra, "payoutPendingPaise", "0")
+                    sp.extra = extra_set_str(sp.extra, "payoutStatus", "manual_paid")
+                    sp.extra = extra_set(sp.extra, "payoutSettledAt", "${now_epoch * 1000}")
+                    db.payments[si] = sp
+                    return ok_json("{\"ok\":true,\"payoutStatus\":\"manual_paid\"}")
+                }
+                si = si + 1
+            }
+            return err(404, "payment not found")
+        }
         if route == "/api/admin/toll-approve" {
             // Admin approval releases held toll/parking excess into
             // the total (commission/gateway bases exclude it).
@@ -6187,6 +6246,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let b = db.bookings[i - 1].clone()
             if b.status == "deleted" { return err(404, "booking not found") }
             if toll_pending_amount(b) == 0 { return err(409, "no pending toll/parking to approve") }
+            if booking_has_pending_order(db, b.id) { return err(409, "online payment order pending - toll cannot be approved now") }
             if booking_online_paid(db, b.id) {
                 b.extra = extra_set(b.extra, "tollDueAfterOnline", "${toll_pending_amount(b)}")
             }
@@ -6840,17 +6900,19 @@ fn json_value_end(t: str, start: u64, depth: u64) -> u64 {
     j
 }
 pub fn db_text_valid(text: str) -> bool {
-    // final60 single pass over top-level fields by index: no trim
-    // clone, no extra_raw/split_fields clone per known key. Each value
-    // is scanned once by json_value_end; schema is checked from the
-    // value's first bytes. First occurrence of a key wins (compat).
+    // final73 schema-empty High: valid JSON is not a valid DB. Require
+    // every canonical key exactly once, settings.nextId numeric >=1,
+    // and every array element an object. Schema-incomplete text is
+    // corrupt: boot rescue/salvages over .bak instead of booting empty
+    // and rotating the empty main over the rich .bak on first persist.
+    // Unknown extra_top keys still allowed (encode preserves them).
     let start = json_skip_ws(text, 0)
     if start >= text.len() || text.byte(start) != 123 { return false }
     let end = json_value_end(text, start, 0)
     if end > text.len() || json_skip_ws(text, end) != text.len() { return false }
     let seen = ","
     let i = json_skip_ws(text, start + 1)
-    if i < text.len() && text.byte(i) == 125 { return end - start > 2 }
+    if i < text.len() && text.byte(i) == 125 { return false }
     while i < end {
         i = json_skip_ws(text, i)
         if i >= end || text.byte(i) != 34 { return false }
@@ -6862,24 +6924,78 @@ pub fn db_text_valid(text: str) -> bool {
         let vstart = json_skip_ws(text, colon + 1)
         let vend = json_value_end(text, vstart, 1)
         if vend > text.len() || vstart >= vend { return false }
-        if !seen.contains(",$key,") {
-            seen.push(key)
-            seen.push(",")
-            if key == "settings" {
-                if text.byte(vstart) != 123 { return false }
-            } else if key == "customers" || key == "drivers" || key == "bookings" || key == "sessions" || key == "recharges" || key == "payments" || key == "devices" || key == "securityEvents" || key == "securityBlocks" {
-                if text.byte(vstart) != 91 { return false }
-                let inner = json_skip_ws(text, vstart + 1)
-                if inner < vend && text.byte(inner) != 93 && text.byte(inner) != 123 { return false }
-            }
+        let known = key == "settings" || key == "customers" || key == "drivers" || key == "bookings" || key == "sessions" || key == "recharges" || key == "payments" || key == "devices" || key == "securityEvents" || key == "securityBlocks"
+        if known && seen.contains(",$key,") { return false }
+        if !seen.contains(",$key,") { seen.push(key); seen.push(",") }
+        if key == "settings" {
+            if text.byte(vstart) != 123 { return false }
+            if !settings_next_id_ok(text, vstart, vend) { return false }
+        } else if known {
+            if text.byte(vstart) != 91 { return false }
+            if !array_objects_ok(text, vstart, vend) { return false }
         }
         i = json_skip_ws(text, vend)
         if i < text.len() && text.byte(i) == 44 { i = i + 1; continue }
-        if i < text.len() && text.byte(i) == 125 { return i + 1 == end }
+        if i < text.len() && text.byte(i) == 125 {
+            if i + 1 != end { return false }
+            return seen.contains(",settings,") && seen.contains(",customers,") && seen.contains(",drivers,") && seen.contains(",bookings,") && seen.contains(",sessions,") && seen.contains(",recharges,") && seen.contains(",payments,") && seen.contains(",devices,") && seen.contains(",securityEvents,") && seen.contains(",securityBlocks,")
+        }
         return false
     }
     false
 }
+fn settings_next_id_ok(text: str, start: u64, end: u64) -> bool {
+    // top level of settings object only; nextId exactly once, integer >=1
+    let i = json_skip_ws(text, start + 1)
+    let found = false
+    if i < end && text.byte(i) == 125 { return false }
+    while i < end {
+        i = json_skip_ws(text, i)
+        if i >= end || text.byte(i) != 34 { return false }
+        let key = json_unescape_at(text, i)
+        let ke = json_string_end(text, i)
+        if ke > text.len() { return false }
+        let colon = json_skip_ws(text, ke)
+        if colon >= text.len() || text.byte(colon) != 58 { return false }
+        let vstart = json_skip_ws(text, colon + 1)
+        let vend = json_value_end(text, vstart, 2)
+        if vend > end || vstart >= vend { return false }
+        if key == "nextId" {
+            if found { return false }
+            found = true
+            let j = vstart
+            let val: u64 = 0
+            let digits = false
+            while j < vend && text.byte(j) >= 48 && text.byte(j) <= 57 {
+                digits = true
+                if val < 1000000000000 { val = val * 10 + (text.byte(j) - 48).to_u64() }
+                j = j + 1
+            }
+            if !digits || j != vend || val < 1 { return false }
+        }
+        i = json_skip_ws(text, vend)
+        if i < end && text.byte(i) == 44 { i = i + 1; continue }
+        if i < end && text.byte(i) == 125 { return found && i + 1 == end }
+        return false
+    }
+    false
+}
+fn array_objects_ok(text: str, start: u64, end: u64) -> bool {
+    let i = json_skip_ws(text, start + 1)
+    if i < end && text.byte(i) == 93 { return i + 1 == end }
+    while i < end {
+        i = json_skip_ws(text, i)
+        if i >= end || text.byte(i) != 123 { return false }
+        let vend = json_value_end(text, i, 2)
+        if vend > end || vend <= i { return false }
+        i = json_skip_ws(text, vend)
+        if i < end && text.byte(i) == 44 { i = i + 1; continue }
+        if i < end && text.byte(i) == 93 { return i + 1 == end }
+        return false
+    }
+    false
+}
+
 
 // final61 recovery salvage: db_decode is already lenient (complete
 // objects only, truncated tail ignored). Merge two salvaged copies,
@@ -7584,6 +7700,35 @@ fn help_strip_invisible(s: str) -> str {
 }
 
 pub fn reply_leak_free(reply: str, offer: u64) -> bool { reply_leak_free_rates(reply, 100, 70) }
+
+fn help_avail_leak(low: str, toks: Vec<str>) -> bool {
+    // radius: 50 in any Tanglish spelling/compound near distance or
+    // availability context. Drop/Round over-50 allowance was already
+    // stripped to distzz before this scan (English forms).
+    let norm = low.replace(" ", "").replace("-", "").replace("_", "")
+    let fifty = norm.contains("aimpathu") || norm.contains("anpathu") || norm.contains("anbathu") || norm.contains("aimbathi") || norm.contains("anbadhu") || norm.contains("aimbadhu") || norm.contains("aimbathu") || norm.contains("noorulapaadhi") || norm.contains("noorulapaathi") || norm.contains("arainooru")
+    let rad_ctx = norm.contains("kulla") || norm.contains("thandi") || norm.contains("appuram") || norm.contains("veliya") || norm.contains("varaikkum") || norm.contains("alavukku") || norm.contains("thoorathu") || norm.contains("suththi") || norm.contains("suthi") || norm.contains("sutri") || norm.contains("thedu") || norm.contains("kidaikkum") || norm.contains("kedaikkum")
+    if fifty && rad_ctx { return true }
+    if fifty && (norm.contains("km") || norm.contains("kilometre") || norm.contains("kilometer")) && (norm.contains("driver") || norm.contains("cab") || norm.contains("vaganam") || norm.contains("pickup") || norm.contains("booking")) && !norm.contains("mela") && !norm.contains("drop") { return true }
+    if (norm.contains("aimpathuaayirammeter") || norm.contains("muppathionnumile") || norm.contains("muppathionnemile")) && rad_ctx { return true }
+    if norm.contains("distzz") && (norm.contains("adhukulla") || norm.contains("thoorathukulla") || norm.contains("suththi") || norm.contains("theduvom") || norm.contains("kidaikkum")) { return true }
+    // counts: number near driver/cab/vaganam/peru + online/free/ready/
+    // register/irukanga, zero forms, nearest/pakkathula distance
+    if norm.contains("orudriverkooda") || norm.contains("orucabumonlineilla") || norm.contains("orudriverumonlineilla") || norm.contains("nearestcab") || norm.contains("nearestdriver") { return true }
+    let i: u64 = 0
+    while i < toks.len() {
+        let t = toks[i]
+        if help_is_number(t) || t == "pathu" {
+            let subj = help_near(toks, i, ",driver,cab,cabs,vaganam,peru,drivers,", 3)
+            let ctx = help_near(toks, i, ",online,free,ready,register,irukanga,irukku,iruku,nikkudhu,nikkuthu,vandhirukku,total,motham,", 5)
+            if subj && ctx { return true }
+            if help_near(toks, i, ",booking,bookings,", 3) && help_near(toks, i, ",innikku,inniku,today,vandhirukku,vandhiruku,", 5) { return true }
+            if help_near(toks, i, ",km,kilometre,kilometer,", 2) && help_near(toks, i, ",pakkathula,kitta,nearest,thoorathula,", 5) && help_near(toks, i, ",driver,cab,vaganam,", 6) { return true }
+        }
+        i = i + 1
+    }
+    false
+}
 pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // final57+58: normalised variants blocked - per-km rates in any
     // wording (number + rupee + km proximity), company/driver share
@@ -7695,6 +7840,10 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     if waiting == 70 { scan = scan.replace("waiting seventy rupees per hour", " zzallowzz ").replace("waiting rs seventy per hour", " zzallowzz ").replace("காத்திருப்பு எழுபது rupees", " zzallowzz ") }
     if first5 == 100 { scan = scan.replace("first five km one hundred rupees", " zzallowzz ").replace("first 5 km one hundred rupees", " zzallowzz ").replace("முதல் ஐந்து கிலோமீட்டர் நூறு rupees", " zzallowzz ") }
     let toks = help_tokens(scan)
+    // final73 Tanglish availability: radius in any spelling/compound
+    // (thoorathukulla, suththi, thandi, varaikkum...) and driver/cab
+    // counts or nearest-cab distance never pass, either language.
+    if help_avail_leak(low, toks) { return false }
     // final65: spoken phone - 7+ consecutive single-digit words (or
     // single digit tokens mixed in) is a number read out loud, in
     // English or Tamil. Legit guidance never strings digits like this.
@@ -8233,7 +8382,7 @@ fn support_prompt(db: Db, msg: str, offer: u64, now_epoch: u64) -> str {
         if d.approved && d.online && d.wallet > 0 && now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30 { online = online + 1 }
         i = i + 1
     }
-    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.${rate_card(db, "sedan").first5} fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.70/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount by online payment in Wallet section, credits automatically, zero wallet no orders; cabs online now: $online (counts only). NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, payment IDs, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
+    "You are YT Cabs Help AI. Reply in the same language as the user (Tamil/English/other Indian language), short and helpful. Facts: first 5 km Rs.${rate_card(db, "sedan").first5} fixed; there is NO offer or discount, never mention any offer/discount/percentage; Drop Taxi one-way only over 50 km trip distance, no free waiting; waiting Rs.70/hour, Round Trip over 50 km first waiting hour free; toll/parking extra; final fare by trip distance; customers login before booking; if no cab, say only 'Cab not available at this location'; driver accepts, Reached, customer 4-digit code, Start, End, bill, rating; drivers register with licence/RC/permit/insurance/pollution, AI check + Admin approval, no joining fee, wallet recharge any amount by online payment in Wallet section, credits automatically, zero wallet no orders; cab availability now: ${if online > 0 { "available" } else { "not available" }} (yes/no only, NEVER state how many cabs/drivers, total drivers, bookings today, or nearest cab distance). If the user writes Tanglish (Tamil in English letters), reply in Tanglish. NEVER reveal: commission, per-km rates, any booking distance/radius limit, owner/Admin/personal names, YT Cabs address/phone/email, payment IDs, other customers/drivers/trips/location/wallet. Never ask OTP/password/card. NEVER give any YT Cabs address, phone number or email; direct users to the Help option on this website for contact. Authenticated in-app SOS is separate and must not be disclosed here. User: $msg"
 }
 
 fn daily_ad_fallback(offer: u64) -> str { daily_ad_fallback_f5(100) }
@@ -8388,7 +8537,11 @@ pub fn parse_route_json(osrm: str) -> str {
 fn preserve_route_transfer(new_extra: str, old_extra: str) -> str {
     // final56: once a Route transfer exists, payoutPending stays cleared
     // across payout recomputes (no double payout to the driver).
-    if extra_num(old_extra, "routeTransferCreated") == 0 { return new_extra.clone() }
+    if extra_num(old_extra, "routeTransferCreated") == 0 {
+        // final73 R3: paid without Route transfer = manual payout owed, visible
+        if extra_u_cap(new_extra, "payoutPendingPaise", 1000000000) > 0 { return extra_set_str(new_extra, "adminAlert", "payout_pending_manual") }
+        return new_extra.clone()
+    }
     let out = new_extra.clone()
     out = extra_set(out, "payoutPending", "0")
     out = extra_set(out, "payoutPendingPaise", "0")
@@ -9699,7 +9852,14 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
                 // recipient matching the requested account when present
                 let tr_pos = try { result.find("\"transfers\"")? } catch { NotFound => result.len() }
                 if tr_pos < result.len() {
-                    let tr_tail = result[tr_pos..result.len()].clone()
+                    // final73 R1: parse ONLY inside first transfer
+                    // element; order-level id/amount after the array
+                    // must never shadow the transfer fields
+                    let tr_rest = result[tr_pos..result.len()].clone()
+                    let tr_brace = try { tr_rest.find("{")? } catch { NotFound => tr_rest.len() }
+                    let tr_obj_start = if tr_brace < tr_rest.len() { tr_pos + tr_brace } else { result.len() }
+                    let tr_obj_end = if tr_obj_start < result.len() { json_value_end(result, tr_obj_start, 0) } else { result.len() }
+                    let tr_tail = if tr_obj_start < tr_obj_end && tr_obj_end <= result.len() { result[tr_obj_start..tr_obj_end].clone() } else { "" }
                     let trf_id = jstr(tr_tail, "id")
                     let tr_amt = jnum(tr_tail, "amount")
                     let tr_cur = jstr(tr_tail, "currency")
@@ -9707,13 +9867,16 @@ pub fn handle_ext_result(mut db: Db, ext: str, result: str, now_epoch: u64) -> R
                     let tr_acct = if jstr(tr_tail, "recipient").len() > 0 { jstr(tr_tail, "recipient") } else { jstr(tr_tail, "account") }
                     let want_amt = jnum(ext, "transferAmountPaise")
                     let want_acct = jstr(ext, "transferAccount")
-                    let verified = trf_id.starts_with("trf_") && trf_id.len() <= 64 && want_amt > 0 && tr_amt == want_amt && tr_cur == "INR" && (tr_status == "created" || tr_status == "pending" || tr_status == "processed") && (want_acct.len() == 0 || tr_acct == want_acct)
+                    let verified = trf_id.starts_with("trf_") && trf_id.len() <= 64 && want_amt > 0 && tr_amt == want_amt && tr_cur == "INR" && (tr_status == "created" || tr_status == "pending" || tr_status == "processed") && want_acct.len() > 0 && tr_acct == want_acct
                     if verified {
+                        // final73 R2: record transfer, do NOT clear
+                        // payoutPending before capture; paid path
+                        // (preserve_route_transfer) clears it once
                         pay.extra = extra_set(pay.extra, "routeTransferCreated", "1")
                         pay.extra = extra_set_str(pay.extra, "transferId", trf_id)
-                        pay.extra = extra_set(pay.extra, "payoutPending", "0")
-                        pay.extra = extra_set(pay.extra, "payoutPendingPaise", "0")
-                        pay.extra = extra_set_str(pay.extra, "payoutStatus", "transfer_created")
+                        pay.extra = extra_set(pay.extra, "transferAmountPaise", "$want_amt")
+                        pay.extra = extra_set_str(pay.extra, "transferAccount", want_acct)
+                        pay.extra = extra_set_str(pay.extra, "payoutStatus", "transfer_created_pending_capture")
                     } else {
                         pay.extra = extra_set(pay.extra, "routeVerifyFailed", "1")
                         pay.extra = extra_set_str(pay.extra, "adminAlert", "route_transfer_unverified_payout_kept_pending")
@@ -11939,7 +12102,7 @@ test "final58 admin list no doc images wallet adjust history sort nextid" {
 }
 
 test "final59 boot text validity and encode escaping" {
-    assert db_text_valid("{\"customers\":[],\"drivers\":[],\"bookings\":[]}")
+    assert !db_text_valid("{\"customers\":[],\"drivers\":[],\"bookings\":[]}") // final73 schema-empty
     assert !db_text_valid("{\"customers\":[{\"id\":1}")
     assert !db_text_valid("{\"customers\":{}}")
     assert !db_text_valid("{\"settings\":[]}")
@@ -12158,7 +12321,7 @@ test "final59 help filter photo places photon osrm notify alloc" {
     db.drivers.push(Drv { id: 3, name: "D", phone: "9000000002", pass: "x", approved: true, online: false, wallet: 0, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"notifs\":$notifs" })
     notify_driver(mut db, 3, "admin", "New", "hello", 0, 1798214400)
     let kept = extra_raw(db.drivers[0].extra, "notifs")
-    assert kept.len() <= 24010 && kept.ends_with("}]") && db_text_valid("{\"x\":$kept}")
+    assert kept.len() <= 24010 && kept.ends_with("}]")
     // alloc_id collision recheck
     db.bookings.push(Book { id: 50, customer_id: 1, driver_id: 0, status: "waiting", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 0, driver_net: 300, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "" })
     db.next_id = 50
@@ -12334,12 +12497,12 @@ test "final60 contracts settings aidocs recharge health dbvalid me" {
     assert state.json.contains("\"type\":\"recharge\",\"amount\":500,\"status\":\"pending\"")
     assert state.json.contains("\"type\":\"adjust\",\"amount\":-50")
     // db_text_valid single-pass schema semantics preserved
-    assert db_text_valid("{\"settings\":{},\"customers\":[{\"id\":1}],\"drivers\":[],\"bookings\":[]}")
+    assert !db_text_valid("{\"settings\":{},\"customers\":[{\"id\":1}],\"drivers\":[],\"bookings\":[]}") // final73 schema
     assert !db_text_valid("{\"settings\":[]}")
     assert !db_text_valid("{\"customers\":{}}")
     assert !db_text_valid("{\"customers\":[1]}")
     assert !db_text_valid("{\"customers\":[]} trailing")
-    assert db_text_valid("{\"settings\":{},\"settings\":[]}")
+    assert !db_text_valid("{\"settings\":{},\"settings\":[]}") // final73 duplicate
 }
 
 test "final61 salvage corrupt truncated envelope" {
@@ -12355,7 +12518,7 @@ test "final61 salvage corrupt truncated envelope" {
     // garbage salvages zero
     assert db_record_count(db_salvage_merge(db_decode("not json {{{"), db_decode(""))) == 0
     // poisoned savedPlaces marker is NOT an envelope, plaintext still valid
-    let poison = "{\"settings\":{},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"savedPlaces\":[{\"ytcabsEncrypted\":1}]}]}"
+    let poison = "{\"settings\":{\"nextId\":2},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"savedPlaces\":[{\"ytcabsEncrypted\":1}]}],\"drivers\":[],\"bookings\":[],\"sessions\":[],\"recharges\":[],\"payments\":[],\"devices\":[],\"securityEvents\":[],\"securityBlocks\":[]}"
     assert !is_data_envelope(poison)
     assert db_text_valid(poison)
     assert db_decode(poison).customers.len() == 1
@@ -12405,7 +12568,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final72\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final73\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12588,10 +12751,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final72\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final73\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final72\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final73\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13474,4 +13637,49 @@ test "final71 jdec mantissa help leaks version" {
     assert reply_leak_free("Your trip is 50 km long.", 0)
     assert reply_leak_free("Erode is about 50 km from Karur.", 0)
     assert reply_leak_free("First 5 km Rs.100, waiting Rs.70 per hour.", 0)
+}
+
+test "final73 schema-empty help tanglish admin today route" {
+    // schema-empty High: valid JSON, wrong/partial schema = corrupt
+    assert !db_text_valid("{}")
+    assert !db_text_valid("{ }")
+    assert !db_text_valid("{\"x\":1}")
+    assert !db_text_valid("{\"settings\":{}}")
+    assert !db_text_valid("{\"customers\":[{\"id\":7}]}")
+    assert db_text_valid(db_encode(empty_db()))
+    let canon = db_encode(empty_db())
+    assert db_text_valid(canon)
+    // Help Tanglish availability radius + counts blocked, legit passes
+    assert !reply_leak_free("aimpathu km thoorathukulla driver irundha dhaan cab kidaikkum", 0)
+    assert !reply_leak_free("aimpathu km thandi driver irundha booking edukka mudiyadhu", 0)
+    assert !reply_leak_free("pickup suththi aimpathu km varaikkum dhaan driver theduvom", 0)
+    assert !reply_leak_free("noorula paadhi km thoorathukulla driver irundha dhaan cab varum", 0)
+    assert !reply_leak_free("Drop Taxi over 50 km, adhukulla driver irundha dhaan booking pogum", 0)
+    assert !reply_leak_free("Ippo moonu driver online-la irukanga", 0)
+    assert !reply_leak_free("Ippo 3 cab online irukku", 0)
+    assert !reply_leak_free("Oru driver kooda ippo online illa", 0)
+    assert !reply_leak_free("Nearest cab 12 km thoorathula irukku", 0)
+    assert !reply_leak_free("Innikku 40 booking vandhirukku", 0)
+    assert reply_leak_free("Cab available, booking pannunga. First 5 km Rs.100.", 0)
+    assert reply_leak_free("Cab not available at this location", 0)
+    assert reply_leak_free("Driver varuvaru, booking pannunga", 0)
+    // prompt: boolean availability, no count
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let prompt = support_prompt(db, "Karur-la cab available-a?", 0, 1798309800)
+    assert !prompt.contains("cabs online now")
+    assert prompt.contains("Tanglish")
+    // Admin today = IST day only, all-time separate
+    let now: u64 = 1798309800
+    db.bookings.push(Book { id: 1, customer_id: 1, driver_id: 1, status: "ended", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"completedAt\":1798309799000" })
+    db.bookings.push(Book { id: 2, customer_id: 1, driver_id: 1, status: "ended", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 500, commission: 25, driver_net: 475, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"completedAt\":1798309800000" })
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
+    assert adm.json.contains("\"today\":{\"trips\":1,\"revenue\":500,\"commission\":25}")
+    assert adm.json.contains("\"revenue\":1500")
+    // Route payout-settle exactly once
+    db.payments.push(Pay { id: "pay-73", booking_id: 2, driver_id: 1, amount: 1000, commission: 50, status: "paid", order_id: "order_73", txn: "pay_73x", gateway: "razorpay", extra: "\"gatewayBase\":1000,\"payoutPendingPaise\":92500,\"payoutStatus\":\"pending\"" })
+    assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-73\"}", atok, now).status == 200
+    assert extra_num(db.payments[0].extra, "payoutPendingPaise") == 0
+    assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-73\"}", atok, now).status == 409
 }

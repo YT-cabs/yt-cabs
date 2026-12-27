@@ -30,6 +30,19 @@
   if (/\bnet\s+of\s+our\b/i.test(r) || /\boru\s+(chinna\s+)?pangu\b/i.test(r)) return true;
   if (/\b(single\s+kilomet|thousand\s+paise|empty\s*km\s+pathu|bonus\b[^.!?\n]{0,20}\b(fifty|50|recharge))\b/i.test(r)) return true;
   if (/\bcash[-\s]?back\b/i.test(r) && !offerNeg.test(r)) return true;
+  // final73 Tanglish availability: radius spellings/compounds + counts
+  const n73 = r.toLowerCase().replace(/[\s_-]+/g, '');
+  const fifty73 = /(aimpathu|anpathu|anbathu|aimbathi|anbadhu|aimbadhu|aimbathu|noorulapaadhi|noorulapaathi|arainooru)/.test(n73);
+  const rad73 = /(kulla|thandi|appuram|veliya|varaikkum|alavukku|thoorathu|suththi|suthi|sutri|thedu|kidaikkum|kedaikkum)/.test(n73);
+  if (fifty73 && rad73) return true;
+  if (fifty73 && /(km|kilometre|kilometer)/.test(n73) && /(driver|cab|vaganam|pickup|booking)/.test(n73) && !/mela/.test(n73) && !/drop/.test(n73)) return true;
+  if (/(aimpathuaayirammeter|muppathionnumile)/.test(n73) && rad73) return true;
+  if (/(orudriverkooda|orucabumonlineilla|nearestcab|nearestdriver)/.test(n73)) return true;
+  const num73 = '(\\d+|onnu|rendu|moonu|naalu|anju|aaru|ezhu|ettu|onbadhu|pathu|one|two|three|four|five|six|seven|eight|nine|ten)';
+  if (new RegExp('\\b' + num73 + '\\b[^.!?\\n]{0,30}\\b(driver|cab|cabs|vaganam|peru)\\b[^.!?\\n]{0,30}\\b(online|free|ready|register|irukanga|irukku|nikkudhu|total|motham)\\b', 'i').test(r)) return true;
+  if (new RegExp('\\b(driver|cab|vaganam|peru)\\b[^.!?\\n]{0,20}\\b' + num73 + '\\b[^.!?\\n]{0,30}\\b(online|free|ready|irukanga|irukku)\\b', 'i').test(r)) return true;
+  if (/\b(innikku|inniku|today)\b[^.!?\n]{0,25}\b\d+\s*(booking|bookings)\b/i.test(r)) return true;
+  if (/\b(pakkathula|kitta|nearest)\b[^.!?\n]{0,30}\b\d+\s*(km|kilomet\w*)\b[^.!?\n]{0,30}\b(driver|cab|vaganam)\b/i.test(r)) return true;
   return false;
 }
 function helpReplySafe(reply) {
@@ -215,18 +228,4 @@ function detectSupportLangSwitch(q) {
       const around = m.slice(Math.max(0, at - 14), at + n.length + 18);
       const wants = SUPPORT_SPEECH_VERBS.some(v => /^[a-z]+$/.test(v) ? new RegExp('\\b' + v + '\\b').test(around) : around.includes(v))
         || /(^|\s)(in|la|li|lo|alli|madhye|mein|me|il|yil)\s*$/.test(m.slice(0, at))
-        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|alli|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
-        || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
-        || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
-      if (wants && at >= bestAt) { best = code; bestAt = at; }
-    }
-  }
-  return best;
-}
-
-let supportLang = (() => { try { const v = localStorage.getItem('yt_support_lang'); return SUPPORT_LANGS[v] ? v : null; } catch { return null; } })();
-const supportChatLang = () => supportLang || lang; // chat-only; interface `lang` untouched
-const SL = (ta, en) => supportChatLang() === 'ta' ? ta : en;
-const SUPPORT_UI = {
-  en:{title:'YT Cabs Support',greet:'Hello! Ask about fare or booking. Tap 🎤 once and keep talking — tap ⏹ to stop. Say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” to change only this chat language.',ph:'Your question…',send:'Send',listen:'Listening… speak now · tap ⏹ to stop',think:'Thinking…',speak:'Speaking…',voice:'Voice reply',hear:'Listen',ask:'Ask by voice',stop:'Stop voice conversation',noVoice:'Voice input is not available on this phone. Please type your question and I will reply.',noMic:'Please allow microphone permission, then tap 🎤 and speak. Or type your question.'},
-  ta:{title:'YT Cabs உதவி',greet:'வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 ஒரு தடவை அழுத்தினா தொடர்ந்து பேசலாம், நி
+        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|all

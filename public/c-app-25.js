@@ -1,4 +1,18 @@
-றுத்த ⏹ அழுத்துங்கள். வேற மொழியில் பேசச் சொன்னா இந்த உதவி மட்டும் மாறும்.',ph:'உங்கள் கேள்வி…',send:'அனுப்பு',listen:'கேட்கிறேன்… பேசுங்கள் · நிறுத்த ⏹ அழுத்துங்கள்',think:'யோசிக்கிறேன்…',speak:'பதில் சொல்றேன்…',voice:'குரல் பதில்',hear:'குரலில் கேளுங்கள்',ask:'குரலில் கேளுங்கள்',stop:'குரல் உரையாடலை நிறுத்து',noVoice:'இந்தக் கைபேசியில் குரல் வசதி இல்லைங்க. கேள்வியை எழுதி அனுப்புங்கள், நான் பதில் சொல்றேன்.',noMic:'மைக் அனுமதி கொடுங்க, அப்புறம் 🎤 அழுத்திப் பேசுங்கள். இல்லைன்னா எழுதியும் கேட்கலாம்.'},
+i|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
+        || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
+        || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
+      if (wants && at >= bestAt) { best = code; bestAt = at; }
+    }
+  }
+  return best;
+}
+
+let supportLang = (() => { try { const v = localStorage.getItem('yt_support_lang'); return SUPPORT_LANGS[v] ? v : null; } catch { return null; } })();
+const supportChatLang = () => supportLang || lang; // chat-only; interface `lang` untouched
+const SL = (ta, en) => supportChatLang() === 'ta' ? ta : en;
+const SUPPORT_UI = {
+  en:{title:'YT Cabs Support',greet:'Hello! Ask about fare or booking. Tap 🎤 once and keep talking — tap ⏹ to stop. Say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” to change only this chat language.',ph:'Your question…',send:'Send',listen:'Listening… speak now · tap ⏹ to stop',think:'Thinking…',speak:'Speaking…',voice:'Voice reply',hear:'Listen',ask:'Ask by voice',stop:'Stop voice conversation',noVoice:'Voice input is not available on this phone. Please type your question and I will reply.',noMic:'Please allow microphone permission, then tap 🎤 and speak. Or type your question.'},
+  ta:{title:'YT Cabs உதவி',greet:'வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 ஒரு தடவை அழுத்தினா தொடர்ந்து பேசலாம், நிறுத்த ⏹ அழுத்துங்கள். வேற மொழியில் பேசச் சொன்னா இந்த உதவி மட்டும் மாறும்.',ph:'உங்கள் கேள்வி…',send:'அனுப்பு',listen:'கேட்கிறேன்… பேசுங்கள் · நிறுத்த ⏹ அழுத்துங்கள்',think:'யோசிக்கிறேன்…',speak:'பதில் சொல்றேன்…',voice:'குரல் பதில்',hear:'குரலில் கேளுங்கள்',ask:'குரலில் கேளுங்கள்',stop:'குரல் உரையாடலை நிறுத்து',noVoice:'இந்தக் கைபேசியில் குரல் வசதி இல்லைங்க. கேள்வியை எழுதி அனுப்புங்கள், நான் பதில் சொல்றேன்.',noMic:'மைக் அனுமதி கொடுங்க, அப்புறம் 🎤 அழுத்திப் பேசுங்கள். இல்லைன்னா எழுதியும் கேட்கலாம்.'},
   te:{title:'YT Cabs సహాయం',greet:'నమస్కారం! ఛార్జీ లేదా బుకింగ్ గురించి అడగండి. 🎤 ఒకసారి నొక్కి మాట్లాడుతూ ఉండండి — ఆపడానికి ⏹ నొక్కండి.',ph:'మీ ప్రశ్న…',send:'పంపండి',listen:'వింటున్నాను… మాట్లాడండి · ఆపడానికి ⏹',think:'ఆలోచిస్తున్నాను…',speak:'సమాధానం చెబుతున్నాను…',voice:'వాయిస్ సమాధానం',hear:'వినండి',ask:'వాయిస్‌లో అడగండి',stop:'వాయిస్ సంభాషణ ఆపండి',noVoice:'ఈ ఫోన్‌లో వాయిస్ సౌకర్యం లేదు. ప్రశ్న రాసి పంపండి, సమాధానం చెబుతాను.',noMic:'మైక్ అనుమతి ఇచ్చి 🎤 నొక్కి మాట్లాడండి. లేదా రాసి అడగండి.'},
   ml:{title:'YT Cabs സഹായം',greet:'നമസ്കാരം! നിരക്കോ ബുക്കിംഗോ ചോദിക്കൂ. 🎤 ഒരിക്കൽ അമർത്തി സംസാരിച്ചുകൊണ്ടിരിക്കൂ — നിർത്താൻ ⏹ അമർത്തൂ.',ph:'നിങ്ങളുടെ ചോദ്യം…',send:'അയയ്ക്കൂ',listen:'കേൾക്കുന്നു… സംസാരിക്കൂ · നിർത്താൻ ⏹',think:'ആലോചിക്കുന്നു…',speak:'മറുപടി പറയുന്നു…',voice:'ശബ്ദ മറുപടി',hear:'കേൾക്കൂ',ask:'ശബ്ദത്തിൽ ചോദിക്കൂ',stop:'ശബ്ദ സംഭാഷണം നിർത്തൂ',noVoice:'ഈ ഫോണിൽ ശബ്ദ സൗകര്യമില്ല. ചോദ്യം എഴുതി അയയ്ക്കൂ, മറുപടി പറയാം.',noMic:'മൈക്ക് അനുമതി നൽകി 🎤 അമർത്തി സംസാരിക്കൂ. അല്ലെങ്കിൽ എഴുതി ചോദിക്കൂ.'},
   kn:{title:'YT Cabs ಸಹಾಯ',greet:'ನಮಸ್ಕಾರ! ದರ ಅಥವಾ ಬುಕಿಂಗ್ ಬಗ್ಗೆ ಕೇಳಿ. 🎤 ಒಮ್ಮೆ ಒತ್ತಿ ಮಾತನಾಡುತ್ತಿರಿ — ನಿಲ್ಲಿಸಲು ⏹ ಒತ್ತಿ.',ph:'ನಿಮ್ಮ ಪ್ರಶ್ನೆ…',send:'ಕಳುಹಿಸಿ',listen:'ಕೇಳುತ್ತಿದ್ದೇನೆ… ಮಾತನಾಡಿ · ನಿಲ್ಲಿಸಲು ⏹',think:'ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ…',speak:'ಉತ್ತರ ಹೇಳುತ್ತಿದ್ದೇನೆ…',voice:'ಧ್ವನಿ ಉತ್ತರ',hear:'ಕೇಳಿ',ask:'ಧ್ವನಿಯಲ್ಲಿ ಕೇಳಿ',stop:'ಧ್ವನಿ ಸಂಭಾಷಣೆ ನಿಲ್ಲಿಸಿ',noVoice:'ಈ ಫೋನ್‌ನಲ್ಲಿ ಧ್ವನಿ ಸೌಲಭ್ಯವಿಲ್ಲ. ಪ್ರಶ್ನೆ ಬರೆದು ಕಳುಹಿಸಿ, ಉತ್ತರ ಹೇಳುತ್ತೇನೆ.',noMic:'ಮೈಕ್ ಅನುಮತಿ ಕೊಟ್ಟು 🎤 ಒತ್ತಿ ಮಾತನಾಡಿ. ಅಥವಾ ಬರೆದು ಕೇಳಿ.'},
@@ -214,32 +228,4 @@ async function sendSupport(qOverride, viaVoice) {
     reply = e.status === 0 ? offlineHelpReply(q) : helpReplySafe(e.message); } // final59 error messages filtered too
   if (gen !== supportGen) return; // never push/speak after cleanup
   supportMsgs.push({ role: 'bot', text: reply });
-  supportBusy = false; drawSupport();
-  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
-  if (viaVoice || supportVoiceMode) {
-    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
-    speakSupport(reply, () => restartSupportListening());
-    if (supportOpen) drawSupport();
-  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
-}
-function startSupportListening() {
-  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const nativeMic = ytNative();
-  if (!SR && nativeMic && nativeMic.startVoiceInput) {
-    if (!supportSpeaking) stopSupportSpeech();
-    supportListening = true; drawSupport();
-    const myGen = supportGen, mySession = ++supportVoiceSession; // final65 logout/stop invalidates this callback
-    window.__ytVoiceResult = (text, err) => {
-      if (myGen !== supportGen || mySession !== supportVoiceSession) return; // logged out / stopped meanwhile
-      supportListening = false;
-      if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-      const q = String(text || '').trim();
-      if (err === 'not-allowed') {
-        supportVoiceMode = false;
-        supportMsgs.push({ role: 'bot', text: supT('noMic') }); drawSupport(); return;
-      }
-      if (q) {
-        supportDraft = q; const i = $('#supInput'); if (i) i.value = q;
-        if (supportPendingVoice) {
-          const low = 
+  supportBusy = fal

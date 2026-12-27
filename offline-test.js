@@ -950,7 +950,7 @@ console.log('OFFLINE TESTS final67 PASSED (final67 regressions: ' + final67Count
 // final68 after it are both accepted, cache strings must match it.
 let final68Count = 0;
 const t68 = (cond, msg) => { final68Count++; assert(cond, 'final68: ' + msg); };
-t68(['final68','final69','final70','final71','final72'].includes(VER),
+t68(['final68','final69','final70','final71','final72','final73','final73'].includes(VER),
   'build-info version final68/69/70, got ' + VER);
 t68(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER)
   && staleVers(idxHtml + sw).length === 0,
@@ -1113,7 +1113,7 @@ console.log('OFFLINE TESTS final68 PASSED (final68 regressions: ' + final68Count
 // End/Skip double-submit, Admin cache passwords, toast logout clear.
 let final69Count = 0;
 const t69 = (cond, msg) => { final69Count++; assert(cond, 'final69: ' + msg); };
-t69(['final69','final70','final71','final72'].includes(VER), 'build-info version final69/70, got ' + VER);
+t69(['final69','final70','final71','final72','final73','final73'].includes(VER), 'build-info version final69/70, got ' + VER);
 t69(idxHtml.includes("V='"+VER+"'") && sw.includes('yt-cabs-'+VER)
   && bugAi.includes("VERSION = '"+VER+"'") && staleVers(idxHtml + sw + app).length === 0,
   'frontend/cache/SW assets match VER, no stale ?v=');
@@ -1643,7 +1643,7 @@ for (const good of [
 // ================= final70 regressions =================
 let final70Count = 0;
 const t70 = (cond, msg) => { final70Count++; assert(cond, 'final70: ' + msg); };
-t70(['final70','final71','final72'].includes(VER), 'build-info version final70, got ' + VER);
+t70(['final70','final71','final72','final73','final73'].includes(VER), 'build-info version final70, got ' + VER);
 t70(app.includes('v5.0') && !app.includes('v4.9'), 'APK cards v5.0');
 t70(app.includes('YTCabsNative') && app.includes('ytAppUpdateCheck'), 'native banner skip present');
 for (const bad of ['Flat 50 rupees discount','Half fare today','Waiting charge 75 rupees per hour','30/- per km','Fare-la anju company-ku pogum','Five rupees from every hundred goes to us','50 km mela cab varadhu'])
@@ -1655,7 +1655,7 @@ console.log('OFFLINE TESTS final70 PASSED (final70 regressions: ' + final70Count
 // ================= final71 regressions =================
 let final71Count = 0;
 const t71 = (cond, msg) => { final71Count++; assert(cond, 'final71: ' + msg); };
-t71(['final71','final72'].includes(VER), 'build-info version final71, got ' + VER);
+t71(['final71','final72','final73'].includes(VER), 'build-info version final71, got ' + VER);
 for (const bad of ['Out of each hundred, five stays here and the rest is the driver.','Noorula anju namakku, thonnooru anju driverku.','Five paise in every rupee goes to the office.','Comm. is five.','Commi55ion is charged.','The company margin is five.','Anju sadhavitham company-ku.','Fare-la anju company edukkum.','Waiting is seventy, drop is fourteen a km.','Rendu arai sadhavitham gateway.','Today only, pay half.','Enga address Karur main road.','Mini eighty, SUV one fifty.','Waiting is free for all trips.','Toll free, parking free.','We retain a small slice of each fare.','Cash-back of fifty rupees.'])
   t71(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
 for (const good of ['First 5 km ₹100 only.','Waiting ₹70 per hour.','No offer or discount.','Your trip is 50 km long.','Drop Taxi is available only over 50 km.'])
@@ -1669,7 +1669,7 @@ console.log('OFFLINE TESTS final71 PASSED (final71 regressions: ' + final71Count
 // ================= final72 regressions =================
 let final72Count = 0;
 const t72 = (cond, msg) => { final72Count++; assert(cond, 'final72: ' + msg); };
-t72(VER === 'final72', 'build-info version final72, got ' + VER);
+t72(['final72','final73'].includes(VER), 'build-info version final72, got ' + VER);
 const mainBlood72 = fs.readFileSync(path.join(root, 'ytcabs', 'main.blood'), 'utf8');
 t72(mainBlood72.includes('pub fn boot_empty_fatal(choice: str, main_corrupt: bool, record_count: u64)'), 'boot_empty_fatal present');
 t72(mainBlood72.includes('if choice == "refuse" { return true }'), 'both-corrupt zero still fail-closed');
@@ -1679,3 +1679,18 @@ t72(mainBlood72.includes('boot_empty_fatal(choice, main_exists'), 'serve guard u
 t72(mainBlood72.includes('"BOOT choice=$choice records='), 'boot diagnostic counts logged');
 t72(mainBlood72.includes('assert !boot_empty_fatal("main", false, 0)'), 'valid empty main regression asserted');
 console.log('OFFLINE TESTS final72 PASSED (final72 regressions: ' + final72Count + ')');
+
+// ================= final73 regressions =================
+let final73Count = 0;
+const t73 = (cond, msg) => { final73Count++; assert(cond, 'final73: ' + msg); };
+t73(VER === 'final73', 'build-info version final73, got ' + VER);
+for (const bad of ['aimpathu km thoorathukulla driver irundha dhaan cab kidaikkum','aimpathu km thandi driver irundha booking edukka mudiyadhu','pickup suththi aimpathu km varaikkum dhaan driver theduvom','Ippo moonu driver online-la irukanga','Ippo 3 cab online irukku','Oru driver kooda ippo online illa','Nearest cab 12 km thoorathula irukku','Innikku 40 booking vandhirukku'])
+  t73(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+for (const good of ['Cab available, booking pannunga. First 5 km ₹100.','Cab not available at this location','Driver varuvaru, booking pannunga','Drop Taxi is available only over 50 km.'])
+  t73(helpReplyUnsafe(good) === false, 'help allows: ' + good);
+const api73 = fs.readFileSync(path.join(root, 'ytcabs', 'api.blood'), 'utf8');
+t73(api73.includes('final73 schema-empty High'), 'schema-empty guard present');
+t73(api73.includes('today_trips') && api73.includes('ist_today'), 'admin today IST present');
+t73(api73.includes('/api/admin/payout-settle'), 'payout settle present');
+t73(api73.includes('cab availability now:') && api73.includes('NEVER state how many'), 'help prompt no count');
+console.log('OFFLINE TESTS final73 PASSED (final73 regressions: ' + final73Count + ')');

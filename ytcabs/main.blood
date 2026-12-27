@@ -2721,7 +2721,7 @@ test "final65 corrupt main salvage over bak tombstones newer records" {
     // corrupt (truncated) main is the newest persist: its complete
     // records + tombstones win, .bak fills what truncation lost
     let corrupt_main = "{\"settings\":{\"nextId\":20,\"tombstones\":\"customer:2\"},\"customers\":[{\"id\":1,\"name\":\"Newer\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":7,\"name\":\"Fresh\",\"phone\":\"9000000007\",\"passHash\":\"y\"}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":999,\"commission\":50}],\"drivers\":[{\"id\":3,\"name\":\"D\""
-    let bak = "{\"settings\":{\"nextId\":20},\"customers\":[{\"id\":1,\"name\":\"Older\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":2,\"name\":\"Gone\",\"phone\":\"9000000002\",\"passHash\":\"z\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50},{\"id\":5,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":800,\"commission\":40}],\"sessions\":[{\"token\":\"tok-bak-live\",\"role\":\"customer\",\"userId\":1,\"exp\":9999999999}]}"
+    let bak = "{\"settings\":{\"nextId\":20},\"customers\":[{\"id\":1,\"name\":\"Older\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":2,\"name\":\"Gone\",\"phone\":\"9000000002\",\"passHash\":\"z\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50},{\"id\":5,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":800,\"commission\":40}],\"sessions\":[{\"token\":\"tok-bak-live\",\"role\":\"customer\",\"userId\":1,\"exp\":9999999999}],\"recharges\":[],\"payments\":[],\"devices\":[],\"securityEvents\":[],\"securityBlocks\":[]}"
     assert !db_text_valid(corrupt_main) && db_text_valid(bak)
     assert boot_choice(true, false, true, true) == "bak"
     let merged = boot_bak_salvage(corrupt_main, bak)
@@ -2778,7 +2778,7 @@ test "final65 corrupt main salvage over bak tombstones newer records" {
     // invalid byte INSIDE a string: lossy text still parses as valid
     // JSON, but raw bytes are not clean, so boot must not treat it
     // as authoritative - it salvage-merges over .bak, recovered
-    let in_str = "{\"settings\":{\"nextId\":20,\"tombstones\":\"customer:2\"},\"customers\":[{\"id\":1,\"name\":\"Newer\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[],\"bookings\":[]}"
+    let in_str = "{\"settings\":{\"nextId\":20,\"tombstones\":\"customer:2\"},\"customers\":[{\"id\":1,\"name\":\"Newer\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[],\"bookings\":[],\"sessions\":[],\"recharges\":[],\"payments\":[],\"devices\":[],\"securityEvents\":[],\"securityBlocks\":[]}"
     let raw2 = std.bytes.of_str(in_str)
     let poisoned2: Vec<u8> = []
     let pj: u64 = 0
