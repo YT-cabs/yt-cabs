@@ -1,4 +1,84 @@
-g: bearingDeg(a, b) };
+tch.key === key && routeFetch.promise) return routeFetch.promise;
+  const promise = (async () => {
+    try {
+      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
+      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${num(a.lng)},${num(a.lat)};${num(b.lng)},${num(b.lat)}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
+      clearTimeout(to);
+      const j = await r.json(); const rt = j.routes && j.routes[0];
+      if (rt) {
+        const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
+        const steps = ((rt.legs && rt.legs[0] && rt.legs[0].steps) || []).map(st => ({
+          type: st.maneuver && st.maneuver.type || '', modifier: st.maneuver && st.maneuver.modifier || '',
+          name: st.name || '', dist: st.distance || 0, dur: st.duration || 0,
+          loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
+        return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
+      }
+    } catch {}
+    const R = 6371, rad = x => x * Math.PI / 180;
+    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+    const fkm = 2 * R * Math.asin(Math.sqrt(h)) * 1.3; return { km: fkm, dur: fkm / 30 * 3600, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]], approx: true }; // final59 fallback ETA ~30km/h, approx-labelled
+  })();
+  routeFetch = { key, promise };
+  return promise;
+}
+async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
+function ensurePickupDropRoute() {
+  const a = markerPos.pickup, b = markerPos.drop;
+  if (!a || !b || markerView.pickup !== view || markerView.drop !== view) { clearRouteLayers(); return; } // final57 route only for current view's pair
+  const key = routeKeyFor(a, b);
+  if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
+    routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
+    const seq = ++routeSeq;
+    fetchRoute(a, b).then(rt => {
+      if (seq !== routeSeq || routeKey !== key) return; // pair changed meanwhile
+      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers
+    }).catch(() => {});
+  }
+  drawRouteLine();
+}
+// ---- final37 turn-by-turn navigation (arrow/banner/text ONLY, no voice) ----
+// Driver->pickup after Accept, pickup->drop after Start. OSRM steps free.
+// Cab marker snapped to road, heading from segment, map follows GPS,
+// next-turn banner, remaining km/ETA, off-route re-route.
+let navState = null, navLayers = [], navFollow = true, navLastFetch = 0, navScrolledFor = null;
+function navArrow(step) {
+  if (!step) return '⬆️';
+  const m = step.modifier || '', t = step.type || '';
+  if (t === 'arrive') return '🏁';
+  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
+  if (m.includes('uturn')) return '↩️';
+  if (m === 'sharp left' || m === 'left') return '⬅️';
+  if (m === 'slight left') return '↖️';
+  if (m === 'sharp right' || m === 'right') return '➡️';
+  if (m === 'slight right') return '↗️';
+  return '⬆️';
+}
+function navInstruction(step, destLabel) {
+  if (!step) return destLabel;
+  const m = step.modifier || '', t = step.type || '', road = step.name ? ' · ' + step.name : '';
+  if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
+  if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
+  if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
+  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
+  if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
+  if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
+  if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
+  if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
+  if (t === 'end of road') return L('சாலை முடிவில் திரும்புங்கள்', 'Turn at end of road') + road;
+  return L('நேராகச் செல்லுங்கள்', 'Continue straight') + road;
+}
+function navFmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m'; }
+function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
+  if (!pts || pts.length < 2) return null;
+  let best = null, cum = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = { lat: pts[i][0], lng: pts[i][1] }, b = { lat: pts[i + 1][0], lng: pts[i + 1][1] };
+    const segLen = havKm(a, b) * 1000;
+    const dx = b.lng - a.lng, dy = b.lat - a.lat;
+    const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
+    const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
+    const d = havKm(pos, sp) * 1000;
+    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, heading: bearingDeg(a, b) };
     cum += segLen;
   }
   if (best) best.total = cum;
@@ -120,7 +200,11 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   // turn with a short timeout each; map box shows its own message meanwhile.
   if (Leaf()) return Promise.resolve(true);
   if (leafletLoading) return leafletLoading;
+  // final66: same-origin vendored Leaflet FIRST (public/vendor/leaflet/,
+  // precached by SW) — map must not depend on a CDN being reachable.
+  // CDNs remain only as fallback if the vendored copy fails.
   const CDNS = [
+    '/vendor/leaflet/',
     'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/',
     'https://unpkg.com/leaflet@1.9.4/dist/',
     'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
@@ -129,10 +213,11 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
     for (const base of CDNS) {
       if (Leaf()) return true;
       const ok = await new Promise(res => {
+        const sameOrigin = base.startsWith('/');
         const css = document.createElement('link'); css.rel = 'stylesheet';
-        css.href = base + 'leaflet.css'; css.crossOrigin = 'anonymous'; css.referrerPolicy = 'no-referrer'; document.head.appendChild(css);
+        css.href = base + 'leaflet.css'; if (!sameOrigin) css.crossOrigin = 'anonymous'; css.referrerPolicy = 'no-referrer'; document.head.appendChild(css);
         const js = document.createElement('script');
-        js.src = base + 'leaflet.js'; js.crossOrigin = 'anonymous'; js.referrerPolicy = 'no-referrer';
+        js.src = base + 'leaflet.js'; if (!sameOrigin) js.crossOrigin = 'anonymous'; js.referrerPolicy = 'no-referrer';
         // final59: no SRI hash asserted — Leaflet is loaded from 3 CDN
         // fallbacks and no verified hash is known for all three; CSP
         // restricts script/style origins instead. Do not invent hashes.
@@ -185,62 +270,4 @@ const markerCarState = {};
 function markerIcon(k, opts) {
   opts = opts || {};
   if (k === 'pickup' || k === 'drop') { // round point dots, distinct colours
-    const col = k === 'pickup' ? '#0a8a5c' : '#d92d20';
-    return Leaf().divIcon({ className: 'yt-marker yt-point', html: `<span class="yt-dot" style="background:${col}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
-  }
-  if (k === 'cab' || k === 'me' || k.startsWith('drv')) {
-    const car = carSvg(opts.car || 'Sedan');
-    const rot = Number.isFinite(opts.heading) ? Math.round(opts.heading) : 0;
-    return Leaf().divIcon({ className: 'yt-marker yt-car', html: `<span class="yt-car-wrap" style="transform:rotate(${rot}deg)">${car.svg}</span>`, iconSize: [car.w, car.h], iconAnchor: [car.w / 2, car.h / 2] });
-  }
-  return Leaf().divIcon({ className: 'yt-marker', html: `<span>📍</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
-}
-function bearingDeg(a, b) {
-  const rad = x => x * Math.PI / 180;
-  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
-  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
-  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
-}
-function googleEmbed(el, center) { // last-resort visible map if Leaflet/tiles blocked
-  const raw = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 };
-  const c = { lat: Number(raw.lat) || 10.9601, lng: Number(raw.lng) || 78.0766 }; // final59 numeric only
-  el.innerHTML = `<iframe class="gmap" title="${L('வரைபடம்', 'Map')}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups" referrerpolicy="no-referrer" src="https://maps.google.com/maps?q=${num(c.lat)},${num(c.lng)}&z=13&output=embed"></iframe>`; // final59 sandboxed embed
-}
-function initMap(center) {
-  const el = $('#map'); if (!el) return;
-  if (!Leaf()) { // show loading, retry with fallback CDN, never blank grey box
-    el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
-    ensureLeaflet().then(ok => { if (ok && $('#map') === el) initMap(center);
-      else if ($('#map') === el) el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வரவில்லை — இணையத்தைச் சரிபார்த்து பக்கத்தை மீண்டும் திறவுங்கள்', 'Map could not load — check connection and reopen the page')}</div>`; });
-    return;
-  }
-  // final57: remember what THIS map instance was showing so a re-init
-  // (re-render/theme/tab) restores markers+tooltips+nav chip. A fresh
-  // page load has markers={} so stale cab/driver markers never resurrect.
-  const prevMarkerKeys = Object.keys(markers);
-  const prevNavHtml = document.getElementById('navBanner')?.innerHTML || '';
-  try {
-    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; navLayers = []; }
-    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
-    el.innerHTML = '';
-    clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 }; map = Leaf().map(el, { zoomControl: true }).setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final59 centre only on this view's markers
-    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
-    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
-    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
-    let tileErrors = 0, fellBack = false;
-    // Full satellite view (Esri World Imagery) + place/road labels overlay.
-    // Route polyline (black casing + yellow core) and markers draw above.
-    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19 });
-    // Labels: Esri reference layers (keyless). CARTO keyless basemap
-    // tiles now return an "API KEY REQUIRED" watermark image (final11).
-    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' }),
-      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' })];
-    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
-    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
-      if (++tileErrors >= 4 && !fellBack && map) { fellBack = true; try { map.removeLayer(tiles); labels.forEach(l => map.removeLayer(l)); } catch {}
-        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
-        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
-        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && $('#map') === el) { map = null; googleEmbed(el, center); } });
-        ct.addTo(map); refreshMapSize(true); }
-    });
-    setTimeout(() => { if (!tileLoaded && $('#map') === el && map) { try { map.remove(); } catch {} map = null; googleEmbe
+    const col = k ===

@@ -1,4 +1,84 @@
-ted from wallet at trip end; if the customer pays online, that commission is refunded to your wallet.')}</p>
+.me.lng) / 2) ** 2;
+    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
+    etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
+  } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
+  updateNav(active, s.me); // final37 turn-by-turn to pickup/drop
+  const scrollMap = () => { const m = $('#map'); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true); } };
+  if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
+  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
+}
+
+function walletHistoryHtml(history) {
+  return (history || []).map(h => {
+    const sign = h.amount >= 0 ? '+' : '−';
+    const amt = Math.abs(h.amount);
+    let detail = '';
+    if (h.type === 'commission') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
+        `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ${h.fare != null ? money(h.fare) : '—'} · ${L('தரகு கணக்கு', 'commission on')} ${h.commissionBase != null ? money(h.commissionBase) : '—'} × ${h.commissionPct != null ? num(h.commissionPct) : '—'}% = <b>${money(h.commission ?? amt)} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
+    } else if (h.type === 'commission_refund') {
+      detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
+        `<br>${h.commissionVia === 'online-split' ? L('பணப்பைத் தரகு (ஆன்லைன் பிரிவில் எடுக்கப்பட்டது)', 'Wallet commission (taken in online split)') : L('தரகு', 'Commission')} <b>${money(h.commission ?? amt)} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
+    } else if (h.type === 'recharge') {
+      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
+    }
+    return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}${money(amt)}</span> · ${walletNote(h.note) || esc(h.type ?? '')}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ${money(h.balanceAfter)}</span></div>`;
+  }).join('');
+}
+let rechargeInFlight = false; // one Razorpay recharge at a time, survives re-render
+let rechargeConfirming = false; // verify failed after payment: confirming, no second payment
+let rechargeConfirmingInfo = null; // {amt, key, rechargeId, at} persisted until server resolves
+try { const rc = JSON.parse(store.get('yt_rech_confirming') || 'null');
+  if (rc && rc.key && !(rc.at && Date.now() - Number(rc.at) > 72 * 3600 * 1000)) { rechargeConfirming = true; rechargeConfirmingInfo = rc; }
+  else if (rc) { store.del('yt_rech_confirming'); try { sessionStorage.removeItem('yt_rech_idem'); } catch {} } } catch {} // stale confirming dropped on load
+function rechargeConfirmingSet(info) { rechargeConfirming = !!info; rechargeConfirmingInfo = info || null;
+  try { if (info) store.set('yt_rech_confirming', JSON.stringify(info)); else store.del('yt_rech_confirming'); } catch {} }
+// Unblock ONLY on server confirmation (recharge record paid/credited,
+// or terminal failed/cancelled/refunded/expired/stale in driver state),
+// or when the confirming mark itself is stale (>72h, checked on
+// reconcile — never a short timer that could allow a second payment).
+const RECH_TERMINAL = ['failed', 'rejected', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout'];
+function rechargeConfirmingReconcile(state) {
+  if (!rechargeConfirming || !state) return;
+  const recs = ((state.wallet && state.wallet.recharges) || []).filter(r => !r.type || r.type === 'recharge');
+  const hist = (state.wallet && state.wallet.history) || [];
+  const info = rechargeConfirmingInfo || {};
+  const rec = recs.find(r => (info.rechargeId != null && String(r.id) === String(info.rechargeId))
+    || (info.key && (r.idempotencyKey === info.key || r.idemKey === info.key)));
+  const st = String(rec?.status || '').toLowerCase();
+  const done = credited => {
+    rechargeConfirmingSet(null); try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+    const b = $('#rzpBtn'); if (b) b.disabled = false;
+    if (credited) { const m = $('#rechMsg'); if (m) m.textContent = L('✅ பணப்பையில் சேர்ந்தது.', '✅ Credited to wallet.'); }
+  };
+  if (['paid', 'approved', 'credited', 'success', 'completed'].includes(st) || rec?.credited === true || rec?.paid === true) done(true);
+  else if (RECH_TERMINAL.includes(st)) done(false);
+  else if (info.rechargeId != null && hist.some(h => h.type === 'recharge' && String(h.rechargeId ?? '') === String(info.rechargeId))) done(true);
+  else if (info.at && Date.now() - Number(info.at) > PAY_CONFIRMING_STALE_MS) done(false); // stale mark
+}
+function rechargeIdemKey(amt) { // final59 stable key per amount attempt (session)
+  try {
+    const cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
+    if (cur && cur.amt === amt && cur.key) return cur.key;
+    const key = 'yt-rech-' + amt + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+    sessionStorage.setItem('yt_rech_idem', JSON.stringify({ amt, key, at: Date.now() }));
+    return key;
+  } catch { return 'yt-rech-' + amt + '-' + Date.now(); }
+}
+function walletHtml(s, only) {
+  const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
+  const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
+  const rechF = (w.recharges || []).filter(r => (!r.type || r.type === 'recharge') && onHistDay(histFilterDate, r.createdAt)); // recharge entries only, never commission/adjust rows
+  const commDay = Math.max(0, histF.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(num(h.amount)), 0) - histF.filter(h => h.type === 'commission_refund' && h.commissionVia !== 'online-split').reduce((a, h) => a + Math.abs(num(h.amount)), 0)); // final59 match Admin: online-split commission still earned
+  const credDay = histF.filter(h => num(h.amount) > 0).reduce((a, h) => a + num(h.amount), 0);
+  const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
+  const low = w.balance != null && w.balance <= 0; const balKnown = w.balance != null;
+  const draft = window.__rechAmtDraft || '';
+  const chips = [200, 500, 1000, 2000].map(a => `<button type="button" class="rechQuick${String(draft) === String(a) ? ' on' : ''}" data-amt="${a}" aria-pressed="${String(draft) === String(a)}">${money(a)}</button>`).join('');
+  return sec('wallet', `<div class="wallet-hero${low ? ' low' : ''}">
+    <div class="wallet-hero-top"><h3>${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><span class="wallet-status">${!balKnown ? L('புதுப்பிக்கிறது…', 'Updating…') : low ? L('இருப்பு இல்லை', 'No balance') : L('பயணம் வரும்', 'Orders on')}</span></div>
+    <p class="wallet-balance">${balKnown ? money(w.balance) : '₹—'}</p>
+    <p class="wallet-hero-note">${low ? L('பணப்பையை நிரப்பினால்தான் புதிய பயணம் வரும். கீழே தொகையைத் தேர்ந்து நிரப்புங்கள்.', 'Recharge below to start getting new orders.') : L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து குறையும்; வாடிக்கையாளர் ஆன்லைனில் செலுத்தினால் அந்தத் தரகு பணப்பைக்கே திரும்ப வரும்.', 'Commission is deducted from wallet at trip end; if the customer pays online, that commission is refunded to your wallet.')}</p>
   </div>`)
   + sec('recharge', `<h3>${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
   <div class="rech-step"><span class="rech-step-no">1</span><div class="rech-step-body">
@@ -151,118 +231,4 @@ try {
     }).catch(() => {});
   }
 } catch {}
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0; startWatch(); }
-});
-
-// ---------- admin ----------
-let adminMsg = '';
-// Admin form preservation: the 5s auto-refresh used to replace #adminBox
-// innerHTML and wipe half-typed Add-driver / wallet-adjust / settings
-// inputs (form "closed" while typing). Cache every field value, skip the
-// redraw while a field is focused/dirty or a modal is open, and restore
-// values+focus after any redraw that does happen.
-let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
-let adminEditDriverId = ''; let adminBookingDetailId = '';
-let adminDocsCache = {}; // driverId -> {docs, aiDocs, photo, vehiclePhoto} full images; state list is metadata-only
-function adminDocsCacheStore(d) {
-  if (!d || d.id == null) return;
-  adminDocsCache[String(d.id)] = { docs: d.docs || null, aiDocs: d.aiDocs || null,
-    photo: d.photo || '', vehiclePhoto: d.vehiclePhoto || '' };
-}
-function adminDocsCacheMerge() { // re-merge cached full docs after every state refresh
-  for (const d of (adminState?.drivers || [])) {
-    const c = adminDocsCache[String(d.id)]; if (!c) continue;
-    if (c.docs) { d.docs = d.docs || {};
-      for (const k of Object.keys(c.docs)) {
-        const fresh = d.docs[k] || {}, cached = c.docs[k] || {};
-        d.docs[k] = { ...cached, ...fresh, img: fresh.img || cached.img || '', hasImg: !!(fresh.img || cached.img || fresh.hasImg || cached.hasImg) };
-      } }
-    if (!d.aiDocs && c.aiDocs) d.aiDocs = c.aiDocs;
-    if (!d.photo && c.photo) d.photo = c.photo;
-    if (!d.vehiclePhoto && c.vehiclePhoto) d.vehiclePhoto = c.vehiclePhoto;
-  }
-} // '' = drivers list only; else that driver alone, edit form separate with Back
-let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
-const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
-const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
-function findAdminField(key) {
-  const box = $('#adminBox'); if (!box) return null;
-  return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
-}
-// final57: file inputs can never be restored by value (setting a
-// fakepath throws / loses the pick — adminFormBusy already blocks redraw
-// while a file is picked); checkbox/radio state is `checked`, not value
-// (restoring value="on" corrupted the field and lost the tick).
-const adminFieldValue = el => (el.type === 'checkbox' || el.type === 'radio') ? el.checked : el.value;
-function setAdminField(el, v) {
-  if (el.type === 'file') { try { el.value = ''; } catch {} return; }
-  if (el.type === 'checkbox' || el.type === 'radio') { el.checked = !!v; return; }
-  el.value = v ?? '';
-}
-function captureAdminForm() {
-  const box = $('#adminBox'); if (!box) return;
-  box.querySelectorAll('input,select,textarea').forEach(el => {
-    if (el.type === 'file') return; // never cache a fakepath
-    const k = adminFieldKey(el);
-    if (!adminClearKeys.has(k)) adminFormCache[k] = adminFieldValue(el);
-  });
-}
-function restoreAdminForm(focusKey, selStart, selEnd) {
-  const box = $('#adminBox'); if (!box) return;
-  box.querySelectorAll('input,select,textarea').forEach(el => {
-    if (el.type === 'file') return; // leave the fresh empty picker alone
-    const k = adminFieldKey(el);
-    if (adminClearKeys.has(k)) { setAdminField(el, (el.type === 'checkbox' || el.type === 'radio') ? false : ''); delete adminFormCache[k]; adminDirty.delete(k); }
-    else if (k in adminFormCache) setAdminField(el, adminFormCache[k]);
-  });
-  adminClearKeys.clear();
-  if (focusKey) { const el = findAdminField(focusKey); if (el && el.type !== 'file') { el.focus(); try { if ((typeof el.setSelectionRange === 'function' && /^(text|search|tel|url|password)$/.test(el.type || '')) || el.tagName === 'TEXTAREA') el.setSelectionRange(selStart, selEnd); } catch {} } }
-}
-function adminFormBusy() {
-  if (document.querySelector('.modal')) return true; // never redraw under an open modal
-  const a = document.activeElement;
-  if (a && a.closest && a.closest('#adminBox') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  if ([...document.querySelectorAll('#adminBox input[type=file]')].some(el => el.files && el.files.length)) return true; // photo/doc picked, not saved yet
-  return [...adminDirty].some(k => findAdminField(k)); // half-typed form on this tab
-}
-function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adminDirty.delete(k); delete adminFormCache[k]; const el = findAdminField(k); if (el) setAdminField(el, (el.type === 'checkbox' || el.type === 'radio') ? false : ''); }); } // final57 file/checkbox safe
-// Edit-form fields share ids across drivers: drop cached values when opening/
-// leaving an edit so one driver's typed values never prefill another's form.
-function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp|bkTp|bkPickup|bkDrop|bkKm|bkWait|bkToll|bkPark)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
-const adminFieldTouched = e => { // final57: file -> busy-check only, checkbox -> checked
-  if (!e.target.closest || !e.target.closest('#adminBox') || e.target.type === 'file') return;
-  const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = adminFieldValue(e.target);
-};
-document.addEventListener('input', adminFieldTouched);
-document.addEventListener('change', adminFieldTouched);
-// Every Admin action: Tamil error in a modal (form stays open behind it,
-// nothing is wiped), Tamil success notice, refresh only on success.
-async function adminAction(btn, fn, successMsg, clearKeys) {
-  if (btn) btn.disabled = true;
-  try {
-    const r = await fn();
-    if (clearKeys) clearAdminFields(clearKeys);
-    adminNotice = successMsg || '';
-    await refreshAdmin();
-    return r;
-  } catch (e) {
-    if (e.status === 401) { // 403 (wallet/blocked) must not log Admin out
-      cleanupRole('admin');
-      adminMsg = L('நேரம் முடிந்தது — மீண்டும் நிர்வாகிக் கடவுச்சொல் கொடுத்து உள்நுழையுங்கள்.', 'Session expired — please log in again.');
-      if (view === 'admin') renderAdmin();
-      return null;
-    }
-    showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${esc(e.message || e)}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் முயலுங்கள்.', 'The form is kept as-is — fix it and try again.')}</p>`);
-    return null;
-  } finally { if (btn && btn.isConnected) btn.disabled = false; }
-}
-function adminDriverPopup(d) { // final59 plain text; popupTextEl renders it
-  return ['🚕 ' + (d.name || ''), [d.vehicleNo || '', d.carModel || '', '(' + carTypeLabel(d.carType) + ')'].filter(Boolean).join(' · '),
-    d.online ? L('இயங்குகிறது', 'ONLINE') : L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE'),
-    d.locAt ? '📍 ' + fmtTime(d.locAt) : '', d.phone ? '📞 ' + d.phone : ''].filter(Boolean).join('\n');
-}
-function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
-  const d = (adminState?.drivers || []).find(x => String(x.id) === String(id));
-  if (!d) return;
-  if (!driverFreshOnMap(d)) { removeMarker('drv' + d.id); showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver i
+document.addEventListener('visibilityc

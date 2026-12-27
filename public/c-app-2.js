@@ -1,4 +1,71 @@
-okeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not open this photo. Please choose another photo.'))); };
+orce) {
+  try {
+    const appMode = (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : /YTCabsApp\/admin/.test(navigator.userAgent) ? 'admin' : ''); // final59 APK UA only
+    let installId = '';
+    try { installId = (window.YTCabsApp && window.YTCabsApp.getInstallId) ? String(window.YTCabsApp.getInstallId() || '') : ''; } catch {}
+    if (!installId) {
+      installId = store.get('yt_install_id') || '';
+      if (!installId) { installId = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('yt_install_id', installId); }
+    }
+    const idn = deviceIdentity();
+    const sig = [appMode || 'web', installId, idn.userRole, idn.userPhone].join('|');
+    if (!force && sig === lastDevicePingSig) return; // identity unchanged: no spam
+    lastDevicePingSig = sig;
+    fetch('/api/device-ping', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-YT-Req': '1' },
+      body: JSON.stringify({ flavor: appMode || 'web', installId, versionName: appMode ? '' : 'web',
+        model: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
+        platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
+  } catch {}
+}
+
+async function api(path, opts = {}, role) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
+  let r, j;
+  try {
+    const bearer = opts.authToken || (role && ytApkUa ? token(role) : null); // final59 web: cookie-only, no Authorization
+    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, 'X-YT-Req': '1', ...(role && YT_ROLES.includes(role) ? { 'X-YT-Role': role } : {}), ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined }); // X-YT-Role picks the per-role session cookie
+    j = await r.json().catch(() => ({})); // timeout also covers a stalled body
+  } catch (e) {
+    const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
+    err.status = 0; throw err;
+  } finally { clearTimeout(timer); }
+  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null;
+    // Wrong-current-password routes answer 401/403 for the PASSWORD,
+    // not an expired session: never log the user out for a typo there.
+    const wrongPasswordRoute = /\/api\/(customer|driver)\/profile-update\b|\/api\/driver\/(payout-account|bank-link)\b/.test(path);
+    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute) { try { cleanupRole(role); } catch {} }
+    throw err; }
+  // Adopt a fresh bearer token the server returns mid-session (sliding
+  // renewal): APK stores it for the matching role only; web discards it
+  // (cookie-only). Either way it never rides into app state/DOM.
+  if (j && typeof j === 'object' && 'token' in j) {
+    if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);
+    delete j.token;
+  }
+  return j;
+}
+function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
+  if (!input) return null;
+  const cam = document.getElementById(input.id + 'Cam');
+  return (cam && cam.files && cam.files[0]) || (input.files && input.files[0]) || null;
+}
+function fileToDataUrl(input) {
+  return new Promise((res, rej) => {
+    const f = pickedFile(input); if (!f) return res('');
+    if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
+    if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
+    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
+    // Compress phone photos so uploads never fail on size
+    if (f.size < 150000) return done();
+    const url = URL.createObjectURL(f), img = new Image();
+    img.onload = () => { try {
+      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
+      const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      res(c.toDataURL('image/jpeg', 0.82));
+    } catch { URL.revokeObjectURL(url); done(); } };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error(L('❌ இந்தப் படத்தைத் திறக்க முடியவில்லை. வேறு படம் தேர்ந்தெடுங்கள்.', '❌ Could not open this photo. Please choose another photo.'))); };
     img.src = url;
   });
 }
@@ -133,6 +200,7 @@ async function searchPlaces(q, signal, anchor) {
 async function geocode(q) { try { const r = await searchPlaces(q); return r[0] ? { lat: r[0].lat, lng: r[0].lng } : null; } catch { return null; } }
 function recentPlaces() { try { return JSON.parse(store.get('yt_recent_places') || '[]'); } catch { return []; } }
 function rememberPlace(r) {
+  try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return; } catch {} // final66
   const list = [{ name: r.name, label: r.label, sub: r.sub || '', lat: r.lat, lng: r.lng },
     ...recentPlaces().filter(x => normPlace(x.label) !== normPlace(r.label))].slice(0, 5);
   store.set('yt_recent_places', JSON.stringify(list)); // on this phone only
@@ -209,84 +277,4 @@ function drawRouteLine() {
 }
 function fetchRoute(a, b, withSteps) { // shared fare km + map line + nav steps (OSRM free)
   const key = routeKeyFor(a, b) + (withSteps ? ':steps' : '');
-  if (routeFetch.key === key && routeFetch.promise) return routeFetch.promise;
-  const promise = (async () => {
-    try {
-      const ctl = new AbortController(); const to = setTimeout(() => ctl.abort(), 7000);
-      const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${num(a.lng)},${num(a.lat)};${num(b.lng)},${num(b.lat)}?overview=full&geometries=geojson&steps=true`, { signal: ctl.signal });
-      clearTimeout(to);
-      const j = await r.json(); const rt = j.routes && j.routes[0];
-      if (rt) {
-        const pts = (rt.geometry && rt.geometry.coordinates || []).map(c => [c[1], c[0]]).filter(c => isFinite(c[0]) && isFinite(c[1]));
-        const steps = ((rt.legs && rt.legs[0] && rt.legs[0].steps) || []).map(st => ({
-          type: st.maneuver && st.maneuver.type || '', modifier: st.maneuver && st.maneuver.modifier || '',
-          name: st.name || '', dist: st.distance || 0, dur: st.duration || 0,
-          loc: st.maneuver && st.maneuver.location ? [st.maneuver.location[1], st.maneuver.location[0]] : [b.lat, b.lng] }));
-        return { km: rt.distance / 1000, dur: rt.duration || 0, steps, pts: pts.length >= 2 ? pts : [[a.lat, a.lng], [b.lat, b.lng]] };
-      }
-    } catch {}
-    const R = 6371, rad = x => x * Math.PI / 180;
-    const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
-    const fkm = 2 * R * Math.asin(Math.sqrt(h)) * 1.3; return { km: fkm, dur: fkm / 30 * 3600, steps: [], pts: [[a.lat, a.lng], [b.lat, b.lng]], approx: true }; // final59 fallback ETA ~30km/h, approx-labelled
-  })();
-  routeFetch = { key, promise };
-  return promise;
-}
-async function routeKm(a, b) { return (await fetchRoute(a, b)).km; }
-function ensurePickupDropRoute() {
-  const a = markerPos.pickup, b = markerPos.drop;
-  if (!a || !b || markerView.pickup !== view || markerView.drop !== view) { clearRouteLayers(); return; } // final57 route only for current view's pair
-  const key = routeKeyFor(a, b);
-  if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
-    routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
-    const seq = ++routeSeq;
-    fetchRoute(a, b).then(rt => {
-      if (seq !== routeSeq || routeKey !== key) return; // pair changed meanwhile
-      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers
-    }).catch(() => {});
-  }
-  drawRouteLine();
-}
-// ---- final37 turn-by-turn navigation (arrow/banner/text ONLY, no voice) ----
-// Driver->pickup after Accept, pickup->drop after Start. OSRM steps free.
-// Cab marker snapped to road, heading from segment, map follows GPS,
-// next-turn banner, remaining km/ETA, off-route re-route.
-let navState = null, navLayers = [], navFollow = true, navLastFetch = 0, navScrolledFor = null;
-function navArrow(step) {
-  if (!step) return '⬆️';
-  const m = step.modifier || '', t = step.type || '';
-  if (t === 'arrive') return '🏁';
-  if (t === 'roundabout' || t === 'rotary' || t === 'roundabout turn') return '🔄';
-  if (m.includes('uturn')) return '↩️';
-  if (m === 'sharp left' || m === 'left') return '⬅️';
-  if (m === 'slight left') return '↖️';
-  if (m === 'sharp right' || m === 'right') return '➡️';
-  if (m === 'slight right') return '↗️';
-  return '⬆️';
-}
-function navInstruction(step, destLabel) {
-  if (!step) return destLabel;
-  const m = step.modifier || '', t = step.type || '', road = step.name ? ' · ' + step.name : '';
-  if (t === 'arrive') return L('இடம் வந்துவிட்டது: ', 'Arrived: ') + destLabel;
-  if (t === 'roundabout' || t === 'rotary') return L('சுற்றுவட்டத்தில் செல்லுங்கள்', 'Go through the roundabout') + road;
-  if (m.includes('uturn')) return L('பின்னோக்கித் திரும்புங்கள் (U-turn)', 'Make a U-turn') + road;
-  if (m.includes('left')) return L('இடது பக்கம் திரும்புங்கள்', 'Turn left') + road;
-  if (m.includes('right')) return L('வலது பக்கம் திரும்புங்கள்', 'Turn right') + road;
-  if (t === 'depart') return L('புறப்படுங்கள்', 'Head out') + road;
-  if (t === 'merge') return L('சாலையில் இணையுங்கள்', 'Merge') + road;
-  if (t === 'fork') return L('பிரிவில் செல்லுங்கள்', 'Keep at the fork') + road;
-  if (t === 'end of road') return L('சாலை முடிவில் திரும்புங்கள்', 'Turn at end of road') + road;
-  return L('நேராகச் செல்லுங்கள்', 'Continue straight') + road;
-}
-function navFmtDist(m) { return m >= 1000 ? (m / 1000).toFixed(1) + ' km' : Math.max(10, Math.round(m / 10) * 10) + ' m'; }
-function snapToPts(pos, pts) { // nearest point on polyline + cumulative metres
-  if (!pts || pts.length < 2) return null;
-  let best = null, cum = 0;
-  for (let i = 0; i < pts.length - 1; i++) {
-    const a = { lat: pts[i][0], lng: pts[i][1] }, b = { lat: pts[i + 1][0], lng: pts[i + 1][1] };
-    const segLen = havKm(a, b) * 1000;
-    const dx = b.lng - a.lng, dy = b.lat - a.lat;
-    const t = (dx || dy) ? Math.max(0, Math.min(1, ((pos.lng - a.lng) * dx + (pos.lat - a.lat) * dy) / (dx * dx + dy * dy))) : 0;
-    const sp = { lat: a.lat + dy * t, lng: a.lng + dx * t };
-    const d = havKm(pos, sp) * 1000;
-    if (!best || d < best.off) best = { lat: sp.lat, lng: sp.lng, off: d, cum: cum + segLen * t, headin
+  if (routeFe

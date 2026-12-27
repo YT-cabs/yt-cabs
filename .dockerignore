@@ -268,3 +268,80 @@ _[nN][eE][tT][rR][cC]
 !public/downloads/yt-cabs-customer.apk
 !public/downloads/yt-cabs-driver.apk
 !public/downloads/yt-cabs-admin.apk
+
+# final66: secret/data/env files under any name shape never enter
+# the repo/image/package (prod-data.json, secrets2.json,
+# env.production, config.env.local, topsecret.json, dump2.json,
+# backup2.csv, id_rsa2, mykeystore included), at any depth and
+# in any case variant. Only manifest.json/package.blood and env
+# example files are safe names; the 3 known APKs are re-included
+# below. Bracket classes give case-insensitivity.
+*[dD][aA][tT][aA]*.[jJ][sS][oO][nN]
+**/*[dD][aA][tT][aA]*.[jJ][sS][oO][nN]
+*[dD][aA][tT][aA]*.[sS][qQ][lL]
+**/*[dD][aA][tT][aA]*.[sS][qQ][lL]
+*[dD][aA][tT][aA]*.[cC][sS][vV]
+**/*[dD][aA][tT][aA]*.[cC][sS][vV]
+*[dD][aA][tT][aA]*.[yY][aA][mM][lL]
+**/*[dD][aA][tT][aA]*.[yY][aA][mM][lL]
+*[dD][aA][tT][aA]*.[yY][mM][lL]
+**/*[dD][aA][tT][aA]*.[yY][mM][lL]
+*[dD][aA][tT][aA]*.[tT][oO][mM][lL]
+**/*[dD][aA][tT][aA]*.[tT][oO][mM][lL]
+*[dD][aA][tT][aA]*.[tT][xX][tT]
+**/*[dD][aA][tT][aA]*.[tT][xX][tT]
+*[sS][eE][cC][rR][eE][tT]*
+**/*[sS][eE][cC][rR][eE][tT]*
+*[pP][aA][sS][sS][pP][hH][rR][aA][sS][eE]*
+**/*[pP][aA][sS][sS][pP][hH][rR][aA][sS][eE]*
+*[pP][wW][dD]*
+**/*[pP][wW][dD]*
+[eE][nN][vV]
+**/[eE][nN][vV]
+[eE][nN][vV].*
+**/[eE][nN][vV].*
+*.[eE][nN][vV].*
+**/*.[eE][nN][vV].*
+*[dD][uU][mM][pP]*.[jJ][sS][oO][nN]
+**/*[dD][uU][mM][pP]*.[jJ][sS][oO][nN]
+*[dD][uU][mM][pP]*.[tT][xX][tT]
+**/*[dD][uU][mM][pP]*.[tT][xX][tT]
+*[dD][uU][mM][pP]*.[cC][sS][vV]
+**/*[dD][uU][mM][pP]*.[cC][sS][vV]
+*[dD][uU][mM][pP]*.[yY][aA][mM][lL]
+**/*[dD][uU][mM][pP]*.[yY][aA][mM][lL]
+*[dD][uU][mM][pP]*.[yY][mM][lL]
+**/*[dD][uU][mM][pP]*.[yY][mM][lL]
+*[bB][aA][cC][kK][uU][pP]*.[cC][sS][vV]
+**/*[bB][aA][cC][kK][uU][pP]*.[cC][sS][vV]
+*[bB][aA][cC][kK][uU][pP]*.[tT][xX][tT]
+**/*[bB][aA][cC][kK][uU][pP]*.[tT][xX][tT]
+*[bB][aA][cC][kK][uU][pP]*.[yY][aA][mM][lL]
+**/*[bB][aA][cC][kK][uU][pP]*.[yY][aA][mM][lL]
+*[bB][aA][cC][kK][uU][pP]*.[yY][mM][lL]
+**/*[bB][aA][cC][kK][uU][pP]*.[yY][mM][lL]
+*[tT][oO][kK][eE][nN]*.[yY][aA][mM][lL]
+**/*[tT][oO][kK][eE][nN]*.[yY][aA][mM][lL]
+*[tT][oO][kK][eE][nN]*.[yY][mM][lL]
+**/*[tT][oO][kK][eE][nN]*.[yY][mM][lL]
+*[tT][oO][kK][eE][nN]*.[tT][oO][mM][lL]
+**/*[tT][oO][kK][eE][nN]*.[tT][oO][mM][lL]
+*[tT][oO][kK][eE][nN]*.[cC][sS][vV]
+**/*[tT][oO][kK][eE][nN]*.[cC][sS][vV]
+[iI][dD]_[rR][sS][aA]*
+**/[iI][dD]_[rR][sS][aA]*
+[iI][dD]_[eE][dD]25519*
+**/[iI][dD]_[eE][dD]25519*
+[iI][dD]_[eE][cC][dD][sS][aA]*
+**/[iI][dD]_[eE][cC][dD][sS][aA]*
+[iI][dD]_[dD][sS][aA]*
+**/[iI][dD]_[dD][sS][aA]*
+*[kK][eE][yY][sS][tT][oO][rR][eE]*
+**/*[kK][eE][yY][sS][tT][oO][rR][eE]*
+!.env.example
+!**/.env.example
+![eE][nN][vV].[eE][xX][aA][mM][pP][lL][eE]
+!**/[eE][nN][vV].[eE][xX][aA][mM][pP][lL][eE]
+!public/downloads/yt-cabs-customer.apk
+!public/downloads/yt-cabs-driver.apk
+!public/downloads/yt-cabs-admin.apk

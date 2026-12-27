@@ -1,4 +1,76 @@
-d(el, center); } }, 7000);
+ 'pickup' ? '#0a8a5c' : '#d92d20';
+    return Leaf().divIcon({ className: 'yt-marker yt-point', html: `<span class="yt-dot" style="background:${col}"></span>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+  }
+  if (k === 'cab' || k === 'me' || k.startsWith('drv')) {
+    const car = carSvg(opts.car || 'Sedan');
+    const rot = Number.isFinite(opts.heading) ? Math.round(opts.heading) : 0;
+    return Leaf().divIcon({ className: 'yt-marker yt-car', html: `<span class="yt-car-wrap" style="transform:rotate(${rot}deg)">${car.svg}</span>`, iconSize: [car.w, car.h], iconAnchor: [car.w / 2, car.h / 2] });
+  }
+  return Leaf().divIcon({ className: 'yt-marker', html: `<span>📍</span>`, iconSize: [34, 34], iconAnchor: [17, 17] });
+}
+function bearingDeg(a, b) {
+  const rad = x => x * Math.PI / 180;
+  const y = Math.sin(rad(b.lng - a.lng)) * Math.cos(rad(b.lat));
+  const x = Math.cos(rad(a.lat)) * Math.sin(rad(b.lat)) - Math.sin(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.cos(rad(b.lng - a.lng));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+function googleEmbed(el, center) { // final66 last-resort visible map if Leaflet/tiles fail: Google embed, no API key, never blank
+  const pk = markerView.pickup === view ? markerPos.pickup : null;
+  const dp = markerView.drop === view ? markerPos.drop : null;
+  const raw = center || (markerView.cab === view ? markerPos.cab : null) || pk || { lat: 10.9601, lng: 78.0766 };
+  const c = { lat: Number(raw.lat) || 10.9601, lng: Number(raw.lng) || 78.0766 }; // numeric only
+  const src = (pk && dp && Number.isFinite(Number(pk.lat)) && Number.isFinite(Number(dp.lat)))
+    ? `https://maps.google.com/maps?saddr=${num(pk.lat)},${num(pk.lng)}&daddr=${num(dp.lat)},${num(dp.lng)}&output=embed`
+    : `https://maps.google.com/maps?q=${num(c.lat)},${num(c.lng)}&z=13&output=embed`;
+  el.innerHTML = `<iframe class="gmap" title="${L('வரைபடம்', 'Map')}" loading="lazy" sandbox="allow-scripts allow-same-origin allow-popups" referrerpolicy="no-referrer" src="${src}"></iframe>`;
+}
+let mapGen = 0; // final66 tile-fallback race: stale instance callbacks are dropped
+function initMap(center) {
+  const el = $('#map'); if (!el) return;
+  const gen = ++mapGen;
+  if (!Leaf()) { // loading, then Google embed fallback — never blank
+    el.innerHTML = `<div class="map-loading">🗺 ${L('வரைபடம் வருகிறது…', 'Map loading…')}</div>`;
+    const fallbackTimer = setTimeout(() => { // Leaflet slow/blocked: visible fallback map
+      if (gen === mapGen && !Leaf() && $('#map') === el) googleEmbed(el, center);
+    }, 8000);
+    ensureLeaflet().then(ok => { clearTimeout(fallbackTimer);
+      if (gen !== mapGen || $('#map') !== el) return; // newer init owns the box
+      if (ok) initMap(center); // Leaflet works: replaces/hides fallback
+      else googleEmbed(el, center); });
+    return;
+  }
+  // final57: remember what THIS map instance was showing so a re-init
+  // (re-render/theme/tab) restores markers+tooltips+nav chip. A fresh
+  // page load has markers={} so stale cab/driver markers never resurrect.
+  const prevMarkerKeys = Object.keys(markers);
+  const prevNavHtml = document.getElementById('navBanner')?.innerHTML || '';
+  try {
+    if (map) { try { map.remove(); } catch {} map = null; markers = {}; routeLayers = []; navLayers = []; }
+    if (mapResizeObs) { try { mapResizeObs.disconnect(); } catch {} mapResizeObs = null; }
+    el.innerHTML = '';
+    clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 }; map = Leaf().map(el, { zoomControl: true, scrollWheelZoom: true, touchZoom: true, doubleClickZoom: true, boxZoom: true, keyboard: true, minZoom: 3, maxZoom: 19 }) // final66 zoom control + pinch/wheel explicitly on.setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final59 centre only on this view's markers
+    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
+    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
+    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
+    let tileErrors = 0, fellBack = false;
+    // Full satellite view (Esri World Imagery) + place/road labels overlay.
+    // Route polyline (black casing + yellow core) and markers draw above.
+    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19, zIndex: 200 }); // satellite < labels(350) < route(400) < markers(600)
+    // Labels: Esri reference layers (keyless). CARTO keyless basemap
+    // tiles now return an "API KEY REQUIRED" watermark image (final11).
+    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' }),
+      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, pane: 'labelsPane' })];
+    const thisMap = map; // final66 callbacks act only on THIS instance
+    let tileLoaded = false; tiles.on('tileload', () => { tileLoaded = true; });
+    tiles.on('tileerror', () => { // satellite blocked -> Esri road map -> Google embed
+      if (gen !== mapGen || map !== thisMap) return; // stale instance: never touch the new map
+      if (++tileErrors >= 4 && !fellBack) { fellBack = true; try { thisMap.removeLayer(tiles); labels.forEach(l => thisMap.removeLayer(l)); } catch {}
+        const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19 });
+        let ce = 0; ct.on('tileload', () => { tileLoaded = true; });
+        ct.on('tileerror', () => { if (++ce >= 4 && !tileLoaded && gen === mapGen && map === thisMap && $('#map') === el) { try { thisMap.remove(); } catch {} map = null; googleEmbed(el, center); } });
+        ct.addTo(thisMap); refreshMapSize(true); }
+    });
+    setTimeout(() => { if (!tileLoaded && gen === mapGen && map === thisMap && $('#map') === el) { try { thisMap.remove(); } catch {} map = null; googleEmbed(el, center); } }, 7000);
     tiles.addTo(map); labels.forEach(l => l.addTo(map));
     // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
     // restored from cache - they reappear only from a fresh server poll,
@@ -157,90 +229,4 @@ function showModal(html) {
 }
 
 
-// Customer online payment at trip end — button only when server says
-// available (Razorpay + Route approved + driver bank linked). Else cash.
-const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
-const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
-const paidBookingIds = new Set(); // global paid set: every surface agrees
-const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
-const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
-const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
-const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
-// Confirming ids + idempotency keys persist across reloads until the
-// server resolves them (paid / terminal / stale). A reload can never
-// turn a confirming payment back into a fresh Pay button.
-function payPersistSave() { try {
-  const map = {}; payConfirmingIds.forEach(id => { map[id] = payConfirmingAt[id] || Date.now(); });
-  store.set('yt_pay_confirming', JSON.stringify(map));
-  store.set('yt_pay_idem', JSON.stringify(payOnlineIdemKeys));
-} catch {} }
-function payPersistLoad() { try {
-  const raw = JSON.parse(store.get('yt_pay_confirming') || '[]') || [];
-  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now()]) // legacy list: age from upgrade
-    : Object.entries(raw).map(([id, at]) => [String(id), Number(at) || Date.now()]);
-  for (const [id, at] of entries) {
-    if (Date.now() - at > PAY_CONFIRMING_STALE_MS) continue; // stale: drop
-    payConfirmingIds.add(id); payConfirmingAt[id] = at;
-  }
-  Object.assign(payOnlineIdemKeys, JSON.parse(store.get('yt_pay_idem') || '{}') || {});
-  // Idempotency keys for stale-dropped confirming ids go too; keys for
-  // live confirming ids are always kept.
-  for (const id of Object.keys(payOnlineIdemKeys))
-    if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
-} catch {} }
-payPersistLoad();
-function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payPersistSave(); }
-function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payOnlineIdemKeys[String(id)]; payPersistSave(); }
-// Reconcile against server truth: paid, terminal (failed/cancelled/
-// refunded/expired/stale/…) or a stale confirming mark resolves;
-// anything else keeps the confirming block.
-function payConfirmingReconcile(b) {
-  if (!b || b.id == null) return;
-  const st = String(b.onlinePayment?.status || '').toLowerCase();
-  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
-  else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
-  else if (payConfirmingIds.has(String(b.id)) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
-}
-// A verify response that says paid/credited === false (or a non-paid
-// status) is NOT a success: caller treats it as confirming, never paid.
-const verifyPaidOk = v => !!v && v.paid !== false && v.credited !== false
-  && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
-    .includes(String(v.status || '').toLowerCase());
-const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
-const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
-function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refresh
-  try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
-  try { const cp = document.querySelector('#ctdPay'); if (cp) { const m = cp.closest('.modal'); if (m) m.remove(); custTripDetail(b); } } catch {}
-  try { if (view === 'book') loadMyTrips(); } catch {}
-}
-async function payTripOnline(b, msgEl, btnEl, onPaid) {
-  if (!b || isTripPaid(b) || !billTotalOk(b)) return;
-  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
-  const bid = String(b.id);
-  if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
-  payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid]) {
-    payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
-      (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-  }
-  const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
-  window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
-  const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
-  const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
-  let settled = false;
-  const release = paid => {
-    if (settled) return; settled = true;
-    payOnlineInFlight.delete(bid);
-    if (paid) { delete payOnlineIdemKeys[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
-    window.__ytBusyPaymentBooking = false;
-    if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
-  };
-  setBtns(true);
-  try {
-    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
-    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
-    const rz = new window.Razorpay({
-      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
-      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
-      method: { upi: true, card: true, netbanking: true, wallet: true },
-      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet'
+// Customer online pa

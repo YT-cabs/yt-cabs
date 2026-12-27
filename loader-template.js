@@ -7,13 +7,13 @@
 // covers /bug-ai.js, icons, policy pages, /offline.html, /manifest.json);
 // it does NOT regenerate this template or the loader logic. If the live
 // loader changes, re-sync this file from index.html in the same round.
-// Preceded in index.html by: <script src="bug-ai.js?v=final65"></script>
+// Preceded in index.html by: <script src="bug-ai.js?v=final66"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final65',S=__S__,A=__A__,CH=__CH__; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
+var V='final66',S=__S__,A=__A__,CH=__CH__; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
 function sha256Hex(buf){
   if(!(window.crypto&&crypto.subtle&&crypto.subtle.digest))return Promise.resolve(null); // length-only fallback
   return crypto.subtle.digest('SHA-256',buf).then(function(h){
@@ -89,8 +89,9 @@ function reloadForDirectAppJs(){
   // would clash with its top-level const declarations. Reload ONCE with a
   // flag so the loader goes straight to app.js; app/mode are preserved.
   try{
-    if(sessionStorage.getItem('yt_chunk_fallback')){fail();return;}
-    sessionStorage.setItem('yt_chunk_fallback','1');
+    var rec=null;try{rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');}catch(e){}
+    if(rec&&rec.v===V&&Date.now()-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1){fail();return;} /* final66 max 1 fallback reload/version/hour */
+    sessionStorage.setItem('yt_chunk_fallback',JSON.stringify({v:V,at:Date.now(),count:1}));
   }catch(e){fail();return;}
   var q=new URLSearchParams(location.search),p=new URLSearchParams();
   ['app','mode'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});
@@ -98,7 +99,7 @@ function reloadForDirectAppJs(){
   location.replace(location.pathname+'?'+p.toString());
 }
 var useDirect=false;
-try{useDirect=!!sessionStorage.getItem('yt_chunk_fallback');if(useDirect)sessionStorage.removeItem('yt_chunk_fallback');}catch(e){}
+try{var _rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');useDirect=!!(_rec&&_rec.v===V&&Date.now()-Number(_rec.at||0)<3600000);}catch(e){} /* final66 marker kept: count persists, no reload loop */
 // final59: style chunk failure must be VISIBLE, never a silent unstyled
 // page. Fall back to the single style.css and show a banner (inline
 // styles, so it is readable even with no stylesheet at all) until the

@@ -1,8 +1,11 @@
-# YT Cabs Blood server image (final64).
+# YT Cabs Blood server image (final66).
 # Runtime needs only the Blood binary + public/; docs, tests, sources and
 # caches are excluded from the build context by .dockerignore.
 # curl + ca-certificates are required at runtime: the Blood server shells
 # out to curl for HTTPS calls (AI providers, Razorpay, maps).
+# Base pinned to the Debian bookworm release tag (never latest);
+# a digest pin needs a verified digest from the registry, which
+# must be recorded here deliberately when next pulled.
 FROM debian:bookworm-slim
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl ca-certificates \

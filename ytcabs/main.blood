@@ -1059,7 +1059,9 @@ test "transport headers chunked utf8 bounds" {
     assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: Chunked\r\n\r\n2\r\n{}\r\n0\r\n\r\n")) == 1
     assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{")) == 0
     assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n{}\r\n0\r\n\r\n")) == 3
-    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n200001\r\n")) == 2
+    assert request_complete_bytes(std.bytes.of_str("POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n300001\r\n")) == 2
+    // final66: a >64KB (up to 3MB) toll receipt at trip end is not 413
+    assert request_complete_bytes(std.bytes.of_str("POST /api/driver/end HTTP/1.1\r\nContent-Length: 200000\r\n\r\n")) == 0
     let de = dechunk_body(std.bytes.of_str("4\r\n{\"a\"\r\n3\r\n:1}\r\n0\r\nX-Trailer: t\r\n\r\n"))
     assert de == "{\"a\":1}"
     // UTF-8 split across reads: bytes accumulate, decode only whole
@@ -1160,7 +1162,7 @@ fn chunked_consumed(buf: Vec<u8>, start: u64) -> u64 {
             let d = hex_digit(buf[i])
             if d > 15 { return buf.len() + 2 }
             size = size * 16 + d
-            if size > 2097152 { return buf.len() + 3 }
+            if size > 3145728 { return buf.len() + 3 }
             digits = digits + 1
             i = i + 1
         }
@@ -1179,7 +1181,7 @@ fn chunked_consumed(buf: Vec<u8>, start: u64) -> u64 {
             }
         }
         total = total + size
-        if total > 2097152 { return buf.len() + 3 }
+        if total > 3145728 { return buf.len() + 3 }
         if buf.len() < pos + size { return 0 }
         pos = pos + size
         // chunk data must be followed by CRLF (bare LF tolerated)
@@ -1215,7 +1217,7 @@ fn dechunk_body(buf: Vec<u8>) -> str {
         if pos < buf.len() && buf[pos] == 13 { pos = pos + 1 }
         if pos < buf.len() && buf[pos] == 10 { pos = pos + 1 }
     }
-    try { std.text.from_utf8(out)? } catch { std.Malformed => "" }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => " " } // unreachable: out is valid by construction
 }
 
 fn utf8_valid(buf: Vec<u8>) -> bool {
@@ -1227,7 +1229,7 @@ fn utf8_valid(buf: Vec<u8>) -> bool {
 // final57: byte-level (UTF-8 may split across reads), case-insensitive
 // headers, duplicate CL / CL+TE rejected, chunked validated, head cap.
 fn request_complete_bytes(buf: Vec<u8>) -> u64 {
-    if buf.len() > 2097152 + 32768 { return 2 }
+    if buf.len() > 3145728 + 32768 { return 2 }
     let hend = head_end_bytes(buf)
     if hend > buf.len() {
         if buf.len() > 32768 { return 3 }
@@ -1258,9 +1260,9 @@ fn request_complete_bytes(buf: Vec<u8>) -> u64 {
             if b < 48 || b > 57 { return 3 }
             i = i + 1
         }
-        clen = try { std.num.parse_u64(cl_raw)? } catch { std.Malformed => return 3, std.Overflow => 2097153 }
+        clen = try { std.num.parse_u64(cl_raw)? } catch { std.Malformed => return 3, std.Overflow => 3145729 }
     }
-    if clen > 2097152 { return 2 }
+    if clen > 3145728 { return 2 }
     if buf.len() >= hend + clen { 1 } else { 0 }
 }
 
@@ -1365,6 +1367,81 @@ fn boot_write_probe(data_file: str) -> bool needs { std.sys.Fs, std.sys.Process 
     back == "yt-cabs-probe" && removed
 }
 
+
+// final66 High1: byte-level salvage. Fs.read_text fails Malformed on
+// ANY invalid UTF-8 byte, so one corrupt byte used to turn the whole
+// newest main into the "probe-read-failed" sentinel: salvage saw
+// nothing, boot rolled back to .bak, tombstone-deleted records
+// resurrected and newer records were lost. Read raw bytes instead
+// (Fs.read) and lossy-decode: every invalid byte / control byte
+// becomes a space (never dropped, so tokens/numbers are never joined
+// into new values), valid UTF-8 (incl. Tamil) passes byte-identical.
+// The lenient db_decode salvage then merges records/tombstones from
+// the corrupt main over .bak; original bytes stay rescue-preserved
+// (cp+cmp) before anything replaces them. Pure Blood - no iconv /
+// python needed in the runtime image (debian-slim + curl only).
+pub fn lossy_utf8(bytes: Vec<u8>) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b < 128 {
+            // ASCII: keep printable + tab/LF/CR, blank other controls
+            if b == 9 || b == 10 || b == 13 || (b >= 32 && b != 127) { out.push(b) } else { out.push(32) }
+            i = i + 1
+            continue
+        }
+        // multibyte lead: validate sequence length, continuations,
+        // overlong forms, surrogates and the U+10FFFF ceiling
+        let need: u64 = if b >= 194 && b <= 223 { 2 } else if b >= 224 && b <= 239 { 3 } else if b >= 240 && b <= 244 { 4 } else { 0 }
+        let ok = need > 0 && i + need <= bytes.len()
+        if ok {
+            let j: u64 = 1
+            while j < need {
+                let c = bytes[i + j]
+                if c < 128 || c > 191 { ok = false }
+                j = j + 1
+            }
+        }
+        if ok && need == 3 {
+            let c1 = bytes[i + 1]
+            if (b == 224 && c1 < 160) || (b == 237 && c1 > 159) { ok = false }
+        }
+        if ok && need == 4 {
+            let c1 = bytes[i + 1]
+            if (b == 240 && c1 < 144) || (b == 244 && c1 > 143) { ok = false }
+        }
+        if ok {
+            let j: u64 = 0
+            while j < need { out.push(bytes[i + j]); j = j + 1 }
+            i = i + need
+        } else {
+            out.push(32)
+            i = i + 1
+        }
+    }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => " " } // unreachable: out is valid by construction
+}
+// Read a data file as lossy text. IoError (unreadable/missing device)
+// keeps the sentinel so boot refuses rather than overwriting; invalid
+// UTF-8 no longer does - it salvages.
+fn read_data_lossy(path: str) -> str needs { std.sys.Fs } {
+    let bytes = try { std.sys.Fs.read(path)? } catch { std.sys.IoError => return "probe-read-failed" }
+    lossy_utf8(bytes)
+}
+// final66 Low: rescue/corrupt copies must not accumulate forever on
+// the small volume. After a verified rescue + successful recovery
+// persist, keep the newest 4 of each kind, prune older. Fixed shell
+// script, data path passed as argv ($1), never interpolated.
+fn prune_rescue_files(data_file: str) needs { std.sys.Process } {
+    let cmd = std.sys.command("sh")
+    cmd.args.push("-c")
+    cmd.args.push("for pat in rescue corrupt bak.rescue bak.corrupt; do ls -t \"$$1.$$pat-\"* 2>/dev/null | tail -n +5 | while IFS= read -r f; do rm -f -- \"$$f\"; done; done")
+    cmd.args.push("sh")
+    cmd.args.push(data_file.clone())
+    let _ = try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => false, std.sys.Nonzero => false }
+}
+
 // final65 High1: a corrupt/unopenable main must never be silently
 // destroyed by a later persist (e.g. .bak rollback). Byte-copy it to a
 // content-named rescue file and verify (cmp) before the caller may
@@ -1417,7 +1494,7 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         // corrupt main must never overwrite a good .bak. A valid main
         // is authoritative even when poorer than .bak (deletions are
         // real), so it always becomes the new .bak.
-        let cur = try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" }
+        let cur = read_data_lossy(data_file)
         let cur_opened = open_data_text(db, cur)
         if cur_opened.ok && db_text_valid(cur_opened.text) {
             if !run_mv(data_file, "$data_file.bak") { return false }
@@ -1810,8 +1887,8 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     // sentinel so boot_choice refuses instead of overwriting real data.
     let main_exists = try { std.sys.Fs.exists(data_file)? } catch { std.sys.IoError => true }
     let bak_exists = try { std.sys.Fs.exists("$data_file.bak")? } catch { std.sys.IoError => true }
-    let existing = if main_exists { try { std.sys.Fs.read_text(data_file)? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" } } else { "" }
-    let bak_text = if bak_exists { try { std.sys.Fs.read_text("$data_file.bak")? } catch { std.sys.IoError => "probe-read-failed", std.Malformed => "probe-read-failed" } } else { "" }
+    let existing = if main_exists { read_data_lossy(data_file) } else { "" }
+    let bak_text = if bak_exists { read_data_lossy("$data_file.bak") } else { "" }
     let opened = open_data_text(db, existing)
     let bak_opened = open_data_text(db, bak_text)
     let choice = boot_choice(existing.trim().len() > 2, opened.ok && opened.text.len() > 2, bak_text.trim().len() > 2, bak_opened.ok && bak_opened.text.len() > 2)
@@ -1968,6 +2045,7 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     if choice == "bak" || choice == "refuse" {
         set_persist_error(mut db, false, 0)
         if persist_db(mut db, data_file) {
+            prune_rescue_files(data_file)
             std.sys.Stdio.write_out("RECOVERY salvaged DB persisted to $data_file at boot\n")?
         } else {
             set_persist_error(mut db, true, boot_now)
@@ -2479,4 +2557,31 @@ test "final65 corrupt main salvage over bak tombstones newer records" {
     assert from_bak.customers.len() == 2 && from_bak.recovered
     // missing/short main: plain .bak decode, no salvage merge
     assert boot_bak_salvage("", bak).customers.len() == 2
+    // final66 High1: NON-UTF8 corrupt main. Invalid bytes sprinkled
+    // through the newest main must not defeat salvage: lossy decode
+    // blanks them, records + tombstone still merge over .bak, the
+    // tombstone-deleted customer stays deleted, newer record wins.
+    let raw = std.bytes.of_str(corrupt_main)
+    // invalid bytes at the head, inside the truncated tail and at
+    // the end: the whole file is non-UTF8, records stay salvageable
+    let poisoned: Vec<u8> = [255, 254, 0]
+    let pi: u64 = 0
+    while pi < raw.len() {
+        poisoned.push(raw[pi])
+        pi = pi + 1
+    }
+    poisoned.push(255); poisoned.push(128); poisoned.push(0)
+    assert !utf8_valid(poisoned)
+    let lossy = lossy_utf8(poisoned)
+    assert lossy.len() > 100 && utf8_valid(std.bytes.of_str(lossy))
+    let merged66 = boot_bak_salvage(lossy, bak)
+    let names66 = ""
+    for c in merged66.customers { names66.push(c.name); names66.push(",") }
+    assert names66.contains("Newer") && names66.contains("Fresh") && !names66.contains("Gone") && !names66.contains("Older")
+    assert extra_str(merged66.settings_extra, "tombstones").contains("customer:2")
+    // valid UTF-8 (Tamil) passes lossy decode byte-identical
+    assert lossy_utf8(std.bytes.of_str("கரூர் Karur")) == "கரூர் Karur"
+    // overlong / surrogate / truncated sequences are blanked, not kept
+    let bad: Vec<u8> = [97, 192, 175, 237, 160, 128, 226, 130, 98]
+    assert lossy_utf8(bad) == "a       b"
 }

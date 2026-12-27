@@ -1,4 +1,90 @@
-, instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
+yment at trip end — button only when server says
+// available (Razorpay + Route approved + driver bank linked). Else cash.
+const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
+const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
+const paidBookingIds = new Set(); // global paid set: every surface agrees
+const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
+const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
+const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
+const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
+// Confirming ids + idempotency keys persist across reloads until the
+// server resolves them (paid / terminal / stale). A reload can never
+// turn a confirming payment back into a fresh Pay button.
+function payPersistSave() { try {
+  const map = {}; payConfirmingIds.forEach(id => { map[id] = payConfirmingAt[id] || Date.now(); });
+  store.set('yt_pay_confirming', JSON.stringify(map));
+  store.set('yt_pay_idem', JSON.stringify(payOnlineIdemKeys));
+} catch {} }
+function payPersistLoad() { try {
+  const raw = JSON.parse(store.get('yt_pay_confirming') || '[]') || [];
+  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now()]) // legacy list: age from upgrade
+    : Object.entries(raw).map(([id, at]) => [String(id), Number(at) || Date.now()]);
+  for (const [id, at] of entries) {
+    if (Date.now() - at > PAY_CONFIRMING_STALE_MS) continue; // stale: drop
+    payConfirmingIds.add(id); payConfirmingAt[id] = at;
+  }
+  Object.assign(payOnlineIdemKeys, JSON.parse(store.get('yt_pay_idem') || '{}') || {});
+  // Idempotency keys for stale-dropped confirming ids go too; keys for
+  // live confirming ids are always kept.
+  for (const id of Object.keys(payOnlineIdemKeys))
+    if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
+} catch {} }
+payPersistLoad();
+function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payPersistSave(); }
+function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payOnlineIdemKeys[String(id)]; payPersistSave(); }
+// Reconcile against server truth: paid, terminal (failed/cancelled/
+// refunded/expired/stale/…) or a stale confirming mark resolves;
+// anything else keeps the confirming block.
+function payConfirmingReconcile(b) {
+  if (!b || b.id == null) return;
+  const st = String(b.onlinePayment?.status || '').toLowerCase();
+  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
+  else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
+  else if (payConfirmingIds.has(String(b.id)) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
+}
+// A verify response that says paid/credited === false (or a non-paid
+// status) is NOT a success: caller treats it as confirming, never paid.
+const verifyPaidOk = v => !!v && v.paid !== false && v.credited !== false
+  && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
+    .includes(String(v.status || '').toLowerCase());
+const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
+const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
+function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refresh
+  try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
+  try { const cp = document.querySelector('#ctdPay'); if (cp) { const m = cp.closest('.modal'); if (m) m.remove(); custTripDetail(b); } } catch {}
+  try { if (view === 'book') loadMyTrips(); } catch {}
+}
+async function payTripOnline(b, msgEl, btnEl, onPaid) {
+  if (!b || isTripPaid(b) || !billTotalOk(b)) return;
+  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
+  const bid = String(b.id);
+  if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
+  payOnlineInFlight.add(bid);
+  if (!payOnlineIdemKeys[bid]) {
+    payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
+      (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+  }
+  const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
+  window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
+  const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
+  const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
+  let settled = false;
+  const release = paid => {
+    if (settled) return; settled = true;
+    payOnlineInFlight.delete(bid);
+    if (paid) { delete payOnlineIdemKeys[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
+    window.__ytBusyPaymentBooking = false;
+    if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
+  };
+  setBtns(true);
+  try {
+    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
+    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
+    const rz = new window.Razorpay({
+      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
+      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
+      method: { upi: true, card: true, netbanking: true, wallet: true },
+      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
       handler: async resp => {
         try {
           const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
@@ -202,89 +288,4 @@ function resetTurnstile(id) {
 function custAuthForm() {
   return `<div class="card sheet"><div class="grab"></div>
     <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
-    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
-    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
-    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
-    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
-    ${turnstileSlot('ts-cust')}
-    <button class="big" id="clogin">${t('login')} →</button>
-    <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
-    <p class="muted msg" id="authMsg"></p></div>`;
-}
-function wireCustAuth() {
-  const custAuth = async path => {
-    if (path.includes('register') && newPasswordBad($('#cpass').value, 6)) { $('#authMsg').textContent = newPasswordMsg(6); return; } // final57
-    try {
-      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
-      if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
-      if (!saveToken('customer', r.token, r.role)) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim());
-      view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || $('#cname')?.value || store.get('yt_cust_name'));
-    } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
-  };
-  mountTurnstile();
-  if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
-}
-
-// final32: Customer APK download card — WEBSITE Book page only, clearly
-// ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
-// in-app update banner handles updates there instead.
-const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v4.9</h3>
-  <p class="muted">${L('வாடிக்கையாளர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
-function syncTripTypeBtns() { // Drop/Round toggle always mirrors tripType
-  document.querySelectorAll('.tripTypeBtn').forEach(x => { const on = x.dataset.trip === tripType;
-    x.classList.toggle('ghost', !on); x.setAttribute('aria-pressed', String(on)); });
-}
-// BOOKING-VALIDATE-START (extracted by offline tests; keep self-contained)
-// final64: same-place / zero-km trips and past date-times are blocked in
-// the UI before any booking call. Returns '' or 'same' | 'past' | 'badwhen'.
-function placeDistKm(a, b) {
-  if (!a || !b) return null;
-  const la = Number(a.lat), ln = Number(a.lng), lb = Number(b.lat), lo = Number(b.lng);
-  if (![la, ln, lb, lo].every(Number.isFinite)) return null;
-  const rad = x => x * Math.PI / 180;
-  const h = Math.sin(rad(lb - la) / 2) ** 2 + Math.cos(rad(la)) * Math.cos(rad(lb)) * Math.sin(rad(lo - ln) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-function bookingInputError(o) {
-  const normPlace = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
-  const p = normPlace(o && o.pickupText), d = normPlace(o && o.dropText);
-  if (p && d && p === d) return 'same'; // identical pickup/drop label
-  const dist = placeDistKm(o && o.pickupPos, o && o.dropPos);
-  if (dist != null && dist < 0.1) return 'same'; // same spot (<100 m apart)
-  if (o && o.estKm != null && !(Number(o.estKm) > 0.05)) return 'same'; // zero-km route
-  const when = String((o && o.when) || '').trim();
-  if (when) {
-    const t = Date.parse(when);
-    if (!Number.isFinite(t)) return 'badwhen';
-    // 2-minute grace: picking the current minute must not read as past.
-    if (t < Number(o.now || Date.now()) - 120000) return 'past';
-  }
-  return '';
-}
-// BOOKING-VALIDATE-END
-function bookingInputMsg(code) {
-  return code === 'same'
-    ? L('📍 ஏறும் இடமும் இறங்கும் இடமும் ஒரே இடமாக இருக்கக் கூடாது — வேறு இறங்கும் இடத்தைத் தேர்ந்தெடுங்கள்.', '📍 Pickup and drop cannot be the same place — choose a different drop place.')
-    : code === 'past'
-    ? L('🕐 கடந்த தேதி/நேரத்திற்கு முன்பதிவு செய்ய முடியாது — இப்போது என்றால் காலியாக விடுங்கள், அல்லது வரும் நேரத்தைப் போடுங்கள்.', '🕐 Cannot book for a past date/time — leave it empty for now, or choose a future time.')
-    : L('🕐 தேதி/நேரம் சரியில்லை — மீண்டும் தேர்ந்தெடுங்கள்.', '🕐 Date/time is not valid — please choose it again.');
-}
-function renderBook() {
-  const logged = token('customer');
-  if (!logged) { // login/register first — no guest booking form
-    app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm() + customerApkCard();
-    initMap(myPos); wireCustAuth(); return;
-  }
-  const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
-  // Draft restore on EVERY Book render (tab switch away/back included),
-  // applied before the template so the Drop/Round toggle and vehicle
-  // category render in sync with the restored values. No draft = no
-  // stale coords survive into an empty form.
-  const draft = bookingDraftLoad();
-  if (draft) {
-    if (draft.tripType === 'drop' || draft.tripType === 'round') tripType = draft.tripType;
-    if (catId(draft.vehicleCategory)) vehicleCategory = catId(draft.vehicleCate
+    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track yo

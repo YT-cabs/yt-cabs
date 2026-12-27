@@ -1,5 +1,5 @@
 #!/bin/sh
-# YT Cabs Blood package test gate (final65).
+# YT Cabs Blood package test gate (final66).
 #
 # Runs, in order, all fatal on failure:
 #   1. blood check + blood test + blood lint (see lint note below)
@@ -12,16 +12,22 @@
 #   6. secret / owner-name / owner-plate scan of the whole package
 #      (patterns built dynamically; no owner name/plate literal in
 #      this script, and matches are reported by file+label only).
-#      final65 breadth: shipped data.json/*.db/*.sqlite, keystore,
-#      secret and user-export files (credentials.json, dump.sql,
+#      final66 breadth: shipped data files under any name shape
+#      (data.json, prod-data.json, data2.json, mydata.json),
+#      keystore, secret and user-export files (credentials.json,
+#      secrets2.json, env.production, config.env.local, dump.sql,
 #      backup.json, signing.p12, id_rsa, password.txt, users.json,
-#      prod-secret.json, case variants of every secret name) fail
-#      by name; JWTs, bearer/Basic auth, x-api-key headers, Stripe
-#      sk_live_/GitHub github_pat_ tokens and generic token /
-#      secret / password / api-key assignments fail by content,
-#      including symbol-bearing password values and bare
-#      token/secret assignments; a placeholder word spliced onto
-#      a real value does not exempt it (filler-only values do).
+#      prod-secret.json, case variants of every secret name, in
+#      public/ too) fail by name; only manifest.json/package.blood
+#      and env example files are name-allowlisted. JWTs, bearer/
+#      Basic auth, x-api-key headers, Stripe sk_live_/GitHub
+#      github_pat_ tokens and generic passphrase/pwd/passwd/
+#      api-key/client-secret/webhook-secret/token/secret/password
+#      assignments fail by content, including symbol-bearing,
+#      short high-entropy and long numeric values, bare
+#      assignments, and UTF-16LE/BE-encoded copies. A placeholder
+#      word spliced onto a real value does not exempt it: filler
+#      words plus a non-trivial digit run are a real value.
 #      No archive other than the 3 known APKs may ship: zip/tar/
 #      gzip/bzip2/xz contents are listed and scanned, other
 #      archive formats and disguised archives (by magic bytes)
@@ -38,18 +44,25 @@
 #      package/versionName/versionCode matching in.ytcabs.<role>
 #      and build-info.txt app=/code= (aapt badging must agree when
 #      aapt is on PATH), served bytes == file hash
-#      pinned SHA-256 (final59 pins below), served bytes == file hash
 #   9. live server on a free mktemp-isolated port/data file: readiness
 #      poll, watch.sh/watch-http.sh, page + health checks (version
 #      build-info version + persistent:true asserted), concurrency
 #
-# SHA256SUMS is MANDATORY, always (final65: absence is fatal with
+# SHA256SUMS is MANDATORY, always (final66: absence is fatal with
 # or without PACKAGING=1; PACKAGING is still accepted for caller
 # compatibility but no longer gates anything). It is verified
-# BEFORE the rebuild (all entries except ytcabs-blood, which this
-# script rebuilds -- the binary's packaged hash is verified by
-# `sha256sum -c SHA256SUMS` after the final build, with no rebuild
-# in between). Packaging completeness: EVERY file in the package
+# BEFORE the rebuild, including the shipped ytcabs-blood entry:
+# the packaged binary must exist, be executable, be non-empty,
+# hash-match SHA256SUMS, and (when runnable) answer health; with
+# PACKAGING=1 its embedded version must also match build-info.
+# This script then rebuilds the binary, so at the END the whole
+# packaging completeness check runs again (every shipped file
+# listed, every entry present, no unlisted extras, exactly the
+# 3 known APKs, binary present/executable/non-empty with the
+# build-info version embedded; a post-rebuild binary hash that
+# differs from SHA256SUMS is fatal under PACKAGING=1 and a loud
+# regenerate-sums warning otherwise). Packaging completeness:
+# EVERY file in the package
 # must be listed in SHA256SUMS (allowlist: SHA256SUMS itself only;
 # .git is NOT allowlisted -- its presence fails, package from a
 # clean export) -- an unlisted extra file fails, so nothing can
@@ -165,19 +178,29 @@ command -v curl >/dev/null 2>&1 || fail "curl not found on PATH"
 echo "blood: $BLOOD_BIN"
 echo "version under test: $VERSION"
 
-# --- 0. SHA256SUMS (pre-rebuild; binary entry excluded, see header) ---
+# --- 0. SHA256SUMS + shipped binary (pre-rebuild, see header) --------
 step "SHA256SUMS + packaging completeness/modes"
 [ -f SHA256SUMS ] || fail "SHA256SUMS is absent; it is mandatory always (not only PACKAGING=1): generate it before running this gate"
 if [ -f SHA256SUMS ]; then
   grep -v -E ' [ *]ytcabs-blood$' SHA256SUMS >"$TMP/logs/sha256sums.nonbinary"
   [ -s "$TMP/logs/sha256sums.nonbinary" ] \
     || fail "SHA256SUMS has no non-binary entries"
-  sha256sum -c "$TMP/logs/sha256sums.nonbinary" \
-    || fail "SHA256SUMS verification failed (stale sums? regenerate after any file change; see FINAL59 doc)"
-  echo "SHA256SUMS ok (non-binary entries; binary verified after final build)"
-  python3 - <<'PYEOF2'
-import os, pathlib, re, stat, sys
-# final65 packaging completeness + file modes. SHA256SUMS is
+  # final66: verify EVERY entry pre-rebuild, shipped binary
+  # included, so the packaged binary is hash-verified as shipped
+  # (the rebuild below replaces it; the end recheck then proves
+  # completeness again and reports the new binary hash).
+  sha256sum -c SHA256SUMS \
+    || fail "SHA256SUMS verification failed (stale sums? regenerate after any file change)"
+  echo "SHA256SUMS ok (all entries incl. shipped ytcabs-blood)"
+fi
+packaging_check() {
+  # $1 = pre|end. Pre: shipped-binary hash/version as packaged.
+  # End: completeness recheck after the rebuild + packaging list.
+  python3 - "$1" "$VERSION" "${PACKAGING:-}" <<'PYEOF2'
+import hashlib, os, pathlib, re, stat, subprocess, sys
+phase, version, packaging = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+# final66 packaging completeness + file modes + shipped binary.
+# SHA256SUMS is
 # mandatory (absence is fatal in the shell step before this runs,
 # with or without PACKAGING=1) and must list EVERY file in the
 # package: an unlisted extra, a .git directory/file at any depth,
@@ -190,14 +213,16 @@ import os, pathlib, re, stat, sys
 # legitimately differ there, but exec/special/world-write bits
 # are the shipment-relevant modes and are checked always.)
 listed = []
+listed_hash = {}
 for line in pathlib.Path("SHA256SUMS").read_text(encoding="utf-8").splitlines():
     if not line.strip():
         continue
-    m = re.fullmatch(r"[0-9a-f]{64} [ *](.+)", line)
+    m = re.fullmatch(r"([0-9a-f]{64}) [ *](.+)", line)
     if not m:
         print(f"packaging completeness FAILED: malformed SHA256SUMS line: {line!r}", file=sys.stderr)
         sys.exit(1)
-    listed.append(m.group(1))
+    listed.append(m.group(2))
+    listed_hash[m.group(2)] = m.group(1)
 problems = []
 if len(listed) != len(set(listed)):
     problems.append("duplicate SHA256SUMS entries")
@@ -276,17 +301,102 @@ for root, dirs, files in os.walk(".", followlinks=True):
 for rel in sorted(EXECUTABLES):
     if not os.path.isfile(rel):
         problems.append(f"known executable missing: {rel}")
+# final66: exactly the 3 known APKs, no other .apk at any depth
+# or case, in both the pre check and the end recheck.
+KNOWN_APKS = {"public/downloads/yt-cabs-customer.apk",
+              "public/downloads/yt-cabs-driver.apk",
+              "public/downloads/yt-cabs-admin.apk"}
+found_apks = set()
+for root, _dirs, files in os.walk(".", followlinks=False):
+    for f in files:
+        if f.lower().endswith(".apk"):
+            found_apks.add(os.path.relpath(os.path.join(root, f), "."))
+if found_apks != KNOWN_APKS:
+    problems.append(f"APKs are not exactly the 3 known names: "
+                    f"extra={sorted(found_apks - KNOWN_APKS)} "
+                    f"missing={sorted(KNOWN_APKS - found_apks)}")
+# final66: shipped/fresh binary itself -- exists, executable,
+# non-empty, listed in SHA256SUMS, hash and version verified.
+# Pre-rebuild the hash must match as shipped. At the end the
+# binary was rebuilt by this gate: its embedded version must
+# match build-info, and a hash differing from SHA256SUMS means
+# the sums must be regenerated after this build (fatal under
+# PACKAGING=1, loud warning otherwise, so a transition run that
+# produces the new binary is not blocked by its own rebuild).
+warnings = []
+bin_path = pathlib.Path("ytcabs-blood")
+if not bin_path.is_file() or bin_path.is_symlink():
+    problems.append("ytcabs-blood missing or not a regular file")
+else:
+    data = bin_path.read_bytes()
+    if not data:
+        problems.append("ytcabs-blood is empty")
+    if not os.access(bin_path, os.X_OK):
+        problems.append("ytcabs-blood is not executable")
+    digest = hashlib.sha256(data).hexdigest()
+    want = listed_hash.get("ytcabs-blood")
+    if want is None:
+        problems.append("SHA256SUMS has no ytcabs-blood hash")
+    elif digest != want:
+        msg = (f"ytcabs-blood sha256 {digest} != SHA256SUMS {want} "
+               "(regenerate SHA256SUMS after the final build)")
+        if phase == "pre" or packaging:
+            problems.append(msg)
+        else:
+            warnings.append(msg)
+    embedded = set(re.findall(rb'"version":"(final[0-9]+[a-z]?)"', data))
+    embedded = {x.decode() for x in embedded}
+    if version.encode() not in data and not embedded:
+        msg = f"ytcabs-blood embeds no {version} version string"
+        if phase == "end" or packaging:
+            problems.append(msg)
+        else:
+            warnings.append(msg + " (stale shipped binary; rebuild replaces it)")
+    elif embedded and embedded != {version}:
+        msg = (f"ytcabs-blood embedded version {sorted(embedded)} "
+               f"!= build-info {version}")
+        if phase == "end" or packaging:
+            problems.append(msg)
+        else:
+            warnings.append(msg + " (stale shipped binary; rebuild replaces it)")
+    # Runnable check: health must answer ok; a --version/health
+    # string naming a different finalNN fails. A binary that
+    # cannot exec here (wrong arch) is noted, not failed: the
+    # serve-boot smoke later is the runnable proof on this host.
+    for argv in (["./ytcabs-blood", "health"],
+                 ["./ytcabs-blood", "--version"]):
+        try:
+            out = subprocess.run(argv, capture_output=True, text=True,
+                                 timeout=10)
+        except OSError as exc:
+            warnings.append(f"{' '.join(argv)} not runnable here: {exc}")
+            break
+        except subprocess.TimeoutExpired:
+            problems.append(f"{' '.join(argv)} timed out")
+            break
+        text = out.stdout + out.stderr
+        named = set(re.findall(r"final[0-9]+[a-z]?", text))
+        if named and named != {version} and phase == "end":
+            problems.append(f"{' '.join(argv)} names {sorted(named)} "
+                            f"!= build-info {version}")
+        if argv[1] == "health" and '"ok":true' not in text:
+            problems.append("ytcabs-blood health does not answer ok:true")
+for w in warnings:
+    print("packaging WARNING: " + w, file=sys.stderr)
 if problems:
     print("packaging completeness FAILED:", file=sys.stderr)
     for x in problems:
         print("  " + x, file=sys.stderr)
     sys.exit(1)
-print(f"packaging completeness ok: {len(listed)} listed files, "
-      "no unlisted extras, no .git, no symlinks/special files, "
-      "file modes checked (exec only on known executables, "
-      "no setuid/setgid/sticky/world-writable)")
+print(f"packaging completeness ok ({phase}): {len(listed)} listed "
+      "files, every entry present, no unlisted extras, exactly "
+      "the 3 known APKs, ytcabs-blood present/executable/non-empty/"
+      "listed, no .git, no symlinks/special files, file modes "
+      "checked (exec only on known executables, no setuid/setgid/"
+      "sticky/world-writable)")
 PYEOF2
-fi
+}
+packaging_check pre
 
 # --- 0b. healthcheck consistency (Dockerfile vs railway.json) ----------
 # final64: Railway's healthcheck only sees the HTTP status of
@@ -316,9 +426,21 @@ else:
         if needle not in body:
             problems.append(f"Dockerfile HEALTHCHECK lost its {needle} body check")
     def secs(flag, default):
-        m = re.search(flag + r"=(\d+)s", body)
-        return int(m.group(1)) if m else default
-    budget = secs("--start-period", 0) + secs("--interval", 30) * secs("--retries", 3)
+        # Durations may be 30s or 1m; --retries is a bare count
+        # with no unit (final66: the old parser required a
+        # trailing s, so retries always fell back to the default
+        # and a retries bump silently broke the budget check).
+        m = re.search(re.escape(flag) + r"=(\d+)([smh]?)", body)
+        if not m:
+            return default
+        return int(m.group(1)) * {"": 1, "s": 1, "m": 60, "h": 3600}[m.group(2)]
+    retries = secs("--retries", 3)
+    interval = secs("--interval", 30)
+    if retries < 1:
+        problems.append("Dockerfile HEALTHCHECK --retries < 1")
+    if interval < 1:
+        problems.append("Dockerfile HEALTHCHECK --interval < 1s")
+    budget = secs("--start-period", 0) + interval * retries
     timeout = railway.get("deploy", {}).get("healthcheckTimeout", 0)
     if timeout < budget:
         problems.append(f"railway healthcheckTimeout {timeout}s < Dockerfile health budget {budget}s")
@@ -415,22 +537,25 @@ patterns = {
     "url-credentials": re.compile(
         r"\b[a-z][a-z0-9+.-]*://[^\s/@:\"']+:[^\s/@\"']{4,}@"),
 }
-# final65: generic secret ASSIGNMENTS, broadened after the final64
-# deep check found evasions. Covered now: bare token/secret names
-# (not only client/webhook secret), symbol-bearing password values
-# (quoted values may contain any printable except the quote itself,
-# spaces included), bare unquoted values with symbols, env-style
-# bare TOKEN/SECRET/PASSWORD lines, environ[...] and setenv(...)
-# literal assignments, and := / => separators. A value is exempt
-# only when it is filler-only (see is_placeholder): splicing a
-# placeholder word, angle brackets, a ${...} reference or dots onto
-# a real-looking value no longer exempts it. Values are never
-# printed, only file+label.
+# final66: generic secret ASSIGNMENTS, broadened after the final65
+# deep check found evasions. Covered now: passphrase/pwd/passwd/
+# api-key/client-secret/webhook-secret/token/secret/password
+# names, symbol-bearing values (quoted values may contain any
+# printable except the quote itself, spaces included), short
+# high-entropy quoted values, long numeric values (quoted or
+# bare), bare unquoted values with symbols, env-style bare lines,
+# environ[...] and setenv(...) literal assignments, := / =>
+# separators, and UTF-16LE/BE-encoded copies (see scan_bytes).
+# A value is exempt only when it is filler-only (see
+# is_placeholder): filler words spliced onto a non-trivial digit
+# run or a real-looking segment no longer exempt it. Values are
+# never printed, only file+label.
 FILLER = {
     "example", "examples", "dummy", "fake", "sample", "placeholder",
     "redacted", "changeme", "change", "me", "your", "yours", "my",
     "the", "a", "an", "api", "key", "keys", "secret", "secrets",
-    "token", "tokens", "password", "passwd", "session", "auth",
+    "token", "tokens", "password", "passwd", "passphrase", "pwd",
+    "session", "auth",
     "access", "refresh", "client", "webhook", "private", "public",
     "test", "testing", "tests", "dev", "development", "local",
     "demo", "default", "insert", "enter", "replace", "here",
@@ -440,12 +565,25 @@ FILLER = {
     "account", "service", "provider", "razorpay", "mistral",
     "gemini", "groq", "openrouter", "cerebras", "cohere",
     "together", "huggingface", "cloudflare", "turnstile", "rzp",
-    "yt", "cabs", "app", "prod", "production", "live", "real",
-    "strong", "weak", "random", "string", "only", "fixture",
+    "yt", "cabs", "app", "strong", "weak", "random", "actual",
+    "string", "only", "fixture",
     "generic", "assignment",
-    "actual", "none", "null", "undefined", "empty", "missing",
+    "none", "null", "undefined", "empty", "missing",
     "unknown", "todo", "fixme", "keystore", "bearer", "basic",
 }
+
+def _trivial_digits(run):
+    # A digit run is filler only when short, one repeated digit,
+    # or a plain ascending/descending sequence. A long
+    # non-trivial run is entropy, however many filler words are
+    # spliced around it (final66: no test-word bypass).
+    if len(run) <= 3 or len(set(run)) == 1:
+        return True
+    ds = [int(c) for c in run]
+    return (all(ds[i + 1] == (ds[i] + 1) % 10
+                for i in range(len(ds) - 1))
+            or all(ds[i + 1] == (ds[i] - 1) % 10
+                   for i in range(len(ds) - 1)))
 
 def is_placeholder(value):
     v = value.strip()
@@ -459,10 +597,15 @@ def is_placeholder(value):
     if m:
         return is_placeholder(m.group(1))
     if re.fullmatch(r"[.\-_*xX0-9 ]+", v):
-        return True
+        # Dots/x filler, but a long numeric value is a real
+        # numeric secret, not a placeholder.
+        return all(_trivial_digits(r) for r in re.findall(r"[0-9]+", v)) \
+            and len(re.sub(r"[^0-9]", "", v)) < 8
     # Any symbol beyond separators means a real value (a symbol
     # password made of a filler word plus digits is still caught).
     if re.search(r"[^A-Za-z0-9\-_./ ]", v):
+        return False
+    if not all(_trivial_digits(r) for r in re.findall(r"[0-9]+", v)):
         return False
     words = re.findall(r"[A-Za-z]+", v)
     if words and all(w.lower() in FILLER or set(w.lower()) == {"x"}
@@ -482,53 +625,74 @@ def classes(value):
         n += 1
     return n
 
-def is_real_value(value, kind):
+def is_real_value(value, kind, quoted=False):
     v = value.strip()
     if len(set(v)) <= 3 or is_placeholder(v):
         return False
+    # Long numeric values are real secrets (numeric password /
+    # token), quoted or bare; trivial sequences were already
+    # exempted as placeholders above.
+    if v.isdigit():
+        return len(v) >= (6 if kind == "password" else 8)
     if kind == "password":
-        return len(v) >= 12 or (len(v) >= 8 and classes(v) >= 3)
+        if len(v) >= 12 or (len(v) >= 8 and classes(v) >= 3):
+            return True
+        # Short quoted password/passphrase/pwd literal with mixed
+        # letters+digits (bare prose mentions keep the higher bar
+        # so leak-filter examples in comments do not false-fire).
+        return quoted and len(v) >= 9 and classes(v) >= 2 \
+            and bool(re.search(r"[0-9]", v))
     # Token/secret/key literals never contain whitespace; prose in
     # docs or in the built binary mentioning a token is not a leak.
     if re.search(r"\s", v):
         return False
-    return len(v) >= 12
+    if len(v) >= 12:
+        return True
+    # Short high-entropy quoted token/secret/key literal.
+    return quoted and len(v) >= 8 and classes(v) >= 3
 
 SECRET_NAME = (
     r"(?:[A-Za-z0-9]+[_.\-])*(?:api[_.\-]?key|apikey|"
     r"access[_.\-]?key|secret[_.\-]?key|private[_.\-]?key|"
     r"encryption[_.\-]?key|signing[_.\-]?key|auth[_.\-]?key|"
+    r"client[_.\-]?secret|webhook[_.\-]?secret|"
     r"(?:mistral|gemini|groq|openrouter|cerebras|cohere|together|"
     r"huggingface|cloudflare|razorpay|turnstile)[_.\-]?key|"
-    r"token|secret|password|passwd|admin[_.\-]?pass)\d*")
+    r"passphrase|password|passwd|pwd|token|secret|"
+    r"admin[_.\-]?pass)\d*")
 ASSIGN_RE = re.compile(
-    r"(?i)[\"']?(" + SECRET_NAME + r")[\"']?\s*(?::=|=>|[:=])\s*"
-    r"(?:\"([^\"\n\x00-\x1f\x7f]{8,200})\"|'([^'\n]{8,200})'|`([^`\n\x00-\x1f\x7f]{8,200})`)")
+    r"(?i)(?<![A-Za-z0-9_.\-/])[\"']?(" + SECRET_NAME + r")[\"']?\s*(?::=|=>|[:=])\s*"
+    r"(?:\"([^\"\n\x00-\x1f\x7f]{6,200})\"|'([^'\n]{6,200})'|`([^`\n\x00-\x1f\x7f]{6,200})`)")
 BARE_ASSIGN_RE = re.compile(
     r"(?i)(?<![A-Za-z0-9_.\-])(" + SECRET_NAME + r")"
     r"\s*(?::=|=>|[:=])\s*([A-Za-z0-9!@#$%^*_~+./=\-]{8,})")
 ENVIRON_RE = re.compile(
     r"(?i)\[\s*[\"']([A-Za-z0-9_.\-]*(?:token|secret|password|"
-    r"passwd|api[_.\-]?key))\d*[\"']\s*\]\s*=\s*"
-    r"(?:\"([^\"\n\x00-\x1f\x7f]{8,200})\"|'([^'\n]{8,200})')")
+    r"passwd|passphrase|pwd|api[_.\-]?key))\d*[\"']\s*\]\s*=\s*"
+    r"(?:\"([^\"\n\x00-\x1f\x7f]{6,200})\"|'([^'\n]{6,200})')")
 SETENV_RE = re.compile(
     r"(?i)\b(?:setenv|putenv|define)\s*\(\s*[\"']"
     r"([A-Za-z0-9_.\-]*(?:token|secret|password|passwd|"
-    r"api[_.\-]?key))\d*[\"']\s*,\s*"
-    r"(?:\"([^\"\n\x00-\x1f\x7f]{8,200})\"|'([^'\n]{8,200})')")
+    r"passphrase|pwd|api[_.\-]?key))\d*[\"']\s*,\s*"
+    r"(?:\"([^\"\n\x00-\x1f\x7f]{6,200})\"|'([^'\n]{6,200})')")
+NUMERIC_ASSIGN_RE = re.compile(
+    r"(?i)(?<![A-Za-z0-9_.\-])(" + SECRET_NAME + r")"
+    r"[\"']?\s*(?::=|=>|[:=])\s*[\"']?([0-9]{6,})[\"']?")
 MISTRAL_BARE_RE = re.compile(
     r"""(?i)["']?mistral["']?\s*[:=]\s*["'`]([A-Za-z0-9]{32})["'`]""")
 ENV_FALLBACK_RE = re.compile(
     r"""(?i)(?:env_or|getenv|environ\.get|env\.get)\(\s*["']"""
-    r"""[A-Z0-9_]*(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD)["']"""
-    r"""\s*,\s*(?:"([^"\n]{12,200})"|'([^'\n]{12,200})')"""
+    r"""[A-Z0-9_]*(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD|PASSPHRASE|PWD)["']"""
+    r"""\s*,\s*(?:"([^"\n]{8,200})"|'([^'\n]{8,200})')"""
     r"""|process\.env\.[A-Z0-9_]*"""
-    r"""(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD)"""
-    r"""\s*(?:\|\||\?\?)\s*(?:"([^"\n]{12,200})"|'([^'\n]{12,200})')""")
+    r"""(?:API_KEY|API_TOKEN|TOKEN|SECRET|PASSWORD|PASSPHRASE|PWD)"""
+    r"""\s*(?:\|\||\?\?)\s*(?:"([^"\n]{8,200})"|'([^'\n]{8,200})')""")
 
 def kind_of(name_):
     low = name_.lower()
-    if "password" in low or "passwd" in low or "admin" in low:
+    if ("password" in low or "passwd" in low or "passphrase" in low
+            or low.rstrip("0123456789").endswith("pwd")
+            or "admin" in low):
         return "password"
     if "mistral" in low:
         return "mistral"
@@ -553,8 +717,15 @@ def assignment_labels(text):
             if re.search(r"(?i)cache|site|public|csrf|xsrf", name_):
                 continue
             kind = kind_of(name_)
-            if is_real_value(value, kind):
+            if is_real_value(value, kind, quoted=True):
                 labels.add(LABEL[kind])
+    for m in NUMERIC_ASSIGN_RE.finditer(text):
+        name_, value = m.group(1), m.group(2)
+        if re.search(r"(?i)cache|site|public|csrf|xsrf", name_):
+            continue
+        kind = kind_of(name_)
+        if is_real_value(value, kind, quoted=True):
+            labels.add(LABEL[kind])
     for m in BARE_ASSIGN_RE.finditer(text):
         name_, value = m.group(1), m.group(2).rstrip(".")
         if re.search(r"(?i)cache|site|public|csrf|xsrf", name_):
@@ -576,13 +747,19 @@ def assignment_labels(text):
             labels.add("generic-secret-assignment")
     return labels
 
-# Secret/data/archive file NAMES (case-insensitive, any depth).
-# final65 adds password.txt / users.json style names, component
-# names in data files (prod-secret.json, my-token.yaml), shipped
-# user/customer/driver/account/session exports, *.env files,
-# htpasswd/netrc/npmrc style files, and every archive suffix:
-# no archive other than the 3 known APKs may ship at all, and
-# archive contents are scanned before the gate fails (below).
+# Secret/data/archive file NAMES (case-insensitive, any depth,
+# public/ included -- nothing under public/ is exempt by path).
+# final66 closes the final65 evasions: data under any name shape
+# (prod-data.json, data2.json, mydata.json), secret under any
+# shape (secrets2.json, topsecret.json, secret.toml), env under
+# any shape (env.production, config.env.local, prod.env),
+# credentials/dump/backup with any suffix, id_rsa variants and
+# keystores under any name. The ONLY name allowlist is
+# manifest.json (PWA manifest), package.blood (Blood package
+# descriptor) and env example/sample/template files; content
+# scanning still applies to allowlisted names. No archive other
+# than the 3 known APKs may ship at all, and archive contents
+# and member modes are scanned before the gate fails (below).
 SECRET_STEMS = {"admin-password", "admin_password", "session-secret",
                 "session_secret", "credentials", "id_rsa",
                 "id_ed25519", "id_ecdsa", "id_dsa", "signing"}
@@ -601,11 +778,18 @@ DATA_STEMS = {"password", "passwords", "passwd", "secret",
               "wallet", "export", "exports", "dump", "database",
               "db", "store", "backup", "backups", "data"}
 DATA_EXTS = {"", ".txt", ".json", ".csv", ".xml", ".yaml", ".yml",
-             ".env", ".ini", ".cfg", ".conf", ".properties",
-             ".sql", ".bak", ".dump", ".dmp"}
-SECRET_COMPONENTS = {"password", "passwords", "passwd", "secret",
-                     "secrets", "credential", "credentials",
-                     "token", "tokens", "keystore"}
+             ".toml", ".env", ".ini", ".cfg", ".conf", ".properties",
+             ".sql", ".bak", ".dump", ".dmp", ".log"}
+SECRET_COMPONENTS = {"password", "passwords", "passwd",
+                     "passphrase", "pwd", "secret", "secrets",
+                     "credential", "credentials", "token",
+                     "tokens", "keystore"}
+# Components that fail under ANY extension except documentation
+# (.md/.rst may discuss secrets; they may not be secret files).
+SECRET_ANY_EXT = SECRET_COMPONENTS - {"token", "tokens"}
+NAME_ALLOWLIST = {"manifest.json", "package.blood",
+                  ".env.example", "env.example", "env.sample",
+                  "env.template"}
 DATA_SUFFIXES = (".db", ".sqlite", ".sqlite3", ".db-wal", ".db-shm",
                  ".db-journal", ".sqlite-wal", ".sqlite-shm",
                  ".sqlite-journal")
@@ -620,15 +804,24 @@ KNOWN_APKS = {"public/downloads/yt-cabs-customer.apk",
 
 def name_label(filename):
     low = filename.lower()
+    if low in NAME_ALLOWLIST:
+        return None
     stem, dot, ext = low.rpartition(".")
     if not dot:
         stem, ext = low, ""
     else:
         ext = "." + ext
-    if low == "data.json" or low.startswith("data.json.") \
-            or low.endswith(DATA_SUFFIXES):
+    # Components with trailing digits stripped: secrets2, data2,
+    # token3 all reduce to their secret/data component.
+    components = {re.sub(r"[0-9]+$", "", c)
+                  for c in re.split(r"[-_.]", stem) if c}
+    if low.endswith(DATA_SUFFIXES) \
+            or ("data" in components and ext in DATA_EXTS) \
+            or (ext in DATA_EXTS
+                and re.search(r"data[0-9]*$", stem)) \
+            or (ext in DATA_EXTS and stem.startswith("data")):
         return "shipped-data-file"
-    if low == "keystore" or low.endswith((".keystore", ".jks")):
+    if "keystore" in stem or low.endswith((".keystore", ".jks")):
         return "keystore-file"
     if low.endswith(ARCHIVE_SUFFIXES):
         return "unexpected-archive"
@@ -636,17 +829,30 @@ def name_label(filename):
             or low.endswith((".pem", ".key", ".p12", ".pfx", ".sql",
                               ".ppk", ".kdbx", ".bak", ".backup",
                               ".dump", ".dmp")) \
-            or (low.startswith("credentials") and low.endswith(".json")) \
-            or (low.startswith("service-account") and low.endswith(".json")) \
-            or (low.startswith("backup") and low.endswith(
-                (".json", ".sql", ".tar", ".zip", ".gz", ".tgz"))) \
-            or (low.startswith(".env") and low != ".env.example") \
-            or (low.endswith(".env") and "example" not in low):
+            or re.match(r"id_(rsa|ed25519|ecdsa|dsa)([-_.0-9]|$)", low) \
+            or low.startswith(("credentials", "credential")) \
+            or (low.startswith("service-account")
+                and low.endswith(".json")) \
+            or ("backup" in stem and ext in DATA_EXTS) \
+            or ("dump" in stem and ext in DATA_EXTS) \
+            or low == "env" or low.startswith("env.") \
+            or ".env." in low or low.startswith(".env") \
+            or low.endswith(".env") \
+            or ("env" in components and ext in DATA_EXTS):
         return "secret-file-name"
-    if ext in DATA_EXTS and stem in DATA_STEMS:
+    if ext not in (".md", ".rst") \
+            and SECRET_ANY_EXT.intersection(components):
         return "secret-file-name"
-    if ext in DATA_EXTS and SECRET_COMPONENTS.intersection(
-            re.split(r"[-_.]", stem)):
+    if ext in DATA_EXTS and (stem in DATA_STEMS
+                             or DATA_STEMS.intersection(components)):
+        return "secret-file-name"
+    if ext in DATA_EXTS and SECRET_COMPONENTS.intersection(components):
+        return "secret-file-name"
+    # Substring shapes in data files: topsecret.json,
+    # mytoken.yaml, secretkey.toml, prodbackup.csv.
+    if ext in DATA_EXTS and any(
+            s in stem for s in ("secret", "password", "passphrase",
+                                "credential", "token")):
         return "secret-file-name"
     return None
 
@@ -676,6 +882,23 @@ def scan_text(label_prefix, text, hits):
     for label in sorted(assignment_labels(text)):
         hits.append(f"{label_prefix}: {label}")
 
+def scan_bytes(label_prefix, data, hits):
+    # final66: scan the UTF-8 text AND UTF-16LE/BE-decoded
+    # copies, so a secret assignment encoded as UTF-16 (the
+    # classic Windows-editor evasion) is still caught. Labels
+    # are de-duplicated across decodings.
+    labels = set()
+    encodings = ("utf-8", "utf-16-le", "utf-16-be") \
+        if b"\x00" in data else ("utf-8",)
+    for enc in encodings:
+        text = data.decode(enc, "ignore")
+        for label, rx in patterns.items():
+            if rx.search(text):
+                labels.add(label)
+        labels.update(assignment_labels(text))
+    for label in sorted(labels):
+        hits.append(f"{label_prefix}: {label}")
+
 MAX_ARCHIVE_BYTES = 20 * 1024 * 1024
 MAX_MEMBERS = 2000
 
@@ -702,6 +925,10 @@ def scan_archive(rel, data, hits, depth=0):
                 for info in infos:
                     if info.is_dir():
                         continue
+                    zmode = (info.external_attr >> 16) & 0o7777
+                    if zmode & 0o7000 or zmode & 0o002:
+                        hits.append(f"{rel}!{info.filename}: "
+                                    "archive-member-dangerous-mode")
                     if info.flag_bits & 0x1:
                         members.append((info.filename, None))
                     else:
@@ -717,6 +944,9 @@ def scan_archive(rel, data, hits, depth=0):
                     hits.append(f"{rel}: archive-too-large-to-scan")
                     return
                 for info in infos:
+                    if info.mode & 0o7000 or info.mode & 0o002:
+                        hits.append(f"{rel}!{info.name}: "
+                                    "archive-member-dangerous-mode")
                     if not info.isfile():
                         if info.issym() or info.islnk():
                             members.append((info.name, None))
@@ -755,7 +985,7 @@ def scan_archive(rel, data, hits, depth=0):
             if depth < 2:
                 scan_archive(prefix, raw, hits, depth + 1)
             continue
-        scan_text(prefix, raw.decode("utf-8", "ignore"), hits)
+        scan_bytes(prefix, raw, hits)
 
 hits = []
 found_apks = set()
@@ -770,7 +1000,7 @@ for root, dirs, files in os.walk(".", followlinks=True):
     for d in dirs:
         rel = os.path.relpath(os.path.join(root, d), ".")
         if d == ".git":
-            # final65: .git is NOT allowlisted. Its presence fails
+            # final66: .git is NOT allowlisted. Its presence fails
             # the gate outright, so VCS objects can never ship
             # unreviewed; package from a clean export instead.
             hits.append(f"{rel}: git-directory-in-package "
@@ -799,11 +1029,17 @@ for root, dirs, files in os.walk(".", followlinks=True):
                 # the APK step; still name-scan their members here.
                 try:
                     with zipfile.ZipFile(p) as z:
-                        for member in z.namelist():
+                        for info in z.infolist():
+                            member = info.filename
                             label = name_label(
                                 pathlib.PurePosixPath(member).name)
                             if label:
                                 hits.append(f"{rel}!{member}: {label}")
+                            zmode = (info.external_attr >> 16) & 0o7777
+                            if zmode & 0o7000 or zmode & 0o002:
+                                hits.append(
+                                    f"{rel}!{member}: "
+                                    "archive-member-dangerous-mode")
                 except Exception:
                     hits.append(f"{rel}: unscannable-apk")
             continue
@@ -816,7 +1052,7 @@ for root, dirs, files in os.walk(".", followlinks=True):
                 hits.append(f"{p}: disguised-archive")
             scan_archive(rel, data, hits)
             continue
-        scan_text(str(p), data.decode("utf-8", "ignore"), hits)
+        scan_bytes(str(p), data, hits)
 for missing in sorted(KNOWN_APKS - found_apks):
     hits.append(f"{missing}: known-apk-missing")
 if hits:
@@ -825,10 +1061,12 @@ if hits:
         print("  " + h, file=sys.stderr)
     sys.exit(1)
 print("secret/name/plate scan ok (no owner name/plate, no live-key/JWT/"
-      "bearer/basic/x-api-key formats, no generic token/secret/"
-      "password assignments incl. symbol values, no shipped data/"
-      "keystore/secret/user-export files, no archives other than "
-      "the 3 known APKs, no .git, no symlinks)")
+      "bearer/basic/x-api-key formats, no generic passphrase/pwd/"
+      "token/secret/password assignments incl. symbol, short and "
+      "numeric values and UTF-16 copies, no shipped data/keystore/"
+      "secret/user-export files under any name shape, no archives "
+      "other than the 3 known APKs, no dangerous archive-member "
+      "modes, no .git, no symlinks)")
 PYEOF
 
 # Per-run test secrets, generated once and reused by the smoke server
@@ -931,7 +1169,7 @@ node nav-test.js
 step "APK verify (hash pin + zip listing + manifest package/version)"
 python3 - <<'PYEOF'
 import hashlib, pathlib, re, shutil, struct, subprocess, sys, zipfile
-# final65 APK verification: hash pin + zip listing + manifest.
+# final66 APK verification: hash pin + zip listing + manifest.
 # No aapt/aapt2 is assumed: the binary AndroidManifest.xml (AXML)
 # is parsed directly for package/versionCode/versionName, which
 # must match in.ytcabs.<role> and build-info.txt app=/code=
@@ -1113,9 +1351,10 @@ print(f"APK verification ok: pinned hashes + distinct + zip listing "
       + (f", aapt badging agrees" if aapt else
          ", no aapt on PATH: AXML parsed directly") + ")")
 PYEOF
-# SHA256SUMS was verified pre-rebuild in step 0; re-verify the
-# non-binary entries now to prove the test run changed no packaged
-# file. The binary entry is verified after the final build (header).
+# SHA256SUMS was verified pre-rebuild in step 0 (binary included);
+# re-verify the non-binary entries now to prove the test run
+# changed no packaged file. The rebuilt binary and the full
+# packaging completeness are rechecked at the end (step 10).
 if [ -f SHA256SUMS ]; then
   sha256sum -c "$TMP/logs/sha256sums.nonbinary" >/dev/null \
     || fail "SHA256SUMS non-binary entries changed during test run"
@@ -1229,4 +1468,14 @@ PYEOF
 kill "$SERVER_PID" 2>/dev/null || true
 wait "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""
+
+# --- 10. end packaging recheck ---------------------------------------
+# final66: after the rebuild and the whole packaging list, prove
+# completeness again: every shipped file listed in SHA256SUMS,
+# every entry present, no extra unlisted files, exactly the 3
+# known APKs, binary present/executable/non-empty/listed with
+# the build-info version embedded (hash vs SHA256SUMS fatal
+# under PACKAGING=1, regenerate-sums warning otherwise).
+step "end packaging completeness recheck"
+packaging_check end
 echo "ALL BLOOD CHECKS PASSED"

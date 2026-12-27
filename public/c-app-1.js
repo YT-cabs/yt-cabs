@@ -1,4 +1,19 @@
-L('தோல்வி', 'Failed') }[v] || ''); // final59 whitelist
+or wallet / trip history, driver + Admin.
+let histFilterDate = '', adminHistDate = '', adminCommSearch = '';
+let adminCommPeriod = 'all', adminCommType = 'all';
+let tripPeriod = 'all', tripSearch = '', tripStatus = 'all', tripDetailId = '';
+const istDay = v => { const t = new Date(v).getTime(); return isNaN(t) ? '' : new Date(t + 19800000).toISOString().slice(0, 10); }; // +5:30, no DST
+const onHistDay = (day, v) => !day || istDay(v) === day;
+const histFilterHtml = (day, cls) => `<div class="hist-filter"><label>🔍 ${L('தேதியில் தேடு', 'Search by date')}</label>
+  <div class="row"><input type="date" class="${esc(cls)}" value="${esc(day)}">
+  <button type="button" class="ghost ${esc(cls)}-quick" data-off="0">${L('இன்று', 'Today')}</button>
+  <button type="button" class="ghost ${esc(cls)}-quick" data-off="-1">${L('நேற்று', 'Yesterday')}</button>
+  ${day ? `<button type="button" class="ghost ${esc(cls)}-quick" data-off="">${L('எல்லாம்', 'All')}</button>` : ''}</div></div>`;
+function wireHistFilter(cls, set, redraw) {
+  document.querySelectorAll('.' + cls).forEach(el => el.onchange = () => { set(el.value || ''); redraw(); });
+  document.querySelectorAll('.' + cls + '-quick').forEach(b => b.onclick = () => { set(b.dataset.off === '' ? '' : istDay(Date.now() + Number(b.dataset.off) * 86400000)); redraw(); });
+}
+const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: L('தோல்வி', 'Failed') }[v] || ''); // final59 whitelist
 const carTypeLabel = v => { const k = ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; return lang === 'ta' ? ({ Mini: 'மினி', Sedan: 'செடான்', SUV: 'எஸ்யூவி' }[k]) : k; }; // final59 whitelist
 const canonicalCarType = v => ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[String(v || '').toLowerCase()] || 'Sedan'; // final59 canonical category
 const docLabel = k => ({ profile: L('முகப்புப் படம்', 'Profile photo'), licence: L('ஓட்டுநர் உரிமம்', 'Licence'), rc: L('வாகனப் பதிவு', 'RC'), permit: L('அனுமதி', 'Permit'), insurance: L('காப்பீடு', 'Insurance'), pollution: L('மாசுக் கட்டுப்பாடு', 'Pollution') }[k] || esc(k ?? '')); // final59 escaped fallback; callers must not esc() again
@@ -35,7 +50,7 @@ const sanitizeCategories = list => {
   // server/cache data shows "Price not available", never disappears.
   const byId = {};
   for (const c of (Array.isArray(list) ? list : [])) {
-    const id = catId(c && c.id); if (!id || byId[id]) continue;
+    const id = catId(c && c.id); if (!id) continue; // final66 duplicate IDs: LAST (authoritative) entry wins, never first
     const fare = Number(c.fare), first5 = Number(c.first5Fare);
     byId[id] = { id, name: ({ mini: 'Mini', sedan: 'Sedan', suv: 'SUV' })[id],
       enabled: c.enabled === true, seats: id === 'suv' ? 6 : 4,
@@ -69,10 +84,29 @@ const cookieDel = k => { document.cookie = k + '=; Path=/; Max-Age=0; SameSite=L
 const hasSession = role => ytApkUa ? !!store.get('yt_token_' + role) || !!cookieGet('yt_token_' + role + '_bak')
   : store.get('yt_session_' + role) === '1';
 const YT_ROLES = ['customer', 'driver', 'admin'];
+// final66 multi-tab account switch: snapshot this tab's account signature
+// per role (hash only, never a second token copy). A storage event from
+// another tab whose signature differs means login/logout/account switch
+// happened there: this tab must drop the old account's Help/draft/places/
+// state and re-render, and must never re-save old-tab data under the new
+// account (bookingDraftSave/helpCacheSave check ytAccountChanged()).
+const ytSigHash = v => { let h = 5381; const t = String(v || ''); for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) >>> 0; return 'h' + h.toString(36); };
+function ytSessionSig(role) {
+  const base = ytApkUa ? (store.get('yt_token_' + role) || '') : (store.get('yt_session_' + role) || '');
+  const who = role === 'customer' ? (store.get('yt_cust_phone') || '') : '';
+  return base || who ? ytSigHash(base + '|' + who) : '';
+}
+let ytTabSigs = null;
+function ytSnapshotSigs() { ytTabSigs = { customer: ytSessionSig('customer'), driver: ytSessionSig('driver'), admin: ytSessionSig('admin') }; }
+function ytAccountChanged() { // stored account no longer matches this tab
+  if (!ytTabSigs) return false;
+  return YT_ROLES.some(r => ytSessionSig(r) !== ytTabSigs[r]);
+}
 function clearToken(role) {
   store.del('yt_token_' + role); store.del('yt_session_' + role);
   cookieDel('yt_token_' + role + '_bak');
   if (ytApkUa) cookieDel('yt_token_' + role); // web: never touch HttpOnly cookie name from JS
+  try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} // final66 same-tab change is not a switch
 }
 // Per-role session cookies (yt_session_<role> server-side): a login for
 // one role must never leave another role's flag/token behind on this
@@ -90,16 +124,20 @@ function saveToken(role, tok, respRole, clearOthers = true) {
   if (!YT_ROLES.includes(role)) return false;
   if (respRole && respRole !== role) { // matching role only
     clearToken(role); store.set('yt_session_out_' + role, '1');
+    try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {}
     return false;
   }
   if (clearOthers) clearOtherRoleFlags(role); // login: other roles out
   store.del('yt_session_out_' + role); // fresh login clears logout tombstone
   if (!ytApkUa) { // web: discard bearer from login JSON, cookie-only auth
     store.del('yt_token_' + role); cookieDel('yt_token_' + role + '_bak');
-    store.set('yt_session_' + role, '1'); return true;
+    store.set('yt_session_' + role, '1');
+    try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} // final66
+    return true;
   }
   if (tok) { store.set('yt_token_' + role, tok); cookieSet('yt_token_' + role + '_bak', tok); }
   store.set('yt_session_' + role, '1');
+  try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} // final66
   return true;
 }
 // token(): APK returns the bearer; web returns a non-secret sentinel when
@@ -128,7 +166,13 @@ if (!ytApkUa) for (const role of ['customer', 'driver', 'admin']) {
 // confirming state and idempotency keys are NEVER deleted here (logout
 // or 401): only server reconciliation (paid / terminal / stale) clears
 // them, so a paid-but-unverified trip can never be paid a second time.
-function cleanupRole(role) {
+function cleanupRole(role, opts) {
+  // final66 opts.keepStoredSession: account changed in ANOTHER tab — the
+  // stored session/draft/places now belong to that tab's (new) account,
+  // so clear only THIS tab's memory/UI, never delete the new account's
+  // stored data. Plain logout/401 clears storage as before.
+  const keepStored = !!(opts && opts.keepStoredSession);
+  try { closeAllModals(); } catch {} // final66 ALL modals/overlays, all roles
   const viewFor = { customer: 'book', driver: 'driver', admin: 'admin' }[role];
   Object.keys(markerPos).forEach(k => {
     if (markerView[k] === viewFor || (role === 'admin' && k.startsWith('drv'))
@@ -145,7 +189,7 @@ function cleanupRole(role) {
   try { stopSupportVoice(); } catch {}
   try { supportMsgs = []; supportDraft = ''; supportOpen = false; supportPendingVoice = null; supportBusy = false; } catch {}
   try { document.querySelectorAll('#ytWelcome').forEach(el => el.remove()); if (typeof welcomeTimer !== 'undefined' && welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; } } catch {}
-  try { store.del('yt_help_cache_v2'); store.del('yt_help_cache'); } catch {}
+  if (!keepStored) { try { store.del('yt_help_cache_v2'); store.del('yt_help_cache'); } catch {} }
   try { drawSupport(); } catch {}
   if (role === 'customer') {
     try { document.querySelectorAll('.modal .thanks-popup').forEach(el => el.closest('.modal')?.remove()); } catch {}
@@ -157,7 +201,7 @@ function cleanupRole(role) {
     try { thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; } } catch {}
     // payConfirmingIds / payOnlineIdemKeys / yt_pay_confirming /
     // yt_pay_idem deliberately kept (see header).
-    ['yt_track','yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen','yt_recent_places'].forEach(k => store.del(k));
+    if (!keepStored) ['yt_track','yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen','yt_recent_places'].forEach(k => store.del(k));
     try { invalidateEstimate(); } catch {}
   }
   if (role === 'driver') {
@@ -173,7 +217,7 @@ function cleanupRole(role) {
     try { driverFormCache = {}; } catch {}
     try { syncBubbleOnline(false); } catch {}
     try { stopWatch(); } catch {}
-    ['yt_driver_cache','yt_driver_online'].forEach(k => store.del(k));
+    if (!keepStored) ['yt_driver_cache','yt_driver_online'].forEach(k => store.del(k));
   }
   if (role === 'admin') {
     adminState = null; adminFocusDriverId = ''; adminTab = 'today';
@@ -181,8 +225,33 @@ function cleanupRole(role) {
     try { adminFormCache = {}; adminDirty.clear(); adminClearKeys.clear(); adminNotice = ''; adminEditDriverId = ''; adminEditCustomerId = ''; adminBookingDetailId = ''; } catch {}
     try { adminDocsCache = {}; } catch {}
   }
-  clearToken(role);
+  if (!keepStored) clearToken(role);
+  else { try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} }
 }
+// final66 multi-tab: login/logout/account-switch in another tab.
+// STORAGE-SWITCH-START (extracted by offline tests)
+function handleStorageAccountChange(e) {
+  try {
+    const key = e && e.key;
+    if (key && !/^yt_(token|session|session_out)_(customer|driver|admin)$/.test(key)
+        && key !== 'yt_cust_phone' && key !== 'yt_cust_name') return false;
+    if (!ytTabSigs) { ytSnapshotSigs(); return false; }
+    const changed = YT_ROLES.filter(r => ytSessionSig(r) !== ytTabSigs[r]);
+    if (!changed.length) return false;
+    for (const role of changed) {
+      try { cleanupRole(role, { keepStoredSession: true }); } catch {}
+    }
+    // places/draft inputs of the old account must not survive in memory
+    try { pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; estKm = null; } catch {}
+    try { closeAllModals(); } catch {}
+    ytSnapshotSigs(); // this tab now belongs to the stored account
+    try { render(); } catch {}
+    try { drawSupport(); } catch {}
+    return true;
+  } catch { return false; }
+}
+try { window.addEventListener('storage', handleStorageAccountChange); } catch {}
+// STORAGE-SWITCH-END
 async function logoutRole(role, renderFn) {
   // final59: local clear FIRST (UI logged out immediately, nothing of the
   // old session left on screen/storage), then notify the server. The
@@ -194,6 +263,7 @@ async function logoutRole(role, renderFn) {
   clearOtherRoleFlags(role); // logout: no other role flag left behind either
   store.set('yt_session_out_' + role, '1');
   if (renderFn) renderFn();
+  try { closeAllModals(); } catch {} // final66 nothing over the login screen
   const auth = bearer ? { authToken: bearer } : {};
   if (role === 'driver') { try { await api('/api/driver/offline', { body: {}, ...auth }); } catch {} }
   try { await api('/api/logout', { body: { role }, ...auth }); } catch {}
@@ -215,71 +285,4 @@ function deviceIdentity() {
     return { userRole: 'driver', userName: driverState.me.name || '', userPhone: driverState.me.phone || '' };
   return { userRole: '', userName: '', userPhone: '' };
 }
-function pingDevice(force) {
-  try {
-    const appMode = (/YTCabsApp\/driver/.test(navigator.userAgent) ? 'driver' : /YTCabsApp\/customer/.test(navigator.userAgent) ? 'customer' : /YTCabsApp\/admin/.test(navigator.userAgent) ? 'admin' : ''); // final59 APK UA only
-    let installId = '';
-    try { installId = (window.YTCabsApp && window.YTCabsApp.getInstallId) ? String(window.YTCabsApp.getInstallId() || '') : ''; } catch {}
-    if (!installId) {
-      installId = store.get('yt_install_id') || '';
-      if (!installId) { installId = 'web-' + Math.random().toString(36).slice(2) + Date.now().toString(36); store.set('yt_install_id', installId); }
-    }
-    const idn = deviceIdentity();
-    const sig = [appMode || 'web', installId, idn.userRole, idn.userPhone].join('|');
-    if (!force && sig === lastDevicePingSig) return; // identity unchanged: no spam
-    lastDevicePingSig = sig;
-    fetch('/api/device-ping', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-YT-Req': '1' },
-      body: JSON.stringify({ flavor: appMode || 'web', installId, versionName: appMode ? '' : 'web',
-        model: (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '',
-        platform: navigator.userAgent.slice(0, 80), ...idn }) }).catch(() => {});
-  } catch {}
-}
-
-async function api(path, opts = {}, role) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), opts.timeoutMs || 12000); // never hang forever
-  let r, j;
-  try {
-    const bearer = opts.authToken || (role && ytApkUa ? token(role) : null); // final59 web: cookie-only, no Authorization
-    r = await fetch(path, { method: opts.body ? 'POST' : 'GET', cache: 'no-store', credentials: 'same-origin', signal: ctl.signal, headers: { 'Content-Type': 'application/json', 'X-Lang': lang, 'X-YT-Req': '1', ...(role && YT_ROLES.includes(role) ? { 'X-YT-Role': role } : {}), ...(bearer ? { Authorization: 'Bearer ' + bearer } : {}) }, body: opts.body ? JSON.stringify(opts.body) : undefined }); // X-YT-Role picks the per-role session cookie
-    j = await r.json().catch(() => ({})); // timeout also covers a stalled body
-  } catch (e) {
-    const err = new Error(L('பதில் வரவில்லை — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்', 'No reply from server — check connection and try again'));
-    err.status = 0; throw err;
-  } finally { clearTimeout(timer); }
-  if (!r.ok) { const err = new Error(j.error || L('ஏதோ தவறு நடந்தது — மீண்டும் முயலுங்கள்', 'Something went wrong — please try again')); err.status = r.status; err.code = j.code || ''; err.radiusKm = j.radiusKm || null;
-    // Wrong-current-password routes answer 401/403 for the PASSWORD,
-    // not an expired session: never log the user out for a typo there.
-    const wrongPasswordRoute = /\/api\/(customer|driver)\/profile-update\b|\/api\/driver\/(payout-account|bank-link)\b/.test(path);
-    if (r.status === 401 && role && hasSession(role) && !wrongPasswordRoute) { try { cleanupRole(role); } catch {} }
-    throw err; }
-  // Adopt a fresh bearer token the server returns mid-session (sliding
-  // renewal): APK stores it for the matching role only; web discards it
-  // (cookie-only). Either way it never rides into app state/DOM.
-  if (j && typeof j === 'object' && 'token' in j) {
-    if (role && ytApkUa && j.token) saveToken(role, j.token, j.role, false);
-    delete j.token;
-  }
-  return j;
-}
-function pickedFile(input) { // Take Photo (capture) input wins, else Choose File input
-  if (!input) return null;
-  const cam = document.getElementById(input.id + 'Cam');
-  return (cam && cam.files && cam.files[0]) || (input.files && input.files[0]) || null;
-}
-function fileToDataUrl(input) {
-  return new Promise((res, rej) => {
-    const f = pickedFile(input); if (!f) return res('');
-    if (!/^image\//.test(f.type)) return rej(new Error(L('❌ இது படம் இல்லை. புகைப்படம் (JPG/PNG) மட்டும் தேர்ந்தெடுங்கள்.', '❌ This is not an image. Please choose a photo (JPG/PNG) only.')));
-    if (f.size > 15 * 1024 * 1024) return rej(new Error(L('❌ படம் மிகப் பெரிது (15 MB-க்கு மேல்). சிறிய படம் தேர்ந்தெடுங்கள்.', '❌ Photo is too large (over 15 MB). Please choose a smaller photo.')));
-    const done = () => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(new Error(L('❌ படத்தைப் படிக்க முடியவில்லை. மீண்டும் தேர்ந்தெடுங்கள்.', '❌ Could not read the photo. Please choose it again.'))); r.readAsDataURL(f); };
-    // Compress phone photos so uploads never fail on size
-    if (f.size < 150000) return done();
-    const url = URL.createObjectURL(f), img = new Image();
-    img.onload = () => { try {
-      const scale = Math.min(1, 1280 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-      res(c.toDataURL('image/jpeg', 0.82));
-    } catch { URL.revokeObjectURL(url); done(); } };
-    img.onerror = () => { URL.rev
+function pingDevice(f

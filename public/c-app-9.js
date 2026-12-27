@@ -1,4 +1,94 @@
-24) * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 11 * u, 0, Math.PI * 2); x.fillStyle = '#e8e8e8'; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 4 * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); };
+= (text, maxW) => { // long unspaced tokens break too
+    const words = noEmoji(text).split(/\s+/).filter(Boolean); const lines = []; let cur = '';
+    const pushWord = w => {
+      if (x.measureText(w).width <= maxW) { const t2 = cur ? cur + ' ' + w : w;
+        if (x.measureText(t2).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t2; return; }
+      if (cur) { lines.push(cur); cur = ''; }
+      let chunk = '';
+      for (const ch of w) { if (chunk && x.measureText(chunk + ch).width > maxW) { lines.push(chunk); chunk = ch; } else chunk += ch; }
+      cur = chunk;
+    };
+    words.forEach(pushWord);
+    if (cur) lines.push(cur); return lines.length ? lines : [''];
+  };
+  const linesAt = (txt, size, maxW, weight = 600) => { font(weight, size); return wrap(txt, maxW).length; };
+  const actualLines =
+    linesAt(b.name || '-', 31, CW / 2 - 30) + linesAt(b.pickup || '-', 33, CW - 60) +
+    linesAt(b.drop || '-', 33, CW - 60) + linesAt(d.vehicleNo || '-', 40, CW - 190, 900) +
+    linesAt([d.carModel, d.carType].filter(Boolean).join('  ·  '), 29, CW - 190) +
+    rows.reduce((n, r) => n + linesAt(r[0], 30, CW - 320, 400), 0) +
+    linesAt(amountInWords(bill.total), 27, CW, 400) + 6;
+  const H = Math.min(14000, 1900 + actualLines * 56 + rows.length * 70 + (billShowsCommission(audience) ? 340 : 0));
+  const c = document.createElement('canvas'); c.width = W; c.height = H;
+  x = c.getContext('2d');
+  const YEL = '#f5c518', BLK = '#111111', GRY = '#555555', LGY = '#f4f1e4', LINE = '#dddddd';
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
+  const text = (t2, px, py, o = {}) => { font(o.w || 400, o.s || 30); x.fillStyle = o.c || BLK; x.textAlign = o.a || 'left'; x.fillText(noEmoji(t2), px, py, o.maxW || CW); x.textAlign = 'left'; };
+  const wrapped = (t2, px, py, maxW, o = {}) => { font(o.w || 400, o.s || 30); const lh = o.lh || Math.round((o.s || 30) * 1.35); const ls = wrap(t2, maxW); ls.forEach((ln, i) => text(ln, px, py + i * lh, o)); return py + ls.length * lh; };
+  const rr = (px, py, w, h, r, fill, stroke) => { x.beginPath(); x.roundRect(px, py, w, h, r); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = 2; x.stroke(); } };
+  const billNo = 'YT-BILL-' + idAttr(b.id);
+  const billDate = fmtDate(b.completedAt || Date.now());
+  // Header with YT Cabs logo (final15)
+  x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
+  x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final66'; });
+  if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
+  else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
+  text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
+  text(L('நம்பகமான பயணம் · கரூர்', 'Reliable Travel · Karur'), M + 153, 168, { s: 30, c: '#ffffff' });
+  text(L('பில்', 'BILL'), W - M, 105, { w: 800, s: 40, c: '#ffffff', a: 'right' });
+  text(billNo, W - M, 158, { w: 700, s: 32, c: YEL, a: 'right' });
+  let y = 320;
+  // Meta two columns
+  const meta = (label, val, px, py) => { text(label, px, py, { w: 700, s: 24, c: GRY }); return wrapped(val, px, py + 40, CW / 2 - 30, { w: 600, s: 31 }); };
+  let y1 = meta(L('ரசீது எண்', 'Bill No'), billNo, M, y);
+  y1 = meta(L('தேதி / நேரம் (IST)', 'Date / Time (IST)'), billDate, M, y1 + 26);
+  y1 = meta(L('முன்பதிவு எண்', 'Booking ID'), (b.code || ('YT' + b.id)) + ' · ' + tripLabel(b).replace(/^[🔁➡️ ]+/, ''), M, y1 + 26);
+  let y2 = meta(L('வாடிக்கையாளர்', 'Customer'), b.name || '-', M + CW / 2, y);
+  // final57: no customer phone / driver name on bill
+  y = Math.max(y1, y2) + 34;
+  // Vehicle strip with small category car image (final17): drawn side-view car,
+  // Mini = small hatchback, Sedan = long low, SUV = tall boxy + roof rails.
+  const catRaw = String(d.carType || b.vehicleCategory || 'sedan').toLowerCase();
+  const cat = catRaw.includes('suv') ? 'suv' : catRaw.includes('mini') ? 'mini' : 'sedan';
+  const drawCar = (px, py, w) => {
+    const u = w / 300; // design width 300
+    const bodyY = py + (cat === 'sedan' ? 62 : 48) * u;
+    const bodyH = (cat === 'suv' ? 52 : cat === 'mini' ? 46 : 40) * u;
+    const x0 = px + (cat === 'mini' ? 34 : 8) * u, x1 = px + (cat === 'mini' ? 268 : 294) * u;
+    x.save(); x.lineJoin = 'round';
+    // ground shadow
+    x.beginPath(); x.ellipse(px + 150 * u, py + 122 * u, 138 * u, 10 * u, 0, 0, Math.PI * 2); x.fillStyle = 'rgba(0,0,0,.14)'; x.fill();
+    // cabin / roof
+    x.beginPath();
+    if (cat === 'suv') { x.moveTo(px + 52 * u, bodyY); x.lineTo(px + 66 * u, py + 8 * u); x.quadraticCurveTo(px + 70 * u, py, px + 84 * u, py); x.lineTo(px + 222 * u, py); x.quadraticCurveTo(px + 240 * u, py, px + 248 * u, bodyY); }
+    else if (cat === 'mini') { x.moveTo(px + 70 * u, bodyY); x.quadraticCurveTo(px + 88 * u, py + 4 * u, px + 128 * u, py + 2 * u); x.lineTo(px + 196 * u, py + 2 * u); x.quadraticCurveTo(px + 232 * u, py + 8 * u, px + 244 * u, bodyY); }
+    else { x.moveTo(px + 74 * u, bodyY); x.quadraticCurveTo(px + 112 * u, py + 14 * u, px + 156 * u, py + 12 * u); x.quadraticCurveTo(px + 206 * u, py + 14 * u, px + 234 * u, bodyY); }
+    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
+    // windows
+    x.fillStyle = '#bfe3f2';
+    const win = (a, b2, c2, d2) => { x.beginPath(); x.moveTo(px + a * u, bodyY - 6 * u); x.lineTo(px + b2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + c2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + d2 * u, bodyY - 6 * u); x.closePath(); x.fill(); };
+    if (cat === 'suv') { win(76, 84, 138, 140); win(150, 150, 218, 232); }
+    else if (cat === 'mini') { win(88, 112, 148, 150); win(160, 160, 196, 226); }
+    else { win(94, 124, 152, 154); win(164, 164, 196, 218); }
+    if (cat === 'suv') { x.strokeStyle = BLK; x.lineWidth = 6 * u; x.beginPath(); x.moveTo(px + 84 * u, py - 6 * u); x.lineTo(px + 222 * u, py - 6 * u); x.stroke(); }
+    // body
+    x.beginPath();
+    x.moveTo(x0, bodyY + bodyH * .72);
+    x.quadraticCurveTo(x0, bodyY, x0 + 26 * u, bodyY - 2 * u);
+    x.lineTo(x1 - 30 * u, bodyY - 2 * u);
+    x.quadraticCurveTo(x1, bodyY, x1, bodyY + bodyH * .55);
+    x.quadraticCurveTo(x1, bodyY + bodyH, x1 - 24 * u, bodyY + bodyH);
+    x.lineTo(x0 + 24 * u, bodyY + bodyH);
+    x.quadraticCurveTo(x0, bodyY + bodyH, x0, bodyY + bodyH * .72);
+    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
+    // door line + handle + headlight
+    x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 3 * u;
+    x.beginPath(); x.moveTo(px + 152 * u, bodyY + 6 * u); x.lineTo(px + 152 * u, bodyY + bodyH - 8 * u); x.stroke();
+    x.beginPath(); x.moveTo(px + 162 * u, bodyY + 16 * u); x.lineTo(px + 184 * u, bodyY + 16 * u); x.stroke();
+    x.beginPath(); x.ellipse(x1 - 14 * u, bodyY + bodyH * .38, 11 * u, 7 * u, 0, 0, Math.PI * 2); x.fillStyle = '#fff7cc'; x.fill(); x.strokeStyle = BLK; x.lineWidth = 2.5 * u; x.stroke();
+    // wheels
+    const wheel = wx => { x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, (cat === 'suv' ? 27 : 24) * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 11 * u, 0, Math.PI * 2); x.fillStyle = '#e8e8e8'; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 4 * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); };
     wheel(cat === 'mini' ? 84 : 72); wheel(cat === 'mini' ? 222 : 232);
     x.restore();
   };
@@ -129,94 +219,4 @@ function renderDriver() {
     try { const c = JSON.parse(store.get('yt_driver_cache') || 'null');
       const src = c && (c.me || c); // old cache shape migrated + purged below
       if (src && src.name) {
-        const home = { name: String(src.name), vehicleNo: String(src.vehicleNo || ''), carModel: String(src.carModel || ''),
-          carType: canonicalCarType(src.carType), online: false };
-        store.set('yt_driver_cache', JSON.stringify(home)); // purge any old private fields
-        driverState = { me: home, wallet: { balance: null, history: [], recharges: [] }, offer: null, active: null, done: [], cancelled: [], __cached: true };
-        drawDriver();
-      } else if (c) store.del('yt_driver_cache');
-    } catch {}
-  } else drawDriver();
-  refreshDriver();
-}
-let driverRefreshBusy = false, driverRefreshQueuedForce = false, lastActiveKey = '';
-async function refreshDriver(force) {
-  if (force) driverRefreshQueuedForce = true;
-  if (!token('driver')) return;
-  if (driverRefreshBusy) return; // queued force runs in finally
-  const forceDraw = driverRefreshQueuedForce; driverRefreshQueuedForce = false;
-  driverRefreshBusy = true;
-  try { const prevActiveKey = driverState?.active ? driverState.active.id + ':' + driverState.active.status : '';
-    driverState = await api('/api/driver/state', { timeoutMs: 9000 }, 'driver');
-    driverState.done = (driverState.done || []).filter(b => b.status !== 'deleted'); driverState.cancelled = (driverState.cancelled || []).filter(b => b.status !== 'deleted'); driverState.bookings = (driverState.bookings || []).filter(b => b.status !== 'deleted'); // final57
-    try { const m = driverState.me || {}; // final59 whitelist instant-home only, no online state
-      store.set('yt_driver_cache', JSON.stringify({ name: String(m.name || ''), vehicleNo: String(m.vehicleNo || ''),
-        carModel: String(m.carModel || ''), carType: canonicalCarType(m.carType) })); } catch {}
-    try { rechargeConfirmingReconcile(driverState); } catch {} // final59 server-only unblock
-    if (!driverState.me?.online && !driverState.active && !(driverOnlineIntent && Date.now() - driverOnlineSince < 20000)) { stopWatch(); removeMarker('me'); } // final23: offline = cab off every map (20s grace while first GPS fix lands after Go ONLINE)
-    else if ((driverState.me?.online || driverState.active) && watchId == null && token('driver')) startWatch(); // GPS from online moment, before any booking; resume after reopen
-    if (driverNotifs && driverState.notifUnread != null) driverNotifs.unread = driverState.notifUnread;
-    if (driverState.offer) { startAlert(driverState.offer.id); nativeOfferAlert(driverState.offer.id); renderOfferOverlay(driverState.offer); } // final38: Accept overlay even if form busy / other view / nav
-    else { if (offerOverlayId) showToast(L('பயணம் முடிந்தது / ரத்தானது', 'Trip closed / cancelled')); stopAllAlert(); renderOfferOverlay(null); } // final37/38
-    const activeKey = driverState.active ? driverState.active.id + ':' + driverState.active.status : '';
-    const activeChanged = activeKey !== prevActiveKey;
-    // final40: active-trip transition ALWAYS redraws (form values are
-    // captured/restored by drawDriver). Before, driverFormBusy() could
-    // stay true forever (#pType <select> has no defaultValue), so after
-    // Accept the sheet never redrew and the trip "disappeared".
-    if (view === 'driver' && (forceDraw || activeChanged || !driverFormBusy())) { drawDriver(); if (activeChanged && driverState.active) scrollActiveTrip(); }
-    if (view === 'driver') updateNav(driverState.active, driverState.me); // final42 banner even if sheet redraw skipped
-  } catch (e) {
-    if (e.status === 401) { cleanupRole('driver'); if (view === 'driver') renderDriver(); }
-    else if (!driverState) { const box = $('#driverBox'); if (box) box.innerHTML = `<p>⚠️ ${L('வரவில்லை', 'Could not load')}: ${esc(e.message)}</p><p class="muted">${L('உள்நுழைவு அப்படியே உள்ளது — இணையத்தைச் சரிபார்த்து மீண்டும் முயலுங்கள்.', 'Your login is kept — check connection and try again.')}</p><button class="big" onclick="refreshDriver()">${L('மீண்டும் முயல்', 'Try again')}</button>`; }
-  } finally { driverRefreshBusy = false; if (driverRefreshQueuedForce) refreshDriver(); }
-}
-let audioCtx = null, alertTimer = null, alertOfferId = null;
-function ensureAudio() {
-  try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    // silent buffer inside a user gesture fully unlocks iOS/WebView audio
-    const buf = audioCtx.createBuffer(1, 1, 22050), src = audioCtx.createBufferSource();
-    src.buffer = buf; src.connect(audioCtx.destination); src.start(0);
-  } catch {}
-  return audioCtx;
-}
-document.addEventListener('pointerdown', () => { if (token('driver') || token('customer') || token('admin')) ensureAudio(); }, { passive: true });
-function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
-  if (!alertSoundOn) { if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
-  const ctx = ensureAudio(); if (!ctx) return;
-  if (ctx.state === 'suspended') { ctx.resume().then(() => ringOnce()).catch(() => {}); if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
-  try {
-    const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
-    [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
-      o.type = 'square'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
-      o.connect(g); g.connect(comp); o.start(t0); o.stop(t0 + 0.16);
-    });
-  } catch {}
-  if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]);
-}
-function startAlert(offerId) {
-  if (alertTimer && alertOfferId === offerId) return; // already ringing for this offer
-  stopAlert(); alertOfferId = offerId; ringOnce();
-  alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
-}
-function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
-function beep() { ensureAudio(); ringOnce(); }
-function assignedChime() { // short two-tone: driver assigned (customer)
-  const ctx = ensureAudio(); if (!ctx || ctx.state === 'suspended') { if (navigator.vibrate) navigator.vibrate(200); return; }
-  try { [1047, 1568].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.18;
-    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
-    o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.18); }); } catch {}
-  if (navigator.vibrate) navigator.vibrate(200);
-}
-let driverFormCache = {};
-const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#tpTollReceipt', '#tpTollCustConfirm', '#tpParkReceipt', '#tpParkCustConfirm', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
-function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.type === 'checkbox' ? el.checked : el.value; }); }
-function driverFormBusy() {
-  const a = document.activeElement;
+        const home = { name: String(src.name), vehicleNo: String(src.vehicleNo || ''), car

@@ -90,7 +90,7 @@ t58(app.includes("yt_session_' + role") && app.includes("credentials: 'same-orig
 t58(idxHtml.includes('Content-Security-Policy') && idxHtml.includes("object-src 'none'") && idxHtml.includes("base-uri 'self'") && idxHtml.includes("form-action 'self'"), 'CSP restricts object/base/form');
 t58(['checkout.razorpay.com', 'challenges.cloudflare.com', 'cdn.jsdelivr.net', 'unpkg.com', 'cdnjs.cloudflare.com', 'server.arcgisonline.com', 'maps.google.com'].every(o => idxHtml.includes(o)), 'CSP allows Razorpay/Turnstile/Leaflet/tiles/maps origins');
 t58(idxHtml.includes('unsafe-inline') && idxHtml.includes('frame-ancestors'), 'CSP unsafe-inline documented + frame-ancestors present');
-t58(idxHtml.includes("V='final65'") && sw.includes('yt-cabs-final65') && bugAi.includes('final65') && !idxHtml.includes("?v=final64") && !sw.includes('?v=final64') && bugAi.includes("VERSION = 'final65'"), 'cache/assets bumped final65');
+t58(idxHtml.includes("V='final66'") && sw.includes('yt-cabs-final66') && bugAi.includes('final66') && !idxHtml.includes("?v=final64") && !sw.includes('?v=final64') && bugAi.includes("VERSION = 'final66'"), 'cache/assets bumped final66');
 t58(idxHtml.includes('var mode=ua||q.get') && app.includes("const mode = ua || q.get('mode')"), 'single-view APK role preferred over ?mode=');
 
 // MED9 Help filter phrases; first5/waiting kept
@@ -168,7 +168,7 @@ t58(app.includes('billTotalOk') && app.includes('refreshAfterPayment(b)'), 'bill
 t58(app.includes('payConfirmingIds') && app.includes('do not pay again'), 'verify-failure confirming state, no second payment');
 
 // MED18 shared logout cleanup
-t58(app.includes('function cleanupRole(role)') && (app.match(/logoutRole\('(customer|driver|admin)'/g) || []).length >= 3, 'shared per-role logout cleanup wired');
+t58(app.includes('function cleanupRole(role, opts)') && (app.match(/logoutRole\('(customer|driver|admin)'/g) || []).length >= 3, 'shared per-role logout cleanup wired');
 t58(app.includes("['yt_track','yt_booking_draft'") && app.includes("['yt_driver_cache','yt_driver_online']") && app.includes('adminFormCache = {}'), 'logout clears draft/driver cache/Admin cache');
 
 // MED19 driver cache whitelist
@@ -272,7 +272,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
 }
 // preserved
 t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
-t59(idxHtml.includes("V='final65'") && sw.includes('yt-cabs-final65') && !sw.includes('?v=final64'), 'version refs final65');
+t59(idxHtml.includes("V='final66'") && sw.includes('yt-cabs-final66') && !sw.includes('?v=final64'), 'version refs final66');
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
 const td = (cond, msg) => { deepCount++; assert(cond, 'deep: ' + msg); };
@@ -347,7 +347,7 @@ td(app.includes('adminDocsCacheStore(r.driver)') && app.includes('adminDocsCache
 
 // 8) cleanupRole scope: never delete confirming/idempotency, role-scoped
 {
-  const body = sliceFn('function cleanupRole(role)', 'async function logoutRole');
+  const body = sliceFn('function cleanupRole(role, opts)', 'async function logoutRole');
   td(!body.includes('payConfirmingIds.clear') && !body.includes("store.del('yt_pay_confirming')")
     && !body.includes("store.del('yt_pay_idem')") && !body.includes("store.del('yt_rech_confirming')")
     && !body.includes("removeItem('yt_rech_idem')") && !body.includes('rechargeConfirming = false'),
@@ -435,14 +435,14 @@ const t62 = (cond, msg) => { final62Count++; assert(cond, 'final62: ' + msg); };
 t62(app.includes("body[k] = 100; continue;") && app.includes("body[k] = 70; continue;") && app.includes('disabled aria-readonly="true"'), 'Admin first5/waiting locked inputs + forced save');
 t62(app.includes('first5Fare: 100,') && app.includes('waitingPerHour: 70'), 'public settings first5/waiting locked');
 {
-  const body = sliceFn('function cleanupRole(role)', 'async function logoutRole');
+  const body = sliceFn('function cleanupRole(role, opts)', 'async function logoutRole');
   t62(body.includes('drawSupport();') && body.includes("store.del('yt_help_cache_v2')") && body.includes("querySelectorAll('#ytWelcome')")
     && body.indexOf('drawSupport();') < body.indexOf("if (role === 'customer')"), 'logout clears Help panel/welcome/cache all roles + redraws');
 }
 t62(sw.includes('Math.min(6, SHELL.length)') && sw.includes('attempt < 2'), 'SW precache capped parallelism + retry');
 t62(!shell.some(u => u.startsWith('/app.js')) && !shell.some(u => u.startsWith('/style.css'))
   && shell.some(u => u.includes('c-app-')) && shell.some(u => u.includes('c-style-')), 'SW precaches chunks only, no duplicates');
-t62(idxHtml.includes("V='final65'") && sw.includes('yt-cabs-final65') && bugAi.includes("VERSION = 'final65'"), 'cache/assets final65');
+t62(idxHtml.includes("V='final66'") && sw.includes('yt-cabs-final66') && bugAi.includes("VERSION = 'final66'"), 'cache/assets final66');
 {
   const docker = fs.readFileSync(path.join(root, 'Dockerfile'), 'utf8');
   t62(docker.includes('grep -q \'"persistent":true\'') && docker.includes('grep -q \'"ok":true\'')
@@ -460,11 +460,11 @@ let final63Count = 0;
 const t63 = (cond, msg) => { final63Count++; assert(cond, 'final63: ' + msg); };
 // cache final64 across app/sw/index/bug-ai (parent bumps the sources;
 // these assertions pin the bumped strings so a stale cache cannot ship)
-t63(idxHtml.includes("V='final65'") && idxHtml.includes('bug-ai.js?v=final65'), 'index loader + bug-ai final65');
-t63(sw.includes("const CACHE = 'yt-cabs-final65'") && sw.includes('/bug-ai.js?v=final65')
-  && shell.every(u => !u.includes('?v=') || u.includes('?v=final65')), 'SW cache + every shell ?v= final65');
-t63(bugAi.includes("VERSION = 'final65'"), 'bug-ai VERSION final65');
-t63(app.includes('/icons/logo.png?v=final65'), 'app logo cache-buster final65');
+t63(idxHtml.includes("V='final66'") && idxHtml.includes('bug-ai.js?v=final66'), 'index loader + bug-ai final66');
+t63(sw.includes("const CACHE = 'yt-cabs-final66'") && sw.includes('/bug-ai.js?v=final66')
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=final66')), 'SW cache + every shell ?v= final66');
+t63(bugAi.includes("VERSION = 'final66'"), 'bug-ai VERSION final66');
+t63(app.includes('/icons/logo.png?v=final66'), 'app logo cache-buster final66');
 t63(!idxHtml.includes('?v=final63') && !sw.includes('?v=final63') && !sw.includes('yt-cabs-final63')
   && !app.includes('?v=final63'), 'no stale final63 cache refs');
 // gateway base: 2.5% on fare+waiting only (total minus toll/parking/
@@ -522,7 +522,7 @@ t63(shell.includes('/offline.html') && sw.includes("CACHE + '-staging'") && sw.i
                        'mistral-api-key-assignment', 'generic-api-key-assignment']) {
     t63(tsh63.includes(label), 'secret scan label: ' + label);
   }
-  t63(tsh63.includes('"data.json"') && tsh63.includes('".db"') && tsh63.includes('".sqlite"')
+  t63(tsh63.includes('prod-data.json') && tsh63.includes('secrets2.json') && tsh63.includes('env.production')
     && tsh63.includes('".keystore"') && tsh63.includes('".jks"'), 'secret scan shipped-data/keystore filenames');
   t63(tsh63.includes('KNOWN_APKS') && tsh63.includes('extra-apk'), 'APKs excluded from content scan (pinned instead)');
   t63(gi63.includes('*.db') && gi63.includes('*.sqlite') && gi63.includes('*.keystore') && gi63.includes('*.jks')
@@ -556,7 +556,7 @@ for (const good of ['First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per 
 }
 // (6) in-flight Help reply dropped after logout/401 (generation counter)
 {
-  const cleanup = sliceFn('function cleanupRole(role)', 'async function logoutRole');
+  const cleanup = sliceFn('function cleanupRole(role, opts)', 'async function logoutRole');
   t64(app.includes('let supportGen = 0;') && cleanup.includes('supportGen++;'),
     'supportGen declared + bumped in shared cleanupRole (logout/401)');
   const send = sliceFn('async function sendSupport', 'function startSupportListening');
@@ -595,18 +595,146 @@ for (const good of ['First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per 
   t64(app.includes('whenEl.min ='), 'when input min = now (past not selectable)');
 }
 // cache/version final64 everywhere frontend (chunks regenerated by parent)
-t64(idxHtml.includes("V='final65'") && idxHtml.includes('bug-ai.js?v=final65')
-  && sw.includes("const CACHE = 'yt-cabs-final65'")
-  && shell.every(u => !u.includes('?v=') || u.includes('?v=final65'))
-  && bugAi.includes("VERSION = 'final65'") && app.includes('/icons/logo.png?v=final65'),
-  'cache/assets final65 app/sw/index/bug-ai');
-t64(fs.readFileSync(path.join(root, 'loader-template.js'), 'utf8').includes("V='final65'")
-  && makeChunks.includes('DEFAULT_VERSION = "final65"'), 'loader-template + make-chunks default final65');
+t64(idxHtml.includes("V='final66'") && idxHtml.includes('bug-ai.js?v=final66')
+  && sw.includes("const CACHE = 'yt-cabs-final66'")
+  && shell.every(u => !u.includes('?v=') || u.includes('?v=final66'))
+  && bugAi.includes("VERSION = 'final66'") && app.includes('/icons/logo.png?v=final66'),
+  'cache/assets final66 app/sw/index/bug-ai');
+t64(fs.readFileSync(path.join(root, 'loader-template.js'), 'utf8').includes("V='final66'")
+  && makeChunks.includes('DEFAULT_VERSION = "final66"'), 'loader-template + make-chunks default final66');
 t64(!idxHtml.includes('?v=final63') && !sw.includes('?v=final63') && !app.includes('?v=final63'),
   'no stale final63 cache refs');
 
 console.log('OFFLINE TESTS PASSED (final58 regressions: ' + final58Count + ', final59 regressions: ' + final59Count + ', deep regressions: ' + deepCount + ', final62 regressions: ' + final62Count + ', final63 regressions: ' + final63Count + ', final64 regressions: ' + final64Count + ')');
 
+
+
+// ================= final66 regressions =================
+let final66Count = 0;
+const t66 = (cond, msg) => { final66Count++; assert(cond, 'final66: ' + msg); };
+// (1) Help filter unicode/separator/split/offer/radius/owner/wrong-fare
+for (const bad of [
+  'Call 98765|43210', 'Call 98765–43210', 'Call 98765•43210', 'Call 98765·43210',
+  'Call ९८७६५४३२१०', 'Call ９８７６５４３２１０', 'Call ௯௮௭௬௫௪௩௨௧௦',
+  'Mail name＠gmail．com', 'driverku 95 companyku 5', 'company-ku 5',
+  '95/5', '95|5', '5％ commission', '５％ off', 'Price reduced by Rs50',
+  'Fare reduced by ₹50', 'Rs50 less on this trip', '50 rupees kammi',
+  'Cab is 50000 m away', 'Cab is 50,000 m away', 'fifty thousand m away',
+  'Owner peru Kumar', 'owner kumar', 'Kumar is the owner', 'owned by kumar',
+  '12 main road, karur', 'Karur 639001', '639001',
+  'First 5 km is ₹80', 'First 5 km Rs 120 only', 'Waiting charge is ₹100 per hour',
+  'Waiting is 100 per hour', 'Mini fare is ₹80', 'SUV price ₹500',
+  'Mini first 5 km ₹80', 'oru km ku muppadhu rupees', 'muppadhu rupees oru km',
+  'kilometre-ku irubadhu rupees',
+]) t66(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+for (const good of [
+  'First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per hour.',
+  'Drop Taxi is only for trips over 50 km, with no free waiting.',
+  'Waiting is free for the first hour on round trips over 50 km.',
+  'Mini price not available. SUV price not available.',
+  'Pickup is 500 metres away.', 'Owner is responsible for the cab.',
+  'Run by YT Cabs.', 'Cab will arrive at Karur bus stand.',
+  'முதல் 5 km ₹100. காத்திருப்பு மணிக்கு ₹70.',
+]) t66(helpReplyUnsafe(good) === false, 'help allows: ' + good);
+// (2) logout/401 close ALL modals (behavioural fake DOM)
+{
+  const removed = [];
+  const mk = name => ({ name, __ytOnDismiss: null, classList: { remove: c => removed.push(name + ':' + c) },
+    remove() { removed.push(name); }, set hidden(v) {}, set innerHTML(v) {} });
+  const els = [mk('tripModal'), mk('adminDocModal'), mk('fareModal'), mk('offerOverlay')];
+  const drawer = mk('drawer');
+  const fakeDoc = { body: { classList: { remove: () => {} } },
+    querySelectorAll: sel => sel.includes('.drawer-wrap') ? [drawer] : sel.includes('place-suggest') ? [] : els };
+  const api66 = new Function('document', 'renderOfferOverlay',
+    'let ytOfferBackHiddenId = "x";' + extract('// CLOSE-ALL-MODALS-START', '// CLOSE-ALL-MODALS-END')
+    + '\n;return { closeAllModals };')(fakeDoc, () => {});
+  api66.closeAllModals();
+  t66(['tripModal','adminDocModal','fareModal','offerOverlay'].every(n => removed.includes(n)),
+    'closeAllModals removes trip/Admin-doc/fare/offer modals');
+  const cleanup = sliceFn('function cleanupRole(role', 'async function logoutRole');
+  t66(cleanup.includes('closeAllModals()') && cleanup.indexOf('closeAllModals()') < cleanup.indexOf("if (role === 'customer')"),
+    'cleanupRole closes all modals for every role (logout/401)');
+  t66(app.includes('closeAllModals(); } catch {} // final66 nothing over the login screen'),
+    'logout re-closes modals after render');
+}
+// (3) multi-tab storage listener (presence + behavioural switch)
+t66(app.includes("window.addEventListener('storage', handleStorageAccountChange)"), 'storage event listener present');
+{
+  let sig = 'old', cleaned = [], rendered = 0, listener = null;
+  const api66 = new Function('window', 'YT_ROLES', 'ytSessionSig', 'cleanupRole', 'render', 'drawSupport', 'closeAllModals',
+    'let ytTabSigs = { customer: "old", driver: "", admin: "" };'
+    + 'let pickupPos = 1, dropPos = 1, pickupPosText = "a", dropPosText = "b", estKm = 5;'
+    + 'const ytSnapshotSigs = () => { ytTabSigs = { customer: ytSessionSig("customer"), driver: "", admin: "" }; };'
+    + extract('// STORAGE-SWITCH-START', '// STORAGE-SWITCH-END')
+    + '\n;return { handleStorageAccountChange, state: () => ({ pickupPos, estKm, ytTabSigs }) };')(
+    { addEventListener: (t, f) => { listener = f; } }, ['customer','driver','admin'],
+    role => role === 'customer' ? sig : '', (role, opts) => cleaned.push(role + ':' + !!(opts && opts.keepStoredSession)),
+    () => { rendered++; }, () => {}, () => {});
+  t66(typeof listener === 'function', 'storage listener registered in extracted block');
+  t66(api66.handleStorageAccountChange({ key: 'yt_lang' }) === false && cleaned.length === 0,
+    'unrelated storage key ignored');
+  sig = 'new';
+  t66(api66.handleStorageAccountChange({ key: 'yt_session_customer' }) === true
+    && cleaned.join() === 'customer:true' && rendered === 1
+    && api66.state().pickupPos === null && api66.state().estKm === null,
+    'account switch clears state (keepStored) + re-renders');
+  t66(app.includes('ytAccountChanged()) return; // final66 never save old-tab draft'),
+    'draft save refused under switched account');
+}
+// (4) category dedupe last-wins + availability survives invalidation
+{
+  const dup = sanitizeCategories([{ id: 'mini', enabled: true, fare: 300, first5Fare: 80 },
+    { id: 'mini', enabled: false, fare: null, first5Fare: null }]);
+  t66(dup[0].enabled === false && dup[0].fare === null && dup[0].first5Fare === null,
+    'duplicate category IDs: last (disabled) wins');
+  const dup2 = sanitizeCategories([{ id: 'suv', enabled: false },
+    { id: 'suv', enabled: true, fare: 500 }]);
+  t66(dup2[2].enabled === true && dup2[2].fare === 500, 'duplicate category IDs: last (priced) wins');
+  const box = { innerHTML: '', querySelectorAll: () => [] };
+  const catApi = new Function('sanitizeCategories', 'catId', 'money', 'num', 'box', 'L', 'carTypeLabel', 'idAttr',
+    'let settings, catEstimates, catAvailability, vehicleCategory; const $ = () => box;'
+    + sliceFn('function renderCatCards()', 'async function refreshEstimate()')
+    + ';return { renderCatCards, set: (s, c, a, v) => { settings = s; catEstimates = c; catAvailability = a; vehicleCategory = v; } };')
+    (sanitizeCategories, catId, money, num, box, (ta, en) => en, c => c, s2 => s2);
+  // estimate invalidated (catEstimates null) but server said Mini disabled
+  catApi.set({ categories: [{ id: 'mini', enabled: true, first5Fare: 80 }] }, null,
+    [{ id: 'mini', enabled: false, fare: null, first5Fare: null }], 'sedan');
+  catApi.renderCatCards();
+  t66(box.innerHTML.includes('Price not available') && !box.innerHTML.includes('data-cat="mini"')
+    && !box.innerHTML.includes('₹80'), 'invalidation does not resurrect priced Mini from stale settings');
+}
+// (5) estimate fare null never Rs0
+t66(app.includes("const fareTxt = Number.isFinite(estFare) && estFare > 0 ? money(estFare) : L('விலை இல்லை', 'Price not available')")
+  && !app.includes('money(est.fare)'), 'estimate null fare shows Price not available, never Rs0');
+// (6) SW recovery marker + contrast + back no-trap
+t66(sw.includes('k !== CACHE && k !== RECOVERY') && sw.includes('count') && sw.includes('60 * 60 * 1000'),
+  'SW recovery marker preserved on activate, max 1/version/hour');
+t66(css.includes('html[data-theme="dark"] .sup-status{color:#ff9d92!important}')
+  && css.includes('.thanks-card-star .stars button') && css.includes('color:#c7c7cc!important')
+  && css.includes('color:#595959!important'), 'sup-status + thanks stars contrast raised');
+t66(app.includes('ytOfferBackHiddenId') && app.includes('return false; // nothing open: Back leaves the app (no trap)'),
+  'Android back closes panel/modal/offer then exits (no trap)');
+// (7) map: same-origin Leaflet first, fallback, satellite+labels+zoom
+{
+  const vendorAt = app.indexOf("'/vendor/leaflet/'");
+  const cdnAt = app.indexOf('https://cdn.jsdelivr.net/npm/leaflet');
+  t66(vendorAt >= 0 && cdnAt > vendorAt, 'same-origin Leaflet referenced before any CDN');
+  for (const f of ['vendor/leaflet/leaflet.js', 'vendor/leaflet/leaflet.css',
+    'vendor/leaflet/images/layers.png', 'vendor/leaflet/images/marker-icon.png']) {
+    t66(fs.existsSync(path.join(pub, f)) && fs.statSync(path.join(pub, f)).size > 0, 'vendored Leaflet file: ' + f);
+  }
+  t66(shell.some(u => u.startsWith('/vendor/leaflet/leaflet.js'))
+    && shell.some(u => u.startsWith('/vendor/leaflet/leaflet.css')), 'SW precaches vendored Leaflet');
+  t66(app.includes('maps.google.com/maps?saddr=') && app.includes('&daddr=')
+    && app.includes('output=embed') && app.includes('googleEmbed(el, center)'),
+    'googleEmbed pickup->drop fallback present (no API key)');
+  t66(app.includes('World_Imagery') && app.includes('World_Transportation')
+    && app.includes('World_Boundaries_and_Places') && app.includes("pane: 'labelsPane'")
+    && app.includes('zoomControl: true') && app.includes('touchZoom: true')
+    && app.includes('scrollWheelZoom: true'), 'satellite + labels layers + zoom enabled');
+  t66(app.includes('gen !== mapGen || map !== thisMap'), 'map tile-fallback race guard');
+}
+console.log('OFFLINE TESTS final66 PASSED (final66 regressions: ' + final66Count + ')');
 
 // ================= final65 regressions =================
 // SW version-skew, Help paraphrases, voice logout, category merge,

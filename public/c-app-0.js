@@ -32,25 +32,49 @@ function ytSaveFile(name, mime, base64) {
   return false;
 }
 // Android back button: close topmost UI first, only then leave app.
+// final66: no back trap — place suggestions, Help panel, drawers and
+// modals each close on Back; the driver offer overlay hides on first
+// Back (alert/offer stay alive, poll re-shows a NEW offer) and a second
+// Back leaves the app instead of returning true forever.
+let ytOfferBackHiddenId = null;
+// final66: remove EVERY modal/overlay (generic showModal trip-detail /
+// Admin-doc / fare-info, thanks, offer, drawers, suggestions). Used on
+// logout/401 for all roles so no previous-account UI stays over login.
+// CLOSE-ALL-MODALS-START (extracted by offline tests)
+function closeAllModals() {
+  try {
+    document.querySelectorAll('.modal, .offer-modal, [data-yt-modal], #offerOverlay, .yt-overlay, .overlay, [role="dialog"], [role="alertdialog"]')
+      .forEach(el => { try { if (typeof el.__ytOnDismiss === 'function') el.__ytOnDismiss(); } catch {} try { el.remove(); } catch {} });
+    document.querySelectorAll('.drawer-wrap.open, .drawer.open, #drvDrawer.open, #custDrawer.open, .sheet.open')
+      .forEach(el => { try { el.classList.remove('open'); } catch {} });
+    document.querySelectorAll('.place-suggest').forEach(el => { try { el.hidden = true; el.innerHTML = ''; } catch {} });
+    try { document.body.classList.remove('modal-open', 'drawer-open', 'no-scroll'); } catch {}
+  } catch {}
+  try { if (typeof renderOfferOverlay === 'function') renderOfferOverlay(null); } catch {}
+  try { ytOfferBackHiddenId = null; } catch {}
+}
+// CLOSE-ALL-MODALS-END
 window.ytBack = () => {
-  const clickIf = sel => { const el = document.querySelector(sel); if (el && el.offsetParent !== null) { el.click(); return true; } return false; };
-  if (document.querySelector('#offerOverlay')) return true; // offer: back must not lose it
-  try { if (supportOpen) { clickIf('#supClose'); return true; } } catch {}
-  if (clickIf('#drvDrawerClose') && document.querySelector('#drvDrawer.open')) return true;
-  const drawer = document.querySelector('#drvDrawer.open, .drawer-wrap.open');
-  if (drawer) { drawer.classList.remove('open'); try { driverMenuOpen = false; } catch {} return true; }
-  // final57: plain .modal (showModal/thanks) has no .open class — Back
-  // must close the topmost one too, not leave the app under it.
-  const modals = [...document.querySelectorAll('.modal, .sheet.open, [data-yt-modal].open')]
-    .filter(el => el.offsetParent !== null || el.classList.contains('modal'));
+  const suggest = [...document.querySelectorAll('.place-suggest')].find(el => !el.hidden && el.innerHTML.trim());
+  if (suggest) { suggest.hidden = true; suggest.innerHTML = ''; return true; }
+  try { if (supportOpen) { supportOpen = false; try { stopSupportVoice(); } catch {} try { drawSupport(); } catch {} return true; } } catch {}
+  const drawer = document.querySelector('#drvDrawer.open, #custDrawer.open, .drawer-wrap.open, .drawer.open');
+  if (drawer) { drawer.classList.remove('open'); try { driverMenuOpen = false; } catch {} try { custMenuOpen = false; } catch {} return true; }
+  const modals = [...document.querySelectorAll('.modal, .offer-modal, [data-yt-modal], [role="dialog"], [role="alertdialog"]')]
+    .filter(el => el.id !== 'offerOverlay');
   const modal = modals[modals.length - 1];
   if (modal) {
     if (typeof modal.__ytOnDismiss === 'function') modal.__ytOnDismiss();
-    else if (modal.classList.contains('modal')) modal.remove();
-    else modal.classList.remove('open');
+    if (modal.isConnected !== false && modal.remove) modal.remove();
     return true;
   }
-  return false;
+  const offer = document.querySelector('#offerOverlay');
+  if (offer && offer.style.display !== 'none') {
+    ytOfferBackHiddenId = offer.dataset.offerId || 'offer';
+    offer.style.display = 'none'; // hidden, not dismissed: offer stays live
+    return true;
+  }
+  return false; // nothing open: Back leaves the app (no trap)
 };
 function ytApplyAppTabs() {
   if (!ytLockedView) return; // website: all tabs
@@ -193,19 +217,4 @@ const onlineDurFull = d => { // Admin + own driver profile: current + today + to
 };
 // Clear IST date+time line for wallet / trip history entries.
 const histDate = (ta, en, v) => v ? `<span class="hist-date">📅 ${L(ta, en)}: <b>${fmtDate(v)}</b> IST</span>` : '';
-// Date search (IST day) for wallet / trip history, driver + Admin.
-let histFilterDate = '', adminHistDate = '', adminCommSearch = '';
-let adminCommPeriod = 'all', adminCommType = 'all';
-let tripPeriod = 'all', tripSearch = '', tripStatus = 'all', tripDetailId = '';
-const istDay = v => { const t = new Date(v).getTime(); return isNaN(t) ? '' : new Date(t + 19800000).toISOString().slice(0, 10); }; // +5:30, no DST
-const onHistDay = (day, v) => !day || istDay(v) === day;
-const histFilterHtml = (day, cls) => `<div class="hist-filter"><label>🔍 ${L('தேதியில் தேடு', 'Search by date')}</label>
-  <div class="row"><input type="date" class="${esc(cls)}" value="${esc(day)}">
-  <button type="button" class="ghost ${esc(cls)}-quick" data-off="0">${L('இன்று', 'Today')}</button>
-  <button type="button" class="ghost ${esc(cls)}-quick" data-off="-1">${L('நேற்று', 'Yesterday')}</button>
-  ${day ? `<button type="button" class="ghost ${esc(cls)}-quick" data-off="">${L('எல்லாம்', 'All')}</button>` : ''}</div></div>`;
-function wireHistFilter(cls, set, redraw) {
-  document.querySelectorAll('.' + cls).forEach(el => el.onchange = () => { set(el.value || ''); redraw(); });
-  document.querySelectorAll('.' + cls + '-quick').forEach(b => b.onclick = () => { set(b.dataset.off === '' ? '' : istDay(Date.now() + Number(b.dataset.off) * 86400000)); redraw(); });
-}
-const stateLabel = v => ({ pending: L('காத்திருக்கிறது', 'Pending'), approved: L('ஒப்புதல் பெற்றது', 'Approved'), rejected: L('நிராகரிக்கப்பட்டது', 'Rejected'), blocked: L('தடுக்கப்பட்டது', 'Blocked'), paid: L('செலுத்தப்பட்டது', 'Paid'), created: L('உருவாக்கப்பட்டது', 'Created'), failed: 
+// Date search (IST day) f

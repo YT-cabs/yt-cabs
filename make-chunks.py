@@ -39,7 +39,7 @@ import re
 import sys
 import tempfile
 
-DEFAULT_VERSION = "final65"
+DEFAULT_VERSION = "final66"
 CHUNK_CHARS = 20000
 ROOT = pathlib.Path(__file__).resolve().parent
 PUB = ROOT / "public"
@@ -59,6 +59,13 @@ FILE_ENTRIES = (
     ("/icons/icon-192.png", "icons/icon-192.png"),
     ("/icons/icon-512.png", "icons/icon-512.png"),
     ("/icons/logo.png", "icons/logo.png"),
+    ("/vendor/leaflet/leaflet.js", "vendor/leaflet/leaflet.js"),
+    ("/vendor/leaflet/leaflet.css", "vendor/leaflet/leaflet.css"),
+    ("/vendor/leaflet/images/layers.png", "vendor/leaflet/images/layers.png"),
+    ("/vendor/leaflet/images/layers-2x.png", "vendor/leaflet/images/layers-2x.png"),
+    ("/vendor/leaflet/images/marker-icon.png", "vendor/leaflet/images/marker-icon.png"),
+    ("/vendor/leaflet/images/marker-icon-2x.png", "vendor/leaflet/images/marker-icon-2x.png"),
+    ("/vendor/leaflet/images/marker-shadow.png", "vendor/leaflet/images/marker-shadow.png"),
 )
 
 LOADER_RE = re.compile(r"var V='(final[0-9]+[a-z]*)',S=(\d+),A=(\d+),CH=(\{[^;]*\});")
@@ -163,7 +170,14 @@ def build(version, inputs):
     shell = ["/", "/index.html", "/offline.html", "/manifest.json",
              f"/bug-ai.js?v={version}",
              "/contact.html", "/privacy.html", "/terms.html", "/refund.html",
-             "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png"]
+             "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png",
+             f"/vendor/leaflet/leaflet.js?v={version}",
+             f"/vendor/leaflet/leaflet.css?v={version}",
+             "/vendor/leaflet/images/layers.png",
+             "/vendor/leaflet/images/layers-2x.png",
+             "/vendor/leaflet/images/marker-icon.png",
+             "/vendor/leaflet/images/marker-icon-2x.png",
+             "/vendor/leaflet/images/marker-shadow.png"]
     # final62: single app.js/style.css NOT precached (duplicates of the
     # chunks, ~623KB); manifest entries stay for loader fallback checks.
     shell += [f"/c-style-{i}.css?v={version}" for i in range(len(style_chunks))]

@@ -186,3 +186,20 @@ html[data-theme="dark"] button:disabled{background:#2c2c2e!important;color:#d8d8
 html[data-theme="dark"] .segmented button:disabled,html[data-theme="dark"] .cat-card.disabled,html[data-theme="dark"] .support-row button:disabled{color:#d8d8de!important}
 .cat-card.disabled .muted,.cat-card.disabled .cat-fare{color:#3f3f46!important}
 html[data-theme="dark"] .cat-card.disabled .muted,html[data-theme="dark"] .cat-card.disabled .cat-fare{color:#d8d8de!important}
+
+/* ---------- final66 contrast (AA) ----------
+   sup-status dark was #d92d20 on dark card (3.52:1) -> #ff9d92 (8.5:1);
+   light #b42318 on white (6.57:1). Thanks/general stars: unselected
+   was #dcdcd2/#48484a (1.38/1.29:1) -> >=3:1 on every card design;
+   selected yellow on light designs darkened to #8a6d00 (>=3.8:1). */
+.sup-status{color:#b42318!important}
+html[data-theme="dark"] .sup-status{color:#ff9d92!important}
+@media(prefers-color-scheme:dark){.sup-status{color:#ff9d92!important}}
+.stars button{color:#767676!important}
+html[data-theme="dark"] .stars button{color:#aeaeb2!important}
+@media(prefers-color-scheme:dark){.stars button{color:#aeaeb2!important}}
+.stars button.on{color:#8a6d00!important}
+html[data-theme="dark"] .stars button.on{color:#f5c518!important}
+@media(prefers-color-scheme:dark){.stars button.on{color:#f5c518!important}}
+.modal .card.thanks-card-flower .stars button,.modal .card.thanks-card-heart .stars button,.modal .card.thanks-card-sun .stars button,.modal .card.thanks-card-lotus .stars button,.modal .card.thanks-card-butterfly .stars button,.modal .card.thanks-card-balloon .stars button,.modal .card.thanks-card-diamond .stars button,.modal .card.thanks-card-rainbow .stars button{color:#595959!important}
+.modal .card.thanks-card-flower .stars button.on,.modal .card.thanks-card-heart .stars button.on,.modal .card.thanks-card-sun .stars button.on,.modal .card.thanks-card-lotus .stars bu

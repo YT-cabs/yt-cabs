@@ -1,4 +1,109 @@
-d.lat, lng: d.lng }, destC) * 1.3;
+டணம் தெரிய இணையம் வேணும்', '📴 Internet needed to see the fare'));
+    return; }
+  const reqKm = tripKm(), reqType = tripType, reqCat = vehicleCategory;
+  let est;
+  try {
+    est = await api('/api/estimate?km=' + reqKm.toFixed(2) + '&tripType=' + reqType + '&vehicleCategory=' + reqCat + (pickupPos ? '&pickupLat=' + num(pickupPos.lat) + '&pickupLng=' + num(pickupPos.lng) : ''));
+  } catch (e) {
+    if (seq !== estimateSeq) return; // stale failure: a newer estimate owns the box
+    // Drop Taxi ineligible answers 400 (not dropEligible:false): switch
+    // to Round Trip and re-estimate instead of a dead fare box.
+    if (e.status === 400 && reqType === 'drop' && tripType === 'drop'
+      && (estKm <= (settings.dropMinKm || 50) || /drop/i.test(String(e.code || '') + ' ' + String(e.message || '')))) {
+      tripType = 'round';
+      syncTripTypeBtns();
+      bookingDraftSave();
+      showModal(`<h3>${t('dropTaxi')}</h3><p>${esc(e.message || L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Choose Round Trip.'))}</p>`);
+      return refreshEstimate();
+    }
+    invalidateEstimate(L('📴 கட்டணம் வரவில்லை — மீண்டும் முயலுங்கள்', '📴 Fare could not load — please retry'));
+    return;
+  }
+  if (seq !== estimateSeq || reqKm !== tripKm() || reqType !== tripType || reqCat !== vehicleCategory) return; // final57 stale response
+  lastEstimate = est;
+  if (est.categories) { catEstimates = sanitizeCategories(est.categories); catAvailability = catEstimates; renderCatCards(); }
+  if (est.emptyFreeKm != null && Number.isFinite(Number(est.emptyFreeKm))) settings.emptyFreeKm = Number(est.emptyFreeKm); // numeric only, never raw server value
+  const dropBtn = $('#dropBtn');
+  if (dropBtn) { const okDrop = estKm > (settings.dropMinKm || 50); dropBtn.disabled = !okDrop; dropBtn.style.opacity = okDrop ? '' : '0.45'; }
+  if (tripType === 'drop' && est.dropEligible === false) {
+    tripType = 'round';
+    syncTripTypeBtns();
+    bookingDraftSave();
+    showModal(`<h3>${t('dropTaxi')}</h3><p>${esc(est.message || L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Choose Round Trip.'))}</p>`);
+    return refreshEstimate();
+  }
+  const box = $('#fareBox');
+  const estFare = Number(est.fare);
+  const fareTxt = Number.isFinite(estFare) && estFare > 0 ? money(estFare) : L('விலை இல்லை', 'Price not available'); // final66 null fare never Rs0
+  if (box) box.innerHTML = `${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')} · ${routeApprox ? L('சுமார் ', 'approx. ') : ''}${num(tripKm()).toFixed(1)} km · ${fareTxt} <button type="button" class="info" id="fareInfo" aria-label="${L('கட்டண விவரம்', 'Fare details')}">i</button>`;
+  const fi = $('#fareInfo'); if (fi) fi.onclick = fareInfo;
+}
+
+// ---------- live cab on the Book page (no separate Track tab) ----------
+function hideActiveBooking() {
+  const cc = document.getElementById('custNavChip'); if (cc) cc.remove();
+  trackBooking = null;
+  const box = $('#activeBooking');
+  if (box) box.hidden = true;
+}
+// final57: Admin-deleted trip must vanish everywhere at once and never
+// resurrect from cache/poll/localStorage.
+function purgeDeletedBooking(id) {
+  if (adminState) { adminState.bookings = (adminState.bookings || []).filter(b => String(b.id) !== String(id)); adminState.sos = (adminState.sos || []).filter(b => String(b.id) !== String(id)); }
+  if (driverState) { driverState.done = (driverState.done || []).filter(b => String(b.id) !== String(id)); driverState.cancelled = (driverState.cancelled || []).filter(b => String(b.id) !== String(id)); driverState.bookings = (driverState.bookings || []).filter(b => String(b.id) !== String(id)); if (String(driverState.active?.id) === String(id)) driverState.active = null; if (String(driverState.offer?.id) === String(id)) driverState.offer = null; }
+  if (trackBooking && String(trackBooking.id) === String(id)) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); }
+  if (String(adminBookingDetailId) === String(id)) adminBookingDetailId = '';
+}
+async function showTrackedBooking(phone, code, scroll = false) {
+  const box = $('#activeBooking'), out = $('#trackOut');
+  if (!box || !out || !phone || !code) return;
+  box.hidden = false;
+  if (!trackBooking || trackBooking.code !== code) out.innerHTML = `<p class="muted">${L('வாகன விவரம் வருகிறது…', 'Loading cab details…')}</p>`;
+  try {
+    const r = await api('/api/lookup', { body: { phone, code } }, 'customer');
+    trackBooking = r.booking;
+    if (!['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'].includes(trackBooking.status)) {
+      const done = trackBooking; hideActiveBooking(); store.del('yt_track'); removeMarker('cab');
+      maybeShowTripThanks(done); return;
+    }
+    localStorage.setItem('yt_track', JSON.stringify({ phone: trackBooking.phone, code: trackBooking.code }));
+    drawTrack();
+    if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    if (e.status === 404) { hideActiveBooking(); store.del('yt_track'); removeMarker('cab'); loadMyTrips(); } // final57 deleted
+    else if (e.status === 401) { cleanupRole('customer'); if (view === 'book') renderBook(); }
+    else out.innerHTML = '<p class="muted">' + esc(e.message) + '</p>';
+  }
+}
+const statusLabel = s => ({
+  waiting: L('ஓட்டுநரைத் தேடுகிறோம்', 'Finding a driver'),
+  offered: L('ஓட்டுநருக்கு அனுப்பப்பட்டது', 'Offered to a driver'),
+  accepted: L('ஓட்டுநர் வருகிறார்', 'Driver is coming'),
+  reached: L('✅ ஓட்டுநர் வந்துவிட்டார்', '✅ Driver reached'),
+  odo_saved: L('✅ ஓட்டுநர் வந்துவிட்டார் — பயணம் இன்னும் தொடங்கவில்லை', '✅ Driver reached — trip not started yet'),
+  started: L('பயணம் நடக்கிறது', 'Trip started'),
+  completed: L('பயணம் முடிந்தது', 'Trip completed'),
+  cancelled: L('❌ ரத்து செய்யப்பட்டது', '❌ Cancelled')
+}[s] || esc(s ?? '')); // final59 statusLabel escaped fallback; callers must not esc() again
+const driverFreshOnMap = d => !!(d && d.online && d.lat != null && d.lng != null && d.locAt && (Date.now() - d.locAt) <= 30000); // final23: stale >30s off map
+function drawTrack() {
+  if (view !== 'book') return; // final59 track markers/chip belong to Book only
+  const b = trackBooking, out = $('#trackOut'), box = $('#activeBooking');
+  if (!b || !out) return;
+  if (box) box.hidden = false;
+  const d = b.driver;
+  let etaMin = b.etaMin;
+  if (d && d.lat != null && b.pickupLat != null && ['offered', 'accepted', 'reached', 'odo_saved'].includes(b.status)) {
+    const rad = x => x * Math.PI / 180;
+    const h = Math.sin(rad(b.pickupLat - d.lat) / 2) ** 2 + Math.cos(rad(d.lat)) * Math.cos(rad(b.pickupLat)) * Math.sin(rad(b.pickupLng - d.lng) / 2) ** 2;
+    etaMin = Math.max(1, Math.round((2 * 6371 * Math.asin(Math.sqrt(h))) / 30 * 60)); // ~30 km/h city average
+  }
+  { // final42 customer compact chip INSIDE map top: cab remaining km + ETA
+    const toDropC = b.status === 'started';
+    const destC = toDropC ? (b.dropLat != null ? { lat: +b.dropLat, lng: +b.dropLng } : null) : (b.pickupLat != null ? { lat: +b.pickupLat, lng: +b.pickupLng } : null);
+    let chip = document.getElementById('custNavChip');
+    if (d && d.lat != null && destC && ['accepted','reached','odo_saved','started'].includes(b.status)) {
+      const ckm = havKm({ lat: d.lat, lng: d.lng }, destC) * 1.3;
       const cmin = Math.max(1, Math.round(ckm / 30 * 60));
       if (!chip) { chip = document.createElement('div'); chip.id = 'custNavChip'; }
       const mm = document.getElementById('map');
@@ -135,94 +240,4 @@ async function downloadBillInner(b, audience) {
   const noEmoji = t2 => String(t2 ?? '').replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '').replace(/\s{2,}/g, ' ').trim();
   let x = document.createElement('canvas').getContext('2d'); // measurer first
   const font = (w, s2) => { x.font = `${w} ${s2}px system-ui, -apple-system, "Segoe UI", sans-serif`; };
-  const wrap = (text, maxW) => { // long unspaced tokens break too
-    const words = noEmoji(text).split(/\s+/).filter(Boolean); const lines = []; let cur = '';
-    const pushWord = w => {
-      if (x.measureText(w).width <= maxW) { const t2 = cur ? cur + ' ' + w : w;
-        if (x.measureText(t2).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t2; return; }
-      if (cur) { lines.push(cur); cur = ''; }
-      let chunk = '';
-      for (const ch of w) { if (chunk && x.measureText(chunk + ch).width > maxW) { lines.push(chunk); chunk = ch; } else chunk += ch; }
-      cur = chunk;
-    };
-    words.forEach(pushWord);
-    if (cur) lines.push(cur); return lines.length ? lines : [''];
-  };
-  const linesAt = (txt, size, maxW, weight = 600) => { font(weight, size); return wrap(txt, maxW).length; };
-  const actualLines =
-    linesAt(b.name || '-', 31, CW / 2 - 30) + linesAt(b.pickup || '-', 33, CW - 60) +
-    linesAt(b.drop || '-', 33, CW - 60) + linesAt(d.vehicleNo || '-', 40, CW - 190, 900) +
-    linesAt([d.carModel, d.carType].filter(Boolean).join('  ·  '), 29, CW - 190) +
-    rows.reduce((n, r) => n + linesAt(r[0], 30, CW - 320, 400), 0) +
-    linesAt(amountInWords(bill.total), 27, CW, 400) + 6;
-  const H = Math.min(14000, 1900 + actualLines * 56 + rows.length * 70 + (billShowsCommission(audience) ? 340 : 0));
-  const c = document.createElement('canvas'); c.width = W; c.height = H;
-  x = c.getContext('2d');
-  const YEL = '#f5c518', BLK = '#111111', GRY = '#555555', LGY = '#f4f1e4', LINE = '#dddddd';
-  x.fillStyle = '#ffffff'; x.fillRect(0, 0, W, H);
-  const text = (t2, px, py, o = {}) => { font(o.w || 400, o.s || 30); x.fillStyle = o.c || BLK; x.textAlign = o.a || 'left'; x.fillText(noEmoji(t2), px, py, o.maxW || CW); x.textAlign = 'left'; };
-  const wrapped = (t2, px, py, maxW, o = {}) => { font(o.w || 400, o.s || 30); const lh = o.lh || Math.round((o.s || 30) * 1.35); const ls = wrap(t2, maxW); ls.forEach((ln, i) => text(ln, px, py + i * lh, o)); return py + ls.length * lh; };
-  const rr = (px, py, w, h, r, fill, stroke) => { x.beginPath(); x.roundRect(px, py, w, h, r); if (fill) { x.fillStyle = fill; x.fill(); } if (stroke) { x.strokeStyle = stroke; x.lineWidth = 2; x.stroke(); } };
-  const billNo = 'YT-BILL-' + idAttr(b.id);
-  const billDate = fmtDate(b.completedAt || Date.now());
-  // Header with YT Cabs logo (final15)
-  x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
-  x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final65'; });
-  if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
-  else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
-  text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
-  text(L('நம்பகமான பயணம் · கரூர்', 'Reliable Travel · Karur'), M + 153, 168, { s: 30, c: '#ffffff' });
-  text(L('பில்', 'BILL'), W - M, 105, { w: 800, s: 40, c: '#ffffff', a: 'right' });
-  text(billNo, W - M, 158, { w: 700, s: 32, c: YEL, a: 'right' });
-  let y = 320;
-  // Meta two columns
-  const meta = (label, val, px, py) => { text(label, px, py, { w: 700, s: 24, c: GRY }); return wrapped(val, px, py + 40, CW / 2 - 30, { w: 600, s: 31 }); };
-  let y1 = meta(L('ரசீது எண்', 'Bill No'), billNo, M, y);
-  y1 = meta(L('தேதி / நேரம் (IST)', 'Date / Time (IST)'), billDate, M, y1 + 26);
-  y1 = meta(L('முன்பதிவு எண்', 'Booking ID'), (b.code || ('YT' + b.id)) + ' · ' + tripLabel(b).replace(/^[🔁➡️ ]+/, ''), M, y1 + 26);
-  let y2 = meta(L('வாடிக்கையாளர்', 'Customer'), b.name || '-', M + CW / 2, y);
-  // final57: no customer phone / driver name on bill
-  y = Math.max(y1, y2) + 34;
-  // Vehicle strip with small category car image (final17): drawn side-view car,
-  // Mini = small hatchback, Sedan = long low, SUV = tall boxy + roof rails.
-  const catRaw = String(d.carType || b.vehicleCategory || 'sedan').toLowerCase();
-  const cat = catRaw.includes('suv') ? 'suv' : catRaw.includes('mini') ? 'mini' : 'sedan';
-  const drawCar = (px, py, w) => {
-    const u = w / 300; // design width 300
-    const bodyY = py + (cat === 'sedan' ? 62 : 48) * u;
-    const bodyH = (cat === 'suv' ? 52 : cat === 'mini' ? 46 : 40) * u;
-    const x0 = px + (cat === 'mini' ? 34 : 8) * u, x1 = px + (cat === 'mini' ? 268 : 294) * u;
-    x.save(); x.lineJoin = 'round';
-    // ground shadow
-    x.beginPath(); x.ellipse(px + 150 * u, py + 122 * u, 138 * u, 10 * u, 0, 0, Math.PI * 2); x.fillStyle = 'rgba(0,0,0,.14)'; x.fill();
-    // cabin / roof
-    x.beginPath();
-    if (cat === 'suv') { x.moveTo(px + 52 * u, bodyY); x.lineTo(px + 66 * u, py + 8 * u); x.quadraticCurveTo(px + 70 * u, py, px + 84 * u, py); x.lineTo(px + 222 * u, py); x.quadraticCurveTo(px + 240 * u, py, px + 248 * u, bodyY); }
-    else if (cat === 'mini') { x.moveTo(px + 70 * u, bodyY); x.quadraticCurveTo(px + 88 * u, py + 4 * u, px + 128 * u, py + 2 * u); x.lineTo(px + 196 * u, py + 2 * u); x.quadraticCurveTo(px + 232 * u, py + 8 * u, px + 244 * u, bodyY); }
-    else { x.moveTo(px + 74 * u, bodyY); x.quadraticCurveTo(px + 112 * u, py + 14 * u, px + 156 * u, py + 12 * u); x.quadraticCurveTo(px + 206 * u, py + 14 * u, px + 234 * u, bodyY); }
-    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
-    // windows
-    x.fillStyle = '#bfe3f2';
-    const win = (a, b2, c2, d2) => { x.beginPath(); x.moveTo(px + a * u, bodyY - 6 * u); x.lineTo(px + b2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + c2 * u, py + (cat === 'sedan' ? 24 : 12) * u); x.lineTo(px + d2 * u, bodyY - 6 * u); x.closePath(); x.fill(); };
-    if (cat === 'suv') { win(76, 84, 138, 140); win(150, 150, 218, 232); }
-    else if (cat === 'mini') { win(88, 112, 148, 150); win(160, 160, 196, 226); }
-    else { win(94, 124, 152, 154); win(164, 164, 196, 218); }
-    if (cat === 'suv') { x.strokeStyle = BLK; x.lineWidth = 6 * u; x.beginPath(); x.moveTo(px + 84 * u, py - 6 * u); x.lineTo(px + 222 * u, py - 6 * u); x.stroke(); }
-    // body
-    x.beginPath();
-    x.moveTo(x0, bodyY + bodyH * .72);
-    x.quadraticCurveTo(x0, bodyY, x0 + 26 * u, bodyY - 2 * u);
-    x.lineTo(x1 - 30 * u, bodyY - 2 * u);
-    x.quadraticCurveTo(x1, bodyY, x1, bodyY + bodyH * .55);
-    x.quadraticCurveTo(x1, bodyY + bodyH, x1 - 24 * u, bodyY + bodyH);
-    x.lineTo(x0 + 24 * u, bodyY + bodyH);
-    x.quadraticCurveTo(x0, bodyY + bodyH, x0, bodyY + bodyH * .72);
-    x.closePath(); x.fillStyle = YEL; x.fill(); x.strokeStyle = BLK; x.lineWidth = 5 * u; x.stroke();
-    // door line + handle + headlight
-    x.strokeStyle = 'rgba(0,0,0,.45)'; x.lineWidth = 3 * u;
-    x.beginPath(); x.moveTo(px + 152 * u, bodyY + 6 * u); x.lineTo(px + 152 * u, bodyY + bodyH - 8 * u); x.stroke();
-    x.beginPath(); x.moveTo(px + 162 * u, bodyY + 16 * u); x.lineTo(px + 184 * u, bodyY + 16 * u); x.stroke();
-    x.beginPath(); x.ellipse(x1 - 14 * u, bodyY + bodyH * .38, 11 * u, 7 * u, 0, 0, Math.PI * 2); x.fillStyle = '#fff7cc'; x.fill(); x.strokeStyle = BLK; x.lineWidth = 2.5 * u; x.stroke();
-    // wheels
-    const wheel = wx => { x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, (cat === 'suv' ? 27 : 
+  const wrap 
