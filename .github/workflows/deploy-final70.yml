@@ -1,0 +1,37 @@
+name: Deploy final70
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final70.yml'
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify archive
+        run: |
+          test "$(stat -c%s yt-cabs-live-blood-final70.tar.gz)" = "1971383"
+          echo "ae0a372b7ec15f495f0edf0c42712a1c143bb845960cd9fa8df9efd9d5262d51  yt-cabs-live-blood-final70.tar.gz" | sha256sum -c -
+      - name: Extract and sync final70
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/final70
+          tar -xzf yt-cabs-live-blood-final70.tar.gz -C /tmp/final70
+          SRC=/tmp/final70
+          if [ ! -f "$SRC/server.js" ] && [ -f "$SRC/yt-cabs-live-blood-final70/server.js" ]; then SRC="$SRC/yt-cabs-live-blood-final70"; fi
+          if [ ! -f "$SRC/server.js" ]; then echo "server.js not found in archive"; find /tmp/final70 -maxdepth 2 -type f | head -50; exit 1; fi
+          rsync -a --include='.env.example' --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite' --exclude='*.sqlite-*' --exclude='.env' --exclude='.env.*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='data.json' "$SRC/" ./
+          chmod +x run.sh start.sh railway-start.sh 2>/dev/null || true
+          grep -R "final70" -n public/index.html server.js public/sw.js 2>/dev/null | head -20 || true
+      - name: Commit final70 and remove archive and workflow
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -f yt-cabs-live-blood-final70.tar.gz .github/workflows/deploy-final70.yml
+          git add -A
+          git commit -m "Deploy final70 preserving persistent data"
+          git push
