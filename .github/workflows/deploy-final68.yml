@@ -1,0 +1,34 @@
+name: Deploy final68
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final68.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify and unpack final68 preserving data
+        run: |
+          set -euo pipefail
+          test "$(stat -c%s yt-cabs-live-blood-final68.tar.gz)" = "1905109"
+          echo "5e010a7b5bb0ddf5e66a2a27c79211c972ea499d345147a18a739f4e3851f6a9  yt-cabs-live-blood-final68.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/final68
+          tar -xzf yt-cabs-live-blood-final68.tar.gz -C /tmp/final68
+          SRC=$(find /tmp/final68 -maxdepth 3 -name railway.json -printf '%h\n' | head -1)
+          test -n "$SRC"
+          grep -R -q "final68" "$SRC"/FINAL68* "$SRC"/public/sw.js
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='public/uploads/' --exclude='uploads/' --exclude='*.db' --exclude='*.db.*' --exclude='*.sqlite*' --include='.env.example' --exclude='.env*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='data.json' "$SRC"/ ./
+          chmod +x ytcabs-blood *.sh 2>/dev/null || true
+          find . -maxdepth 2 -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
+          rm -f yt-cabs-live-blood-final68.tar.gz .github/workflows/deploy-final68.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy YT Cabs final68 preserving /data"
+          git push origin main
