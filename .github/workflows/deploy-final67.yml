@@ -20,8 +20,10 @@ jobs:
           echo "8f9b2d88d783b6663c802d20d838867fc1e3c9ad924de665e4c4f7a8983da108  yt-cabs-live-blood-final67.tar.gz" | sha256sum -c -
           mkdir -p /tmp/final67
           tar -xzf yt-cabs-live-blood-final67.tar.gz -C /tmp/final67
-          grep -R -q "final67" /tmp/final67/public/sw.js
-          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='uploads/' --exclude='*.db' --exclude='*.db-*' --exclude='*.sqlite' --exclude='*.sqlite3' --include='.env.example' --exclude='.env' --exclude='.env.*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='data.json' /tmp/final67/ ./
+          SRC=$(find /tmp/final67 -maxdepth 3 -name railway.json -printf '%h\n' | head -1)
+          test -n "$SRC"
+          grep -R -q "final67" "$SRC"/FINAL67* "$SRC"/public/sw.js
+          rsync -a --exclude='.git/' --exclude='.github/' --exclude='data/' --exclude='public/uploads/' --exclude='uploads/' --exclude='*.db' --exclude='*.sqlite*' --include='.env.example' --exclude='.env*' --exclude='node_modules/' --exclude='*.tar.gz' --exclude='*.tgz' --exclude='data.json' "$SRC"/ ./
           chmod +x ytcabs-blood *.sh 2>/dev/null || true
           find . -maxdepth 2 -name '*.sh' -exec chmod +x {} + 2>/dev/null || true
           rm -f yt-cabs-live-blood-final67.tar.gz .github/workflows/deploy-final67.yml
