@@ -1,4 +1,17 @@
-e; driverMenuSection = '';
+ull; routeApprox = false;
+    tripType = 'round'; vehicleCategory = 'sedan'; draftRestored = false;
+    try { thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; } } catch {}
+    // payConfirmingIds / payOnlineIdemKeys / yt_pay_confirming /
+    // yt_pay_idem deliberately kept (see header).
+    if (!keepStored) { ytBoundCacheDel('yt_track'); ytBoundCacheDel('yt_recent_places'); ['yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen'].forEach(k => store.del(k)); }
+    try { invalidateEstimate(); } catch {}
+  }
+  if (role === 'driver') {
+    try { renderOfferOverlay(null); } catch {}
+    try { stopAllAlert(); } catch {}
+    try { clearNav(); } catch {}
+    try { document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } catch {}
+    driverState = null; driverNotifs = null; driverMenuOpen = false; driverMenuSection = '';
     lastOfferId = null; tripDetailId = ''; histFilterDate = '';
     tripPeriod = 'all'; tripSearch = ''; tripStatus = 'all';
     // rechargeConfirming / yt_rech_confirming / yt_rech_idem kept.
@@ -278,15 +291,3 @@ async function searchPlaces(q, signal, anchor) {
   return ranked;
 }
 async function geocode(q) { try { const r = await searchPlaces(q); return r[0] ? { lat: r[0].lat, lng: r[0].lng } : null; } catch { return null; } }
-function recentPlaces() { try { const v = JSON.parse(ytBoundCacheGet('yt_recent_places', 'customer') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
-function rememberPlace(r) {
-  try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return; } catch {} // final66
-  const list = [{ name: r.name, label: r.label, sub: r.sub || '', lat: r.lat, lng: r.lng },
-    ...recentPlaces().filter(x => normPlace(x.label) !== normPlace(r.label))].slice(0, 5);
-  ytBoundCacheSet('yt_recent_places', 'customer', JSON.stringify(list)); // final68 bound to this account, this phone only
-}
-function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical behaviour for both
-  const input = $('#' + kind), list = $('#' + kind + 'Suggest');
-  if (!input || !list) return;
-  let timer = null, seq = 0, ctl = null;
-  const hide = () => { list.hidden = tru

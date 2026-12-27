@@ -1,4 +1,113 @@
-</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
+!Array.isArray(cur)) cur = [];
+    if (!cur.includes(b.id)) cur.push(b.id);
+    store.set('yt_thanks_seen', JSON.stringify(cur.slice(-50)));
+  };
+  const dismissThanks = () => {
+    if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
+    markThanksSeen(); // dismissed (or paid then dismissed): never show again
+    if (thanksPopupFor === b.id) thanksPopupFor = null;
+    modal.remove();
+  };
+  modal.__ytOnDismiss = dismissThanks; // Android Back closes via this
+  const okBtn = modal.querySelector('[data-modal-ok]');
+  if (okBtn) { okBtn.removeAttribute('onclick'); okBtn.onclick = dismissThanks; }
+  const keepThanksPopupOpen = () => {
+    if (!isTripPaid(b)) return; // unpaid: no timer to cancel, stays open
+    if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
+    const hint = $('#thanksAutoClose'); if (hint) hint.remove();
+  };
+  if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
+  const thanksHint = $('#thanksAutoClose');
+  if (isTripPaid(b)) {
+    markThanksSeen();
+    thanksPopupTimer = setTimeout(dismissThanks, 5000);
+  } else if (thanksHint) {
+    // unpaid: NO auto-close, whether online pay is offered or cash-only
+    thanksHint.textContent = payConfirmingHas(b.id) ? L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.') : b.onlinePayment?.onlinePayAvailable
+      ? L('ஆன்லைனில் அல்லது பணமாகச் செலுத்திய பிறகு சரி அழுத்துங்கள். என் பயணங்களிலும் செலுத்தலாம்', 'Pay Online or Cash — tap OK after paying. Also available in My Trips')
+      : L('ஓட்டுநரிடம் பணமாகச் செலுத்துங்கள் — செலுத்திய பிறகு சரி அழுத்துங்கள்', 'Please pay cash to the driver — tap OK after paying');
+  }
+  modal.addEventListener('pointerdown', keepThanksPopupOpen);
+  const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b, 'customer'); };
+  const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { payTripOnline(b, $('#payOnlineMsg'), pb, () => {
+    markThanksSeen(); // paid: seen now, popup may auto-close
+    const h = $('#thanksAutoClose'); if (h) h.textContent = L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds');
+    if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
+    thanksPopupTimer = setTimeout(dismissThanks, 5000);
+  }); };
+  document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
+    keepThanksPopupOpen();
+    const rateCap = ytSessionCapture('customer'); // final68
+    try {
+      await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +st.dataset.n } }, 'customer');
+      if (!ytSessionStill('customer', rateCap)) return; // no redraw/msg under next account
+      b.rating = +st.dataset.n;
+      if (trackBooking && trackBooking.id === b.id) { trackBooking.rating = b.rating; drawTrack(); }
+      document.querySelectorAll('#thanksStars button').forEach(x => x.classList.toggle('on', +x.dataset.n <= b.rating));
+      const m = $('#thanksMsg'); if (m) m.textContent = L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!');
+    } catch (e) { if (!ytSessionStill('customer', rateCap)) return; const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
+  });
+  return true;
+}
+
+// ---------- Cloudflare Turnstile (optional bot check) ----------
+// Only active when the server sends a site key via /api/public-settings
+// (both TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY set). No key = no widget,
+// no script loaded, login/register behave exactly as before.
+let turnstileScriptLoading = false;
+function turnstileSlot(id) { return `<div class="cf-turnstile-slot" id="${idAttr(id)}" style="margin:8px 0"></div>`; }
+function mountTurnstile() {
+  const key = settings.turnstileSiteKey;
+  if (!key) return;
+  const slots = [...document.querySelectorAll('.cf-turnstile-slot')].filter(el => !el.dataset.rendered);
+  if (!slots.length) return;
+  const renderAll = () => {
+    if (!window.turnstile) return;
+    slots.forEach(el => {
+      if (el.dataset.rendered || !document.body.contains(el)) return;
+      el.dataset.rendered = '1';
+      try {
+        el.dataset.widgetId = window.turnstile.render(el, {
+          sitekey: key, theme: 'auto', size: 'flexible',
+          callback: tok => { el.dataset.token = tok; },
+          'expired-callback': () => { el.dataset.token = ''; },
+          'error-callback': () => { el.dataset.token = ''; },
+        });
+      } catch { el.dataset.rendered = ''; }
+    });
+  };
+  if (window.turnstile) { renderAll(); return; }
+  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
+  turnstileScriptLoading = true;
+  const sc = document.createElement('script');
+  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+  sc.async = true; sc.defer = true; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; // rolling script: no SRI, CSP pins origin
+  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
+  sc.onerror = () => { turnstileScriptLoading = false; };
+  document.head.appendChild(sc);
+}
+function turnstileToken(id) {
+  if (!settings.turnstileSiteKey) return '';
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (el.dataset.token) return el.dataset.token;
+  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
+  return hidden ? hidden.value : '';
+}
+function resetTurnstile(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.dataset.token = '';
+  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
+}
+
+// ---------- customer booking ----------
+function custAuthForm() {
+  return `<div class="card sheet"><div class="grab"></div>
+    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
+    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
+    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
+    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
     <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
     <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
     ${turnstileSlot('ts-cust')}
@@ -36,10 +145,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v4.9</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v5.0</h3>
   <p class="muted">${L('வாடிக்கையாளர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v5.0)</button></a>
+  <p class="muted">Android · v5.0 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function syncTripTypeBtns() { // Drop/Round toggle always mirrors tripType
   document.querySelectorAll('.tripTypeBtn').forEach(x => { const on = x.dataset.trip === tripType;
     x.classList.toggle('ghost', !on); x.setAttribute('aria-pressed', String(on)); });
@@ -152,76 +261,4 @@ function renderBook() {
     }
     syncTripTypeBtns(); // toggle class + aria-pressed match restored tripType
     { const whenEl = $('#when'); // final64 past date-times not selectable
-      if (whenEl) { const n = new Date(); whenEl.min = new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-        whenEl.addEventListener('change', () => { const code = bookingInputError({ when: whenEl.value });
-          if (code) $('#bookMsg').textContent = bookingInputMsg(code); }); } }
-    if (!pickupPos) removeMarker('pickup'); // no stale marker for empty/unlocated text
-    if (!dropPos) removeMarker('drop');
-    ['pickup', 'drop', 'when'].forEach(id => { const el = document.getElementById(id);
-      if (el) el.addEventListener('input', () => {
-        // text edit invalidates that side's coords BEFORE saving
-        if (id === 'pickup') { pickupPos = null; pickupPosText = ''; }
-        if (id === 'drop') { dropPos = null; dropPosText = ''; }
-        if (id !== 'when') { estKm = null; routeApprox = false; }
-        bookingDraftSave();
-      }); });
-  }
-  const setCustMenu = open => { custMenuOpen = open; const d = $('#custDrawer'); if (d) d.classList.toggle('open', open); };
-  $('#custBurger').onclick = () => setCustMenu(true);
-  $('#custDrawerClose').onclick = () => setCustMenu(false);
-  $('#custBackdrop').onclick = () => setCustMenu(false);
-  const setCustSection = sec => { custMenuSection = sec;
-    const tp = $('#custPanelTrips'), pp = $('#custPanelProfile');
-    if (tp) tp.hidden = sec !== 'trips'; if (pp) pp.hidden = sec !== 'profile';
-    if (sec === 'trips') loadMyTrips(); if (sec === 'profile') loadCustProfile(); };
-  $('#custMyTripsBtn').onclick = () => setCustSection(custMenuSection === 'trips' ? '' : 'trips');
-  $('#custProfileBtn').onclick = () => setCustSection(custMenuSection === 'profile' ? '' : 'profile');
-  document.querySelectorAll('.cust-back').forEach(b => b.onclick = () => setCustSection(''));
-  $('#allowLoc').onclick = () => { const locCap = ytSessionCapture('customer'); const locPickupEl = $('#pickup'); // final68
-    getLocation(async pos => {
-    if (!ytSessionStill('customer', locCap) || !locPickupEl || !locPickupEl.isConnected || $('#pickup') !== locPickupEl) return; // logout/switch while GPS pending: A's location never lands in B
-    pickupPos = { lat: num(pos.lat), lng: num(pos.lng) }; pickupPosText = '';
-    const gpsPos = pickupPos;
-    locPickupEl.value = ''; // old typed place must not pair with GPS coords
-    invalidateEstimate(); estKm = null; setMarker('pickup', pickupPos, t('pickup')); if (dropPos) refreshMapSize(true, true); else if (map) mapMove(() => map.setView([pickupPos.lat, pickupPos.lng], 15), true);
-    try { const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&accept-language=${encodeURIComponent(lang)}&lat=${num(pos.lat)}&lon=${num(pos.lng)}`); const j = await r.json();
-      if (!ytSessionStill('customer', locCap) || $('#pickup') !== locPickupEl || pickupPos !== gpsPos) return; // final68 reverse-geocode of A never writes B's pickup/draft
-      if (j.display_name) { locPickupEl.value = j.display_name.split(',').slice(0, 3).join(','); pickupPosText = locPickupEl.value.trim(); } } catch {}
-    if (!ytSessionStill('customer', locCap) || $('#pickup') !== locPickupEl) return;
-    bookingDraftSave(); // GPS pickup: saves coords only when reverse text bound them
-    updateFare();
-  }, 0, () => ytSessionStill('customer', locCap)); };
-  document.querySelectorAll('.tripTypeBtn').forEach(btn => btn.onclick = () => {
-    if (btn.dataset.trip === 'drop' && estKm && estKm <= (settings.dropMinKm || 50)) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L(`ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். இந்தப் பயணம் ${estKm.toFixed(1)} km — சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.`, `Drop Taxi is only for trips over 50 km. This trip is ${estKm.toFixed(1)} km — choose Round Trip.`)}</p>`); return; }
-    tripType = btn.dataset.trip; syncTripTypeBtns(); invalidateEstimate(); bookingDraftSave(); refreshEstimate(); }); // trip-type in draft
-  renderCatCards();
-  wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
-  const upd = () => updateFare();
-  $('#pickup').onchange = upd; $('#drop').onchange = upd;
-  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled) return; bb.disabled = true; window.__ytBusyPaymentBooking = true; const bookCap = ytSessionCapture('customer'); try {
-    const pickupText0 = $('#pickup').value.trim(), dropText0 = $('#drop').value.trim();
-    if (!pickupText0 || !dropText0) { // empty text never rides on stale coords
-      if (!pickupText0) { pickupPos = null; pickupPosText = ''; }
-      if (!dropText0) { dropPos = null; dropPosText = ''; }
-      $('#bookMsg').textContent = L('📍 ஏறும் இடமும் இறங்கும் இடமும் போடுங்கள்.', '📍 Enter both pickup and drop places.');
-      $(!pickupText0 ? '#pickup' : '#drop')?.focus(); return;
-    }
-    { const earlyErr = bookingInputError({ pickupText: pickupText0, dropText: dropText0, when: $('#when').value });
-      if (earlyErr) { $('#bookMsg').textContent = bookingInputMsg(earlyErr);
-        $(earlyErr === 'same' ? '#drop' : '#when')?.focus(); return; } }
-    await updateFare(); // re-geocodes any side whose text/coords do not match
-    if (!ytSessionStill('customer', bookCap)) return;
-    const pickupText = $('#pickup').value.trim(), dropText = $('#drop').value.trim();
-    const coordsOk = pickupText && dropText && pickupPosText === pickupText && dropPosText === dropText
-      && pickupPos && dropPos && Number.isFinite(Number(pickupPos.lat)) && Number.isFinite(Number(pickupPos.lng))
-      && Number.isFinite(Number(dropPos.lat)) && Number.isFinite(Number(dropPos.lng));
-    if (!coordsOk) { // block: no booking with empty/mismatched place or coords
-      if (!navigator.onLine) { bookingDraftSave();
-        $('#bookMsg').textContent = L('📴 இணையம் இல்லை — விவரம் இந்தக் கைபேசியில் சேமிக்கப்பட்டது. இது முன்பதிவு அல்ல. இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.',
-          '📴 No internet — details saved on this phone. This is NOT a booking. Tap Book again when online.'); }
-      else $('#bookMsg').textContent = L('📍 இடம் கிடைக்கவில்லை — பட்டியலில் இருந்து ஏறும்/இறங்கும் இடத்தைத் தேர்ந்தெடுங்கள்.', '📍 Place not found — choose pickup/drop from the list.');
-      return;
-    }
-    { const lateErr = bookingInputError({ pickupText, dropText, pickupPos, dropPos, estKm, when: $('#when').value });
-      if (lateErr) { $('#bookMsg').textContent = bookingInputMsg(lateErr);
-        $(lateErr === 'same' ? '#drop' : '#when')?.
+      if (whenEl) { const n = new Date(); whenEl.min = new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString(

@@ -262,6 +262,7 @@ pub fn jdec(body: str, key: str, digits: u64) -> i64 {
     while i < body.len() && (body.byte(i) == 32 || body.byte(i) == 9 || body.byte(i) == 34) { i = i + 1 }
     let neg = false
     if i < body.len() && body.byte(i) == 45 { neg = true; i = i + 1 }
+    else if i < body.len() && body.byte(i) == 43 { i = i + 1 }
     let digits = if digits > 9 { 9 } else { digits }
     let scale: i64 = 1
     let k: u64 = 0
@@ -289,6 +290,10 @@ pub fn jdec(body: str, key: str, digits: u64) -> i64 {
     while fdig < digits { frac = frac * 10; fdig = fdig + 1 }
     let v = whole * scale + frac
     // final69: exponent (1.5e1 at digits=1 -> 150)
+    // final70: negative exponent must ONLY divide. The multiply loop
+    // ran unguarded, so 1.5e-1 at digits=1 read 15 (x10 then /10)
+    // instead of 1, and 5e-1 at digits=0 read 5 instead of 0 -- a
+    // small km/lat/commission value could inflate 10x per exponent.
     if i < body.len() && (body.byte(i) == 101 || body.byte(i) == 69) {
         let j = i + 1
         let eneg = false
@@ -300,7 +305,7 @@ pub fn jdec(body: str, key: str, digits: u64) -> i64 {
                 j = j + 1
             }
             let k: i64 = 0
-            while k < exp && k < 30 {
+            while !eneg && k < exp && k < 30 {
                 if v > 900719925474099 { v = 9007199254740991 } else { v = v * 10 }
                 k = k + 1
             }
@@ -2165,7 +2170,7 @@ pub fn waf_hit(mut db: Db, key: str, limit: u64, window_s: u64, block_s: u64, no
         let i: u64 = 0
         while i < db.waf.len() {
             let parts = waf_parse(db.waf[i])
-            if parts.len() >= 4 && (waf_num(parts[3]) > now_epoch || now_epoch - waf_num(parts[1]) < 3600) {
+            if parts.len() >= 4 && (waf_num(parts[3]) > now_epoch || waf_num(parts[1]) > now_epoch || now_epoch - waf_num(parts[1]) < 3600) {
                 kept.push(db.waf[i].clone())
             }
             i = i + 1
@@ -2175,19 +2180,23 @@ pub fn waf_hit(mut db: Db, key: str, limit: u64, window_s: u64, block_s: u64, no
     let idx = waf_find(db, key)
     if idx == 0 {
         // hard cap: evict oldest NON-blocked counters only; active blocks
-        // (login brute-force etc.) are never evicted by a key flood
-        while db.waf.len() >= 8000 {
+        // (login brute-force etc.) are never evicted by a key flood.
+        // final70: ONE pass dropping the whole excess. The old loop
+        // rebuilt the full list once per evicted record -- O(n^2) on a
+        // flooded/crafted list, same DoS shape as waf_bound.
+        if db.waf.len() >= 8000 {
+            let excess = db.waf.len() - 7999
             let kept2: Vec<str> = []
-            let dropped = false
+            let dropped: u64 = 0
             let wi: u64 = 0
             while wi < db.waf.len() {
                 let wp = waf_parse(db.waf[wi])
                 let auth_key = wp.len() > 0 && (wp[0].starts_with("authfail:") || wp[0].starts_with("authfailip:") || wp[0].starts_with("authfailacct:"))
-                if !dropped && !auth_key && (wp.len() < 4 || waf_num(wp[3]) <= now_epoch) { dropped = true } else { kept2.push(db.waf[wi].clone()) }
+                if dropped < excess && !auth_key && (wp.len() < 4 || waf_num(wp[3]) <= now_epoch) { dropped = dropped + 1 } else { kept2.push(db.waf[wi].clone()) }
                 wi = wi + 1
             }
-            if !dropped { return true }
             db.waf = kept2
+            if db.waf.len() >= 8000 { return true }
         }
         db.waf.push("$key|$now_epoch|1|0")
         return true
@@ -3739,7 +3748,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final69\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final70\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -6559,11 +6568,11 @@ fn with_extra(base: str, extra: str) -> str {
     out
 }
 
-// App version is authoritative from CODE (APK v4.9/code53, customer+driver+admin apps).
+// App version is authoritative from CODE (APK v5.0/code54, customer+driver+admin apps).
 // Stored data may still carry 2.4/code28 from before; it is stripped on
 // decode/encode below and never served.
-pub fn app_version_name() -> str { "4.9" }
-pub fn app_version_code() -> u64 { 53 }
+pub fn app_version_name() -> str { "5.0" }
+pub fn app_version_code() -> u64 { 54 }
 pub fn app_version_json() -> str {
     "{\"ok\":true,\"customer\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-customer.apk\"},\"driver\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-driver.apk\"},\"admin\":{\"versionName\":\"${app_version_name()}\",\"versionCode\":${app_version_code()},\"apkUrl\":\"/downloads/yt-cabs-admin.apk\"}}"
 }
@@ -7530,6 +7539,30 @@ fn help_amount_at(toks: Vec<str>, at: u64) -> Vec<i64> {
     [0 - 1, at.to_i64()]
 }
 
+// final70: strip invisible joiners/spaces before EVERY Help scan.
+// A zero-width space inside a leak word ("comm<ZWSP>ission",
+// "5<ZWSP>0 km", "ra<ZWSP>dius", "o<ZWSP>ffer") defeated both the
+// substring checks and token equality while rendering identically
+// to the customer. Byte-wise UTF-8 sequence removal (scan copy
+// only; the reply itself is never rewritten): U+200B/C/D,
+// U+2060, U+180E, U+FEFF, U+FE00-FE0F, U+00AD.
+fn help_strip_invisible(s: str) -> str {
+    let out: Vec<u8> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        let skip: u64 = 0
+        if b == 226 && i + 2 < s.len() && s.byte(i + 1) == 128 && (s.byte(i + 2) == 139 || s.byte(i + 2) == 140 || s.byte(i + 2) == 141) { skip = 3 }
+        if b == 226 && i + 2 < s.len() && s.byte(i + 1) == 129 && s.byte(i + 2) == 160 { skip = 3 }
+        if b == 225 && i + 2 < s.len() && s.byte(i + 1) == 160 && s.byte(i + 2) == 142 { skip = 3 }
+        if b == 239 && i + 2 < s.len() && s.byte(i + 1) == 187 && s.byte(i + 2) == 191 { skip = 3 }
+        if b == 239 && i + 2 < s.len() && s.byte(i + 1) == 184 && s.byte(i + 2) >= 128 && s.byte(i + 2) <= 143 { skip = 3 }
+        if b == 194 && i + 1 < s.len() && s.byte(i + 1) == 173 { skip = 2 }
+        if skip > 0 { i = i + skip } else { out.push(b); i = i + 1 }
+    }
+    try { std.text.from_utf8(out)? } catch { std.Malformed => s.clone() }
+}
+
 pub fn reply_leak_free(reply: str, offer: u64) -> bool { reply_leak_free_rates(reply, 100, 70) }
 pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // final57+58: normalised variants blocked - per-km rates in any
@@ -7540,7 +7573,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // Legit first-5-km fare and waiting charge still pass: those exact
     // allowances are stripped before the proximity scan, so a reply
     // mixing the allowance with a leaked rate is still blocked.
-    let low = waf_lower(reply)
+    let low = help_strip_invisible(waf_lower(reply))
     // final69 legit refusal / allowed-distance facts are replaced by a
     // placeholder BEFORE every scan, so "no offer/discount", "cannot
     // share commission details" and "Drop Taxi only over 50 km" /
@@ -7685,6 +7718,33 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     let ti: u64 = 0
     while ti < toks.len() {
         let tok = toks[ti]
+        // final70 strip-radius: the allowed-distance placeholder
+        // (over/above 50 km, 50 km trip/round/drop) must not launder
+        // a dispatch-radius statement. "drivers within 50 km trip
+        // distance", "cab more than 50 km away will not be assigned"
+        // strip to zz distzz next to a radius-context word -> block.
+        // Legit Drop/Round wording carries none of these neighbours.
+        if tok == "distzz" && help_near(toks, ti, ",within,inside,away,nearby,area,zone,range,vicinity,kulla,search,searching,assign,assigned,allocation,allocated,surrounding,", 4) { return false }
+        // final70 refusal-amount: a refusal placeholder must not
+        // launder the amount it refuses to state. "cannot share
+        // commission: 5" / "cannot share commission, it is five" /
+        // "no discount, you pay 100" strip to zzrefusalzz beside a
+        // bare amount -> block. Legit allowances are already
+        // zzallowzz, and a following distance/time unit ("no offer
+        // for first 5 km", "no discount after 5 trips") is exempt.
+        if tok == "zzrefusalzz" {
+            let rj: u64 = 1
+            while rj <= 3 {
+                let fwd = help_tok_at(toks, ti + rj)
+                let fwd_unit = help_tok_at(toks, ti + rj + 1)
+                if help_is_number(fwd) && !help_km_unit(fwd_unit) && fwd_unit != "trip" && fwd_unit != "trips" && fwd_unit != "hour" && fwd_unit != "hours" && fwd_unit != "minute" && fwd_unit != "minutes" && fwd_unit != "day" && fwd_unit != "days" { return false }
+                // amount immediately BEFORE the refusal ("5, cannot
+                // share commission") blocks; "500 rupees. No offer"
+                // (money word adjacent, a fare quote) still passes
+                if rj == 1 && ti >= 1 && help_is_number(toks[ti - 1]) { return false }
+                rj = rj + 1
+            }
+        }
         // final65 share split without a money word: "95 to driver",
         // "5 to the company", "driver 95 company 5" is caught by the
         // number+verb scan; these exact sequences are the bypass.
@@ -11086,9 +11146,9 @@ test "final22 app version authoritative over stored 2.4 data" {
     let db = db_decode(old)
     let r = handle(mut db, "GET", "/api/app-version", "", "", 1798214400)
     assert r.status == 200
-    assert r.json.contains("\"customer\":{\"versionName\":\"4.9\",\"versionCode\":53")
-    assert r.json.contains("\"driver\":{\"versionName\":\"4.9\",\"versionCode\":53")
-    assert r.json.contains("\"admin\":{\"versionName\":\"4.9\",\"versionCode\":53")
+    assert r.json.contains("\"customer\":{\"versionName\":\"5.0\",\"versionCode\":54")
+    assert r.json.contains("\"driver\":{\"versionName\":\"5.0\",\"versionCode\":54")
+    assert r.json.contains("\"admin\":{\"versionName\":\"5.0\",\"versionCode\":54")
     assert !r.json.contains("2.4")
     assert !r.json.contains("\"versionCode\":28")
     // migration-safe: re-encoded data drops stored version, keeps the rest
@@ -11096,7 +11156,7 @@ test "final22 app version authoritative over stored 2.4 data" {
     assert !enc.contains("appVersion")
     assert !enc.contains("2.4")
     assert enc.contains("sosPhone")
-    assert app_version_name() == "4.9" && app_version_code() == 53
+    assert app_version_name() == "5.0" && app_version_code() == 54
 }
 
 test "final23 offline driver off every map instantly" {
@@ -12320,7 +12380,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final69\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final70\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12503,10 +12563,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final69\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final70\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final69\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final70\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13314,4 +13374,49 @@ test "final69 phantom driver tombstone salvage wallet exponent help" {
     assert reply_leak_free("Owner name will be shown in the app.", 0)
     assert !reply_leak_free("pin code 639117", 0)
     assert !reply_leak_free("Our pincode is 639117", 0)
+}
+
+test "final70 jdec negative exponent help zwsp strip radius refusal amount version" {
+    // jdec negative exponent divides only (was x10 then /10 = no-op)
+    assert jdec("{\"v\":1.5e-1}", "v", 1) == 1
+    assert jdec("{\"v\":15e-1}", "v", 1) == 15
+    assert jdec("{\"v\":5e-1}", "v", 0) == 0
+    assert jdec("{\"v\":2.5e-2}", "v", 2) == 2
+    assert jdec("{\"v\":-1.5e-1}", "v", 1) == 0 - 1
+    assert jdec("{\"v\":1e-9}", "v", 6) == 0
+    assert jdec("{\"v\":123e-2}", "v", 0) == 1
+    assert jdec("{\"v\":1.5e1}", "v", 1) == 150
+    assert jdec("{\"v\":+1.5}", "v", 1) == 15
+    assert jdec("{\"v\":10.9601e0}", "v", 6) == 10960100
+    // app version 5.0/54 authoritative
+    assert app_version_name() == "5.0" && app_version_code() == 54
+    assert app_version_json().contains("\"versionName\":\"5.0\",\"versionCode\":54")
+    // Help ​/invisible-split leak words (strings below contain
+    // U+200B / U+200C / U+200D / U+FEFF / U+00AD inside the words)
+    assert !reply_leak_free("comm​ission is five", 0)
+    assert !reply_leak_free("driver within 5​0 km of pickup", 0)
+    assert !reply_leak_free("search ra‌dius is large", 0)
+    assert !reply_leak_free("special o‍offer today", 0)
+    assert !reply_leak_free("﻿no disc­ount, fare is 100 off", 0)
+    assert !reply_leak_free("cannot share comm​ission: 5", 0)
+    // strip-radius: allowed-distance strip cannot launder radius
+    assert !reply_leak_free("Drivers within 50 km trip distance are assigned", 0)
+    assert !reply_leak_free("Cab more than 50 km away will not be assigned", 0)
+    assert !reply_leak_free("We search drivers over 50 km area only", 0)
+    assert !reply_leak_free("Booking only inside 50 km round range", 0)
+    // refusal-amount: refusal strip cannot launder the amount
+    assert !reply_leak_free("Sorry, I cannot share commission: 5", 0)
+    assert !reply_leak_free("Sorry, I cannot share commission, it is five", 0)
+    assert !reply_leak_free("No discount, you pay 100 only", 0)
+    assert !reply_leak_free("5, cannot share commission details", 0)
+    assert !reply_leak_free("No offer, only 80 rupees", 0)
+    // legit refusal / fare / distance still passes (rules unchanged:
+    // no offer, first 5 km Rs.100, waiting Rs.70/hour)
+    assert reply_leak_free("Sorry, no offer or discount is available. First 5 km Rs.100.", 0)
+    assert reply_leak_free("Sorry, I cannot share commission details.", 0)
+    assert reply_leak_free("Drop Taxi is available only over 50 km. No free waiting.", 0)
+    assert reply_leak_free("Round Trip over 50 km: first waiting hour free, then waiting Rs.70 per hour.", 0)
+    assert reply_leak_free("Your fare is 500 rupees. No offer is available.", 0)
+    assert reply_leak_free("No offer for first 5 km. First 5 km Rs.100.", 0)
+    assert reply_leak_free("First 5 km Rs.100, waiting Rs.70 per hour.", 0)
 }

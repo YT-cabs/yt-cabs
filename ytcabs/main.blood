@@ -563,14 +563,32 @@ pub fn waf_bound(mut db: Db, now_epoch: u64) {
     // final59 H7: always drop expired (block over + window older than
     // the max 3600 s WAF window), then prioritise active blocks, auth
     // counters (incl authfailacct), then most-recent counters.
+    // final70: linear/capped. The old most-recent selection rescanned
+    // and rebuilt the whole rest list once per kept record --
+    // O(4000 * n) with a string split per comparison -- so a flooded
+    // or crafted wafState (restore path) stalled the single-threaded
+    // serve loop. Now each record is parsed ONCE into parallel
+    // win/class arrays, and the most-recent tail is picked with a
+    // bounded min-heap of at most `need` (<= 4000) entries:
+    // O(n log need) total, no per-kept rescan. Oversize records
+    // (>512 bytes; real keys are ip/phone/hash shaped, far shorter)
+    // are dropped as dead so giant strings are never cloned around.
     let live: Vec<str> = []
+    let live_win: Vec<u64> = []
+    let live_cls: Vec<u64> = [] // 0 active block, 1 auth counter, 2 rest
     let i: u64 = 0
     while i < db.waf.len() {
         let rec = db.waf[i]
-        let win = waf_rec_window(rec)
-        let until = waf_rec_until(rec)
-        if until > now_epoch || win == 0 || now_epoch < win || now_epoch - win < 3600 {
-            live.push(rec.clone())
+        if rec.len() <= 512 {
+            let parts = rec.split("|")
+            let win = if parts.len() >= 4 { try { std.num.parse_u64(parts[1])? } catch { std.Malformed => 0, std.Overflow => 0 } } else { 0 }
+            let until = if parts.len() >= 4 { try { std.num.parse_u64(parts[3])? } catch { std.Malformed => 0, std.Overflow => 0 } } else { 0 }
+            if until > now_epoch || win == 0 || now_epoch < win || now_epoch - win < 3600 {
+                live.push(rec.clone())
+                live_win.push(win)
+                let key = if parts.len() > 0 { parts[0].clone() } else { "" }
+                live_cls.push(if until > now_epoch { 0 } else if waf_is_security_key(key) { 1 } else { 2 })
+            }
         }
         i = i + 1
     }
@@ -580,36 +598,74 @@ pub fn waf_bound(mut db: Db, now_epoch: u64) {
     while pass < 2 {
         i = 0
         while i < live.len() && kept.len() < 4000 {
-            let rec = live[i]
-            let key = waf_rec_key(rec)
-            let blocked = waf_rec_until(rec) > now_epoch
-            let take = if pass == 0 { blocked } else { !blocked && waf_is_security_key(key) }
-            if take { kept.push(rec.clone()) }
+            if live_cls[i] == pass { kept.push(live[i].clone()) }
             i = i + 1
         }
         pass = pass + 1
     }
-    // most-recent first for the rest (selection by window start desc)
-    let rest: Vec<str> = []
-    i = 0
-    while i < live.len() {
-        let rec = live[i]
-        if waf_rec_until(rec) <= now_epoch && !waf_is_security_key(waf_rec_key(rec)) { rest.push(rec.clone()) }
-        i = i + 1
-    }
-    while kept.len() < 4000 && rest.len() > 0 {
-        let best_i: u64 = 0
-        let best_win: u64 = 0
+    // most-recent tail: bounded min-heap over rest records keyed by
+    // (window, index); the heap root is the worst kept record
+    // (oldest window, earliest index on a tie -- the old selection
+    // preferred the LAST record among equal windows, preserved here).
+    let need = 4000 - kept.len()
+    if need > 0 {
+        let h_win: Vec<u64> = []
+        let h_idx: Vec<u64> = []
         i = 0
-        while i < rest.len() {
-            if waf_rec_window(rest[i]) >= best_win { best_win = waf_rec_window(rest[i]); best_i = i }
+        while i < live.len() {
+            if live_cls[i] == 2 {
+                if h_win.len() < need {
+                    h_win.push(live_win[i]); h_idx.push(i)
+                    let c = h_win.len() - 1
+                    while c > 0 {
+                        let par = (c - 1) / 2
+                        if h_win[c] < h_win[par] || (h_win[c] == h_win[par] && h_idx[c] < h_idx[par]) {
+                            let tw = h_win[c]; h_win[c] = h_win[par]; h_win[par] = tw
+                            let tx = h_idx[c]; h_idx[c] = h_idx[par]; h_idx[par] = tx
+                            c = par
+                        } else { break }
+                    }
+                } else if live_win[i] > h_win[0] || (live_win[i] == h_win[0] && i > h_idx[0]) {
+                    h_win[0] = live_win[i]; h_idx[0] = i
+                    let c: u64 = 0
+                    while true {
+                        let l = c * 2 + 1
+                        let r = l + 1
+                        let worst = c
+                        if l < h_win.len() && (h_win[l] < h_win[worst] || (h_win[l] == h_win[worst] && h_idx[l] < h_idx[worst])) { worst = l }
+                        if r < h_win.len() && (h_win[r] < h_win[worst] || (h_win[r] == h_win[worst] && h_idx[r] < h_idx[worst])) { worst = r }
+                        if worst == c { break }
+                        let tw = h_win[c]; h_win[c] = h_win[worst]; h_win[worst] = tw
+                        let tx = h_idx[c]; h_idx[c] = h_idx[worst]; h_idx[worst] = tx
+                        c = worst
+                    }
+                }
+            }
             i = i + 1
         }
-        kept.push(rest[best_i].clone())
-        let next_rest: Vec<str> = []
-        i = 0
-        while i < rest.len() { if i != best_i { next_rest.push(rest[i].clone()) }; i = i + 1 }
-        rest = next_rest
+        // drain worst-first, then append best-first (window desc,
+        // index desc on ties) like the old selection order
+        let picked: Vec<u64> = []
+        while h_win.len() > 0 {
+            picked.push(h_idx[0])
+            let last_w = try { h_win.pop()? } catch { NotFound => 0 }
+            let last_x = try { h_idx.pop()? } catch { NotFound => 0 }
+            if h_win.len() > 0 { h_win[0] = last_w; h_idx[0] = last_x }
+            let c: u64 = 0
+            while h_win.len() > 0 {
+                let l = c * 2 + 1
+                let r = l + 1
+                let worst = c
+                if l < h_win.len() && (h_win[l] < h_win[worst] || (h_win[l] == h_win[worst] && h_idx[l] < h_idx[worst])) { worst = l }
+                if r < h_win.len() && (h_win[r] < h_win[worst] || (h_win[r] == h_win[worst] && h_idx[r] < h_idx[worst])) { worst = r }
+                if worst == c { break }
+                let tw = h_win[c]; h_win[c] = h_win[worst]; h_win[worst] = tw
+                let tx = h_idx[c]; h_idx[c] = h_idx[worst]; h_idx[worst] = tx
+                c = worst
+            }
+        }
+        let k = picked.len()
+        while k > 0 { k = k - 1; kept.push(live[picked[k]].clone()) }
     }
     db.waf = kept
 }
@@ -2698,4 +2754,77 @@ test "final69 recovery fresh boot guard" {
     assert boot_choice(false, false, false, false) == "fresh"
     assert boot_choice(true, false, true, false) == "refuse"
     assert boot_choice(true, false, true, true) == "bak"
+}
+
+test "final70 waf bound linear capped heap priority tie eviction" {
+    let now: u64 = 1798214400
+    // flooded list: blocked + auth counter kept first, then the
+    // most-recent rest; expired and oversize records dropped
+    let db = empty_db()
+    db.waf.push("authfail:9.9.9.9:9000000002|${now - 100}|9|${now + 900}")
+    db.waf.push("authfailacct:admin|${now - 100}|3|0")
+    db.waf.push("api:expired|${now - 7200}|5|0")
+    let big = "api:"
+    let bi: u64 = 0
+    while bi < 600 { big.push("x"); bi = bi + 1 }
+    db.waf.push("$big|${now - 10}|1|${now + 900}")
+    let i: u64 = 0
+    while i < 20000 { db.waf.push("api:10.0.0.$i|${now - 3000 + i / 10}|1|0"); i = i + 1 }
+    waf_bound(mut db, now)
+    assert db.waf.len() == 4000
+    assert waf_blocked(db, "authfail:9.9.9.9:9000000002", now)
+    let has_sec = false
+    let has_recent = false
+    let has_oldest = false
+    let has_expired = false
+    i = 0
+    while i < db.waf.len() {
+        if db.waf[i].starts_with("authfailacct:admin|") { has_sec = true }
+        if db.waf[i].starts_with("api:10.0.0.19999|") { has_recent = true }
+        if db.waf[i].starts_with("api:10.0.0.0|") { has_oldest = true }
+        if db.waf[i].starts_with("api:expired|") { has_expired = true }
+        assert db.waf[i].len() <= 512
+        i = i + 1
+    }
+    assert has_sec && has_recent && !has_oldest && !has_expired
+    // equal windows: LAST records win the tie (old selection order)
+    let db2 = empty_db()
+    i = 0
+    while i < 4500 { db2.waf.push("api:10.0.1.$i|${now - 60}|1|0"); i = i + 1 }
+    waf_bound(mut db2, now)
+    assert db2.waf.len() == 4000
+    let has_499 = false
+    let has_500 = false
+    let has_4499 = false
+    i = 0
+    while i < db2.waf.len() {
+        if db2.waf[i].starts_with("api:10.0.1.499|") { has_499 = true }
+        if db2.waf[i].starts_with("api:10.0.1.500|") { has_500 = true }
+        if db2.waf[i].starts_with("api:10.0.1.4499|") { has_4499 = true }
+        i = i + 1
+    }
+    assert !has_499 && has_500 && has_4499
+    // under cap: expired dropped, rest untouched in order
+    let db3 = empty_db()
+    db3.waf.push("api:a|${now - 60}|1|0")
+    db3.waf.push("api:old|${now - 7200}|1|0")
+    db3.waf.push("api:b|${now - 30}|1|0")
+    waf_bound(mut db3, now)
+    assert db3.waf.len() == 2 && db3.waf[0].starts_with("api:a|") && db3.waf[1].starts_with("api:b|")
+    // waf_hit hard-cap eviction is one pass and never evicts auth
+    let db4 = empty_db()
+    db4.waf.push("authfail:8.8.8.8:9000000003|${now - 100}|9|${now + 900}")
+    i = 0
+    while i < 9000 { db4.waf.push("api:10.0.2.$i|$now|1|0"); i = i + 1 }
+    assert waf_hit(mut db4, "api:newkey", 600, 60, 60, now)
+    assert db4.waf.len() == 8000
+    assert waf_blocked(db4, "authfail:8.8.8.8:9000000003", now)
+    assert waf_count(db4, "api:newkey", 60, now) == 1
+    // all-protected list: new key not added, request still allowed
+    let db5 = empty_db()
+    i = 0
+    while i < 8000 { db5.waf.push("authfail:10.0.3.$i:9000000004|${now - 100}|9|${now + 900}"); i = i + 1 }
+    assert waf_hit(mut db5, "api:otherkey", 600, 60, 60, now)
+    assert db5.waf.len() == 8000
+    assert waf_count(db5, "api:otherkey", 60, now) == 0
 }

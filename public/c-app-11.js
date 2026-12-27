@@ -1,9 +1,78 @@
-நிர்வாகி செயலியைப் பதிவிறக்கு','Download Admin App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் செயலி','Driver App')} v4.9</h3>
+) => {
+    x.beginPath(); x.arc(M + 16, y - 10, 13, 0, Math.PI * 2); x.fillStyle = dot; x.fill(); x.strokeStyle = BLK; x.lineWidth = 3; x.stroke();
+    text(label, M + 52, y, { w: 700, s: 25, c: GRY });
+    y = wrapped(val, M + 52, y + 42, CW - 60, { w: 600, s: 33 }) + 22;
+  };
+  routeRow(YEL, L('ஏறும் இடம்', 'Pickup'), b.pickup || '-');
+  routeRow(BLK, L('இறங்கும் இடம்', 'Drop'), b.drop || '-');
+  const durMin = (b.startedAt && b.completedAt) ? Math.max(0, Math.round((b.completedAt - b.startedAt) / 60000)) : null;
+  const durTxt = durMin == null ? '' : (Math.floor(durMin / 60) ? Math.floor(durMin / 60) + ' ' + L('மணி நேரம்', 'hr') + ' ' : '') + (durMin % 60) + ' ' + L('நிமிடம்', 'min');
+  const timeRow = (dot, label, ts) => {
+    x.beginPath(); x.arc(M + 14, y - 4, 12, 0, Math.PI * 2); x.fillStyle = dot; x.fill(); x.strokeStyle = BLK; x.lineWidth = 3; x.stroke();
+    text(label + ': ' + fmtDate(ts) + ' IST', M + 44, y + 6, { w: 700, s: 29 }); y += 46;
+  };
+  if (b.startedAt) timeRow('#1da851', L('பயணம் தொடங்கிய நேரம்', 'Trip Start'), b.startedAt);
+  if (b.completedAt) timeRow('#e03131', L('பயணம் முடிந்த நேரம்', 'Trip End'), b.completedAt);
+  const times = [durTxt ? L('மொத்த நேரம்', 'Total duration') + ': ' + durTxt : '', L('தூரம்', 'Distance') + ': ' + bill.km + ' km', (b.startOdo != null && b.endOdo != null) ? L('கார் தூரமானி', 'Car odometer') + ' ' + Number(b.startOdo).toFixed(1) + ' → ' + Number(b.endOdo).toFixed(1) + ' = ' + Number(bill.odoKm || (b.endOdo - b.startOdo)).toFixed(1) + ' km' : bill.fareKmSource === 'odometer' ? L('கார் தூரமானி', 'Car odometer') + ': ' + Number(bill.odoKm || bill.km).toFixed(1) + ' km' : bill.gpsKm ? L('GPS தூரமானி', 'GPS odometer') + ': ' + Number(bill.gpsKm).toFixed(1) + ' km' : '', bill.waitingMin ? L('காத்திருப்பு', 'Waiting') + ': ' + bill.waitingMin + ' ' + L('நிமிடம்', 'min') : ''].filter(Boolean).join('   ·   ');
+  y = wrapped(times, M, y + 6, CW, { s: 27, c: GRY }) + 30;
+  // Fare table
+  rr(M, y, CW, 64, 12, BLK);
+  text(L('விவரம்', 'Description'), M + 30, y + 44, { w: 800, s: 28, c: YEL });
+  text(L('தொகை', 'Amount'), W - M - 30, y + 44, { w: 800, s: 28, c: YEL, a: 'right' });
+  y += 64;
+  rows.forEach((r, i) => { // final57 long fare labels wrap, row grows
+    font(400, 30); const rowH = Math.max(66, wrap(r[0], CW - 320).length * 42 + 24);
+    if (i % 2 === 0) { x.fillStyle = '#faf8ef'; x.fillRect(M, y, CW, rowH); }
+    wrapped(r[0], M + 30, y + 45, CW - 320, { s: 30, lh: 42 });
+    text((r[1] < 0 ? '−₹' : '₹') + Math.abs(r[1]).toLocaleString('en-IN'), W - M - 30, y + 45, { w: 700, s: 30, a: 'right' });
+    x.strokeStyle = LINE; x.lineWidth = 1; x.beginPath(); x.moveTo(M, y + rowH); x.lineTo(W - M, y + rowH); x.stroke();
+    y += rowH;
+  });
+  // Grand total
+  y += 22; rr(M, y, CW, 104, 16, BLK);
+  text(L('மொத்தம்', 'GRAND TOTAL'), M + 34, y + 68, { w: 800, s: 36, c: '#ffffff' });
+  text('₹' + Number(bill.total).toLocaleString('en-IN'), W - M - 34, y + 72, { w: 900, s: 56, c: YEL, a: 'right' });
+  y += 140;
+  y = wrapped(L('எழுத்தில்: ', 'Amount in words: ') + amountInWords(bill.total), M, y, CW, { s: 27, c: GRY }) + 18;
+  const paidOnline = isTripPaid(b); // final59 M8 same paid truth as every surface
+  const payConfirming = !paidOnline && payConfirmingHas(b.id);
+  // Only a server-offered online payment is "Online · Unpaid". A cash
+  // trip (online pay not available, whatever stale status rides along)
+  // bills as Cash — never Online Unpaid.
+  const onlinePending = !paidOnline && !payConfirming && b.onlinePayment?.onlinePayAvailable === true;
+  y = wrapped(L('கட்டண முறை', 'Payment') + ': ' + (paidOnline ? L('ஆன்லைன் · செலுத்தப்பட்டது', 'Online · Paid') : payConfirming ? L('ஆன்லைன் · உறுதியாகிறது (மீண்டும் செலுத்தாதீர்கள்)', 'Online · Confirming (do not pay again)') : onlinePending ? L('ஆன்லைன் · செலுத்த வேண்டும் (நிலுவை)', 'Online · Unpaid (pending)') : L('பணம்', 'Cash')) + '   ·   ' + L('நிலை', 'Status') + ': ' + L('பயணம் முடிந்தது', 'Trip completed'), M, y, CW, { w: 600, s: 29, lh: 42 }) + 16;
+  // Commission section: driver/Admin copy only, never customer copy
+  if (billShowsCommission(audience) && bill.commission != null) { // final59 explicit audience
+    // final59 M8 combined collection: customer total + commission + net together
+    const commLine = L('வாடிக்கையாளரிடம் வசூல்', 'Customer collection') + ': ' + money(bill.total) + '   ·   ' +
+      L('தரகு குறைக்கப்பட்டது', 'Commission deducted') + ': ' + money(bill.commission) + '   ·   ' + L('ஓட்டுநருக்கு', 'Driver net') + ': ' + (b.onlinePayment?.driverNet != null ? money(b.onlinePayment.driverNet) : (bill.driverNet != null ? money(bill.driverNet) : '-')) + (b.onlinePayment?.gatewayFee != null ? '   ·   Razorpay ' + L('கட்டணம்', 'fee') + ': ' + money(b.onlinePayment.gatewayFee) : '');
+    font(400, 29); const commH = 76 + wrap(commLine, CW - 60).length * 42;
+    rr(M, y, CW, commH, 16, '#ffffff', BLK);
+    text(L('ஓட்டுநர் / நிர்வாகி பகுதி', 'Driver / Admin section'), M + 30, y + 46, { w: 800, s: 27 });
+    wrapped(commLine, M + 30, y + 96, CW - 60, { s: 29, lh: 42 });
+    y += commH + 34;
+  }
+  // Small footer only (final19/20): no website link, no long thank-you line
+  x.strokeStyle = LINE; x.lineWidth = 2; x.beginPath(); x.moveTo(M, y + 6); x.lineTo(W - M, y + 6); x.stroke();
+  text(L('YT Cabs தேர்ந்தெடுத்ததற்கு நன்றி', 'Thank you for choosing YT Cabs'), W / 2, y + 58, { w: 700, s: 30, c: GRY, a: 'center' });
+  const billName = 'yt-cabs-bill-' + billNo + '.png';
+  const outC = document.createElement('canvas'); outC.width = W; outC.height = y + 96; // final59 crop to actual footer (H measured from actual wrap)
+  outC.getContext('2d').drawImage(c, 0, 0);
+  if (!ytSessionStill(audience, billCap)) return; // final68 logo await: session may have switched
+  const dataUrl = outC.toDataURL('image/png');
+  if (!ytSaveFile(billName, 'image/png', dataUrl.split(',')[1] || '')) {
+    const a = document.createElement('a'); a.download = billName; a.href = dataUrl; a.click();
+  }
+}
+
+// ---------- driver ----------
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி செயலி','Admin App')} v5.0</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('நிர்வாகி செயலியைப் பதிவிறக்கு','Download Admin App')} (v5.0)</button></a>
+  <p class="muted">Android · v5.0 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் செயலி','Driver App')} v5.0</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். பழைய செயலி இருந்தால் இது அதன் மேலேயே புதுப்பிக்கும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v5.0)</button></a>
+  <p class="muted">Android · v5.0</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -147,91 +216,4 @@ function startAlert(offerId) {
   alertTimer = setInterval(ringOnce, 2200); // repeat until accept/reject/offer gone
 }
 function stopAlert() { if (alertTimer) clearInterval(alertTimer); alertTimer = null; alertOfferId = null; if (navigator.vibrate) navigator.vibrate(0); }
-function beep() { ensureAudio(); ringOnce(); }
-function assignedChime() { // short two-tone: driver assigned (customer)
-  const ctx = ensureAudio(); if (!ctx || ctx.state === 'suspended') { if (navigator.vibrate) navigator.vibrate(200); return; }
-  try { [1047, 1568].forEach((f, i) => { const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.18;
-    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(0.5, t0 + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.16);
-    o.connect(g); g.connect(ctx.destination); o.start(t0); o.stop(t0 + 0.18); }); } catch {}
-  if (navigator.vibrate) navigator.vibrate(200);
-}
-let driverFormCache = {};
-let endTripInFlight = false; // final69 End Trip + Skip share one submit guard
-const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
-const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#tpTollReceipt', '#tpTollCustConfirm', '#tpParkReceipt', '#tpParkCustConfirm', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
-function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.type === 'checkbox' ? el.checked : el.value; }); }
-function driverFormBusy() {
-  const a = document.activeElement;
-  if (a && a.closest && a.closest('#driverBox,#drvDrawer') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
-  // so any-value = busy forever -> refresh never redrew -> Accept modal
-  // never appeared while notification rang. Only CHANGED values are busy.
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el) return false;
-    if (el.type === 'checkbox') return el.checked !== el.defaultChecked;
-    if (!el.value || ['0'].includes(el.value)) return false;
-    // final40: <select> has no defaultValue (undefined) -> #pType value
-    // "Sedan" counted busy FOREVER, blocking every redraw incl. active
-    // trip after Accept. Compare against the default-selected option.
-    if (el.tagName === 'SELECT') { const d = [...el.options].find(o => o.defaultSelected); if (!d || el.value === d.value) return false; }
-    else if (el.value === el.defaultValue) return false; if (sel === '#odo' && driverState?.active?.status === 'odo_saved' && Number(el.value) === Number(driverState.active.startOdo)) return false; return true; })) return true;
-  return [...document.querySelectorAll('#driverBox input[type=file], #drvDrawer input[type=file]')].some(el => el.files && el.files.length);
-}
-function syncBubbleOnline(on) { // final36: native foreground service
-  // polls for bookings + sends GPS while ONLINE, so a booking rings
-  // (sound+vibrate+notification) even backgrounded/screen-off.
-  // Before final36 this bridge did not exist in the APK at all.
-  try { localStorage.setItem('yt_driver_online', on ? '1' : '0'); } catch {}
-  if (!on) stopAllAlert();
-  try { if (window.YTCabsApp && YTCabsApp.setDriverOnline) YTCabsApp.setDriverOnline(!!on, on && ytApkUa ? (token('driver') || '') : '') /* final59 web sentinel never to native */; } catch {}
-}
-function nativeOfferAlert(offerId) {
-  try { if (window.YTCabsApp && YTCabsApp.notifyOffer) YTCabsApp.notifyOffer(String(offerId || '')); } catch {}
-}
-function nativeCancelOffer() { // final37: stop native alarm+vibration+notification NOW
-  try { if (window.YTCabsApp && YTCabsApp.cancelOffer) YTCabsApp.cancelOffer(); } catch {}
-}
-function stopAllAlert() { stopAlert(); nativeCancelOffer(); }
-function driverServiceDiag() {
-  try { if (window.YTCabsApp && YTCabsApp.getDriverServiceState) return String(YTCabsApp.getDriverServiceState() || ''); } catch {}
-  return '';
-}
-
-function showToast(msg) { try { const t = document.createElement('div'); t.className = 'yt-toast'; t.textContent = msg;
-  t.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:96px;z-index:10000;background:#111;color:#fff;padding:12px 18px;border-radius:16px;font-weight:700;max-width:90vw;text-align:center';
-  document.body.appendChild(t); setTimeout(() => t.remove(), 3500); } catch {} }
-function scrollActiveTrip() { // final40: bring active trip card into view
-  const scrollCap = ytSessionCapture('driver'); // final68
-  setTimeout(() => { if (!ytSessionStill('driver', scrollCap)) return; const el = document.querySelector('.active-trip');
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 350);
-}
-async function acceptOffer(offer) { // final40: show active trip IMMEDIATELY
-  const cap = ytSessionCapture('driver');
-  stopAllAlert(); renderOfferOverlay(null); navScrolledFor = null;
-  driverMenuOpen = false; driverMenuSection = '';
-  const dr = document.getElementById('drvDrawer'); if (dr) dr.classList.remove('open');
-  try {
-    const r = await api('/api/driver/accept', { body: { bookingId: offer.id } }, 'driver');
-    if (!ytSessionStill('driver', cap)) return;
-    if (r && r.booking && driverState) { // optimistic: don't wait for state poll
-      driverState.offer = null; driverState.active = r.booking;
-      if (view === 'driver') { drawDriver(); scrollActiveTrip(); }
-      showToast(L('✅ பயணம் ஏற்றுக்கொள்ளப்பட்டது — வாடிக்கையாளர் இடத்திற்குச் செல்லுங்கள்', '✅ Trip accepted — go to the customer'));
-    }
-  } catch (e) { if (ytSessionStill('driver', cap)) alert(e.message); }
-  if (ytSessionStill('driver', cap)) refreshDriver(true);
-}
-// final38: Accept/Reject overlay lives on <body>, NOT inside #driverBox.
-// It renders from poll/state regardless of sub-view, form, map or nav.
-let offerOverlayId = null, offerCountdownTimer = null;
-function renderOfferOverlay(offer) {
-  if (offer && !hasSession('driver')) offer = null; // never show an offer logged-out / after switch
-  let el = document.getElementById('offerOverlay');
-  if (!offer) {
-    if (el) el.remove(); offerOverlayId = null;
-    if (offerCountdownTimer) { clearInterval(offerCountdownTimer); offerCountdownTimer = null; }
-    return;
-  }
-  if (el && offerOverlayId === offer.id && el.querySelector('#acceptBtn2')) return; // already shown
-  offerOverlayId = offer.id;
-  if (!el) { el = document.createElement('
+function beep() { e

@@ -1,4 +1,19 @@
- map box shows its own message meanwhile.
+navLastFetch > 8000) fetchNavRoute(origin, true); updateNavBanner(origin); }
+    else navChipEl(); // keep chip inside (possibly re-rendered) map
+  }
+}
+function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
+
+const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
+const leafletCssApplied = () => { // Leaflet JS without its CSS is a broken map
+  try { const probe = document.createElement('div'); probe.className = 'leaflet-pane';
+    probe.style.display = 'none'; document.body.appendChild(probe);
+    const pos = getComputedStyle(probe).position; probe.remove();
+    return pos === 'absolute'; } catch { return false; }
+};
+function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
+  // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
+  // turn with a short timeout each; map box shows its own message meanwhile.
   if (Leaf() && leafletCssApplied()) return Promise.resolve(true);
   if (leafletLoading) return leafletLoading;
   // final66: same-origin vendored Leaflet FIRST (public/vendor/leaflet/,
@@ -54,11 +69,23 @@ function clearStaleMapOwnership() { // final59: route/nav/chips of another view 
 // (recenter button, nav follow button, place select, Admin driver
 // click, Show-all, map buttons). Programmatic moves are timestamped so
 // their own zoom/move events are not mistaken for user interaction.
-let mapUserInteracted = false, mapProgrammaticUntil = 0;
+let mapUserInteracted = false, mapUserInteractedAt = 0, mapProgrammaticUntil = 0;
+// final70 zoom windows: the old fixed 1s programmatic window was wrong
+// both ways — an animated fit/flyTo outlived it (its own zoom events
+// then looked like user interaction and following stopped), while a
+// real user pinch inside it was ignored (next poll fit undid the zoom).
+// Now the window runs until moveend/zoomend (+150ms trailing, 3s cap),
+// and real user gestures are detected from DOM input events, which
+// programmatic moves never generate — a pinch/pan/wheel/zoom-button
+// tap marks interaction immediately, window or not.
+function mapMarkUserInteracted() {
+  mapUserInteractedAt = Date.now();
+  if (!mapUserInteracted) { mapUserInteracted = true; if (navState) navFollow = false; ensureMapRecenterBtn(); }
+}
 function mapMove(fn, force) {
   if (!map || !Leaf()) return false;
   if (mapUserInteracted && !force) return false;
-  mapProgrammaticUntil = Date.now() + 1000;
+  mapProgrammaticUntil = Date.now() + 3000;
   try { fn(); } catch { return false; }
   return true;
 }
@@ -91,7 +118,11 @@ function fitMapMarkers(force) {
 function refreshMapSize(fit, force) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
   if (!map) return;
   const thisMap = map;
-  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { if (map !== thisMap) return; map.invalidateSize(); if (fit) fitMapMarkers(force); } catch {} }, ms));
+  const startedAt = Date.now();
+  // final70 a forced fit (explicit selection) applies over interaction
+  // from BEFORE this call only: if the user zooms/pans during the
+  // 0-900ms timer window, later timers must not undo that zoom.
+  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { if (map !== thisMap) return; map.invalidateSize(); if (fit) fitMapMarkers(force && mapUserInteractedAt <= startedAt); } catch {} }, ms));
 }
 // Top-view car icons by category (owner request): Mini = small hatchback,
 // Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
@@ -229,28 +260,9 @@ function initMap(center) {
     mapUserInteracted = false; mapEmbedSrc = ''; // final68 fresh instance starts following
     clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 };
     map = Leaf().map(el, { zoomControl: true, scrollWheelZoom: true, touchZoom: true, doubleClickZoom: true, boxZoom: true, keyboard: true, minZoom: 3, maxZoom: 19 }); // final66 zoom control + pinch/wheel explicitly on
-    mapProgrammaticUntil = Date.now() + 1000;
+    mapProgrammaticUntil = Date.now() + 3000;
     map.setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final59 centre only on this view's markers
-    map.on('dragstart zoomstart movestart', () => { // final68 user pinch/pan/zoom-button wins over every poll
-      if (Date.now() <= mapProgrammaticUntil) return; // our own fit/follow move
-      if (!mapUserInteracted) { mapUserInteracted = true; if (navState) navFollow = false; ensureMapRecenterBtn(); }
+    map.on('moveend zoomend', () => { // final70 programmatic window ends with the move
+      if (Date.now() <= mapProgrammaticUntil) mapProgrammaticUntil = Math.min(mapProgrammaticUntil, Date.now() + 150);
     });
-    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
-    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
-    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
-    let tileErrors = 0, fellBack = false;
-    // final68 maxNativeZoom: beyond native resolution Leaflet upscales
-    // the deepest real tile instead of requesting missing high-zoom
-    // tiles (blank/error at zoom 18-19 in many areas).
-    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19, maxNativeZoom: 18, zIndex: 200 });
-    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, maxNativeZoom: 18, pane: 'labelsPane' }),
-      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, maxNativeZoom: 18, pane: 'labelsPane' })];
-    const thisMap = map; // callbacks act only on THIS instance
-    // Per-layer loaded flags: one layer loading must never mask another
-    // layer failing (shared flag hid street-layer failure before).
-    let satLoaded = false, streetLoaded = false, streetErrors = 0, baseIsStreet = false, slowChecks = 0;
-    const embedFallback = () => {
-      if (gen !== mapGen || map !== thisMap || $('#map') !== el) return;
-      try { thisMap.remove(); } catch {}
-      map = null; markers = {}; mapTileFailedAt = Date.now();
-      googleEmbed(el, c
+    map.on('dragstart zoomstart movestart', 

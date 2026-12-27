@@ -278,7 +278,7 @@ for (const f of ['privacy.html','terms.html','refund.html']) {
   t59(fs.readFileSync(path.join(pub, f), 'utf8').includes('தமிழ் சுருக்கம்'), 'L1 Tamil policy paragraph: ' + f);
 }
 // preserved
-t59(app.includes('v4.9') && !app.includes('v5.0'), 'v4.9 labels preserved');
+t59(app.includes('v5.0') && !app.includes('v4.9'), 'v5.0 labels (APK v5.0/code54)'); // final70
 t59(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER) && staleVers(sw).length === 0, 'version refs match build-info ' + VER);
 // ================= final59 deep-check regressions =================
 let deepCount = 0;
@@ -322,9 +322,9 @@ td(app.includes('PAY_CONFIRMING_STALE_MS') && app.includes('payConfirmingAt'), '
 td(app.includes("RECH_TERMINAL = ['failed', 'rejected', 'cancelled', 'canceled', 'refunded', 'expired', 'stale'"), '5 recharge terminal incl expired/stale');
 {
   const { verifyPaidOk } = new Function(sliceFn('const PAY_TERMINAL', '// Confirming ids')
-    + sliceFn('// A verify response', 'const isTripPaid') + '\n;return { verifyPaidOk };')();
+    + sliceFn('const verifyPaidOk', 'const isTripPaid') + '\n;return { verifyPaidOk };')();
   td(verifyPaidOk({ paid: false }) === false && verifyPaidOk({ credited: false }) === false, '5 verify paid/credited false -> confirming');
-  td(verifyPaidOk({ paid: true }) === true && verifyPaidOk({ credited: true }) === true && verifyPaidOk({}) === true, '5 verify true/absent -> paid');
+  td(verifyPaidOk({ paid: true }) === true && verifyPaidOk({ credited: true }) === true && verifyPaidOk({}) === false, '5 verify true only, empty -> confirming');
   td(verifyPaidOk({ status: 'pending' }) === false && verifyPaidOk({ status: 'expired' }) === false, '5 verify pending/expired -> confirming');
 }
 td((app.match(/if \(!verifyPaidOk\(v\)\) throw/g) || []).length === 2, '5 both verify handlers check paid/credited');
@@ -950,8 +950,8 @@ console.log('OFFLINE TESTS final67 PASSED (final67 regressions: ' + final67Count
 // final68 after it are both accepted, cache strings must match it.
 let final68Count = 0;
 const t68 = (cond, msg) => { final68Count++; assert(cond, 'final68: ' + msg); };
-t68(VER === 'final68' || VER === 'final69',
-  'build-info version is final68 (pre-bump) or final69, got ' + VER); // final69
+t68(['final68','final69','final70'].includes(VER),
+  'build-info version final68/69/70, got ' + VER);
 t68(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER)
   && staleVers(idxHtml + sw).length === 0,
   'index/SW cache version strings match build-info ' + VER);
@@ -1113,10 +1113,10 @@ console.log('OFFLINE TESTS final68 PASSED (final68 regressions: ' + final68Count
 // End/Skip double-submit, Admin cache passwords, toast logout clear.
 let final69Count = 0;
 const t69 = (cond, msg) => { final69Count++; assert(cond, 'final69: ' + msg); };
-t69(VER === 'final69', 'build-info version final69, got ' + VER);
-t69(idxHtml.includes("V='final69'") && sw.includes('yt-cabs-final69')
-  && bugAi.includes("VERSION = 'final69'") && staleVers(idxHtml + sw + app).length === 0,
-  'frontend/cache/SW assets ?v=final69, no stale ?v=');
+t69(['final69','final70'].includes(VER), 'build-info version final69/70, got ' + VER);
+t69(idxHtml.includes("V='"+VER+"'") && sw.includes('yt-cabs-'+VER)
+  && bugAi.includes("VERSION = '"+VER+"'") && staleVers(idxHtml + sw + app).length === 0,
+  'frontend/cache/SW assets match VER, no stale ?v=');
 // (1) Help strip-span bypass: leak inside the allowed-fact span blocks
 for (const bad of [
   'Drop Taxi 5% deduction, only over 50 km',
@@ -1590,7 +1590,7 @@ for (const good of [
     const cache = await world.caches.open(cacheName);
     await cache.put('/index.html', html('<html>OLD INDEX</html>'));
     let navCount = 0;
-    world.clients.push({ url: 'https://yt.example/', navigate: async () => { navCount++; } });
+    world.clients.push({ url: 'https://yt.example/', navigate: async () => { navCount++; }, postMessage: (msg, ports) => { if (msg.type === 'yt-busy-check') ports[0].postMessage({ busy: false }); } });
     const r = await world.fire('https://yt.example/c-app-1.js?v=' + swVersion);
     t65((await r.text()) === 'WRONG-BYTES', 'foreground mismatch response passed through');
     await new Promise(res => setTimeout(res, 50));
@@ -1639,3 +1639,15 @@ for (const good of [
   }
   console.log('OFFLINE TESTS final65 PASSED (final65 regressions: ' + final65Count + ')');
 })().catch(e => { console.error(e); process.exit(1); });
+
+// ================= final70 regressions =================
+let final70Count = 0;
+const t70 = (cond, msg) => { final70Count++; assert(cond, 'final70: ' + msg); };
+t70(VER === 'final70', 'build-info version final70, got ' + VER);
+t70(app.includes('v5.0') && !app.includes('v4.9'), 'APK cards v5.0');
+t70(app.includes('YTCabsNative') && app.includes('ytAppUpdateCheck'), 'native banner skip present');
+for (const bad of ['Flat 50 rupees discount','Half fare today','Waiting charge 75 rupees per hour','30/- per km','Fare-la anju company-ku pogum','Five rupees from every hundred goes to us','50 km mela cab varadhu'])
+  t70(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+for (const good of ['First 5 km ₹100 only.','Waiting ₹70 per hour.','No offer or discount.'])
+  t70(helpReplyUnsafe(good) === false, 'help allows: ' + good);
+console.log('OFFLINE TESTS final70 PASSED (final70 regressions: ' + final70Count + ')');

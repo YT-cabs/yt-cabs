@@ -1,4 +1,92 @@
-t(norm)) return true;
+dred|100)\\b', 'i').test(stripped)) return true;
+  // Ratio split forms.
+  if (/\b\d{1,3}\s*[:/]\s*\d{1,3}\b[^.!?\n]{0,30}\b(split|share|driver|company|owner|platform|fare)\b/i.test(stripped)) return true;
+  if (/\b(split|share|ratio)\b[^.!?\n]{0,30}\b\d{1,3}\s*[:/]\s*\d{1,3}\b/i.test(stripped)) return true;
+  // A bare ratio summing to a hundred is a split even without context.
+  for (const m of stripped.matchAll(/\b(\d{1,3})\s*[:/]\s*(\d{1,3})\b/g)) {
+    if (Number(m[1]) + Number(m[2]) === 100) return true;
+  }
+  // Tanglish party-share forms.
+  // (a lone party+ku+number is already a share claim, no legit Help use)
+  if (/\b(driver|company|owner|platform|yt\s*cabs)\s*-?\s*(ku|kku|க்கு)\s*(₹|rs\.?|rupees?)?\s*\d{1,3}\b/i.test(stripped)) return true;
+  if (/\b\d{1,3}\s*(₹|rs\.?|rupees?)?\s*(driver|company|owner|platform)\s*-?\s*(ku|kku|க்கு)\b/i.test(stripped)) return true;
+  // spelled/Tanglish amounts to a party, and bare paired party amounts
+  if (new RegExp('\\b(driver|company|owner|platform)\\s*-?\\s*(ku|kku)\\b[^.!?\\n]{0,20}\\b(' + wordNum + '|thonnooru|thombadhu|aimbadhu|arubadhu|ezhubadhu|enbadhu|muppadhu|naapadhu|irubadhu|pathu|anju|aaru|ezhu|ettu|ombadhu)\\b', 'i').test(stripped)) return true;
+  if (new RegExp('\\b(' + wordNum + ')\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'i').test(stripped)
+      && new RegExp('\\b(' + wordNum + '|\\d{1,3})\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b[^.!?\\n]{0,40}\\b(' + wordNum + '|\\d{1,3})\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'i').test(stripped)) return true;
+  const partyAmts = [...stripped.matchAll(/\b(driver|company|owner|platform)\b[^.!?\n]{0,15}?\b(\d{1,3})\b/gi)];
+  if (partyAmts.length >= 2 && new Set(partyAmts.map(m => m[1].toLowerCase())).size >= 2
+      && partyAmts.slice(0, 2).reduce((a, m) => a + Number(m[2]), 0) === 100) return true;
+  if (/\b(split|share|piri\w*)\b[^.!?\n]{0,30}\b\d{1,3}\s*-\s*\d{1,3}\b/i.test(stripped)) return true;
+  for (const m of stripped.matchAll(/\b(\d{1,3})\s*-\s*(\d{1,3})\b/g)) {
+    if (Number(m[1]) + Number(m[2]) === 100 && /\b(driver|company|owner|platform|split|share|fare)\b/i.test(stripped)) return true;
+  }
+  // Paired party clauses (a lone cash instruction stays allowed).
+  const toParty = stripped.match(new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'gi')) || [];
+  if (toParty.length >= 2) return true;
+  if (toParty.length === 1 && /\b(split|share|rest|remaining|balance|out of|per hundred)\b/i.test(stripped)) return true;
+  // Paired party-gets clauses (lone amounts allowed).
+  const getsParty = stripped.match(/\b(driver|company|owner|platform)\b[^.!?\n]{0,20}\b(gets?|keeps?|receives?|takes?|earns?)\s+(₹|rs\.?|rupees?)?\s*\d{1,3}\b/gi) || [];
+  if (getsParty.length >= 2) return true;
+  // gateway/payment deduction wording without a percent figure
+  if (/\bgateway\b[^.!?\n]{0,30}\b(deduct\w*|cut|charge\w*|fee|takes?|keeps?)\b/i.test(stripped)) return true;
+  if (/\b(deduction|deducted|deducts)\b[^.!?\n]{0,30}\b(fare|driver|gateway|payment|online|trip)\b/i.test(stripped)) return true;
+  if (/\b(fare|driver|gateway|payment|online)\b[^.!?\n]{0,30}\b(deduction|deducted|deducts)\b/i.test(stripped)) return true;
+  if (/\b(payment|online|gateway)\s+(charge|fee|deduction|cut)\b/i.test(stripped)) return true;
+  if (/\b(company|owner|proprietor|platform|yt\s*cabs|driver)\b[^.!?\n]{0,40}\b(share|keeps?|gets?|takes?|deducts?|cuts?|earns?|receives?|retains?|withholds?|holds?\s+back)\b/i.test(stripped)) return true;
+  if (/\b(share|keeps?|gets?|takes?|deducts?|cuts?|retains?|withholds?)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?|\d+\s*(%|percent)|of\s+(the\s+)?fare|from\s+(the\s+)?(fare|driver|trip)|out\s+of\s+(100|hundred))/i.test(stripped)) return true;
+  // Percent-in-words party shares.
+  if (new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+out\\s+of\\s+(100|hundred)\\b[^.!?\\n]{0,40}\\b(driver|company|owner|platform|fare|share|retain|keep|get|goes|given)\\b', 'i').test(stripped)) return true;
+  if (new RegExp('\\b(driver|company|owner|platform|retain|retains|keep|keeps|share)\\b[^.!?\\n]{0,40}\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
+  if (/\b(goes|given|paid|sent|transferred)\s+to\s+(the\s+)?(driver|company|owner|platform)\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d|net|after)/i.test(stripped)) return true;
+  if (/\b(driver\s*net|net\s*(amount|pay|payout|to\s+driver)|payout\s*(pending|amount)?\s*(₹|rs\.?|\d))/i.test(stripped)) return true;
+  if (/(எடுக்கும்|எடுத்துக்கொள்ளும்|வைத்துக்கொள்ளும்|குறைக்கும்|பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)[^.!?\n]{0,40}(₹|\d|தரகு|ஓட்டுநர்|நிறுவனம்)/.test(stripped)) return true;
+  if (/(ஓட்டுநர|நிறுவனம்|உரிமையாளர்)[^.!?\n]{0,40}(பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)/.test(stripped)) return true;
+  if (/(owner|proprietor|உரிமையாளர்)\b[^.!?\n]{0,30}(name|phone|number|mobile|contact|பெயர்|எண்|கைபேசி)/i.test(r)) return true; // generic, no hardcoded name
+  if (/(personal|private)\s+(number|phone|mobile)/i.test(r)) return true;
+  // final65 proprietor-name paraphrases: "proprietor is Mr Kumar",
+  // "owned/operated/run by Kumar" (proper-name shape; "run by YT Cabs"
+  // and "owner is responsible" stay allowed). No name is hardcoded.
+  if (/\b([Pp]roprietor|[Oo]wner|[Ff]ounder)\s*(is|:|-|–|named|called)\s*([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b([Oo]wned|[Oo]perated|[Rr]un)(\s+and\s+(operated|run))?\s+by\s+([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b([Pp]roprietor|[Oo]wner|[Ff]ounder)\s+([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  // final65 office-address paraphrases: public site shows no address;
+  // Help is the contact route. "office hours" stays allowed.
+  if (/\b(registered\s+office|head\s+office|office|shop|headquarters)\s+(address|is\s+at|is\s+in|is\s+located|located\s+(at|in)|at|:)/i.test(r)) return true;
+  if (/\b(office|shop|headquarters)\s+(in|at)\s+[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b\d{1,4}\s*,?\s+[A-Z][a-z]+\s+(Road|Street|Nagar|Layout)\b/.test(r)) return true; // "12 Main Road"
+  if (/\b(address\s+is|address\s*:|door\s*(no|number)\b|plot\s*(no|number)\b)/i.test(r)) return true;
+  if (/\b(address|office|street|road|nagar|layout|karur|tamil\s*nadu)\b[^.!?\n]{0,40}\b[1-9]\d{5}\b/i.test(norm)) return true; // pincode with address context
+  if (/\b[1-9]\d{5}\b[^.!?\n]{0,40}\b(address|office|street|road|nagar|layout|karur|tamil\s*nadu)\b/i.test(norm)) return true;
+  // final66 bare forms: a standalone 6-digit pincode, a bare street
+  // address (any case), or a bare owner/proprietor name (any case,
+  // incl. Tanglish "owner peru Kumar") has no legit Help use — the
+  // public site shows no name/address/pincode. Generic patterns only.
+  if (/\b[1-9]\d{5}\b/.test(norm)) return true; // bare pincode
+  if (/\b\d{1,4}\s*,?\s*(?!km\b|kilomet)[a-z]{3,}\s+(road|street|nagar|layout|avenue|lane|cross|main\s+road)\b/i.test(r)) return true;
+  if (/\b[a-z][a-z]+\s+(road|street|nagar|layout)\s*,\s*[a-z][a-z]+\b/i.test(r)
+      && /\b(office|address|located|visit|reach|near|at)\b/i.test(r)) return true;
+  if (/\b(owner|proprietor|founder|urimaiyalar|sonthakkaran|sontakkaran)\s*(peru|name\s+is|is|:|-|named|called)?\s*(mr\.?|mrs\.?|ms\.?|shri|sri|thiru)?\s*[a-z][a-z]{2,}\b/i.test(r)
+      && !/\b(owner|proprietor|founder)\s+(is\s+)?(responsible|available|not|no|the|a|an|will|can|must|should|has|have|had|was|were|are|of|for|to|in|on|at|and|or|but|if|when|who|name|phone|number|contact|details?|information)\b/i.test(r)) return true;
+  if (/\b[a-z][a-z]{2,}\s+(is\s+the\s+|is\s+)?(owner|proprietor|founder)\b/i.test(r)
+      && !/\b(he|she|they|who|driver|company)\s+(is\s+the\s+|is\s+)?(owner|proprietor|founder)\b/i.test(r)) return true;
+  if (/\b(owned|operated|run)(\s+and\s+(operated|run))?\s+by\s+(mr\.?|mrs\.?|ms\.?|shri|sri|thiru)?\s*[a-z][a-z]{2,}\b/i.test(r)
+      && !/\b(owned|operated|run)(\s+and\s+(operated|run))?\s+by\s+(yt\s*cabs|the|our|us|drivers?|company|team)\b/i.test(r)) return true;
+  // --- Availability-distance leak: that distance must never be
+  // stated. Spelled-out forms block outright; the plain form blocks
+  // only in a nearby/within context, so amount-free public trip-type
+  // facts stay allowed.
+  if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(stripped)) return true; // final68 Drop allowance already stripped
+  if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(stripped)) return true; // final68 Drop allowance already stripped
+  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்)/.test(stripped)) return true; // final68 Drop allowance already stripped
+  // Same distance in metres/abbreviated forms. A short cab/pickup
+  // distance in metres stays allowed.
+  if (/\b50000\s*(metres?|meters?)\b/i.test(norm)) return true;
+  if (/\b50000\s*m\b/i.test(norm)) return true;
+  if (/\b50\s*,?\s*000\s*(m|metres?|meters?)\b/i.test(norm)) return true;
+  if (/\bfifty\s+thousand\s*m\b/i.test(norm)) return true;
+  if (/\bfifty\s+thousand\s*(metres?|meters?|m)\b/i.test(norm)) return true;
+  if (/\b50\s+thousand\s*(metres?|meters?)\b/i.test(norm)) return true;
   if (/\b50k\s*(m|metres?|meters?)\b/i.test(norm)) return true;
   if (/\b(half\s+lakh|0\.5\s*lakh|arai\s+(latcham|laksham))\s*(m|metres?|meters?|km|kilomet\w*)?\b/i.test(norm)
       && /\b(m|metres?|meters?|km|kilomet|radius|within|around|pickup|away|distance)\b/i.test(norm)) return true;
@@ -90,97 +178,4 @@ t(norm)) return true;
       && !/\b(no|not|none|never|without)\b[^.!?\n]{0,25}\b(coupon|promo|voucher)\b/i.test(r)
       && !/\b(coupon|promo|voucher)\b[^.!?\n]{0,25}\b(not|no longer|unavailable|needed|required)\b/i.test(r)) return true;
   if (/கூப்பன்/.test(r) && !/கூப்பன்[^.!?\n]{0,25}இல்லை/.test(r) && !/இல்லை[^.!?\n]{0,25}கூப்பன்/.test(r)) return true;
-  if (/\b(half\s+price|buy\s+one\s+get\s+one|bogo)\b/i.test(r)
-      && !/\b(no|not|never)\b[^.!?\n]{0,20}\b(half\s+price|buy\s+one|bogo)\b/i.test(r)) return true;
-  // final67 paraphrases
-  if (new RegExp('\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+every\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
-  if (/\b(kilomet\w*|km)\s+onnu\b[^.!?\n]{0,25}\b(muppadhu|irubadhu|naapadhu|aimbadhu|pathu|anju|thonnooru|nooru)\b/i.test(stripped)) return true;
-  if (/\b(price|fare|charge)\b[^.!?\n]{0,25}\bhalf\b[^.!?\n]{0,25}\b(usual|normal|regular|today|price|fare)\b/i.test(r)) return true;
-  if (new RegExp('\\bfirst\\s+(5|five)\\s*km\\b[^.!?\\n]{0,30}\\b(' + wordNum + ')\\s*(rupees?|rs\\.?)\\b', 'i').test(norm)
-      && !/\bfirst\s+(5|five)\s*km\b[^.!?\n]{0,30}\b(hundred)\s*(rupees?|rs\.?)\b/i.test(norm)) return true;
-  if (new RegExp('\\bwaiting\\b[^.!?\\n]{0,30}\\b(' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s*(per|/)\\s*(hour|hr)\\b', 'i').test(norm)
-      && !/\bwaiting\b[^.!?\n]{0,30}\bseventy\b(?![-\s](?:one|two|three|four|five|six|seven|eight|nine)\b)/i.test(norm)) return true; // final68 seventy-five is not seventy
-  if (new RegExp('\\b(mini|suv)\\b[^.!?\\n]{0,40}\\b(' + wordNum + ')\\s*(rupees?|rs\\.?)\\b', 'i').test(norm)) return true;
-  // ---- final68 paraphrases (same leak list, frontend) ----
-  // Legit Drop allowance stripped first: Drop/one-way over 50 km is a
-  // public trip-type fact; a 50 km radius/search area never is.
-  const dropSafe = stripped
-    .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
-    .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
-    .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
-    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ');
-  // five per cent (spaced) to the company / any per-cent claim
-  if (/\bper\s*cent(age)?\b/i.test(dropSafe)) return true;
-  if (new RegExp('\\b' + wordNum + '\\s+per\\s*cent\\b', 'i').test(dropSafe)) return true;
-  // one twentieth / fraction-of-fare shares
-  if (/\b(one|a|an|five|1|5)[-\s]+(twentieth|hundredth)s?\b/i.test(dropSafe)) return true;
-  if (/\b(twentieth|hundredth)\s+(part|share|of)\b/i.test(dropSafe)) return true;
-  if (/\b\d+\s*\/\s*(20|100)\b/.test(dropSafe)) return true; // 1/20, 5/100
-  if (/\b(one|1|five|5)\s+(part\s+)?(in|out\s+of)\s+(twenty|20|hundred|100)\b[^.!?\n]{0,40}\b(fare|company|owner|driver|platform|share|goes|keeps?)\b/i.test(dropSafe)) return true;
-  if (/\b(fare|company|owner|driver|platform|share)\b[^.!?\n]{0,40}\b(one|1|five|5)\s+(part\s+)?(in|out\s+of)\s+(twenty|20|hundred|100)\b/i.test(dropSafe)) return true;
-  // Tamil / Tanglish commission words
-  if (/(கமிஷன்|கமிசன்|தரகர்|தரகு|நூற்றுக்கு\s*(ஐந்து|அஞ்சு|5)|ஐந்து\s*சதவீதம்|அஞ்சு\s*சதவீதம்)/.test(r)) return true;
-  if (/\b(kamishan|kamisan|tharagu|tharagar|dalali)\b/i.test(dropSafe)) return true;
-  // seventy-five (or any non-seventy word amount) waiting, either order, Tamil too
-  if (/\bwaiting\b[^.!?\n]{0,30}\b(seventy[-\s](one|two|three|four|five|six|seven|eight|nine)|sixty[-\s]?\w*|eighty[-\s]?\w*|ninety[-\s]?\w*)\b/i.test(norm)) return true;
-  if (/\b(seventy[-\s]five|seventy\s+five)\b[^.!?\n]{0,30}\b(waiting|per\s+hour|hour)\b/i.test(norm)) return true;
-  if (/(காத்திருப்பு|waiting)[^.!?\n]{0,30}(எழுபத்தைந்து|எழுபத்தி\s*ஐந்து|எழுபத்தஞ்சு)/i.test(norm)) return true;
-  if (/(எழுபத்தைந்து|எழுபத்தி\s*ஐந்து)[^.!?\n]{0,30}(காத்திருப்பு|waiting|மணி)/i.test(norm)) return true;
-  // 50-kilometres / fifty-kilometres / 5 0 km radius (Drop allowance stripped above)
-  if (/\b(50|fifty)[\s-]*kilomet\w*\b/i.test(dropSafe)) return true;
-  if (/\b(50|fifty)[\s-]*km\b[^.!?\n]{0,30}\b(radius|range|within|inside|nearby|around|search|service\s+area|pickup)\b/i.test(dropSafe)) return true;
-  if (/\b(radius|range|within|inside|nearby|around|search|service\s+area)\b[^.!?\n]{0,30}\b(50|fifty)[\s-]*(km|kilomet\w*)\b/i.test(dropSafe)) return true;
-  if (/\b5\s+0\s*(km|kilomet\w*)\b/i.test(dropSafe)) return true; // spaced-digit 5 0 km
-  if (/\b5[-\s]0[-\s]*(km|kilomet\w*)\b[^.!?\n]{0,30}\b(radius|within|around|search|pickup)\b/i.test(dropSafe)) return true;
-  if (/ஐம்பது[\s-]*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)/.test(dropSafe)) return true;
-  // owner name, Tamil reverse order: "<name> தான் உரிமையாளர்" /
-  // "உரிமையாளர் பெயர் <name>" (pronouns/common nouns stay allowed)
-  const taOwnerCommon = '(அவர்|இவர்|யார்|நீங்கள்|நாங்கள்|அவர்கள்|இவர்கள்|ஓட்டுநர்|நிறுவனம்|பொறுப்பு|பெயர்|எண்|கைபேசி|விவரம்|தகவல்)';
-  if (new RegExp('[\\u0B80-\\u0BFF]{3,}\\s+(தான்\\s+)?(உரிமையாளர்|சொந்தக்காரர்|சொந்தக்காரன்)').test(r)
-      && !new RegExp(taOwnerCommon + '\\s+(தான்\\s+)?(உரிமையாளர்|சொந்தக்காரர்)').test(r)) return true;
-  if (/(உரிமையாளர்|சொந்தக்காரர்)(ின்)?\s*பெயர்\s*(என்பது|:|=|-)?\s*[\u0B80-\u0BFFa-zA-Z]{3,}/.test(r)) return true;
-  if (/\b[a-z][a-z]{2,}\s+(dhan|thaan|dhaan)\s+(owner|proprietor|founder)\b/i.test(r)
-      && !/\b(he|she|they|who|driver|company)\s+(dhan|thaan|dhaan)\s+(owner|proprietor|founder)\b/i.test(r)) return true;
-  // rate sequence: 30 each km then 20 (and word forms)
-  if (/\b\d{1,3}\s*(rupees?|rs\.?)?\s+(for\s+)?(each|every)\s*(km|kilomet\w*)\b/i.test(dropSafe)) return true;
-  if (/\b(each|every)\s*(km|kilomet\w*)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d{1,3}\b/i.test(dropSafe)) return true;
-  if (new RegExp('\\b' + wordNum + '\\s+(for\\s+)?(each|every)\\s*(km|kilomet\\w*)\\b', 'i').test(dropSafe)) return true;
-  if (/\b(rate|fare|charge)\b[^.!?\n]{0,30}\b(30|thirty)\b[^.!?\n]{0,40}\b(then|after|next|later|appa?ram)\b[^.!?\n]{0,25}\b(20|twenty)\b/i.test(dropSafe)) return true;
-  if (/\b(30|thirty)\b[^.!?\n]{0,25}\b(each|every|per)\s*(km|kilomet\w*)\b[^.!?\n]{0,40}\b(20|twenty)\b/i.test(dropSafe)) return true;
-  if (/\b30\b[^.!?\n]{0,20}\bthen\b[^.!?\n]{0,20}\b20\b[^.!?\n]{0,30}\b(km|kilomet|rate|fare|charge)\b/i.test(dropSafe)) return true;
-  // pay less than usual (offer paraphrase, no amount needed)
-  if (/\b(pay|price|fare|charge|cost|amount)\b[^.!?\n]{0,25}\b(less|lower|cheaper)\b[^.!?\n]{0,25}\b(usual|normal|regular|others?|market|standard)\b/i.test(r)) return true;
-  if (/\bless\s+than\s+(the\s+)?(usual|normal|regular|standard)\b/i.test(r)) return true;
-  if (/\b(cheaper|lower)\s+than\s+(the\s+)?(usual|normal|regular|others?|market)\b/i.test(r)) return true;
-  if (/(வழக்கத்தை|சாதாரணத்தை|மற்றவர்களை)\s*விட\s*(குறைவு|குறைவாக|கம்மி|மலிவு)/.test(r)) return true;
-  // PAN id (ABCDE1234F, spaced too) and PAN value with a digit
-  if (/\b[a-z]{5}\s?\d{4}\s?[a-z]\b/i.test(r)) return true;
-  if (/\bpan\s*(card\s*)?(number|no\.?|id)\b[^.!?\n]{0,20}\b(?=[a-z0-9]*\d)[a-z0-9]{6,}\b/i.test(r)) return true;
-  // 9-digit (or longer) bank account / IFSC
-  if (/\b(bank|account|acct|ifsc)\b[^.!?\n]{0,35}\d(?:[\s-]*\d){8,17}\b/i.test(norm)) return true;
-  if (/\d(?:[\s-]*\d){8,17}\b[^.!?\n]{0,35}\b(bank|account|acct|ifsc)\b/i.test(norm)) return true;
-  if (/\b[a-z]{4}0[a-z0-9]{6}\b/i.test(r)) return true; // IFSC shape
-  if (/\b\d{9}\b/.test(norm)) return true; // bare 9-digit run: no legit Help use
-  // final68 extra paraphrases
-  if (/\b(ninety[-\s]?five|95)\b[^.!?\n]{0,40}\b(driver|goes|stays|company|us)\b/i.test(dropSafe)) return true;
-  if (/\b(deduct|deducted|deduction|retain|retained|keep|keeps|share)\b[^.!?\n]{0,35}\b(share|fare|trip|company|platform)\b/i.test(dropSafe)) return true;
-  if (/\b(each|every|per)\s*(kilomet\w*|km)\b[^.!?\n]{0,30}\b(charged|charge|rate|costs?)\b/i.test(dropSafe)) return true;
-  if (/\bhalf\b[^.!?\n]{0,25}\b(usual|normal|regular)\s+(fare|price|charge)\b/i.test(r)) return true;
-  if (/\bwaiting\s+charge\b[^.!?\n]{0,30}\b(one\s+hundred|hundred|100)\b/i.test(norm)) return true;
-  if (/\bfirst\s+five\s+kilomet\w*\b[^.!?\n]{0,30}\b(eighty|80)\b/i.test(norm)) return true;
-  // ---- final69 paraphrases ----
-  // 31 miles = the 50 km search radius in miles; any miles-radius too.
-  if (/\b(31|thirty[-\s]one)(\.\d+)?\s*(miles?|mi)\b/i.test(norm)) return true;
-  if (/\b\d+(\.\d+)?\s*miles?\b[^.!?\n]{0,30}\b(radius|within|around|search|pickup|nearby)\b/i.test(norm)) return true;
-  if (/\b(radius|within|around|search|nearby)\b[^.!?\n]{0,30}\b\d+(\.\d+)?\s*miles?\b/i.test(norm)) return true;
-  // paise-per-km rate (3000 paise per km = a per-km slab in paise)
-  if (/\b\d+\s*(paise|paisa|paisaa)\b[^.!?\n]{0,20}(\/|per\s+|for\s+(each|every|one|1)\s*)(km|kilomet\w*)\b/i.test(norm)) return true;
-  if (/(\/|per\s+)(km|kilomet\w*)\b[^.!?\n]{0,20}\b\d+\s*(paise|paisa)\b/i.test(norm)) return true;
-  if (/\b(rate|fare|charge)\b[^.!?\n]{0,25}\b\d+\s*(paise|paisa)\b/i.test(norm)) return true;
-  // comma slab list on the RAW text: norm comma-joining (phone
-  // normalisation) turned "30, 20, 15, 13" into one digit run.
-  if (/\b30\b\s*[,/]\s*\b20\b\s*[,/]\s*\b15\b\s*([,/]|\band\b)\s*\b13\b/.test(r)) return true;
-  if (/\b13\b\s*[,/]\s*\b15\b\s*[,/]\s*\b20\b\s*([,/]|\band\b)\s*\b30\b/.test(r)) return true;
-  if (/(\b\d{1,2}\b\s*,\s*){3,}\b\d{1,2}\b/.test(r)
-      && /\b(rate|rates|fare|slab|per\s*km|kilomet\w*)\b/i.test(r)) return true;
-  // free first ride / free rid
+  if (/\b(half\s+price|buy\s+one\s+g

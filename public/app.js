@@ -26,6 +26,13 @@ if (ytLockedView) view = ytLockedView;
 // download data:/blob: anchors. Native bridge (YTCabsApp) provides
 // TTS, mic, file save, print, share inside the APKs; website unchanged.
 const ytNative = () => (window.YTCabsApp && ytAppMode) ? window.YTCabsApp : null;
+// final70 busy is a COUNT, not a boolean: booking + trip payment +
+// recharge share window.__ytBusyPaymentBooking (SW/bug-ai reload guard),
+// and one flow finishing must never clear another flow's guard while
+// its checkout is still open. Index/bug-ai read it truthily (0 = free).
+let ytBusyCount = 0;
+function ytBusyInc() { ytBusyCount++; window.__ytBusyPaymentBooking = ytBusyCount; }
+function ytBusyDec() { ytBusyCount = Math.max(0, ytBusyCount - 1); window.__ytBusyPaymentBooking = ytBusyCount; }
 function ytSaveFile(name, mime, base64) {
   const n = ytNative();
   if (n && n.saveFile) { try { return !!n.saveFile(name, mime, base64); } catch { return false; } }
@@ -126,6 +133,14 @@ const claimPendingMsg = () => L('✅ கோரிக்கை பதிவாக
 // Android install prompt. No chat/file hunting.
 const ytAppUpdateCheck = async () => {
   try {
+    // final70: native bridge present (YTCabsApp/YTCabsNative) = the APK's
+    // own native update banner owns this; the web banner must never
+    // duplicate it inside the app. Bridge-less old APKs keep the
+    // UA+code-param web check below.
+    if (window.YTCabsApp || window.YTCabsNative) {
+      document.getElementById('yt-update-banner')?.remove();
+      return;
+    }
     const q = new URLSearchParams(location.search);
     const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer|admin)/) || []);
     // final49: installed version from native bridge / code param is truth.
@@ -1126,11 +1141,23 @@ function clearStaleMapOwnership() { // final59: route/nav/chips of another view 
 // (recenter button, nav follow button, place select, Admin driver
 // click, Show-all, map buttons). Programmatic moves are timestamped so
 // their own zoom/move events are not mistaken for user interaction.
-let mapUserInteracted = false, mapProgrammaticUntil = 0;
+let mapUserInteracted = false, mapUserInteractedAt = 0, mapProgrammaticUntil = 0;
+// final70 zoom windows: the old fixed 1s programmatic window was wrong
+// both ways — an animated fit/flyTo outlived it (its own zoom events
+// then looked like user interaction and following stopped), while a
+// real user pinch inside it was ignored (next poll fit undid the zoom).
+// Now the window runs until moveend/zoomend (+150ms trailing, 3s cap),
+// and real user gestures are detected from DOM input events, which
+// programmatic moves never generate — a pinch/pan/wheel/zoom-button
+// tap marks interaction immediately, window or not.
+function mapMarkUserInteracted() {
+  mapUserInteractedAt = Date.now();
+  if (!mapUserInteracted) { mapUserInteracted = true; if (navState) navFollow = false; ensureMapRecenterBtn(); }
+}
 function mapMove(fn, force) {
   if (!map || !Leaf()) return false;
   if (mapUserInteracted && !force) return false;
-  mapProgrammaticUntil = Date.now() + 1000;
+  mapProgrammaticUntil = Date.now() + 3000;
   try { fn(); } catch { return false; }
   return true;
 }
@@ -1163,7 +1190,11 @@ function fitMapMarkers(force) {
 function refreshMapSize(fit, force) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
   if (!map) return;
   const thisMap = map;
-  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { if (map !== thisMap) return; map.invalidateSize(); if (fit) fitMapMarkers(force); } catch {} }, ms));
+  const startedAt = Date.now();
+  // final70 a forced fit (explicit selection) applies over interaction
+  // from BEFORE this call only: if the user zooms/pans during the
+  // 0-900ms timer window, later timers must not undo that zoom.
+  [0, 120, 400, 900].forEach(ms => setTimeout(() => { try { if (map !== thisMap) return; map.invalidateSize(); if (fit) fitMapMarkers(force && mapUserInteractedAt <= startedAt); } catch {} }, ms));
 }
 // Top-view car icons by category (owner request): Mini = small hatchback,
 // Sedan = longer sedan, SUV = bigger boxy SUV. Yellow/black/white, pointing
@@ -1301,12 +1332,35 @@ function initMap(center) {
     mapUserInteracted = false; mapEmbedSrc = ''; // final68 fresh instance starts following
     clearStaleMapOwnership(); const centrePos = center || (markerView.cab === view ? markerPos.cab : null) || (markerView.pickup === view ? markerPos.pickup : null) || { lat: 10.9601, lng: 78.0766 };
     map = Leaf().map(el, { zoomControl: true, scrollWheelZoom: true, touchZoom: true, doubleClickZoom: true, boxZoom: true, keyboard: true, minZoom: 3, maxZoom: 19 }); // final66 zoom control + pinch/wheel explicitly on
-    mapProgrammaticUntil = Date.now() + 1000;
+    mapProgrammaticUntil = Date.now() + 3000;
     map.setView([Number(centrePos.lat) || 10.9601, Number(centrePos.lng) || 78.0766], 13); // Karur; final59 centre only on this view's markers
-    map.on('dragstart zoomstart movestart', () => { // final68 user pinch/pan/zoom-button wins over every poll
-      if (Date.now() <= mapProgrammaticUntil) return; // our own fit/follow move
-      if (!mapUserInteracted) { mapUserInteracted = true; if (navState) navFollow = false; ensureMapRecenterBtn(); }
+    map.on('moveend zoomend', () => { // final70 programmatic window ends with the move
+      if (Date.now() <= mapProgrammaticUntil) mapProgrammaticUntil = Math.min(mapProgrammaticUntil, Date.now() + 150);
     });
+    map.on('dragstart zoomstart movestart', () => { // final68 user pinch/pan/zoom-button wins over every poll
+      if (Date.now() <= mapProgrammaticUntil) return; // our own fit/follow move (DOM gestures below still mark real input)
+      mapMarkUserInteracted();
+    });
+    if (!el.__ytGestureWired) { // final70 DOM gesture detection, once per box
+      el.__ytGestureWired = true;
+      let gestureStart = null;
+      const onControl = e => !!(e.target && e.target.closest && e.target.closest('.leaflet-control-zoom'));
+      const onUi = e => !!(e.target && e.target.closest && e.target.closest('button,.leaflet-marker-icon,.leaflet-popup,.leaflet-tooltip'));
+      el.addEventListener('wheel', e => { if (!onUi(e)) mapMarkUserInteracted(); }, { passive: true });
+      el.addEventListener('pointerdown', e => {
+        if (onControl(e)) { mapMarkUserInteracted(); gestureStart = null; return; } // zoom +/- button
+        gestureStart = onUi(e) ? null : { x: e.clientX, y: e.clientY, id: e.pointerId };
+      });
+      el.addEventListener('pointermove', e => {
+        if (gestureStart && e.pointerId === gestureStart.id
+            && Math.hypot(e.clientX - gestureStart.x, e.clientY - gestureStart.y) > 8) mapMarkUserInteracted(); // pan drag
+      });
+      el.addEventListener('pointerup', () => { gestureStart = null; });
+      el.addEventListener('pointercancel', () => { gestureStart = null; });
+      el.addEventListener('touchstart', e => { if (e.touches && e.touches.length >= 2) mapMarkUserInteracted(); }, { passive: true }); // pinch
+      el.addEventListener('dblclick', e => { if (!onUi(e)) mapMarkUserInteracted(); });
+      el.addEventListener('keydown', e => { if (['+', '-', '=', '_'].includes(e.key)) mapMarkUserInteracted(); });
+    }
     // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
     map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
     map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
@@ -1540,13 +1594,18 @@ function showModal(html) {
 // available (Razorpay + Route approved + driver bank linked). Else cash.
 const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
 const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
-const paidBookingIds = new Set(); // global paid set: every surface agrees
+const paidBookingIds = new Set(); // paid set: every surface agrees
+const paidBookingOwner = {}; // final70 booking id -> account owner hash
 const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
 const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
 const payConfirmingOwner = {}; // final69 booking id -> account owner hash (shared phone)
 const payIdemOwner = {}; // final69 booking id -> account owner hash for idempotency key
 const payOwnerNow = () => { try { return ytBoundCacheOwner('customer'); } catch { return ''; } };
-const payOwnerMine = owner => !owner || owner === payOwnerNow(); // legacy unbound = adopt
+// final70 strict account binding: an entry is mine ONLY when its owner
+// hash equals the current account. Legacy unbound ('') entries are
+// preserved but block/show for nobody until reconcile adopts them via
+// a booking-phone match (below); a guest/logged-out owner never matches.
+const payOwnerMine = owner => !!owner && !String(owner).startsWith('guest') && owner === payOwnerNow();
 const payConfirmingHas = id => payConfirmingIds.has(String(id)) && payOwnerMine(payConfirmingOwner[String(id)]);
 const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
 const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
@@ -1557,9 +1616,9 @@ function payPersistSave() { try {
   // final69 entries carry their account owner: account B on a shared
   // phone neither sees nor is blocked by account A's confirming trip,
   // and A's entry is preserved (never deleted on logout) for A's return.
-  const map = {}; payConfirmingIds.forEach(id => { map[id] = { at: payConfirmingAt[id] || Date.now(), owner: payConfirmingOwner[id] || payOwnerNow() }; });
+  const map = {}; payConfirmingIds.forEach(id => { map[id] = { at: payConfirmingAt[id] || Date.now(), owner: payConfirmingOwner[id] || '' }; }); // final70 never rebind another/legacy entry to whoever saves
   store.set('yt_pay_confirming', JSON.stringify(map));
-  const idem = {}; for (const id of Object.keys(payOnlineIdemKeys)) idem[id] = { key: payOnlineIdemKeys[id], owner: payIdemOwner[id] || payOwnerNow() };
+  const idem = {}; for (const id of Object.keys(payOnlineIdemKeys)) idem[id] = { key: payOnlineIdemKeys[id], owner: payIdemOwner[id] || '' }; // final70 preserve owner as-is
   store.set('yt_pay_idem', JSON.stringify(idem));
 } catch {} }
 function payPersistLoad() { try {
@@ -1583,25 +1642,61 @@ function payPersistLoad() { try {
     if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
 } catch {} }
 payPersistLoad();
-function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payConfirmingOwner[String(id)] = payOwnerNow(); payPersistSave(); }
-function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payConfirmingOwner[String(id)]; delete payOnlineIdemKeys[String(id)]; delete payIdemOwner[String(id)]; payPersistSave(); }
+function payConfirmingMark(id, owner) { const k = String(id);
+  // final70 owner captured when payment STARTED; never steal/rebind an
+  // existing entry owned by another account (shared phone switch race).
+  if (payConfirmingIds.has(k) && payConfirmingOwner[k] && owner && payConfirmingOwner[k] !== owner) return;
+  payConfirmingIds.add(k); payConfirmingAt[k] = Date.now();
+  payConfirmingOwner[k] = owner || payConfirmingOwner[k] || payOwnerNow(); payPersistSave(); }
+function payConfirmingClear(id, owner) { const k = String(id);
+  // final70 only the owning account (or an explicit captured owner from
+  // the payment that just resolved) may clear an entry; another
+  // account's confirming/idempotency state is never deleted here.
+  const cur = payConfirmingOwner[k] || '';
+  if (cur && owner && cur !== owner) return;
+  if (cur && !owner && !payOwnerMine(cur)) return;
+  payConfirmingIds.delete(k); delete payConfirmingAt[k]; delete payConfirmingOwner[k];
+  if (!payIdemOwner[k] || !owner || payIdemOwner[k] === owner || payOwnerMine(payIdemOwner[k])) {
+    delete payOnlineIdemKeys[k]; delete payIdemOwner[k]; }
+  payPersistSave(); }
 // Reconcile against server truth: paid, terminal (failed/cancelled/
 // refunded/expired/stale/…) or a stale confirming mark resolves;
 // anything else keeps the confirming block.
 function payConfirmingReconcile(b) {
   if (!b || b.id == null) return;
-  if (payConfirmingIds.has(String(b.id)) && !payOwnerMine(payConfirmingOwner[String(b.id)])) return; // final69 another account's entry
+  const k = String(b.id);
+  if (payConfirmingIds.has(k) && !payOwnerMine(payConfirmingOwner[k])) {
+    // final70 legacy unbound entry: adopt ONLY when this booking's
+    // phone is the current customer's phone; another account's entry
+    // (or an unmatched legacy one) is preserved untouched. A stale
+    // legacy entry (>72h) is dropped so it cannot block forever.
+    const myPhone = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+    const bPhone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+    if (!payConfirmingOwner[k] && myPhone && bPhone && myPhone === bPhone && payOwnerNow() && !payOwnerNow().startsWith('guest')) {
+      payConfirmingOwner[k] = payOwnerNow(); payPersistSave();
+    } else {
+      if (!payConfirmingOwner[k] && Date.now() - (payConfirmingAt[k] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id);
+      return;
+    }
+  }
   const st = String(b.onlinePayment?.status || '').toLowerCase();
-  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
+  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(k); paidBookingOwner[k] = payOwnerNow(); payConfirmingClear(b.id); }
   else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
   else if (payConfirmingHas(b.id) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
 }
-// A verify response that says paid/credited === false (or a non-paid
-// status) is NOT a success: caller treats it as confirming, never paid.
-const verifyPaidOk = v => !!v && v.paid !== false && v.credited !== false
+// final70 verify success must be EXPLICIT: paid/credited === true or a
+// paid-family status. An empty {} (or {ok:true} with no paid field) is
+// NOT paid — caller treats it as confirming, never paid, so a blank/
+// truncated verify reply can never mark a trip paid or credit a wallet.
+const verifyPaidOk = v => !!v && typeof v === 'object'
+  && v.paid !== false && v.credited !== false
+  && (v.paid === true || v.credited === true
+      || ['paid', 'credited', 'success', 'completed', 'approved']
+        .includes(String(v.status || '').toLowerCase()))
   && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
     .includes(String(v.status || '').toLowerCase());
-const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
+const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid'
+  || (paidBookingIds.has(String(b.id)) && payOwnerMine(paidBookingOwner[String(b.id)]))); // final70 paid set account-bound
 const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
 function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refresh
   try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
@@ -1613,15 +1708,20 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
   if (payConfirmingHas(b.id)) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
   const bid = String(b.id);
   if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
+  if (window.__ytSwReloading) return; // final70 SW reload imminent: never start checkout into it
   payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid] || !payOwnerMine(payIdemOwner[bid])) { // final69 never reuse another account's key
+  const payOwner = payOwnerNow(); // final70 captured: switch during checkout cannot rebind
+  if (!payOnlineIdemKeys[bid] || (payIdemOwner[bid] && !payOwnerMine(payIdemOwner[bid]))) {
+    // final69/70 never reuse another account's key; a legacy unbound key
+    // for THIS booking is reused as-is (server dedupe, owner stays '')
+    // so an upgrade-era payment can never be charged twice.
     payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
       (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-    payIdemOwner[bid] = payOwnerNow();
+    payIdemOwner[bid] = payOwner;
   }
   const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
   const payCap = ytSessionCapture('customer');
-  window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
+  ytBusyInc(); // final59/70 bug-ai/SW must not reload mid-payment
   const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
   const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
   let settled = false;
@@ -1629,7 +1729,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
     if (settled) return; settled = true;
     payOnlineInFlight.delete(bid);
     if (paid) { delete payOnlineIdemKeys[bid]; delete payIdemOwner[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
-    window.__ytBusyPaymentBooking = false;
+    ytBusyDec();
     if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
   };
   setBtns(true);
@@ -1647,7 +1747,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
         try {
           const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
           if (!verifyPaidOk(v)) throw new Error('confirming'); // paid:false -> confirming, not paid
-          paidBookingIds.add(String(b.id)); payConfirmingClear(b.id);
+          paidBookingIds.add(String(b.id)); paidBookingOwner[String(b.id)] = payOwner; payConfirmingClear(b.id, payOwner);
           b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
           release(true);
           if (!ytSessionStill('customer', payCap)) return; // no redraw/thanks under a new session
@@ -1655,7 +1755,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
           refreshAfterPayment(b);
           if (onPaid) try { onPaid(); } catch {}
         } catch (e) { // verify-failure = confirming state, persisted, same key kept, buttons stay disabled
-          payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
+          payConfirmingMark(b.id, payOwner); ytBusyDec();
           if (msgEl && ytSessionStill('customer', payCap)) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
           payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
           if (ytSessionStill('customer', payCap)) setTimeout(() => { try { if (ytSessionStill('customer', payCap)) loadMyTrips(); } catch {} }, 4000);
@@ -1895,10 +1995,10 @@ function wireCustAuth() {
 // ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
 // in-app update banner handles updates there instead.
 const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v4.9</h3>
+  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v5.0</h3>
   <p class="muted">${L('வாடிக்கையாளர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
+  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v5.0)</button></a>
+  <p class="muted">Android · v5.0 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
 function syncTripTypeBtns() { // Drop/Round toggle always mirrors tripType
   document.querySelectorAll('.tripTypeBtn').forEach(x => { const on = x.dataset.trip === tripType;
     x.classList.toggle('ghost', !on); x.setAttribute('aria-pressed', String(on)); });
@@ -2057,7 +2157,7 @@ function renderBook() {
   wirePlaceAutocomplete('pickup'); wirePlaceAutocomplete('drop');
   const upd = () => updateFare();
   $('#pickup').onchange = upd; $('#drop').onchange = upd;
-  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled) return; bb.disabled = true; window.__ytBusyPaymentBooking = true; const bookCap = ytSessionCapture('customer'); try {
+  $('#bookBtn').onclick = async (ev) => { const bb = ev.currentTarget; if (bb.disabled || window.__ytSwReloading) return; bb.disabled = true; ytBusyInc(); const bookCap = ytSessionCapture('customer'); try {
     const pickupText0 = $('#pickup').value.trim(), dropText0 = $('#drop').value.trim();
     if (!pickupText0 || !dropText0) { // empty text never rides on stale coords
       if (!pickupText0) { pickupPos = null; pickupPosText = ''; }
@@ -2118,7 +2218,7 @@ function renderBook() {
       }
       else alert(e.message);
     }
-    } catch (e) { if (ytSessionStill('customer', bookCap)) alert(e.message); } finally { bb.disabled = false; window.__ytBusyPaymentBooking = false; }
+    } catch (e) { if (ytSessionStill('customer', bookCap)) alert(e.message); } finally { bb.disabled = false; ytBusyDec(); }
   };
   $('#logout').onclick = () => logoutRole('customer', renderBook); // final59 shared cleanup
 }
@@ -2648,7 +2748,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final69'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final70'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -2789,13 +2889,13 @@ async function downloadBillInner(b, audience, billCap) {
 }
 
 // ---------- driver ----------
-const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி செயலி','Admin App')} v4.9</h3>
-  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('நிர்வாகி செயலியைப் பதிவிறக்கு','Download Admin App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
-const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் செயலி','Driver App')} v4.9</h3>
+const adminApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('நிர்வாகி செயலி','Admin App')} v5.0</h3>
+  <a href="/downloads/yt-cabs-admin.apk" download="yt-cabs-admin.apk"><button type="button" class="big yellow">⬇️ ${L('நிர்வாகி செயலியைப் பதிவிறக்கு','Download Admin App')} (v5.0)</button></a>
+  <p class="muted">Android · v5.0 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் செயலி','Driver App')} v5.0</h3>
   <p class="muted">${L('புதிய ஓட்டுநர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். பழைய செயலி இருந்தால் இது அதன் மேலேயே புதுப்பிக்கும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
-  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9</p></div>`;
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v5.0)</button></a>
+  <p class="muted">Android · v5.0</p></div>`;
 function renderDriver() {
   if (!token('driver')) {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
@@ -3146,7 +3246,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v4.9)', '🔔 Alert service: update APK to v4.9'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v5.0)', '🔔 Alert service: update APK to v5.0'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm != null ? num(offer.offerDistKm) : ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin != null ? num(offer.etaMin) : ''} ${L('நிமிடம்', 'min')}</h3>
@@ -3492,28 +3592,82 @@ function walletHistoryHtml(history) {
   }).join('');
 }
 let rechargeInFlight = false; // one Razorpay recharge at a time, survives re-render
-let rechargeConfirming = false; // verify failed after payment: confirming, no second payment
-let rechargeConfirmingInfo = null; // {amt, key, rechargeId, at} persisted until server resolves
+// final70 recharge confirming is ACCOUNT-BOUND, one entry per driver
+// account on a shared phone: driver B neither sees nor is blocked by
+// driver A's confirming recharge, B's reconcile/recharge can never
+// clear or overwrite A's entry, and A's entry survives for A's return.
+// Legacy single-object entries (no owner) are preserved unbound and
+// adopted only when the recharge record appears in the current
+// driver's own wallet state.
+let rechargeConfirmingList = []; // [{amt, key, rechargeId, at, owner}]
+const rechOwnerNow = () => { try { return ytBoundCacheOwner('driver'); } catch { return ''; } };
+const rechOwnerMine = owner => !!owner && !String(owner).startsWith('guest') && owner === rechOwnerNow();
+function rechargeConfirmingPersist() {
+  try {
+    if (rechargeConfirmingList.length) store.set('yt_rech_confirming', JSON.stringify(rechargeConfirmingList));
+    else store.del('yt_rech_confirming');
+  } catch {}
+}
 try { const rc = JSON.parse(store.get('yt_rech_confirming') || 'null');
-  if (rc && rc.key && !(rc.at && Date.now() - Number(rc.at) > 72 * 3600 * 1000)) { rechargeConfirming = true; rechargeConfirmingInfo = rc; }
-  else if (rc) { store.del('yt_rech_confirming'); try { sessionStorage.removeItem('yt_rech_idem'); } catch {} } } catch {} // stale confirming dropped on load
-function rechargeConfirmingSet(info) { rechargeConfirming = !!info; rechargeConfirmingInfo = info || null;
-  try { if (info) store.set('yt_rech_confirming', JSON.stringify(info)); else store.del('yt_rech_confirming'); } catch {} }
+  const entries = Array.isArray(rc) ? rc : (rc && rc.key ? [{ ...rc, owner: rc.owner || '' }] : []);
+  rechargeConfirmingList = entries.filter(e => e && e.key
+    && !(e.at && Date.now() - Number(e.at) > 72 * 3600 * 1000)); // stale dropped on load
+  if (entries.length !== rechargeConfirmingList.length) rechargeConfirmingPersist();
+} catch {}
+const rechargeConfirmingMineInfo = () => rechargeConfirmingList.find(e => rechOwnerMine(e.owner)) || null;
+const rechargeConfirmingMine = () => !!rechargeConfirmingMineInfo();
+function rechargeConfirmingSet(info) {
+  if (!info) return;
+  const owner = info.owner || rechOwnerNow();
+  rechargeConfirmingList = rechargeConfirmingList.filter(e => (e.owner || '') !== owner);
+  rechargeConfirmingList.push({ ...info, owner });
+  rechargeConfirmingPersist();
+}
+function rechargeConfirmingClear(owner) {
+  const target = owner == null ? rechOwnerNow() : owner;
+  rechargeConfirmingList = rechargeConfirmingList.filter(e => (e.owner || '') !== target);
+  rechargeConfirmingPersist();
+}
+function rechargeIdemClear(owner) { // owner-scoped: never drop another driver's key
+  try {
+    const cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
+    if (!cur || typeof cur !== 'object') return;
+    if (cur.key && !cur.owner) return; // legacy unbound key preserved
+    delete cur[owner == null ? rechOwnerNow() : owner];
+    if (Object.keys(cur).length) sessionStorage.setItem('yt_rech_idem', JSON.stringify(cur));
+    else sessionStorage.removeItem('yt_rech_idem');
+  } catch {}
+}
 // Unblock ONLY on server confirmation (recharge record paid/credited,
 // or terminal failed/cancelled/refunded/expired/stale in driver state),
 // or when the confirming mark itself is stale (>72h, checked on
 // reconcile — never a short timer that could allow a second payment).
 const RECH_TERMINAL = ['failed', 'rejected', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout'];
 function rechargeConfirmingReconcile(state) {
-  if (!rechargeConfirming || !state) return;
+  if (!state || !rechargeConfirmingList.length) return;
   const recs = ((state.wallet && state.wallet.recharges) || []).filter(r => !r.type || r.type === 'recharge');
   const hist = (state.wallet && state.wallet.history) || [];
-  const info = rechargeConfirmingInfo || {};
+  let info = rechargeConfirmingMineInfo();
+  if (!info) {
+    // final70 legacy adoption: only when this driver's OWN wallet holds
+    // the recharge record; otherwise the entry stays preserved/unbound.
+    const legacy = rechargeConfirmingList.find(e => !e.owner);
+    if (legacy) {
+      const own = recs.some(r => (legacy.rechargeId != null && String(r.id) === String(legacy.rechargeId))
+        || (legacy.key && (r.idempotencyKey === legacy.key || r.idemKey === legacy.key)));
+      if (own && rechOwnerNow() && !rechOwnerNow().startsWith('guest')) {
+        legacy.owner = rechOwnerNow(); rechargeConfirmingPersist(); info = legacy;
+      } else if (legacy.at && Date.now() - Number(legacy.at) > PAY_CONFIRMING_STALE_MS) {
+        rechargeConfirmingClear('');
+      }
+    }
+    if (!info) return; // another account's confirming: untouched
+  }
   const rec = recs.find(r => (info.rechargeId != null && String(r.id) === String(info.rechargeId))
     || (info.key && (r.idempotencyKey === info.key || r.idemKey === info.key)));
   const st = String(rec?.status || '').toLowerCase();
   const done = credited => {
-    rechargeConfirmingSet(null); try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+    rechargeConfirmingClear(info.owner); rechargeIdemClear(info.owner);
     const b = $('#rzpBtn'); if (b) b.disabled = false;
     if (credited) { const m = $('#rechMsg'); if (m) m.textContent = L('✅ பணப்பையில் சேர்ந்தது.', '✅ Credited to wallet.'); }
   };
@@ -3522,12 +3676,19 @@ function rechargeConfirmingReconcile(state) {
   else if (info.rechargeId != null && hist.some(h => h.type === 'recharge' && String(h.rechargeId ?? '') === String(info.rechargeId))) done(true);
   else if (info.at && Date.now() - Number(info.at) > PAY_CONFIRMING_STALE_MS) done(false); // stale mark
 }
-function rechargeIdemKey(amt) { // final59 stable key per amount attempt (session)
+function rechargeIdemKey(amt, owner) { // final59/70 stable key per account+amount (session)
+  const who = owner || rechOwnerNow();
   try {
-    const cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
-    if (cur && cur.amt === amt && cur.key) return cur.key;
+    let cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
+    if (!cur || typeof cur !== 'object' || cur.key) {
+      // legacy single key: preserve it unbound under '' — never reuse it
+      // for whoever is logged in now (it may be another driver's order)
+      cur = (cur && cur.key) ? { '': cur } : {};
+    }
+    if (cur[who] && cur[who].amt === amt && cur[who].key) return cur[who].key;
     const key = 'yt-rech-' + amt + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-    sessionStorage.setItem('yt_rech_idem', JSON.stringify({ amt, key, at: Date.now() }));
+    cur[who] = { amt, key, at: Date.now() };
+    sessionStorage.setItem('yt_rech_idem', JSON.stringify(cur));
     return key;
   } catch { return 'yt-rech-' + amt + '-' + Date.now(); }
 }
@@ -3554,8 +3715,8 @@ function walletHtml(s, only) {
   </div></div>
   <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
     <p class="rech-step-title">${L('செலுத்துங்கள்', 'Pay')}</p>
-    ${rechargeConfirming ? `<p class="rech-msg" role="status">⏳ ${L('கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', 'Payment is confirming — do not pay again. Balance will update automatically.')}</p>` : ''}
-    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn"${(rechargeInFlight || rechargeConfirming) ? ' disabled' : ''}>${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
+    ${rechargeConfirmingMine() ? `<p class="rech-msg" role="status">⏳ ${L('கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', 'Payment is confirming — do not pay again. Balance will update automatically.')}</p>` : ''}
+    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn"${(rechargeInFlight || rechargeConfirmingMine()) ? ' disabled' : ''}>${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
     <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும்.', 'UPI / card · credits automatically.')}</p>`
     : `<p class="muted rech-note">${L('ஆன்லைன் கட்டணம் இப்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.', 'Online payment is not available right now. Please try again shortly.')}</p>`}
     <p class="rech-msg" id="rechMsg" role="status" aria-live="polite"></p>
@@ -3575,17 +3736,19 @@ function wireWallet(s) {
   if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
   const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
   if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
-    if (rechargeConfirming) { msg(L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')); return; }
+    if (window.__ytSwReloading) return; // final70 SW reload imminent: never start checkout into it
+    if (rechargeConfirmingMine()) { msg(L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')); return; }
     if (rechargeInFlight) return; // double-tap / re-rendered button
     if (!needAmt()) return;
-    rechargeInFlight = true; window.__ytBusyPaymentBooking = true;
+    rechargeInFlight = true; ytBusyInc();
     const rechCap = ytSessionCapture('driver');
+    const rechOwner = rechOwnerNow(); // final70 captured at start
     const rechAmt = amt(); // captured: later edits/re-renders cannot change it
     const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
     let released = false;
-    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; window.__ytBusyPaymentBooking = false; const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
+    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; ytBusyDec(); const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
     try {
-      const idempotencyKey = rechargeIdemKey(rechAmt);
+      const idempotencyKey = rechargeIdemKey(rechAmt, rechOwner);
       const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt, idempotencyKey } }, 'driver');
       if (!ytSessionStill('driver', rechCap)) { releaseRecharge(); return; }
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
@@ -3599,15 +3762,14 @@ function wireWallet(s) {
           try {
             const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId, idempotencyKey } }, 'driver');
             if (!verifyPaidOk(v)) throw new Error('confirming'); // credited:false -> confirming, not credited
-            window.__rechAmtDraft = ''; rechargeConfirmingSet(null); window.__ytBusyPaymentBooking = false;
-            try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+            window.__rechAmtDraft = ''; rechargeConfirmingClear(rechOwner); rechargeIdemClear(rechOwner); // releaseRecharge() below decs busy
             releaseRecharge();
             if (!ytSessionStill('driver', rechCap)) return;
             alert(L('✅ ₹' + rechAmt + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + rechAmt + ' credited! Balance ₹' + v.balance));
             refreshDriver();
           } catch (e) { // confirming: persist + keep key, block second payment until SERVER confirms
-            rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now() });
-            window.__ytBusyPaymentBooking = false;
+            rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now(), owner: rechOwner });
+            ytBusyDec(); // confirming persisted; released=true below stops a second dec
             if (ytSessionStill('driver', rechCap)) { msg(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.'));
             alert(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', '⏳ Payment done; confirming — do not pay again. Balance will update automatically.')); }
             rechargeInFlight = false; released = true;
@@ -5082,6 +5244,9 @@ function helpReplyUnsafe(reply) {
   if (/\b(noorukku|nooru\s*ku|100\s*ku)\s*(anju|5|five)\b/i.test(norm)) return true;
   if (/\b(anju|five|5)\s+(sathaveetham|sathavitham)\b/i.test(norm)) return true;
   if (/\b(kamishan|kamisan|tharagu)\b[^.!?\n]{0,20}\b(anju|5|five)\b/i.test(norm)) return true;
+  if (/\b(50|aimpathu|fifty)\s*km\b[^.!?\n]{0,20}\b(mela|mel|ku\s*mela|varadhu|varaadhu|kidaikadhu)\b/i.test(norm)) return true; // final70 radius Tanglish
+  if (/\b(five|anju|aindhu|5)\s+rupees?\b[^.!?\n]{0,25}\b(every\s+)?(hundred|100|nooru)\b/i.test(norm)) return true; // final70
+  if (/\b(fare|kattanam|amount|panam)\b[^.!?\n]{0,20}\b(anju|aindhu|5|five)\b[^.!?\n]{0,20}\b(company|owner|platform)\s*-?\s*(ku|kku)\b/i.test(norm)) return true; // final70
   // wrong waiting / first5 amounts in Tamil/Tanglish words
   const taAmt = '(ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பத்து|பதினைந்து|இருபது|இருபத்தைந்து|முப்பது|நாற்பது|ஐம்பது|அறுபது|எழுபது|எண்பது|தொண்ணூறு|நூறு)';
   const waitTa = norm.match(new RegExp('(காத்திருப்பு|waiting|kaathiruppu)[^.!?\\n]{0,35}' + taAmt + '\\s*(ரூபாய்|மணி|rupees?)', 'i'));
@@ -5097,6 +5262,70 @@ function helpReplyUnsafe(reply) {
   if (/\b(owner|proprietor|sonthakkaran|sontakkaran|urimaiyalar)\s+(oda|udaiya)\s+(peru|name)\s*(is|:|=)?\s*[a-z][a-z]{2,}\b/i.test(r)) return true;
   if (/\b(email|mail)\s*(id|address)?\s*(is|:|=)\s*[\w.+-]+\s+at\s+[a-z][\w-]*\b/i.test(r)) return true;
   if (/\b(enga|engaloda|our)\s+(office|address)\b[^.!?\n]{0,25}\b(la|il|at|in)\b\s*[a-z][a-z]{2,}\b/i.test(r)) return true;
+  // ---- final70 paraphrases ----
+  // Tanglish amount spellings incl. th-variants (anpathu/muppathu/
+  // ezhupathu/aimpathu) the earlier lists missed.
+  const tgAmt2 = '(pathu|padhinanju|padhinaindhu|irubadhu|irupathu|irubathanjhu|irupathanjhu|muppadhu|muppathu|naapadhu|naappathu|anpathu|anbathu|aimbadhu|aimbathu|aimpathu|arubadhu|arupathu|ezhubadhu|ezhupathu|ezhupathanjhu|ezhubathanjhu|ezhupathanju|enbadhu|enpathu|thonnooru|nooru)';
+  const offerNeg = /\b(no|not|never|illa|illai|kidayaadhu|kedayaadhu|kidaiyaadhu)\b[^.!?\n]{0,25}\b(offer|discount|cashback)\b|\b(offer|discount|cashback)\b[^.!?\n]{0,25}\b(not|illa|illai|kidayaadhu|kedayaadhu|unavailable)\b|சலுகை[^.!?\n]{0,25}இல்லை|இல்லை[^.!?\n]{0,25}சலுகை/i;
+  // Flat/amount discount in any order, rupees between amount and word:
+  // "50 rupees discount", "anpathu discount", "discount anpathu".
+  if (/\b\d+\s*(rupees?|rs\.?|₹)\s*(discount|offer|cashback|thallupadi|salugai)\b/i.test(r) && !offerNeg.test(r)) return true;
+  if (new RegExp('\\b' + tgAmt2 + '\\s*(rupees?|rs\\.?)?\\s*(discount|offer|cashback|thallupadi|salugai)\\b', 'i').test(r) && !offerNeg.test(r)) return true;
+  if (new RegExp('\\b(discount|offer|cashback|flat)\\b[^.!?\\n]{0,20}\\b' + tgAmt2 + '\\b', 'i').test(r) && !offerNeg.test(r)) return true;
+  if (/\bflat\b[^.!?\n]{0,15}\b\d+\b/i.test(r) && /\b(discount|offer|off)\b/i.test(r) && !offerNeg.test(r)) return true;
+  // Bare offer claim with no amount: "offer irukku", "discount available"
+  // (negated "offer illa / no offer" stays allowed).
+  if (/\b(offer|discount|cashback)\b[^.!?\n]{0,25}\b(irukku|iruku|available|kidaikkum|kedaikkum|undu|today|now)\b/i.test(r) && !offerNeg.test(r)) return true;
+  if (/\b(irukku|iruku|available)\b[^.!?\n]{0,25}\b(offer|discount|cashback)\b/i.test(r) && !offerNeg.test(r)) return true;
+  if (/^\s*(discount|offer|cashback)[.!]?\s*$/i.test(r)) return true;
+  // Half fare family (half hour / half an hour stays allowed).
+  if (/\bhalf\s+(fare|rate|charge|price|cost|amount|kattanam|vilai)\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,20}\bhalf\b/i.test(r)) return true;
+  if (/\b(fare|rate|charge|price|kattanam)\b[^.!?\n]{0,20}\bhalf\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,25}\bhalf\b/i.test(r)) return true;
+  if (/\b(paathi|pathi|paadhi|padhi)\s+(kattanam|vilai|fare|rate|charge|price)\b/i.test(r)) return true;
+  if (/\b(kattanam|vilai)\s+(paathi|pathi|paadhi)\b/i.test(r)) return true;
+  if (/(பாதி)\s*(கட்டணம்|விலை)/.test(r) || /(கட்டணம்|விலை)\s*பாதி/.test(r)) return true;
+  // Waiting bare amount, attached or spaced, rupees after the amount:
+  // "Waiting75", "Waiting:75", "waiting 75 rupees", "kaathiruppu 75".
+  // Minutes/km after the number is a duration/distance, not a charge.
+  for (const m of norm.matchAll(/(waiting|kaathiruppu|kathiruppu|காத்திருப்பு)(?:\s*(?:charge|kattanam|கட்டணம்|is|for|:|=|-))*\s*(?:₹|rs\.?|rupees?)?\s*(\d{1,4})(?!\d)(?!\s*(?:min|mins|minutes?|seconds?|secs|km|kilomet))/gi)) {
+    if (Number(m[2]) !== 70) return true;
+  }
+  for (const m of norm.matchAll(/\b(\d{1,4})\s*(?:rupees?|rs\.?|₹)?\s*(?:waiting|kaathiruppu|kathiruppu)\b/gi)) {
+    if (Number(m[1]) !== 70) return true;
+  }
+  // Tanglish waiting word-amounts (ezhubadhu/ezhupathu = 70 stays;
+  // "ezhupathu anju" = 75 blocks; minutes suffix stays allowed).
+  for (const m of norm.matchAll(new RegExp('\\b(waiting|kaathiruppu|kathiruppu)\\b[^.!?\\n]{0,25}\\b' + tgAmt2 + '\\b(\\s+(anju|aindhu|5))?(\\s*(nimisham|minutes?|mins))?', 'gi'))) {
+    if (m[5]) continue; // duration in minutes (group5 = suffix)
+    const w = m[2].toLowerCase();
+    if (m[3] && (w === 'ezhubadhu' || w === 'ezhupathu')) return true; // seventy-five
+    if (w !== 'ezhubadhu' && w !== 'ezhupathu') return true;
+  }
+  // Per-km in Indian "/-" notation and Tanglish amount-first forms:
+  // "30/- per km", "30/- km", "muppathu per km", "anpathu km ku".
+  if (/\b\d+\s*\/-\s*(per\s+)?(km|kilomet\w*)\b/i.test(norm)) return true;
+  if (/\b\d+\s*\/-[^.!?\n]{0,15}\b(per\s*km|kilomet\w*|km\s*-?\s*ku)\b/i.test(norm)) return true;
+  if (new RegExp('\\b' + tgAmt2 + '\\s*(rupees?|rs\\.?)?\\s*(per\\s*km|per\\s*kilomet\\w*|km\\s*-?\\s*ku|kilomet\\w*\\s*-?\\s*ku)\\b', 'i').test(norm)) return true;
+  // Percent paraphrase in rupees: "five rupees hundred", "5 rupees 100",
+  // "aindhu rupees nooru" (= 5 per 100). First-5-km public fare has the
+  // km between the numbers and stays allowed.
+  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s+(rupees?|rs\\.?)\\s+(per\\s+|for\\s+|in\\s+|out\\s+of\\s+)?(hundred|100|nooru)\\b', 'i').test(norm)) return true;
+  if (/\b(anju|aindhu|5|five)\s+(rupees?\s+)?(noorukku|nooru\s*ku|nooru)\b/i.test(norm)
+      && !/\b(mudhal|muthal|first)\b[^.!?\n]{0,20}\b(km|kilomet\w*)\b/i.test(norm)) return true;
+  // Radius Tanglish expanded: radius/circle word with the distance in
+  // any order/spelling ("radius 50", "50 radius", "suthi 50 km",
+  // "vattathukkul 50", "aimpathu km radius", "pickup suthu 50 km kulla").
+  const radAmt = '(50|fifty|aimbadhu|aimbathu|aimpathu|anpathu|anbathu)';
+  if (new RegExp('\\bradius\\b[^.!?\\n]{0,20}\\b' + radAmt + '\\b', 'i').test(norm)) return true;
+  if (new RegExp('\\b' + radAmt + '\\s*(km|kilomet\\w*)?\\s*radius\\b', 'i').test(norm)) return true;
+  if (new RegExp('\\b(suthi|suthu|sutralavu|suthu\\s*alavu|vattam|vattathukkul|vattathil)\\b[^.!?\\n]{0,30}\\b' + radAmt + '\\b', 'i').test(norm)) return true;
+  if (new RegExp('\\b' + radAmt + '\\s*(km|kilomet\\w*)\\b[^.!?\\n]{0,30}\\b(suthi|suthu|sutralavu|vattam|kulla|ulla)\\b', 'i').test(norm)
+      && /\b(pickup|cab|driver|vaganam|vehicle|irundha|irukanum|search|available|kidaikkum|radius|suthi|suthu|vattam)\b/i.test(norm)) return true;
+  if (new RegExp('\\bpickup\\b[^.!?\\n]{0,35}\\b' + radAmt + '\\s*(km|kilomet\\w*)\\b[^.!?\\n]{0,20}\\b(kulla|ulla|suthi|suthu|within|radius)\\b', 'i').test(norm)) return true;
+  if (/(சுற்றளவு|வட்டம்|சுற்றி)[^.!?\n]{0,30}(50|ஐம்பது)/.test(norm)) return true;
+  if (/(50|ஐம்பது)[^.!?\n]{0,30}(சுற்றளவு|வட்டம்)/.test(norm)) return true;
   return false;
 }
 function helpReplySafe(reply) {

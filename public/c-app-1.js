@@ -1,4 +1,10 @@
-or wallet / trip history, driver + Admin.
+online-since="' + num(d.onlineSince) + '">' + fmtDur(Date.now() - d.onlineSince) + '</span> · ' : ''}${L('இன்று','Today')} ${fmtDur(d.todayOnlineMs)} · ${L('மொத்தம்','Total')} ${fmtDur(d.totalOnlineMs)}</b></div>
+  <div class="kv"><span>${L('ஆன்லைன் அமர்வுகள்','Online sessions')}</span><b>${L('இன்று','Today')} ${num(d.sessionsToday ?? 0)} · ${L('மொத்தம்','Total')} ${num(d.sessionsTotal ?? 0)}</b></div>
+  ${d.onlineSince ? `<div class="kv"><span>${L('ஆன்லைன் வந்தது','Online since')}</span><b>${fmtDate(d.onlineSince)} IST</b></div>` : d.lastOnlineAt ? `<div class="kv"><span>${L('கடைசியாக ஆன்லைன்','Last online')}</span><b>${fmtDate(d.lastOnlineAt)} IST</b></div>` : ''}`;
+};
+// Clear IST date+time line for wallet / trip history entries.
+const histDate = (ta, en, v) => v ? `<span class="hist-date">📅 ${L(ta, en)}: <b>${fmtDate(v)}</b> IST</span>` : '';
+// Date search (IST day) for wallet / trip history, driver + Admin.
 let histFilterDate = '', adminHistDate = '', adminCommSearch = '';
 let adminCommPeriod = 'all', adminCommType = 'all';
 let tripPeriod = 'all', tripSearch = '', tripStatus = 'all', tripDetailId = '';
@@ -264,17 +270,4 @@ function cleanupRole(role, opts) {
     try { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; } catch {}
     trackBooking = null; custProfile = null; custMenuOpen = false; custMenuSection = '';
     try { supportMsgs = []; supportDraft = ''; supportOpen = false; } catch {}
-    pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; estKm = null; routeApprox = false;
-    tripType = 'round'; vehicleCategory = 'sedan'; draftRestored = false;
-    try { thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; } } catch {}
-    // payConfirmingIds / payOnlineIdemKeys / yt_pay_confirming /
-    // yt_pay_idem deliberately kept (see header).
-    if (!keepStored) { ytBoundCacheDel('yt_track'); ytBoundCacheDel('yt_recent_places'); ['yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen'].forEach(k => store.del(k)); }
-    try { invalidateEstimate(); } catch {}
-  }
-  if (role === 'driver') {
-    try { renderOfferOverlay(null); } catch {}
-    try { stopAllAlert(); } catch {}
-    try { clearNav(); } catch {}
-    try { document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } catch {}
-    driverState = null; driverNotifs = null; driverMenuOpen = fals
+    pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; estKm = n

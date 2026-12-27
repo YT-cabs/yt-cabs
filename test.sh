@@ -1,5 +1,5 @@
 #!/bin/sh
-# YT Cabs Blood package test gate (final69).
+# YT Cabs Blood package test gate (final70).
 #
 # Runs, in order, all fatal on failure:
 #   1. blood check + blood test + blood lint (see lint note below)
@@ -1992,9 +1992,9 @@ import hashlib, pathlib, re, shutil, struct, subprocess, sys, zipfile
 # file), a duplicate entry, a traversal entry or an encrypted
 # entry fails even before the hash pin is compared.
 PINNED = {
-    "customer": "ba4236c70c8685500ce4017a9928f7e382ac9eac251ca4c675c360f3483070c0",
-    "driver": "27106b2d711981bbdb22f4d35e24de9221008c87ac0ff4d11ac1d9b86ecaed4c",
-    "admin": "427d304cbb02c681a4b5133dbc81077e0af0458ce84a09a9d7b0a95b80b91686",
+    "customer": "ca6b1b03f3e4f106997ba20a930ce0c4615bb6282b89026b52bbd2e27e73124d",
+    "driver": "a42cc407ec2be9d906afed379723c979cce80a8fe48f9c3c835806343b40f631",
+    "admin": "c4b580468650a4ccb7e27195e9e05b02cbe559fe17bbc768fce47592f6fc1a8c",
 }
 # final69: signer certificate pinned as-is (SHA-256 fingerprint of
 # the DER cert in META-INF/*.RSA; subject CN=Android Debug). The

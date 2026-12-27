@@ -1,4 +1,16 @@
-e; list.innerHTML = ''; };
+
+function recentPlaces() { try { const v = JSON.parse(ytBoundCacheGet('yt_recent_places', 'customer') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
+function rememberPlace(r) {
+  try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return; } catch {} // final66
+  const list = [{ name: r.name, label: r.label, sub: r.sub || '', lat: r.lat, lng: r.lng },
+    ...recentPlaces().filter(x => normPlace(x.label) !== normPlace(r.label))].slice(0, 5);
+  ytBoundCacheSet('yt_recent_places', 'customer', JSON.stringify(list)); // final68 bound to this account, this phone only
+}
+function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical behaviour for both
+  const input = $('#' + kind), list = $('#' + kind + 'Suggest');
+  if (!input || !list) return;
+  let timer = null, seq = 0, ctl = null;
+  const hide = () => { list.hidden = true; list.innerHTML = ''; };
   const anchorFor = () => kind === 'drop' ? (pickupPos || myPos) : (myPos || dropPos);
   const showResults = (results, recent) => {
     list.hidden = false;
@@ -266,19 +278,4 @@ function updateNav(active, me) {
     if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); const navScrollCap = ytSessionCapture('driver'); if (m) setTimeout(() => { if (!ytSessionStill('driver', navScrollCap) || !navState || navState.key !== key || !m.isConnected) return; m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
   } else {
     navState.destLabel = destLabel; navState.dest = dest;
-    if (origin) { if (!navState.pts.length && Date.now() - navLastFetch > 8000) fetchNavRoute(origin, true); updateNavBanner(origin); }
-    else navChipEl(); // keep chip inside (possibly re-rendered) map
-  }
-}
-function navOnGps(pos) { if (navState && view === 'driver') updateNavBanner(pos); }
-
-const Leaf = () => window.L; // Leaflet global; bare L is our language fn L(ta,en) and shadows it!
-const leafletCssApplied = () => { // Leaflet JS without its CSS is a broken map
-  try { const probe = document.createElement('div'); probe.className = 'leaflet-pane';
-    probe.style.display = 'none'; document.body.appendChild(probe);
-    const pos = getComputedStyle(probe).position; probe.remove();
-    return pos === 'absolute'; } catch { return false; }
-};
-function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
-  // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
-  // turn with a short timeout each;
+    if (origin) { if (!navState.pts.length && Date.now() - 

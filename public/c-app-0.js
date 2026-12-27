@@ -26,6 +26,13 @@ if (ytLockedView) view = ytLockedView;
 // download data:/blob: anchors. Native bridge (YTCabsApp) provides
 // TTS, mic, file save, print, share inside the APKs; website unchanged.
 const ytNative = () => (window.YTCabsApp && ytAppMode) ? window.YTCabsApp : null;
+// final70 busy is a COUNT, not a boolean: booking + trip payment +
+// recharge share window.__ytBusyPaymentBooking (SW/bug-ai reload guard),
+// and one flow finishing must never clear another flow's guard while
+// its checkout is still open. Index/bug-ai read it truthily (0 = free).
+let ytBusyCount = 0;
+function ytBusyInc() { ytBusyCount++; window.__ytBusyPaymentBooking = ytBusyCount; }
+function ytBusyDec() { ytBusyCount = Math.max(0, ytBusyCount - 1); window.__ytBusyPaymentBooking = ytBusyCount; }
 function ytSaveFile(name, mime, base64) {
   const n = ytNative();
   if (n && n.saveFile) { try { return !!n.saveFile(name, mime, base64); } catch { return false; } }
@@ -126,6 +133,14 @@ const claimPendingMsg = () => L('✅ கோரிக்கை பதிவாக
 // Android install prompt. No chat/file hunting.
 const ytAppUpdateCheck = async () => {
   try {
+    // final70: native bridge present (YTCabsApp/YTCabsNative) = the APK's
+    // own native update banner owns this; the web banner must never
+    // duplicate it inside the app. Bridge-less old APKs keep the
+    // UA+code-param web check below.
+    if (window.YTCabsApp || window.YTCabsNative) {
+      document.getElementById('yt-update-banner')?.remove();
+      return;
+    }
     const q = new URLSearchParams(location.search);
     const ua = (navigator.userAgent.match(/YTCabsApp\/([\d.]+)\s+(driver|customer|admin)/) || []);
     // final49: installed version from native bridge / code param is truth.
@@ -211,10 +226,4 @@ const onlineDurLine = d => { // compact line under driver name (Admin Map / Driv
 };
 const onlineDurFull = d => { // Admin + own driver profile: current + today + total + sessions + last online
   if (!d || (d.todayOnlineMs == null && !d.onlineSince && !d.lastOnlineAt)) return '';
-  return `<div class="kv"><span>⏱ ${L('ஆன்லைன் நேரம்','Online duration')}</span><b>${d.online && d.onlineSince ? L('இப்போது','Now') + ' <span data-online-since="' + num(d.onlineSince) + '">' + fmtDur(Date.now() - d.onlineSince) + '</span> · ' : ''}${L('இன்று','Today')} ${fmtDur(d.todayOnlineMs)} · ${L('மொத்தம்','Total')} ${fmtDur(d.totalOnlineMs)}</b></div>
-  <div class="kv"><span>${L('ஆன்லைன் அமர்வுகள்','Online sessions')}</span><b>${L('இன்று','Today')} ${num(d.sessionsToday ?? 0)} · ${L('மொத்தம்','Total')} ${num(d.sessionsTotal ?? 0)}</b></div>
-  ${d.onlineSince ? `<div class="kv"><span>${L('ஆன்லைன் வந்தது','Online since')}</span><b>${fmtDate(d.onlineSince)} IST</b></div>` : d.lastOnlineAt ? `<div class="kv"><span>${L('கடைசியாக ஆன்லைன்','Last online')}</span><b>${fmtDate(d.lastOnlineAt)} IST</b></div>` : ''}`;
-};
-// Clear IST date+time line for wallet / trip history entries.
-const histDate = (ta, en, v) => v ? `<span class="hist-date">📅 ${L(ta, en)}: <b>${fmtDate(v)}</b> IST</span>` : '';
-// Date search (IST day) f
+  return `<div class="kv"><span>⏱ ${L('ஆன்லைன் நேரம்','Online duration')}</span><b>${d.online && d.onlineSince ? L('இப்போது','Now') + ' <span data-

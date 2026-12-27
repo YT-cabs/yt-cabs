@@ -1,4 +1,46 @@
-enter); // markerPos/route kept: embed shows pickup->drop
+() => { // final68 user pinch/pan/zoom-button wins over every poll
+      if (Date.now() <= mapProgrammaticUntil) return; // our own fit/follow move (DOM gestures below still mark real input)
+      mapMarkUserInteracted();
+    });
+    if (!el.__ytGestureWired) { // final70 DOM gesture detection, once per box
+      el.__ytGestureWired = true;
+      let gestureStart = null;
+      const onControl = e => !!(e.target && e.target.closest && e.target.closest('.leaflet-control-zoom'));
+      const onUi = e => !!(e.target && e.target.closest && e.target.closest('button,.leaflet-marker-icon,.leaflet-popup,.leaflet-tooltip'));
+      el.addEventListener('wheel', e => { if (!onUi(e)) mapMarkUserInteracted(); }, { passive: true });
+      el.addEventListener('pointerdown', e => {
+        if (onControl(e)) { mapMarkUserInteracted(); gestureStart = null; return; } // zoom +/- button
+        gestureStart = onUi(e) ? null : { x: e.clientX, y: e.clientY, id: e.pointerId };
+      });
+      el.addEventListener('pointermove', e => {
+        if (gestureStart && e.pointerId === gestureStart.id
+            && Math.hypot(e.clientX - gestureStart.x, e.clientY - gestureStart.y) > 8) mapMarkUserInteracted(); // pan drag
+      });
+      el.addEventListener('pointerup', () => { gestureStart = null; });
+      el.addEventListener('pointercancel', () => { gestureStart = null; });
+      el.addEventListener('touchstart', e => { if (e.touches && e.touches.length >= 2) mapMarkUserInteracted(); }, { passive: true }); // pinch
+      el.addEventListener('dblclick', e => { if (!onUi(e)) mapMarkUserInteracted(); });
+      el.addEventListener('keydown', e => { if (['+', '-', '=', '_'].includes(e.key)) mapMarkUserInteracted(); });
+    }
+    // final57 layer order: satellite(200) < labels(350) < route(400) < nav(450) < markers(600) < tooltips(650) < popups(700)
+    map.createPane('labelsPane'); map.getPane('labelsPane').style.zIndex = 350; map.getPane('labelsPane').style.pointerEvents = 'none';
+    map.createPane('navPane'); map.getPane('navPane').style.zIndex = 450; map.getPane('navPane').style.pointerEvents = 'none';
+    let tileErrors = 0, fellBack = false;
+    // final68 maxNativeZoom: beyond native resolution Leaflet upscales
+    // the deepest real tile instead of requesting missing high-zoom
+    // tiles (blank/error at zoom 18-19 in many areas).
+    const tiles = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, Maxar, Earthstar Geographics', maxZoom: 19, maxNativeZoom: 18, zIndex: 200 });
+    const labels = [Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, maxNativeZoom: 18, pane: 'labelsPane' }),
+      Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri', maxZoom: 19, maxNativeZoom: 18, pane: 'labelsPane' })];
+    const thisMap = map; // callbacks act only on THIS instance
+    // Per-layer loaded flags: one layer loading must never mask another
+    // layer failing (shared flag hid street-layer failure before).
+    let satLoaded = false, streetLoaded = false, streetErrors = 0, baseIsStreet = false, slowChecks = 0;
+    const embedFallback = () => {
+      if (gen !== mapGen || map !== thisMap || $('#map') !== el) return;
+      try { thisMap.remove(); } catch {}
+      map = null; markers = {}; mapTileFailedAt = Date.now();
+      googleEmbed(el, center); // markerPos/route kept: embed shows pickup->drop
     };
     const switchToStreet = () => { // in place: markers/route/nav survive
       if (fellBack || gen !== mapGen || map !== thisMap) return;
@@ -198,57 +240,4 @@ function sosTap(b, by) {
     setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
     navigator.geolocation.getCurrentPosition(
       p => { if (!sosStill()) return; myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
-      () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
-  } else send();
-}
-function showModal(html) {
-  const m = document.createElement('div'); m.className = 'modal';
-  m.innerHTML = `<div class="card">${html}<button class="big" data-modal-ok onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
-  document.body.appendChild(m);
-  return m;
-}
-
-
-// Customer online payment at trip end — button only when server says
-// available (Razorpay + Route approved + driver bank linked). Else cash.
-const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
-const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
-const paidBookingIds = new Set(); // global paid set: every surface agrees
-const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
-const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
-const payConfirmingOwner = {}; // final69 booking id -> account owner hash (shared phone)
-const payIdemOwner = {}; // final69 booking id -> account owner hash for idempotency key
-const payOwnerNow = () => { try { return ytBoundCacheOwner('customer'); } catch { return ''; } };
-const payOwnerMine = owner => !owner || owner === payOwnerNow(); // legacy unbound = adopt
-const payConfirmingHas = id => payConfirmingIds.has(String(id)) && payOwnerMine(payConfirmingOwner[String(id)]);
-const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
-const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
-// Confirming ids + idempotency keys persist across reloads until the
-// server resolves them (paid / terminal / stale). A reload can never
-// turn a confirming payment back into a fresh Pay button.
-function payPersistSave() { try {
-  // final69 entries carry their account owner: account B on a shared
-  // phone neither sees nor is blocked by account A's confirming trip,
-  // and A's entry is preserved (never deleted on logout) for A's return.
-  const map = {}; payConfirmingIds.forEach(id => { map[id] = { at: payConfirmingAt[id] || Date.now(), owner: payConfirmingOwner[id] || payOwnerNow() }; });
-  store.set('yt_pay_confirming', JSON.stringify(map));
-  const idem = {}; for (const id of Object.keys(payOnlineIdemKeys)) idem[id] = { key: payOnlineIdemKeys[id], owner: payIdemOwner[id] || payOwnerNow() };
-  store.set('yt_pay_idem', JSON.stringify(idem));
-} catch {} }
-function payPersistLoad() { try {
-  const raw = JSON.parse(store.get('yt_pay_confirming') || '[]') || [];
-  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now(), '']) // legacy list: age from upgrade
-    : Object.entries(raw).map(([id, v]) => [String(id),
-        Number(v && typeof v === 'object' ? v.at : v) || Date.now(),
-        String((v && typeof v === 'object' && v.owner) || '')]);
-  for (const [id, at, owner] of entries) {
-    if (Date.now() - at > PAY_CONFIRMING_STALE_MS) continue; // stale: drop
-    payConfirmingIds.add(id); payConfirmingAt[id] = at; payConfirmingOwner[id] = owner;
-  }
-  const idemRaw = JSON.parse(store.get('yt_pay_idem') || '{}') || {};
-  for (const [id, v] of Object.entries(idemRaw)) {
-    if (v && typeof v === 'object') { payOnlineIdemKeys[id] = v.key; payIdemOwner[id] = String(v.owner || ''); }
-    else { payOnlineIdemKeys[id] = v; payIdemOwner[id] = ''; } // legacy plain key
-  }
-  // Idempotency keys for stale-dropped confirming ids go too; keys for
-  // live confirmin
+ 

@@ -1,8 +1,8 @@
 // YT Cabs PWA cache (final59). Cached UI opens offline; booking, live
 // tracking and AI help still need internet. /api/ is NEVER cached.
-const CACHE = 'yt-cabs-final69';
-const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final69", "/contact.html", "/privacy.html", "/terms.html", "/refund.html", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png", "/vendor/leaflet/leaflet.js?v=final69", "/vendor/leaflet/leaflet.css?v=final69", "/vendor/leaflet/images/layers.png", "/vendor/leaflet/images/layers-2x.png", "/vendor/leaflet/images/marker-icon.png", "/vendor/leaflet/images/marker-icon-2x.png", "/vendor/leaflet/images/marker-shadow.png", "/c-style-0.css?v=final69", "/c-style-1.css?v=final69", "/c-style-2.css?v=final69", "/c-style-3.css?v=final69", "/c-style-4.css?v=final69", "/c-style-5.css?v=final69", "/c-style-6.css?v=final69", "/c-style-7.css?v=final69", "/c-app-0.js?v=final69", "/c-app-1.js?v=final69", "/c-app-2.js?v=final69", "/c-app-3.js?v=final69", "/c-app-4.js?v=final69", "/c-app-5.js?v=final69", "/c-app-6.js?v=final69", "/c-app-7.js?v=final69", "/c-app-8.js?v=final69", "/c-app-9.js?v=final69", "/c-app-10.js?v=final69", "/c-app-11.js?v=final69", "/c-app-12.js?v=final69", "/c-app-13.js?v=final69", "/c-app-14.js?v=final69", "/c-app-15.js?v=final69", "/c-app-16.js?v=final69", "/c-app-17.js?v=final69", "/c-app-18.js?v=final69", "/c-app-19.js?v=final69", "/c-app-20.js?v=final69", "/c-app-21.js?v=final69", "/c-app-22.js?v=final69", "/c-app-23.js?v=final69", "/c-app-24.js?v=final69", "/c-app-25.js?v=final69", "/c-app-26.js?v=final69"];
-const CHUNK_MANIFEST = {"/c-style-0.css":[20004,"874b17183951b4d7f292231e81ad624a1a2054415e3edfd6d6efd80d846c271e"],"/c-style-1.css":[20002,"fdaa3f3a753fdc800e4785d3f62f009c8a6df2e2f3e7b2b1fdc2e2bc472babeb"],"/c-style-2.css":[20006,"d7d5b355a5fb04c7add80361cd850030d545a8f27075ffb91de023aae54c9bad"],"/c-style-3.css":[20006,"410669e2838b7f1597d132f02f3a2a2cdf71a61109921aa6f00329f35a7f9be4"],"/c-style-4.css":[20002,"12b4641967fd37e8e203262d39fc31138a54adec3f7e0327dc8351beef270c2e"],"/c-style-5.css":[20000,"cc27ce7238e6a8d792ca75867c525abf7cfa5406599201b34c96b6cecd28363a"],"/c-style-6.css":[20000,"596c583f05fd43e224f3eeb88b5d06e124b5ec205e85d00825bd32937376c30a"],"/c-style-7.css":[1562,"ff2a94186127f6f6aca3549bcaab1e1ff9520bf38ed79d6b9a272caaf1d5dfea"],"/c-app-0.js":[21684,"6d86ec2ea395cc3c089c00986b3f37e756711d0bc8262e0935580c15c6742be1"],"/c-app-1.js":[21083,"9e65861159fbf5784d0a00e322e16be72ecbea51c55b568d10cbb8ae604a7003"],"/c-app-2.js":[21002,"060df02a419101b1099c8b1a51cf9e10af66906c11b1d64289a1f33c83508241"],"/c-app-3.js":[21014,"e8791c7afc4812770c99b2fba7ed0617a10aa5ff014ddd9c20753da6ddf83da4"],"/c-app-4.js":[20318,"9d4f500c9898ac249ffd4768c873f7a9aaf5ab42cf7dec956f7ab0bfad85e74c"],"/c-app-5.js":[21598,"d5a81ab8e0c26a3027176b69e12196578810b9e2e220f7897c0824878d7d4756"],"/c-app-6.js":[21895,"690d213336deb3f2a3a287f06ba8610f3aa291d52c1ee128c87cb5fd769618f0"],"/c-app-7.js":[22555,"87c95c4ad0e81361ea6c4f7377580b5611c6504c980705b6e6201ef361a1f4b8"],"/c-app-8.js":[22238,"c45a0ee8f3c0e95b643c4341dfacc431f15dc62042b293090ed6d0c48a2a051e"],"/c-app-9.js":[22788,"5b2d33a8a6cbbbb79ea354b4aa1bcca598bd133a2ba04af08562e14452fed598"],"/c-app-10.js":[21332,"12d41c05cae3911cf74b64ae36c7a46f1f45e670b429b45b9a6bda041ad8f106"],"/c-app-11.js":[21194,"9d725b7cc18f97f2e564b30fbff854e16a8087f79819828b3b5d45a2f88d3a9e"],"/c-app-12.js":[23284,"e85943fcc5a3dc781034cc39b30cd3a43621460ac4296e65142fd27e1419dffd"],"/c-app-13.js":[23174,"484e71b24d305adddfcbefc1cbdc4581a840fda4af26fde83202c6e4630fd308"],"/c-app-14.js":[22106,"7dcfafd2c2cb79d56f6f68fb3f6bc6ae067cadf11629b8575dca31ce0aa43e13"],"/c-app-15.js":[21891,"bbad02a7ab2b54eb7f16b69d680fb39f84d8c563d23af9ccd2bfc3a65ea53c88"],"/c-app-16.js":[22429,"a96631216dc417fba42757dd631da50b674656637bc8ca1cf03e16704b19ab98"],"/c-app-17.js":[23995,"43b1252541e51d56fb4cb723e8c0dc9157f2e60947efaf891bb1f40ff5a3570f"],"/c-app-18.js":[25447,"bcd5a641cc52e8895c176d83ba589c4867fbfafd199c9e10440112e37dff4881"],"/c-app-19.js":[23611,"3217f038c660418c1be362c0758ac6ff87a5576bc813c7da4a51292ce831148a"],"/c-app-20.js":[25638,"c420fb5d981c8dd8de26d3de0fc101ebb51cc20feae8c151aae98643b25ec098"],"/c-app-21.js":[21408,"0061a4824cc026c1e80868c22cf699246f736a5ea90c55a0303b04f43c1bd6f5"],"/c-app-22.js":[22390,"a5ab65d502da245b886add500809e8cceee7d725e941bafb8b1af9f78a855519"],"/c-app-23.js":[24755,"9af48bd436d5dde1234ef3656ffce88d5139d6a993d97204c232d3b564bcd624"],"/c-app-24.js":[28541,"1187d2c557592833609e5b8ac64a936a8be1cacb2b55108dc12b80d404597f4d"],"/c-app-25.js":[20747,"bb304352a0455aa6dac6e554fcd5a639a53aedac911482a0c3424bf3a53a5826"],"/c-app-26.js":[2872,"ca15e24995e06dc3b80aa088fa5312bbd93724e42a9722a32ac0ac620b468033"],"/app.js":[590989,"2b166ef7f0bfdba3bfa33cc253125a09278908c2efaf1f4776d442e6e19c4371"],"/style.css":[141582,"2fa20c25b6c0a4c710b71e9804c1bbcb729416d867b02577d76bbc75fcdd49ba"],"/bug-ai.js":[18123,"e26f2c95fbfa1818e6d32dde1065f8c40ff9b250698e737675323f691a130b57"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"d241010f12e604042486ae5878240557f8d8dd7386316418e5338e2b0c8d49c9"],"/contact.html":[2911,"8731a9857a704b4fba656e4363212d3b88741717b421c78e43563746c384d77b"],"/privacy.html":[5189,"9fa888e8b45773ecb4899e9dbeb8c6b5db17735f331ca8fa03da9e0d7c3d28b6"],"/terms.html":[4985,"f5807aecaaf3dada23295c58185c84f720608b3168a51de70a1ca9e8835ce6c8"],"/refund.html":[4446,"62e0ce497e428d38d2b8d3b0bad19fe9898d7eef7e37277b16cc6671d595155c"],"/icons/icon-192.png":[5924,"2e00d9eb71c25dbb4ddaf5090aa5cecdd84a3d7df554c44856662d0bd4ec3ec5"],"/icons/icon-512.png":[16018,"a7d8a5a56f56ea86e989fbdcf23869f01e0e006e9960037402e06c385cae097a"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"],"/vendor/leaflet/leaflet.js":[147552,"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"],"/vendor/leaflet/leaflet.css":[14806,"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"],"/vendor/leaflet/images/layers.png":[696,"1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6"],"/vendor/leaflet/images/layers-2x.png":[1259,"066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf"],"/vendor/leaflet/images/marker-icon.png":[1466,"574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437"],"/vendor/leaflet/images/marker-icon-2x.png":[2464,"00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528"],"/vendor/leaflet/images/marker-shadow.png":[618,"264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da"]}; /* final59 placeholders: make-chunks fills [byteLength,sha256] for bug-ai/icons/policy */ /* final59 pathname->[byteLength,sha256], emitted by make-chunks.py */
+const CACHE = 'yt-cabs-final70';
+const SHELL = ["/", "/index.html", "/offline.html", "/manifest.json", "/bug-ai.js?v=final70", "/contact.html", "/privacy.html", "/terms.html", "/refund.html", "/icons/icon-192.png", "/icons/icon-512.png", "/icons/logo.png", "/vendor/leaflet/leaflet.js?v=final70", "/vendor/leaflet/leaflet.css?v=final70", "/vendor/leaflet/images/layers.png", "/vendor/leaflet/images/layers-2x.png", "/vendor/leaflet/images/marker-icon.png", "/vendor/leaflet/images/marker-icon-2x.png", "/vendor/leaflet/images/marker-shadow.png", "/c-style-0.css?v=final70", "/c-style-1.css?v=final70", "/c-style-2.css?v=final70", "/c-style-3.css?v=final70", "/c-style-4.css?v=final70", "/c-style-5.css?v=final70", "/c-style-6.css?v=final70", "/c-style-7.css?v=final70", "/c-app-0.js?v=final70", "/c-app-1.js?v=final70", "/c-app-2.js?v=final70", "/c-app-3.js?v=final70", "/c-app-4.js?v=final70", "/c-app-5.js?v=final70", "/c-app-6.js?v=final70", "/c-app-7.js?v=final70", "/c-app-8.js?v=final70", "/c-app-9.js?v=final70", "/c-app-10.js?v=final70", "/c-app-11.js?v=final70", "/c-app-12.js?v=final70", "/c-app-13.js?v=final70", "/c-app-14.js?v=final70", "/c-app-15.js?v=final70", "/c-app-16.js?v=final70", "/c-app-17.js?v=final70", "/c-app-18.js?v=final70", "/c-app-19.js?v=final70", "/c-app-20.js?v=final70", "/c-app-21.js?v=final70", "/c-app-22.js?v=final70", "/c-app-23.js?v=final70", "/c-app-24.js?v=final70", "/c-app-25.js?v=final70", "/c-app-26.js?v=final70"];
+const CHUNK_MANIFEST = {"/c-style-0.css":[20004,"874b17183951b4d7f292231e81ad624a1a2054415e3edfd6d6efd80d846c271e"],"/c-style-1.css":[20002,"fdaa3f3a753fdc800e4785d3f62f009c8a6df2e2f3e7b2b1fdc2e2bc472babeb"],"/c-style-2.css":[20006,"d7d5b355a5fb04c7add80361cd850030d545a8f27075ffb91de023aae54c9bad"],"/c-style-3.css":[20006,"410669e2838b7f1597d132f02f3a2a2cdf71a61109921aa6f00329f35a7f9be4"],"/c-style-4.css":[20002,"12b4641967fd37e8e203262d39fc31138a54adec3f7e0327dc8351beef270c2e"],"/c-style-5.css":[20000,"cc27ce7238e6a8d792ca75867c525abf7cfa5406599201b34c96b6cecd28363a"],"/c-style-6.css":[20000,"596c583f05fd43e224f3eeb88b5d06e124b5ec205e85d00825bd32937376c30a"],"/c-style-7.css":[1562,"ff2a94186127f6f6aca3549bcaab1e1ff9520bf38ed79d6b9a272caaf1d5dfea"],"/c-app-0.js":[21542,"ccfaedd597b0f0e1bed56ed17bc00919d58be36252f7091816f7ec247fea69b4"],"/c-app-1.js":[21225,"5f5da9c48df979c4ae0248f36133cd21a13b4246742b8f8580c0a71cc642655b"],"/c-app-2.js":[21000,"8eb65f56ccd01d0fde55b80fbba788017097a555a88e91bd5f723b8c4b520b05"],"/c-app-3.js":[21016,"8e90fb575deb569db15cfc3b575dd6b629b984a6ea9a9b8cebb9cee86b620690"],"/c-app-4.js":[20322,"b65d5a71ca13afdff768801f2e5aee39e85a9c8377c8503fd3063e7c860de3e3"],"/c-app-5.js":[21590,"71c61ab3d9b8f311c246caae5472c03854db24fc0af1f2a8aa6632763a3643e2"],"/c-app-6.js":[21138,"c6c18bfb65b7fab84f5e6b5d5de7535eee1ee25097f10fa75f0114d77cedf9b8"],"/c-app-7.js":[22674,"978989f902d04afab8c82a32c3460eee0a911ef16aadace566fafdb4d5250959"],"/c-app-8.js":[22503,"5907fa479a775b835391f13c5960469083701e16887cc7c44c86c2a193d12fc7"],"/c-app-9.js":[21593,"1bfdc505584984f999e7c0e393c506457ee788a714a34a5432ba22d72ea29943"],"/c-app-10.js":[22081,"9273955c0d4b2a6324f6431cbf809d77e06ff3a4c07cdb7bd7183e50769c68ba"],"/c-app-11.js":[21893,"02b693d348db096c869b87b5bdbc1919c8722b3d8a849948184131567208dde3"],"/c-app-12.js":[21925,"49215e140cb61c548ad3b7067bbf52a93caea643260ec44fa3f9149ceac9931a"],"/c-app-13.js":[24066,"7e15cdd0fb8acc076a355e0de2d8577f2d9dfdd4ada654bd7a0548807ec544a4"],"/c-app-14.js":[22032,"a200c485014eaf4b0393a052ece9e5416fc22580ce8fd926e8502f68e8db9c1f"],"/c-app-15.js":[22141,"d6e4710a397abe62d9c006f509b3af380be81a4add79da9f6cb8f464c43b2fc5"],"/c-app-16.js":[21549,"c4d0a7658846d50bdaeb39bb8254e228f0e7615c949b76893d646b1f6342df55"],"/c-app-17.js":[23693,"2236e11b87c1c99e449f5959a3160593d234919e20abc1019f18a5ca47364a57"],"/c-app-18.js":[24392,"57e110d0dab785e53fd53d81afbe7c23985fb77d8a0d4464b08c1659b66e09fd"],"/c-app-19.js":[24653,"9c444a3115ce9ba1ce9eae215eaab06c109c22f1e535e4d6da5ef09bc0205274"],"/c-app-20.js":[25156,"5b2d99110a34d0893f236f722685a1c754fc3866a5b03fdf22205a43ca504685"],"/c-app-21.js":[23030,"0dc33b5face7cd41795a6915ca568c850441a9c51f41170e40dae344848b2855"],"/c-app-22.js":[21868,"e9275e3aca3b88f5d724bcc643f103530b332cae169951bb6620c65ccf0b8867"],"/c-app-23.js":[22048,"9f100e7c178c6ac8858c2202291d651731bcf1ac3e1b48d6da07ddeacf31a4ca"],"/c-app-24.js":[28515,"9ecc99cbd5d9ce7870aea0cbcfd66a4f8f723065f63b11578acd87ced9ab9438"],"/c-app-25.js":[24113,"2a363f3464585d632c78aaf17da7d8af4b29f7b09d0533389178867b0199ce0b"],"/c-app-26.js":[19294,"df368bdfb187842d22ca7e162df51f94f0b9ec824a5794582d6610e893f82d1f"],"/app.js":[607052,"7d438f4b42ab671b3bf5763f3e21d48ee388684498d91dfecc20488e7c72612a"],"/style.css":[141582,"2fa20c25b6c0a4c710b71e9804c1bbcb729416d867b02577d76bbc75fcdd49ba"],"/bug-ai.js":[18443,"938f7ffff48de54b0e73d3631e3dfd942a08edf5afd6f57187b1a23d821a26aa"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"d241010f12e604042486ae5878240557f8d8dd7386316418e5338e2b0c8d49c9"],"/contact.html":[2911,"8731a9857a704b4fba656e4363212d3b88741717b421c78e43563746c384d77b"],"/privacy.html":[5189,"9fa888e8b45773ecb4899e9dbeb8c6b5db17735f331ca8fa03da9e0d7c3d28b6"],"/terms.html":[4985,"f5807aecaaf3dada23295c58185c84f720608b3168a51de70a1ca9e8835ce6c8"],"/refund.html":[4446,"62e0ce497e428d38d2b8d3b0bad19fe9898d7eef7e37277b16cc6671d595155c"],"/icons/icon-192.png":[5924,"2e00d9eb71c25dbb4ddaf5090aa5cecdd84a3d7df554c44856662d0bd4ec3ec5"],"/icons/icon-512.png":[16018,"a7d8a5a56f56ea86e989fbdcf23869f01e0e006e9960037402e06c385cae097a"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"],"/vendor/leaflet/leaflet.js":[147552,"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"],"/vendor/leaflet/leaflet.css":[14806,"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"],"/vendor/leaflet/images/layers.png":[696,"1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6"],"/vendor/leaflet/images/layers-2x.png":[1259,"066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf"],"/vendor/leaflet/images/marker-icon.png":[1466,"574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437"],"/vendor/leaflet/images/marker-icon-2x.png":[2464,"00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528"],"/vendor/leaflet/images/marker-shadow.png":[618,"264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da"]}; /* final59 placeholders: make-chunks fills [byteLength,sha256] for bug-ai/icons/policy */ /* final59 pathname->[byteLength,sha256], emitted by make-chunks.py */
 // final59 truncation/integrity validation. make-chunks.py emits
 // CHUNK_MANIFEST (lengths+sha256 for chunks, app.js, style.css, logo)
 // on every regen; shellBodyOk validates against it before caching.
@@ -117,12 +117,15 @@ function runtimeCacheable(key) {
 // Only called for a foreground shell fetch the page actually needs —
 // background revalidation mismatch just triggers an update check, so a
 // working page (e.g. mid-payment) is never reloaded from under the user.
-// final69: a window client mid-payment/booking must never be reloaded
+// final70: a window client mid-payment/booking must never be reloaded
 // by recovery. The page answers 'yt-busy-check' on the message port;
 // no answer (old page / no postMessage) = not busy.
-async function anyClientBusy(clients) {
-  const ask = c => new Promise(res => {
-    if (!c || typeof c.postMessage !== 'function' || typeof MessageChannel === 'undefined') return res(false);
+async function clientBusy(c) {
+  // final70 fail CLOSED: a client that does not answer (old page with
+  // no listener, blocked main thread mid-checkout) is treated as busy.
+  // The old 400ms fail-open could reload a page mid-payment.
+  return new Promise(res => {
+    if (!c || typeof c.postMessage !== 'function' || typeof MessageChannel === 'undefined') return res(true);
     let done = false, ch = null;
     const finish = v => { if (!done) { done = true;
       try { if (ch) ch.port1.close(); } catch {} res(!!v); } };
@@ -130,21 +133,23 @@ async function anyClientBusy(clients) {
       ch = new MessageChannel();
       try { if (ch.port1.unref) ch.port1.unref(); } catch {} // Node test harness only
       ch.port1.onmessage = e => finish(e && e.data && e.data.busy);
-      setTimeout(() => finish(false), 400);
+      setTimeout(() => finish(true), 1500);
       c.postMessage({ type: 'yt-busy-check' }, [ch.port2]);
-    } catch { finish(false); }
+    } catch { finish(true); }
   });
-  const answers = await Promise.all((clients || []).map(ask));
+}
+async function anyClientBusy(clients) {
+  const answers = await Promise.all((clients || []).map(clientBusy));
   return answers.some(Boolean);
 }
 async function recoverStaleShell() {
   if (recoveryDone) return; recoveryDone = true;
   try {
-    // final69 busy check BEFORE burning the once-per-hour marker or
+    // final70 busy check BEFORE burning the once-per-hour marker or
     // deleting caches: mid-payment recovery is deferred, not lost.
     const windowClients = await self.clients.matchAll({ type: 'window' }).catch(() => []);
     if (await anyClientBusy(windowClients)) { recoveryDone = false; return; }
-    // final69 marker = {v, at, count} in its own cache, which activate
+    // final70 marker = {v, at, count} in its own cache, which activate
     // now preserves (it used to delete it, so recovery looped). Max ONE
     // recovery reload per version per hour.
     const marker = await caches.open(RECOVERY);
@@ -154,6 +159,10 @@ async function recoverStaleShell() {
     const now = Date.now();
     if (prevRec && prevRec.v === VERSION && now - Number(prevRec.at || 0) < 60 * 60 * 1000
         && Number(prevRec.count || 0) >= 1) return; // already recovered this version within the hour
+    // final70 second busy check immediately before the destructive
+    // step: a payment that started during the marker read defers the
+    // whole recovery (marker unburned, caches intact).
+    if (await anyClientBusy(windowClients)) { recoveryDone = false; return; }
     const count = prevRec && prevRec.v === VERSION && now - Number(prevRec.at || 0) < 60 * 60 * 1000
       ? Number(prevRec.count || 0) + 1 : 1;
     await marker.put('/yt-recovery', new Response(JSON.stringify({ v: VERSION, at: now, count }),
@@ -164,8 +173,13 @@ async function recoverStaleShell() {
   await caches.delete(CACHE).catch(() => {}); // stale shell gone; reload fetches fresh
   try {
     const clients = await self.clients.matchAll({ type: 'window' });
-    if (await anyClientBusy(clients)) { recoveryDone = false; return; } // final69 payment started meanwhile
-    await Promise.all(clients.map(c => (c.navigate ? c.navigate(c.url).catch(() => {}) : null)));
+    // final70 per-client recheck at the navigate moment: a client that
+    // became busy meanwhile is NOT navigated (its next open is fresh
+    // anyway, cache already cleared); idle clients still recover.
+    await Promise.all(clients.map(async c => {
+      if (await clientBusy(c)) return;
+      if (c.navigate) await c.navigate(c.url).catch(() => {});
+    }));
   } catch {}
 }
 // Offline fallback files: index.html loads c-app-*/c-style-* chunks first
@@ -175,7 +189,7 @@ async function recoverStaleShell() {
 // they are runtime-cached after shellBodyOk validation, and offline
 // with no cached copy they are synthesized by concatenating the
 // precached chunks — so the fallback path works offline either way.
-const FALLBACK = { '/app.js': '/app.js?v=final69', '/style.css': '/style.css?v=final69' };
+const FALLBACK = { '/app.js': '/app.js?v=final70', '/style.css': '/style.css?v=final70' };
 async function chunkConcat(pathname) {
   const prefix = pathname === '/app.js' ? '/c-app-' : pathname === '/style.css' ? '/c-style-' : null;
   if (!prefix) return null;
@@ -294,7 +308,7 @@ self.addEventListener('activate', e => {
     const c = await caches.open(CACHE);
     if (!(await precacheComplete(c))) return; // incomplete: keep old caches, do not claim
     const ks = await caches.keys();
-    await Promise.all(ks.filter(k => k !== CACHE && k !== RECOVERY).map(k => caches.delete(k))); // final69 recovery marker survives activate
+    await Promise.all(ks.filter(k => k !== CACHE && k !== RECOVERY).map(k => caches.delete(k))); // final70 recovery marker survives activate
     await self.clients.claim();
   })());
 });

@@ -1,4 +1,65 @@
-n; // final69 double-tap End/Skip: one submit only
+p = ytSessionCapture('driver'); if(driverState?.me)driverState.me.online=true; syncBubbleOnline(true); drawDriver();
+    try { await api('/api/driver/online',{body:{}},'driver'); }
+    catch(err) { // final69 Go Online FAILED: revert optimistic online, NO GPS/heartbeat start
+      if (!ytSessionStill('driver', onlineCap)) return;
+      if (driverState?.me) driverState.me.online = false;
+      syncBubbleOnline(false); stopWatch(); removeMarker('me'); drawDriver(); alert(err.message); return; }
+    if (!ytSessionStill('driver', onlineCap)) return; // final68 logout/switch during Go Online: NO GPS/heartbeat restart, no location as next driver
+    startWatch(onlineCap); refreshDriver(); };
+  if ($('#goOffline')) $('#goOffline').onclick = async () => { const offlineCap = ytSessionCapture('driver'); syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} if (ytSessionStill('driver', offlineCap)) refreshDriver(); };
+  $('#soundBtn').onclick = () => {
+    alertSoundOn = !alertSoundOn;
+    try { localStorage.setItem('yt_alert_sound', alertSoundOn ? 'on' : 'off'); } catch {}
+    if (alertSoundOn) beep(); // turning on also tests/unlocks audio
+    drawDriver();
+  };
+  $('#wakeBtn').onclick = async () => {
+    const wakeCap = ytSessionCapture('driver'); // final68
+    if (wakeLock) { const wl = wakeLock; try { await wl.release(); } catch {} if (wakeLock === wl) wakeLock = null; if (ytSessionStill('driver', wakeCap)) drawDriver(); return; }
+    try { const wl = await navigator.wakeLock.request('screen');
+      if (!ytSessionStill('driver', wakeCap)) { try { await wl.release(); } catch {} return; }
+      wakeLock = wl; wakeLock.addEventListener?.('release', () => { if (wakeLock === wl) wakeLock = null; }); drawDriver(); }
+    catch { if (ytSessionStill('driver', wakeCap)) alert(L('இந்த வசதி இந்தக் கைபேசியில் இல்லை', 'Wake lock not supported')); }
+  };
+  const doAccept = () => acceptOffer(offer);
+  const doReject = async () => { const rejectCap = ytSessionCapture('driver'); stopAlert(); try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); } catch (e) { if (ytSessionStill('driver', rejectCap)) alert(e.message); } if (ytSessionStill('driver', rejectCap)) refreshDriver(); };
+  if ($('#acceptBtn')) $('#acceptBtn').onclick = doAccept;
+  if ($('#rejectBtn')) $('#rejectBtn').onclick = doReject;
+  if ($('#acceptBtn2')) $('#acceptBtn2').onclick = doAccept;
+  if ($('#rejectBtn2')) $('#rejectBtn2').onclick = doReject;
+  const odoVal = () => Number(String($('#odo')?.value || '').replace(/[^0-9.]/g, ''));
+  if ($('#reachedBtn')) $('#reachedBtn').onclick = async e => {
+    e.currentTarget.disabled = true;
+    const reachedCap = ytSessionCapture('driver'); // final68
+    try { await api('/api/driver/reached', { body: { bookingId: active.id } }, 'driver'); if (!ytSessionStill('driver', reachedCap)) return; await refreshDriver(true); }
+    catch (err) { if (!ytSessionStill('driver', reachedCap)) return; e.currentTarget.disabled = false; const m = $('#odoMsg'); if (m) m.textContent = err.message; alert(err.message); }
+  };
+  const odoMsg = t => { const m = $('#odoMsg'); if (m) m.textContent = t; };
+  const parseOdo = sel => { const raw = String($(sel)?.value ?? '').trim(); if (raw === '') return { empty: true, val: 0 }; const v = Number(raw); return { empty: false, val: v, ok: Number.isFinite(v) && v > 0 && v < 10000000 }; };
+  if ($('#saveStartOdoBtn')) $('#saveStartOdoBtn').onclick = async e => {
+    const o = parseOdo('#odoStartOpt');
+    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் Skip அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    const odoCap = ytSessionCapture('driver'); // final68
+    try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odoStart: o.val } }, 'driver'); if (!ytSessionStill('driver', odoCap)) return; delete driverFormCache['#odoStartOpt']; odoMsg('✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + o.val + ' km'); await refreshDriver(true); }
+    catch (err) { if (!ytSessionStill('driver', odoCap)) return; e.currentTarget.disabled = false; odoMsg(err.message); }
+  };
+  if ($('#skipStartOdoBtn')) $('#skipStartOdoBtn').onclick = () => { const el = $('#odoStartOpt'); if (el) el.value = ''; delete driverFormCache['#odoStartOpt']; odoMsg(L('சரி, தூரமானி இல்லாமல் தொடங்கலாம். குறியீட்டைப் போடுங்கள்.', 'OK, start without odometer. Enter the code.')); $('#startPin')?.focus(); };
+  if ($('#startBtn')) $('#startBtn').onclick = async e => {
+    const pin = String($('#startPin')?.value || '').trim();
+    if (!/^\d{4}$/.test(pin)) { odoMsg(L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it")); $('#startPin')?.focus(); return; }
+    const o = parseOdo('#odoStartOpt');
+    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
+    e.currentTarget.disabled = true;
+    const startCap = ytSessionCapture('driver'); // final68
+    try { await api('/api/driver/start', { body: { bookingId: active.id, pin, ...(o.ok ? { odoStart: o.val } : {}) } }, 'driver'); if (!ytSessionStill('driver', startCap)) return; driverFormCache = {}; await refreshDriver(true); }
+    catch (err) { if (!ytSessionStill('driver', startCap)) return; e.currentTarget.disabled = false; odoMsg(err.message); alert(err.message); }
+  };
+  const odoPreview = () => { const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt'), el = $('#odoKmPreview'); if (!el) return;
+    el.textContent = (a.ok && b.ok && b.val > a.val) ? '🚗 ' + L('தூரமானி தூரம்', 'Odometer distance') + ': ' + (b.val - a.val).toFixed(1) + ' km' : ''; };
+  ['#odoStartOpt', '#odoEndOpt'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('input', odoPreview); }); odoPreview();
+  const doEnd = async (skipOdo, btn) => {
+    if (endTripInFlight) return; // final69 double-tap End/Skip: one submit only
     let body = { bookingId: active.id, waitingHrs: $('#waitH')?.value || '0', toll: $('#toll')?.value || '0', parking: $('#park')?.value || '0', ...tollParkFlagsRead('tp') };
     if (!skipOdo) {
       const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
@@ -132,70 +193,4 @@ function walletHistoryHtml(history) {
         `<br>${L('பயணக் கட்டணம்', 'Trip fare')} ${h.fare != null ? money(h.fare) : '—'} · ${L('தரகு கணக்கு', 'commission on')} ${h.commissionBase != null ? money(h.commissionBase) : '—'} × ${h.commissionPct != null ? num(h.commissionPct) : '—'}% = <b>${money(h.commission ?? amt)} ${L('குறைக்கப்பட்டது', 'deducted')}</b>`;
     } else if (h.type === 'commission_refund') {
       detail = `<br><span class="muted">${esc(h.pickup || '')} → ${esc(h.drop || '')}${h.km != null ? ' · ' + num(h.km) + ' km' : ''}</span>` +
-        `<br>${h.commissionVia === 'online-split' ? L('பணப்பைத் தரகு (ஆன்லைன் பிரிவில் எடுக்கப்பட்டது)', 'Wallet commission (taken in online split)') : L('தரகு', 'Commission')} <b>${money(h.commission ?? amt)} ${L('பணப்பைக்குத் திரும்ப வந்தது', 'refunded to wallet')}</b>`;
-    } else if (h.type === 'recharge') {
-      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
-    }
-    return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}${money(amt)}</span> · ${walletNote(h.note) || esc(h.type ?? '')}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ${money(h.balanceAfter)}</span></div>`;
-  }).join('');
-}
-let rechargeInFlight = false; // one Razorpay recharge at a time, survives re-render
-let rechargeConfirming = false; // verify failed after payment: confirming, no second payment
-let rechargeConfirmingInfo = null; // {amt, key, rechargeId, at} persisted until server resolves
-try { const rc = JSON.parse(store.get('yt_rech_confirming') || 'null');
-  if (rc && rc.key && !(rc.at && Date.now() - Number(rc.at) > 72 * 3600 * 1000)) { rechargeConfirming = true; rechargeConfirmingInfo = rc; }
-  else if (rc) { store.del('yt_rech_confirming'); try { sessionStorage.removeItem('yt_rech_idem'); } catch {} } } catch {} // stale confirming dropped on load
-function rechargeConfirmingSet(info) { rechargeConfirming = !!info; rechargeConfirmingInfo = info || null;
-  try { if (info) store.set('yt_rech_confirming', JSON.stringify(info)); else store.del('yt_rech_confirming'); } catch {} }
-// Unblock ONLY on server confirmation (recharge record paid/credited,
-// or terminal failed/cancelled/refunded/expired/stale in driver state),
-// or when the confirming mark itself is stale (>72h, checked on
-// reconcile — never a short timer that could allow a second payment).
-const RECH_TERMINAL = ['failed', 'rejected', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout'];
-function rechargeConfirmingReconcile(state) {
-  if (!rechargeConfirming || !state) return;
-  const recs = ((state.wallet && state.wallet.recharges) || []).filter(r => !r.type || r.type === 'recharge');
-  const hist = (state.wallet && state.wallet.history) || [];
-  const info = rechargeConfirmingInfo || {};
-  const rec = recs.find(r => (info.rechargeId != null && String(r.id) === String(info.rechargeId))
-    || (info.key && (r.idempotencyKey === info.key || r.idemKey === info.key)));
-  const st = String(rec?.status || '').toLowerCase();
-  const done = credited => {
-    rechargeConfirmingSet(null); try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
-    const b = $('#rzpBtn'); if (b) b.disabled = false;
-    if (credited) { const m = $('#rechMsg'); if (m) m.textContent = L('✅ பணப்பையில் சேர்ந்தது.', '✅ Credited to wallet.'); }
-  };
-  if (['paid', 'approved', 'credited', 'success', 'completed'].includes(st) || rec?.credited === true || rec?.paid === true) done(true);
-  else if (RECH_TERMINAL.includes(st)) done(false);
-  else if (info.rechargeId != null && hist.some(h => h.type === 'recharge' && String(h.rechargeId ?? '') === String(info.rechargeId))) done(true);
-  else if (info.at && Date.now() - Number(info.at) > PAY_CONFIRMING_STALE_MS) done(false); // stale mark
-}
-function rechargeIdemKey(amt) { // final59 stable key per amount attempt (session)
-  try {
-    const cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
-    if (cur && cur.amt === amt && cur.key) return cur.key;
-    const key = 'yt-rech-' + amt + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-    sessionStorage.setItem('yt_rech_idem', JSON.stringify({ amt, key, at: Date.now() }));
-    return key;
-  } catch { return 'yt-rech-' + amt + '-' + Date.now(); }
-}
-function walletHtml(s, only) {
-  const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
-  const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
-  const rechF = (w.recharges || []).filter(r => (!r.type || r.type === 'recharge') && onHistDay(histFilterDate, r.createdAt)); // recharge entries only, never commission/adjust rows
-  const commDay = Math.max(0, histF.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(num(h.amount)), 0) - histF.filter(h => h.type === 'commission_refund' && h.commissionVia !== 'online-split').reduce((a, h) => a + Math.abs(num(h.amount)), 0)); // final59 match Admin: online-split commission still earned
-  const credDay = histF.filter(h => num(h.amount) > 0).reduce((a, h) => a + num(h.amount), 0);
-  const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
-  const low = w.balance != null && w.balance <= 0; const balKnown = w.balance != null;
-  const draft = window.__rechAmtDraft || '';
-  const chips = [200, 500, 1000, 2000].map(a => `<button type="button" class="rechQuick${String(draft) === String(a) ? ' on' : ''}" data-amt="${a}" aria-pressed="${String(draft) === String(a)}">${money(a)}</button>`).join('');
-  return sec('wallet', `<div class="wallet-hero${low ? ' low' : ''}">
-    <div class="wallet-hero-top"><h3>${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><span class="wallet-status">${!balKnown ? L('புதுப்பிக்கிறது…', 'Updating…') : low ? L('இருப்பு இல்லை', 'No balance') : L('பயணம் வரும்', 'Orders on')}</span></div>
-    <p class="wallet-balance">${balKnown ? money(w.balance) : '₹—'}</p>
-    <p class="wallet-hero-note">${low ? L('பணப்பையை நிரப்பினால்தான் புதிய பயணம் வரும். கீழே தொகையைத் தேர்ந்து நிரப்புங்கள்.', 'Recharge below to start getting new orders.') : L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து குறையும்; வாடிக்கையாளர் ஆன்லைனில் செலுத்தினால் அந்தத் தரகு பணப்பைக்கே திரும்ப வரும்.', 'Commission is deducted from wallet at trip end; if the customer pays online, that commission is refunded to your wallet.')}</p>
-  </div>`)
-  + sec('recharge', `<h3>${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
-  <div class="rech-step"><span class="rech-step-no">1</span><div class="rech-step-body">
-    <label for="rechAmt">${L('நிரப்பும் தொகை', 'Recharge amount')} <span class="muted">(${L('எவ்வளவு வேண்டுமானாலும்', 'any amount')})</span></label>
-    <div class="rech-chips">${chips}</div>
-    <div class="rech-amt-wrap"><span>₹</span><input id="rechAmt" type="number" inputmode="numeric" min="1" step="1" placeholde
+        `<br>${h.commissionVia === 'online-split' ? L('பணப்பைத் தரகு (ஆன்லைன் பிரிவில் எடுக்கப்பட்டது)', 'Wallet commission (taken in online split)') : L('தரகு', 'Commission')} <b>${money(h.commission ?? amt)} ${L('பணப்பைக்குத் திரும்ப வ

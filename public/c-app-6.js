@@ -1,27 +1,121 @@
-g ids are always kept.
+     () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
+  } else send();
+}
+function showModal(html) {
+  const m = document.createElement('div'); m.className = 'modal';
+  m.innerHTML = `<div class="card">${html}<button class="big" data-modal-ok onclick="this.closest('.modal').remove()">${L('சரி', 'OK')}</button></div>`;
+  document.body.appendChild(m);
+  return m;
+}
+
+
+// Customer online payment at trip end — button only when server says
+// available (Razorpay + Route approved + driver bank linked). Else cash.
+const payOnlineInFlight = new Set(); // booking ids with checkout open/starting
+const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
+const paidBookingIds = new Set(); // paid set: every surface agrees
+const paidBookingOwner = {}; // final70 booking id -> account owner hash
+const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
+const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
+const payConfirmingOwner = {}; // final69 booking id -> account owner hash (shared phone)
+const payIdemOwner = {}; // final69 booking id -> account owner hash for idempotency key
+const payOwnerNow = () => { try { return ytBoundCacheOwner('customer'); } catch { return ''; } };
+// final70 strict account binding: an entry is mine ONLY when its owner
+// hash equals the current account. Legacy unbound ('') entries are
+// preserved but block/show for nobody until reconcile adopts them via
+// a booking-phone match (below); a guest/logged-out owner never matches.
+const payOwnerMine = owner => !!owner && !String(owner).startsWith('guest') && owner === payOwnerNow();
+const payConfirmingHas = id => payConfirmingIds.has(String(id)) && payOwnerMine(payConfirmingOwner[String(id)]);
+const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
+const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
+// Confirming ids + idempotency keys persist across reloads until the
+// server resolves them (paid / terminal / stale). A reload can never
+// turn a confirming payment back into a fresh Pay button.
+function payPersistSave() { try {
+  // final69 entries carry their account owner: account B on a shared
+  // phone neither sees nor is blocked by account A's confirming trip,
+  // and A's entry is preserved (never deleted on logout) for A's return.
+  const map = {}; payConfirmingIds.forEach(id => { map[id] = { at: payConfirmingAt[id] || Date.now(), owner: payConfirmingOwner[id] || '' }; }); // final70 never rebind another/legacy entry to whoever saves
+  store.set('yt_pay_confirming', JSON.stringify(map));
+  const idem = {}; for (const id of Object.keys(payOnlineIdemKeys)) idem[id] = { key: payOnlineIdemKeys[id], owner: payIdemOwner[id] || '' }; // final70 preserve owner as-is
+  store.set('yt_pay_idem', JSON.stringify(idem));
+} catch {} }
+function payPersistLoad() { try {
+  const raw = JSON.parse(store.get('yt_pay_confirming') || '[]') || [];
+  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now(), '']) // legacy list: age from upgrade
+    : Object.entries(raw).map(([id, v]) => [String(id),
+        Number(v && typeof v === 'object' ? v.at : v) || Date.now(),
+        String((v && typeof v === 'object' && v.owner) || '')]);
+  for (const [id, at, owner] of entries) {
+    if (Date.now() - at > PAY_CONFIRMING_STALE_MS) continue; // stale: drop
+    payConfirmingIds.add(id); payConfirmingAt[id] = at; payConfirmingOwner[id] = owner;
+  }
+  const idemRaw = JSON.parse(store.get('yt_pay_idem') || '{}') || {};
+  for (const [id, v] of Object.entries(idemRaw)) {
+    if (v && typeof v === 'object') { payOnlineIdemKeys[id] = v.key; payIdemOwner[id] = String(v.owner || ''); }
+    else { payOnlineIdemKeys[id] = v; payIdemOwner[id] = ''; } // legacy plain key
+  }
+  // Idempotency keys for stale-dropped confirming ids go too; keys for
+  // live confirming ids are always kept.
   for (const id of Object.keys(payOnlineIdemKeys))
     if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
 } catch {} }
 payPersistLoad();
-function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payConfirmingOwner[String(id)] = payOwnerNow(); payPersistSave(); }
-function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payConfirmingOwner[String(id)]; delete payOnlineIdemKeys[String(id)]; delete payIdemOwner[String(id)]; payPersistSave(); }
+function payConfirmingMark(id, owner) { const k = String(id);
+  // final70 owner captured when payment STARTED; never steal/rebind an
+  // existing entry owned by another account (shared phone switch race).
+  if (payConfirmingIds.has(k) && payConfirmingOwner[k] && owner && payConfirmingOwner[k] !== owner) return;
+  payConfirmingIds.add(k); payConfirmingAt[k] = Date.now();
+  payConfirmingOwner[k] = owner || payConfirmingOwner[k] || payOwnerNow(); payPersistSave(); }
+function payConfirmingClear(id, owner) { const k = String(id);
+  // final70 only the owning account (or an explicit captured owner from
+  // the payment that just resolved) may clear an entry; another
+  // account's confirming/idempotency state is never deleted here.
+  const cur = payConfirmingOwner[k] || '';
+  if (cur && owner && cur !== owner) return;
+  if (cur && !owner && !payOwnerMine(cur)) return;
+  payConfirmingIds.delete(k); delete payConfirmingAt[k]; delete payConfirmingOwner[k];
+  if (!payIdemOwner[k] || !owner || payIdemOwner[k] === owner || payOwnerMine(payIdemOwner[k])) {
+    delete payOnlineIdemKeys[k]; delete payIdemOwner[k]; }
+  payPersistSave(); }
 // Reconcile against server truth: paid, terminal (failed/cancelled/
 // refunded/expired/stale/…) or a stale confirming mark resolves;
 // anything else keeps the confirming block.
 function payConfirmingReconcile(b) {
   if (!b || b.id == null) return;
-  if (payConfirmingIds.has(String(b.id)) && !payOwnerMine(payConfirmingOwner[String(b.id)])) return; // final69 another account's entry
+  const k = String(b.id);
+  if (payConfirmingIds.has(k) && !payOwnerMine(payConfirmingOwner[k])) {
+    // final70 legacy unbound entry: adopt ONLY when this booking's
+    // phone is the current customer's phone; another account's entry
+    // (or an unmatched legacy one) is preserved untouched. A stale
+    // legacy entry (>72h) is dropped so it cannot block forever.
+    const myPhone = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+    const bPhone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+    if (!payConfirmingOwner[k] && myPhone && bPhone && myPhone === bPhone && payOwnerNow() && !payOwnerNow().startsWith('guest')) {
+      payConfirmingOwner[k] = payOwnerNow(); payPersistSave();
+    } else {
+      if (!payConfirmingOwner[k] && Date.now() - (payConfirmingAt[k] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id);
+      return;
+    }
+  }
   const st = String(b.onlinePayment?.status || '').toLowerCase();
-  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
+  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(k); paidBookingOwner[k] = payOwnerNow(); payConfirmingClear(b.id); }
   else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
   else if (payConfirmingHas(b.id) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
 }
-// A verify response that says paid/credited === false (or a non-paid
-// status) is NOT a success: caller treats it as confirming, never paid.
-const verifyPaidOk = v => !!v && v.paid !== false && v.credited !== false
+// final70 verify success must be EXPLICIT: paid/credited === true or a
+// paid-family status. An empty {} (or {ok:true} with no paid field) is
+// NOT paid — caller treats it as confirming, never paid, so a blank/
+// truncated verify reply can never mark a trip paid or credit a wallet.
+const verifyPaidOk = v => !!v && typeof v === 'object'
+  && v.paid !== false && v.credited !== false
+  && (v.paid === true || v.credited === true
+      || ['paid', 'credited', 'success', 'completed', 'approved']
+        .includes(String(v.status || '').toLowerCase()))
   && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
     .includes(String(v.status || '').toLowerCase());
-const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
+const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid'
+  || (paidBookingIds.has(String(b.id)) && payOwnerMine(paidBookingOwner[String(b.id)]))); // final70 paid set account-bound
 const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
 function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refresh
   try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
@@ -33,15 +127,20 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
   if (payConfirmingHas(b.id)) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
   const bid = String(b.id);
   if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
+  if (window.__ytSwReloading) return; // final70 SW reload imminent: never start checkout into it
   payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid] || !payOwnerMine(payIdemOwner[bid])) { // final69 never reuse another account's key
+  const payOwner = payOwnerNow(); // final70 captured: switch during checkout cannot rebind
+  if (!payOnlineIdemKeys[bid] || (payIdemOwner[bid] && !payOwnerMine(payIdemOwner[bid]))) {
+    // final69/70 never reuse another account's key; a legacy unbound key
+    // for THIS booking is reused as-is (server dedupe, owner stays '')
+    // so an upgrade-era payment can never be charged twice.
     payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
       (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-    payIdemOwner[bid] = payOwnerNow();
+    payIdemOwner[bid] = payOwner;
   }
   const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
   const payCap = ytSessionCapture('customer');
-  window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
+  ytBusyInc(); // final59/70 bug-ai/SW must not reload mid-payment
   const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
   const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
   let settled = false;
@@ -49,7 +148,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
     if (settled) return; settled = true;
     payOnlineInFlight.delete(bid);
     if (paid) { delete payOnlineIdemKeys[bid]; delete payIdemOwner[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
-    window.__ytBusyPaymentBooking = false;
+    ytBusyDec();
     if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
   };
   setBtns(true);
@@ -67,7 +166,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
         try {
           const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
           if (!verifyPaidOk(v)) throw new Error('confirming'); // paid:false -> confirming, not paid
-          paidBookingIds.add(String(b.id)); payConfirmingClear(b.id);
+          paidBookingIds.add(String(b.id)); paidBookingOwner[String(b.id)] = payOwner; payConfirmingClear(b.id, payOwner);
           b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
           release(true);
           if (!ytSessionStill('customer', payCap)) return; // no redraw/thanks under a new session
@@ -75,7 +174,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
           refreshAfterPayment(b);
           if (onPaid) try { onPaid(); } catch {}
         } catch (e) { // verify-failure = confirming state, persisted, same key kept, buttons stay disabled
-          payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
+          payConfirmingMark(b.id, payOwner); ytBusyDec();
           if (msgEl && ytSessionStill('customer', payCap)) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
           payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
           if (ytSessionStill('customer', payCap)) setTimeout(() => { try { if (ytSessionStill('customer', payCap)) loadMyTrips(); } catch {} }, 4000);
@@ -168,113 +267,4 @@ function maybeShowTripThanks(b, force = false) {
   const markThanksSeen = () => {
     if (!ytSessionStill('customer', thanksCap)) return; // logout/switch: do not write seen-cache
     let cur = []; try { cur = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
-    if (!Array.isArray(cur)) cur = [];
-    if (!cur.includes(b.id)) cur.push(b.id);
-    store.set('yt_thanks_seen', JSON.stringify(cur.slice(-50)));
-  };
-  const dismissThanks = () => {
-    if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
-    markThanksSeen(); // dismissed (or paid then dismissed): never show again
-    if (thanksPopupFor === b.id) thanksPopupFor = null;
-    modal.remove();
-  };
-  modal.__ytOnDismiss = dismissThanks; // Android Back closes via this
-  const okBtn = modal.querySelector('[data-modal-ok]');
-  if (okBtn) { okBtn.removeAttribute('onclick'); okBtn.onclick = dismissThanks; }
-  const keepThanksPopupOpen = () => {
-    if (!isTripPaid(b)) return; // unpaid: no timer to cancel, stays open
-    if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; }
-    const hint = $('#thanksAutoClose'); if (hint) hint.remove();
-  };
-  if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
-  const thanksHint = $('#thanksAutoClose');
-  if (isTripPaid(b)) {
-    markThanksSeen();
-    thanksPopupTimer = setTimeout(dismissThanks, 5000);
-  } else if (thanksHint) {
-    // unpaid: NO auto-close, whether online pay is offered or cash-only
-    thanksHint.textContent = payConfirmingHas(b.id) ? L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.') : b.onlinePayment?.onlinePayAvailable
-      ? L('ஆன்லைனில் அல்லது பணமாகச் செலுத்திய பிறகு சரி அழுத்துங்கள். என் பயணங்களிலும் செலுத்தலாம்', 'Pay Online or Cash — tap OK after paying. Also available in My Trips')
-      : L('ஓட்டுநரிடம் பணமாகச் செலுத்துங்கள் — செலுத்திய பிறகு சரி அழுத்துங்கள்', 'Please pay cash to the driver — tap OK after paying');
-  }
-  modal.addEventListener('pointerdown', keepThanksPopupOpen);
-  const bb = $('#thanksBill'); if (bb) bb.onclick = () => { keepThanksPopupOpen(); downloadBill(b, 'customer'); };
-  const pb = $('#payOnlineBtn'); if (pb) pb.onclick = () => { payTripOnline(b, $('#payOnlineMsg'), pb, () => {
-    markThanksSeen(); // paid: seen now, popup may auto-close
-    const h = $('#thanksAutoClose'); if (h) h.textContent = L('5 வினாடிகளில் தானாக மூடும்', 'Closes automatically in 5 seconds');
-    if (thanksPopupTimer) clearTimeout(thanksPopupTimer);
-    thanksPopupTimer = setTimeout(dismissThanks, 5000);
-  }); };
-  document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
-    keepThanksPopupOpen();
-    const rateCap = ytSessionCapture('customer'); // final68
-    try {
-      await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +st.dataset.n } }, 'customer');
-      if (!ytSessionStill('customer', rateCap)) return; // no redraw/msg under next account
-      b.rating = +st.dataset.n;
-      if (trackBooking && trackBooking.id === b.id) { trackBooking.rating = b.rating; drawTrack(); }
-      document.querySelectorAll('#thanksStars button').forEach(x => x.classList.toggle('on', +x.dataset.n <= b.rating));
-      const m = $('#thanksMsg'); if (m) m.textContent = L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!');
-    } catch (e) { if (!ytSessionStill('customer', rateCap)) return; const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
-  });
-  return true;
-}
-
-// ---------- Cloudflare Turnstile (optional bot check) ----------
-// Only active when the server sends a site key via /api/public-settings
-// (both TURNSTILE_SITE_KEY + TURNSTILE_SECRET_KEY set). No key = no widget,
-// no script loaded, login/register behave exactly as before.
-let turnstileScriptLoading = false;
-function turnstileSlot(id) { return `<div class="cf-turnstile-slot" id="${idAttr(id)}" style="margin:8px 0"></div>`; }
-function mountTurnstile() {
-  const key = settings.turnstileSiteKey;
-  if (!key) return;
-  const slots = [...document.querySelectorAll('.cf-turnstile-slot')].filter(el => !el.dataset.rendered);
-  if (!slots.length) return;
-  const renderAll = () => {
-    if (!window.turnstile) return;
-    slots.forEach(el => {
-      if (el.dataset.rendered || !document.body.contains(el)) return;
-      el.dataset.rendered = '1';
-      try {
-        el.dataset.widgetId = window.turnstile.render(el, {
-          sitekey: key, theme: 'auto', size: 'flexible',
-          callback: tok => { el.dataset.token = tok; },
-          'expired-callback': () => { el.dataset.token = ''; },
-          'error-callback': () => { el.dataset.token = ''; },
-        });
-      } catch { el.dataset.rendered = ''; }
-    });
-  };
-  if (window.turnstile) { renderAll(); return; }
-  if (turnstileScriptLoading) { setTimeout(mountTurnstile, 600); return; }
-  turnstileScriptLoading = true;
-  const sc = document.createElement('script');
-  sc.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-  sc.async = true; sc.defer = true; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; // rolling script: no SRI, CSP pins origin
-  sc.onload = () => { turnstileScriptLoading = false; renderAll(); };
-  sc.onerror = () => { turnstileScriptLoading = false; };
-  document.head.appendChild(sc);
-}
-function turnstileToken(id) {
-  if (!settings.turnstileSiteKey) return '';
-  const el = document.getElementById(id);
-  if (!el) return '';
-  if (el.dataset.token) return el.dataset.token;
-  const hidden = el.querySelector('input[name="cf-turnstile-response"]');
-  return hidden ? hidden.value : '';
-}
-function resetTurnstile(id) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.dataset.token = '';
-  try { if (window.turnstile && el.dataset.widgetId !== undefined) window.turnstile.reset(el.dataset.widgetId); } catch {}
-}
-
-// ---------- customer booking ----------
-function custAuthForm() {
-  return `<div class="card sheet"><div class="grab"></div>
-    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
-    <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
-    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})
+    if (

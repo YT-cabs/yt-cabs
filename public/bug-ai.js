@@ -12,7 +12,7 @@
 //   No personal data: emails / long digit runs stripped client + server.
 (function () {
   'use strict';
-  var VERSION = 'final69';
+  var VERSION = 'final70';
 
   // ---------- pure logic (unit-tested in watchdog-test.js) ----------
   function sanitizeBugText(s) {
@@ -162,6 +162,13 @@
             '🔧 Found possible old code — clearing cache and fixing it…'));
     logBug(option, error, 'cache_clear_sw_update_reload', 'reloading');
     var done = function () { setTimeout(function () {
+      // final70 re-check at the reload moment: a payment/booking that
+      // started during the async cache clear must never be reloaded.
+      if (paymentOrBookingBusy()) {
+        logBug(option, error, 'reload_skipped_payment_booking_busy', 'reported');
+        return;
+      }
+      window.__ytSwReloading = true;
       // final59: preserve ?app/mode so an APK reload stays in its own view
       var q = new URLSearchParams(location.search), p = new URLSearchParams();
       ['app', 'mode'].forEach(function (k) { if (q.get(k)) p.set(k, q.get(k)); });

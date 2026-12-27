@@ -1,7 +1,7 @@
-version=final69
-app=4.9
-code=53
-cache=yt-cabs-final69
+version=final70
+app=5.0
+code=54
+cache=yt-cabs-final70
 built=2026-12-27
-blood_tests=112/112
-offline_regressions=86+81+60+14+47+48+91+72+60+61+92
+blood_tests=114/114
+offline_regressions=86+81+60+14+47+48+91+72+60+61+92+13

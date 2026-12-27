@@ -1,9 +1,136 @@
-r="500" value="${esc(draft)}"></div>
+ந்தது', 'refunded to wallet')}</b>`;
+    } else if (h.type === 'recharge') {
+      detail = h.txnId ? `<br><span class="muted">${L('பரிவர்த்தனை எண்', 'txn')} ${esc(h.txnId)}</span>` : '';
+    }
+    return `<div class="txn"><span class="txn-amt ${h.amount >= 0 ? 'plus' : 'minus'}">${sign}${money(amt)}</span> · ${walletNote(h.note) || esc(h.type ?? '')}${detail}<br>${histDate('தேதி', 'Date', h.at)}<br><span class="muted">${L('இருப்பு', 'balance after')} ${money(h.balanceAfter)}</span></div>`;
+  }).join('');
+}
+let rechargeInFlight = false; // one Razorpay recharge at a time, survives re-render
+// final70 recharge confirming is ACCOUNT-BOUND, one entry per driver
+// account on a shared phone: driver B neither sees nor is blocked by
+// driver A's confirming recharge, B's reconcile/recharge can never
+// clear or overwrite A's entry, and A's entry survives for A's return.
+// Legacy single-object entries (no owner) are preserved unbound and
+// adopted only when the recharge record appears in the current
+// driver's own wallet state.
+let rechargeConfirmingList = []; // [{amt, key, rechargeId, at, owner}]
+const rechOwnerNow = () => { try { return ytBoundCacheOwner('driver'); } catch { return ''; } };
+const rechOwnerMine = owner => !!owner && !String(owner).startsWith('guest') && owner === rechOwnerNow();
+function rechargeConfirmingPersist() {
+  try {
+    if (rechargeConfirmingList.length) store.set('yt_rech_confirming', JSON.stringify(rechargeConfirmingList));
+    else store.del('yt_rech_confirming');
+  } catch {}
+}
+try { const rc = JSON.parse(store.get('yt_rech_confirming') || 'null');
+  const entries = Array.isArray(rc) ? rc : (rc && rc.key ? [{ ...rc, owner: rc.owner || '' }] : []);
+  rechargeConfirmingList = entries.filter(e => e && e.key
+    && !(e.at && Date.now() - Number(e.at) > 72 * 3600 * 1000)); // stale dropped on load
+  if (entries.length !== rechargeConfirmingList.length) rechargeConfirmingPersist();
+} catch {}
+const rechargeConfirmingMineInfo = () => rechargeConfirmingList.find(e => rechOwnerMine(e.owner)) || null;
+const rechargeConfirmingMine = () => !!rechargeConfirmingMineInfo();
+function rechargeConfirmingSet(info) {
+  if (!info) return;
+  const owner = info.owner || rechOwnerNow();
+  rechargeConfirmingList = rechargeConfirmingList.filter(e => (e.owner || '') !== owner);
+  rechargeConfirmingList.push({ ...info, owner });
+  rechargeConfirmingPersist();
+}
+function rechargeConfirmingClear(owner) {
+  const target = owner == null ? rechOwnerNow() : owner;
+  rechargeConfirmingList = rechargeConfirmingList.filter(e => (e.owner || '') !== target);
+  rechargeConfirmingPersist();
+}
+function rechargeIdemClear(owner) { // owner-scoped: never drop another driver's key
+  try {
+    const cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
+    if (!cur || typeof cur !== 'object') return;
+    if (cur.key && !cur.owner) return; // legacy unbound key preserved
+    delete cur[owner == null ? rechOwnerNow() : owner];
+    if (Object.keys(cur).length) sessionStorage.setItem('yt_rech_idem', JSON.stringify(cur));
+    else sessionStorage.removeItem('yt_rech_idem');
+  } catch {}
+}
+// Unblock ONLY on server confirmation (recharge record paid/credited,
+// or terminal failed/cancelled/refunded/expired/stale in driver state),
+// or when the confirming mark itself is stale (>72h, checked on
+// reconcile — never a short timer that could allow a second payment).
+const RECH_TERMINAL = ['failed', 'rejected', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout'];
+function rechargeConfirmingReconcile(state) {
+  if (!state || !rechargeConfirmingList.length) return;
+  const recs = ((state.wallet && state.wallet.recharges) || []).filter(r => !r.type || r.type === 'recharge');
+  const hist = (state.wallet && state.wallet.history) || [];
+  let info = rechargeConfirmingMineInfo();
+  if (!info) {
+    // final70 legacy adoption: only when this driver's OWN wallet holds
+    // the recharge record; otherwise the entry stays preserved/unbound.
+    const legacy = rechargeConfirmingList.find(e => !e.owner);
+    if (legacy) {
+      const own = recs.some(r => (legacy.rechargeId != null && String(r.id) === String(legacy.rechargeId))
+        || (legacy.key && (r.idempotencyKey === legacy.key || r.idemKey === legacy.key)));
+      if (own && rechOwnerNow() && !rechOwnerNow().startsWith('guest')) {
+        legacy.owner = rechOwnerNow(); rechargeConfirmingPersist(); info = legacy;
+      } else if (legacy.at && Date.now() - Number(legacy.at) > PAY_CONFIRMING_STALE_MS) {
+        rechargeConfirmingClear('');
+      }
+    }
+    if (!info) return; // another account's confirming: untouched
+  }
+  const rec = recs.find(r => (info.rechargeId != null && String(r.id) === String(info.rechargeId))
+    || (info.key && (r.idempotencyKey === info.key || r.idemKey === info.key)));
+  const st = String(rec?.status || '').toLowerCase();
+  const done = credited => {
+    rechargeConfirmingClear(info.owner); rechargeIdemClear(info.owner);
+    const b = $('#rzpBtn'); if (b) b.disabled = false;
+    if (credited) { const m = $('#rechMsg'); if (m) m.textContent = L('✅ பணப்பையில் சேர்ந்தது.', '✅ Credited to wallet.'); }
+  };
+  if (['paid', 'approved', 'credited', 'success', 'completed'].includes(st) || rec?.credited === true || rec?.paid === true) done(true);
+  else if (RECH_TERMINAL.includes(st)) done(false);
+  else if (info.rechargeId != null && hist.some(h => h.type === 'recharge' && String(h.rechargeId ?? '') === String(info.rechargeId))) done(true);
+  else if (info.at && Date.now() - Number(info.at) > PAY_CONFIRMING_STALE_MS) done(false); // stale mark
+}
+function rechargeIdemKey(amt, owner) { // final59/70 stable key per account+amount (session)
+  const who = owner || rechOwnerNow();
+  try {
+    let cur = JSON.parse(sessionStorage.getItem('yt_rech_idem') || 'null');
+    if (!cur || typeof cur !== 'object' || cur.key) {
+      // legacy single key: preserve it unbound under '' — never reuse it
+      // for whoever is logged in now (it may be another driver's order)
+      cur = (cur && cur.key) ? { '': cur } : {};
+    }
+    if (cur[who] && cur[who].amt === amt && cur[who].key) return cur[who].key;
+    const key = 'yt-rech-' + amt + '-' + (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+    cur[who] = { amt, key, at: Date.now() };
+    sessionStorage.setItem('yt_rech_idem', JSON.stringify(cur));
+    return key;
+  } catch { return 'yt-rech-' + amt + '-' + Date.now(); }
+}
+function walletHtml(s, only) {
+  const w = s.wallet || { balance: s.me.walletBalance || 0, history: [], recharges: [] };
+  const histF = (w.history || []).filter(h => onHistDay(histFilterDate, h.at));
+  const rechF = (w.recharges || []).filter(r => (!r.type || r.type === 'recharge') && onHistDay(histFilterDate, r.createdAt)); // recharge entries only, never commission/adjust rows
+  const commDay = Math.max(0, histF.filter(h => h.type === 'commission').reduce((a, h) => a + Math.abs(num(h.amount)), 0) - histF.filter(h => h.type === 'commission_refund' && h.commissionVia !== 'online-split').reduce((a, h) => a + Math.abs(num(h.amount)), 0)); // final59 match Admin: online-split commission still earned
+  const credDay = histF.filter(h => num(h.amount) > 0).reduce((a, h) => a + num(h.amount), 0);
+  const sec = (tab, inner) => only && only !== tab ? '' : `<section class="card wallet-section" data-wallet-section="${tab}">${inner}</section>`;
+  const low = w.balance != null && w.balance <= 0; const balKnown = w.balance != null;
+  const draft = window.__rechAmtDraft || '';
+  const chips = [200, 500, 1000, 2000].map(a => `<button type="button" class="rechQuick${String(draft) === String(a) ? ' on' : ''}" data-amt="${a}" aria-pressed="${String(draft) === String(a)}">${money(a)}</button>`).join('');
+  return sec('wallet', `<div class="wallet-hero${low ? ' low' : ''}">
+    <div class="wallet-hero-top"><h3>${L('தரகுப் பணப்பை', 'Commission Wallet')}</h3><span class="wallet-status">${!balKnown ? L('புதுப்பிக்கிறது…', 'Updating…') : low ? L('இருப்பு இல்லை', 'No balance') : L('பயணம் வரும்', 'Orders on')}</span></div>
+    <p class="wallet-balance">${balKnown ? money(w.balance) : '₹—'}</p>
+    <p class="wallet-hero-note">${low ? L('பணப்பையை நிரப்பினால்தான் புதிய பயணம் வரும். கீழே தொகையைத் தேர்ந்து நிரப்புங்கள்.', 'Recharge below to start getting new orders.') : L('பயணம் முடிந்ததும் தரகு பணப்பையிலிருந்து குறையும்; வாடிக்கையாளர் ஆன்லைனில் செலுத்தினால் அந்தத் தரகு பணப்பைக்கே திரும்ப வரும்.', 'Commission is deducted from wallet at trip end; if the customer pays online, that commission is refunded to your wallet.')}</p>
+  </div>`)
+  + sec('recharge', `<h3>${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
+  <div class="rech-step"><span class="rech-step-no">1</span><div class="rech-step-body">
+    <label for="rechAmt">${L('நிரப்பும் தொகை', 'Recharge amount')} <span class="muted">(${L('எவ்வளவு வேண்டுமானாலும்', 'any amount')})</span></label>
+    <div class="rech-chips">${chips}</div>
+    <div class="rech-amt-wrap"><span>₹</span><input id="rechAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="500" value="${esc(draft)}"></div>
   </div></div>
   <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
     <p class="rech-step-title">${L('செலுத்துங்கள்', 'Pay')}</p>
-    ${rechargeConfirming ? `<p class="rech-msg" role="status">⏳ ${L('கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', 'Payment is confirming — do not pay again. Balance will update automatically.')}</p>` : ''}
-    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn"${(rechargeInFlight || rechargeConfirming) ? ' disabled' : ''}>${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
+    ${rechargeConfirmingMine() ? `<p class="rech-msg" role="status">⏳ ${L('கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', 'Payment is confirming — do not pay again. Balance will update automatically.')}</p>` : ''}
+    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn"${(rechargeInFlight || rechargeConfirmingMine()) ? ' disabled' : ''}>${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
     <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும்.', 'UPI / card · credits automatically.')}</p>`
     : `<p class="muted rech-note">${L('ஆன்லைன் கட்டணம் இப்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.', 'Online payment is not available right now. Please try again shortly.')}</p>`}
     <p class="rech-msg" id="rechMsg" role="status" aria-live="polite"></p>
@@ -23,17 +150,19 @@ function wireWallet(s) {
   if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
   const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
   if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
-    if (rechargeConfirming) { msg(L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')); return; }
+    if (window.__ytSwReloading) return; // final70 SW reload imminent: never start checkout into it
+    if (rechargeConfirmingMine()) { msg(L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')); return; }
     if (rechargeInFlight) return; // double-tap / re-rendered button
     if (!needAmt()) return;
-    rechargeInFlight = true; window.__ytBusyPaymentBooking = true;
+    rechargeInFlight = true; ytBusyInc();
     const rechCap = ytSessionCapture('driver');
+    const rechOwner = rechOwnerNow(); // final70 captured at start
     const rechAmt = amt(); // captured: later edits/re-renders cannot change it
     const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
     let released = false;
-    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; window.__ytBusyPaymentBooking = false; const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
+    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; ytBusyDec(); const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
     try {
-      const idempotencyKey = rechargeIdemKey(rechAmt);
+      const idempotencyKey = rechargeIdemKey(rechAmt, rechOwner);
       const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt, idempotencyKey } }, 'driver');
       if (!ytSessionStill('driver', rechCap)) { releaseRecharge(); return; }
       if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
@@ -47,15 +176,14 @@ function wireWallet(s) {
           try {
             const v = await api('/api/driver/razorpay-verify', { body: { ...resp, rechargeId: o.rechargeId, idempotencyKey } }, 'driver');
             if (!verifyPaidOk(v)) throw new Error('confirming'); // credited:false -> confirming, not credited
-            window.__rechAmtDraft = ''; rechargeConfirmingSet(null); window.__ytBusyPaymentBooking = false;
-            try { sessionStorage.removeItem('yt_rech_idem'); } catch {}
+            window.__rechAmtDraft = ''; rechargeConfirmingClear(rechOwner); rechargeIdemClear(rechOwner); // releaseRecharge() below decs busy
             releaseRecharge();
             if (!ytSessionStill('driver', rechCap)) return;
             alert(L('✅ ₹' + rechAmt + ' பணப்பையில் சேர்ந்தது! இருப்பு ₹' + v.balance, '✅ ₹' + rechAmt + ' credited! Balance ₹' + v.balance));
             refreshDriver();
           } catch (e) { // confirming: persist + keep key, block second payment until SERVER confirms
-            rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now() });
-            window.__ytBusyPaymentBooking = false;
+            rechargeConfirmingSet({ amt: rechAmt, key: idempotencyKey, rechargeId: o.rechargeId ?? null, at: Date.now(), owner: rechOwner });
+            ytBusyDec(); // confirming persisted; released=true below stops a second dec
             if (ytSessionStill('driver', rechCap)) { msg(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.'));
             alert(L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', '⏳ Payment done; confirming — do not pay again. Balance will update automatically.')); }
             rechargeInFlight = false; released = true;
@@ -118,148 +246,4 @@ function gpsError(e, capIn) {
   if (capIn && !ytSessionStill('driver', capIn)) return; // final68
   const m = $('#gpsMsg');
   // final35: code 1 right after tapping ONLINE / granting permission in
-  // the APK is usually the permission race, not permission really being
-  // off. Retry quietly a few times (native also fires
-  // 'yt-location-granted' on grant / return from Settings); only after
-  // the retries still fail do we say permission is off.
-  if (e && e.code === 1 && driverOnlineIntent && gpsRetryCount < 5) {
-    if (m) m.textContent = '📍 ' + L('இருப்பிட அனுமதியைச் சரிபார்க்கிறது…', 'Checking location permission…');
-    if (!gpsRetryTimer) {
-      const delays = [1500, 3000, 5000, 8000, 12000];
-      const retryCap = capIn || ytSessionCapture('driver'); // final68
-      gpsRetryTimer = setTimeout(() => {
-        gpsRetryTimer = null; gpsRetryCount++;
-        if (driverOnlineIntent && ytSessionStill('driver', retryCap)) startWatch(retryCap);
-      }, delays[gpsRetryCount]);
-    }
-    return;
-  }
-  const txt = e && e.code === 1
-    ? L('📍 இருப்பிட அனுமதி இல்லை. கைபேசி Settings-ல் Location இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள். அனுமதி இல்லாமல் பயணம் வராது.', '📍 Location permission is off. Turn on Location in phone Settings and allow it for this page. Without it, trips cannot reach you.')
-    : L('📍 GPS கிடைக்கவில்லை. வெளியில் சென்று மீண்டும் முயலுங்கள்.', '📍 GPS not available yet. Step outside and try again.');
-  if (m) m.textContent = txt;
-  if (!gpsErrorShown) { gpsErrorShown = true; alert(txt); }
-}
-function startWatch(capIn) {
-  const watchCap = capIn || ytSessionCapture('driver'); // final68
-  if (!ytSessionStill('driver', watchCap)) return; // no GPS/heartbeat restart after logout/switch
-  if (!driverOnlineIntent) driverOnlineSince = Date.now(); driverOnlineIntent = true;
-  if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null; if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
-  // immediate high-accuracy fix first: online + visible on map at once,
-  // before any booking (watchPosition first fix can be slow)
-  navigator.geolocation.getCurrentPosition(
-    p => { if (ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, true, watchCap); },
-    e => { if (ytSessionStill('driver', watchCap)) gpsError(e, watchCap); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
-  watchId = navigator.geolocation.watchPosition(
-    p => { if (ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, false, watchCap); },
-    e => { if (ytSessionStill('driver', watchCap)) gpsError(e, watchCap); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  // heartbeat (final69): resend ONLY a fix younger than 30s. If
-  // watchPosition has stopped, the last fix goes stale: mark
-  // stale/offline and ask for one fresh fix — never resend the old
-  // position as if fresh (server freshness window is 30s).
-  gpsHeartbeat = setInterval(() => {
-    if (!ytSessionStill('driver', watchCap) || !driverOnlineIntent) return;
-    if (gpsLastSentPos && gpsLastFixAt && Date.now() - gpsLastFixAt < GPS_FIX_FRESH_MS) sendDriverGps(gpsLastSentPos, true, watchCap);
-    else if (gpsLastFixAt) { markGpsStale(); requestFreshGpsFix(watchCap); }
-  }, 10000);
-  setTimeout(() => { if (ytSessionStill('driver', watchCap)) refreshDriver(); }, 1500);
-}
-function stopWatch() {
-  driverOnlineIntent = false; // final23: first, so in-flight callbacks send nothing
-  if (watchId != null) navigator.geolocation.clearWatch(watchId); watchId = null;
-  if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  gpsRetryCount = 0; gpsErrorShown = false;
-  gpsLastFixAt = 0; gpsStale = false; gpsFreshReqAt = 0; // final69
-}
-// final35: native APK tells the page when Android location permission is
-// granted / the driver returns from Settings with it ON -> retry at once
-// instead of staying stuck on "permission is off".
-window.addEventListener('yt-location-granted', () => {
-  gpsErrorShown = false; gpsRetryCount = 0;
-  if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
-  if (driverOnlineIntent && token('driver')) startWatch();
-});
-try {
-  if (navigator.permissions && navigator.permissions.query) {
-    navigator.permissions.query({ name: 'geolocation' }).then(st => {
-      st.onchange = () => {
-        if (st.state === 'granted') window.dispatchEvent(new Event('yt-location-granted'));
-      };
-    }).catch(() => {});
-  }
-} catch {}
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && token('driver') && driverOnlineIntent && (driverState?.me?.online || driverState?.active)) { gpsErrorShown = false; gpsRetryCount = 0; startWatch(); }
-});
-
-// ---------- admin ----------
-let adminMsg = '';
-// Admin form preservation: the 5s auto-refresh used to replace #adminBox
-// innerHTML and wipe half-typed Add-driver / wallet-adjust / settings
-// inputs (form "closed" while typing). Cache every field value, skip the
-// redraw while a field is focused/dirty or a modal is open, and restore
-// values+focus after any redraw that does happen.
-let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set(), adminNotice = '';
-let adminEditDriverId = ''; let adminBookingDetailId = '';
-let adminDocsCache = {}; // driverId -> {docs, aiDocs, photo, vehiclePhoto} full images; state list is metadata-only
-function adminDocsCacheStore(d) {
-  if (!d || d.id == null) return;
-  adminDocsCache[String(d.id)] = { docs: d.docs || null, aiDocs: d.aiDocs || null,
-    photo: d.photo || '', vehiclePhoto: d.vehiclePhoto || '' };
-}
-function adminDocsCacheMerge() { // re-merge cached full docs after every state refresh
-  for (const d of (adminState?.drivers || [])) {
-    const c = adminDocsCache[String(d.id)]; if (!c) continue;
-    if (c.docs) { d.docs = d.docs || {};
-      for (const k of Object.keys(c.docs)) {
-        const fresh = d.docs[k] || {}, cached = c.docs[k] || {};
-        d.docs[k] = { ...cached, ...fresh, img: fresh.img || cached.img || '', hasImg: !!(fresh.img || cached.img || fresh.hasImg || cached.hasImg) };
-      } }
-    if (!d.aiDocs && c.aiDocs) d.aiDocs = c.aiDocs;
-    if (!d.photo && c.photo) d.photo = c.photo;
-    if (!d.vehiclePhoto && c.vehiclePhoto) d.vehiclePhoto = c.vehiclePhoto;
-  }
-} // '' = drivers list only; else that driver alone, edit form separate with Back
-let adminEditCustomerId = ''; // Admin-only customer edit (customer side has NO edit option)
-const cleanSaved = v => (!v || v === 'undefined' || v === 'null') ? '' : v;
-const adminFieldKey = el => el.id ? '#' + el.id : (el.className.split(' ')[0] + ':' + (el.dataset.id || ''));
-function findAdminField(key) {
-  const box = $('#adminBox'); if (!box) return null;
-  return [...box.querySelectorAll('input,select,textarea')].find(el => adminFieldKey(el) === key) || null;
-}
-// final57: file inputs can never be restored by value (setting a
-// fakepath throws / loses the pick — adminFormBusy already blocks redraw
-// while a file is picked); checkbox/radio state is `checked`, not value
-// (restoring value="on" corrupted the field and lost the tick).
-const adminFieldValue = el => (el.type === 'checkbox' || el.type === 'radio') ? el.checked : el.value;
-// final69 password fields are NEVER cached/restored: a redraw must not
-// retain a typed driver/customer/Admin password in adminFormCache.
-const adminSecretField = el => el.type === 'password' || /pass(word)?|secret|api[_-]?key/i.test(el.id || '');
-function setAdminField(el, v) {
-  if (adminSecretField(el)) { try { el.value = ''; } catch {} return; } // final69 never restore a password
-  if (el.type === 'file') { try { el.value = ''; } catch {} return; }
-  if (el.type === 'checkbox' || el.type === 'radio') { el.checked = !!v; return; }
-  el.value = v ?? '';
-}
-function captureAdminForm() {
-  const box = $('#adminBox'); if (!box) return;
-  box.querySelectorAll('input,select,textarea').forEach(el => {
-    if (el.type === 'file') return; // never cache a fakepath
-    const k = adminFieldKey(el);
-    if (adminSecretField(el)) { delete adminFormCache[k]; return; } // final69 no passwords retained
-    if (!adminClearKeys.has(k)) adminFormCache[k] = adminFieldValue(el);
-  });
-}
-function restoreAdminForm(focusKey, selStart, selEnd) {
-  const box = $('#adminBox'); if (!box) return;
-  box.querySelectorAll('input,select,textarea').forEach(el => {
-    if (el.type === 'file') return; // leave the fresh empty picker alone
-    const k = adminFieldKey(el);
-    if (adminSecretField(el)) { delete adminFormCache[k]; return; } // final69 password stays blank after redraw
-    if (adminClearKeys.has(k)) { setAdminField(el, (el.type === 'checkbox' || el.type === 'radio') ? false : ''); delete adminFormCache[k]; adminDirty.delete(k); }
-    else if (k in adminFormCache) setAdminField(el, adminFormCache[k]);
-  });
-  adminClearKeys.clear();
-  if (focusKey) { const el = findAdminField(focusKey); if (el && el.type !== 'file') { el.focus(); try { if ((typeof el.setSelectionRange === 'function' && /^(text|search|tel|url|password)
+  // the APK 
