@@ -1,0 +1,36 @@
+name: Deploy final72
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/deploy-final72.yml']
+permissions:
+  contents: write
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify archive
+        run: |
+          test "$(stat -c%s yt-cabs-live-blood-final72.tar.gz)" = "1979908"
+          echo "37ccf56086fe0f04108ad74a7b6581ef5fc17b64c5c40cf6f71fb912d824f939  yt-cabs-live-blood-final72.tar.gz" | sha256sum -c -
+      - name: Unpack preserving persistent data
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/final72
+          tar -xzf yt-cabs-live-blood-final72.tar.gz -C /tmp/final72
+          src=$(dirname "$(find /tmp/final72 -maxdepth 3 -name build-info.txt | head -1)")
+          echo "Source: $src"
+          grep -R "final72" "$src/build-info.txt"
+          rsync -a --exclude '.git/' --exclude '.github/' --exclude 'data/' --exclude 'data-backups/' --exclude '*.sqlite3' --exclude '*.sqlite3-wal' --exclude '*.sqlite3-shm' --exclude '__pycache__/' "$src"/ ./
+          rm -f yt-cabs-live-blood-final72.tar.gz .github/workflows/deploy-final72.yml
+          find . -type d -name __pycache__ -prune -exec rm -rf {} + || true
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Deploy final72 preserving persistent data"
+          git push
