@@ -1978,6 +1978,24 @@ fn path_exists(p: str) -> bool needs { std.sys.Fs } {
 // persist), serving a fresh empty DB would silently abandon the real
 // records - fail closed instead.
 pub fn boot_fresh_allowed(rescue_or_corrupt_exists: bool) -> bool { !rescue_or_corrupt_exists }
+// final72: zero-record FATAL only when NO valid authoritative copy
+// exists. A clean, openable main (plaintext OR decrypted envelope)
+// is authoritative even when legitimately empty (all records
+// deleted, nextId>1) and even when rescue/corrupt/.tmp/
+// pre-encryption files from an earlier recovery remain on disk -
+// final71 FATALed that boot (its text probe for "customers" +
+// "nextId":1 also never matches an encrypted envelope or spaced
+// JSON). Same for a valid .bak when main is merely missing/short.
+// Fail closed only for: refuse (both copies corrupt/unopenable,
+// zero salvaged - final70 High), or bak-salvage where the newest
+// main is corrupt/unopenable and salvage recovered zero (serving
+// the empty .bak would abandon the corrupt main's records).
+pub fn boot_empty_fatal(choice: str, main_corrupt: bool, record_count: u64) -> bool {
+    if record_count > 0 { return false }
+    if choice == "refuse" { return true }
+    if choice == "bak" && main_corrupt { return true }
+    false
+}
 fn rescue_or_corrupt_exists(data_file: str) -> bool needs { std.sys.Process } {
     let cmd = std.sys.command("sh")
     cmd.args.push("-c")
@@ -2188,10 +2206,11 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     // once the recovered records are actually on disk as main. On
     // failure persistError pins health persistent:false and the serve
     // loop retry (persist_failed_flag) keeps trying.
-    // final71 HIGH fail-closed: zero salvaged records with corrupt /
-    // rescue evidence must NEVER persist or serve an empty DB (the
-    // final70 gate only fired when persist itself failed).
-    if db_record_count(db) == 0 && (choice == "refuse" || (choice == "bak" && ((main_exists && existing.trim().len() > 2 && !main_valid) || rescue_or_corrupt_exists(data_file))) || (choice == "main" && rescue_or_corrupt_exists(data_file) && !(existing.contains("\"customers\"") && existing.contains("\"nextId\":1")))) {
+    // final71 HIGH fail-closed, final72 scoped: zero records FATAL
+    // only with no valid authoritative copy (see boot_empty_fatal);
+    // a valid main/.bak serves even when empty + rescue files exist.
+    std.sys.Stdio.write_out("BOOT choice=$choice records=${db_record_count(db)} customers=${db.customers.len()} drivers=${db.drivers.len()} bookings=${db.bookings.len()} mainExists=$main_exists mainBytes=${existing.len()} mainEnvelope=${is_data_envelope(existing)} mainValid=$main_valid bakExists=$bak_exists bakBytes=${bak_text.len()} bakEnvelope=${is_data_envelope(bak_text)} bakValid=$bak_valid rescueExists=${rescue_or_corrupt_exists(data_file)}\n")?
+    if boot_empty_fatal(choice, main_exists && existing.trim().len() > 2 && !main_valid, db_record_count(db)) {
         std.sys.Stdio.write_out("FATAL recovery: no records salvaged and corrupt/rescue data exists for $data_file; refusing to serve or persist an empty DB - restore a rescue copy manually and restart\n")?
         return
     }
@@ -2784,6 +2803,15 @@ test "final65 corrupt main salvage over bak tombstones newer records" {
 test "final69 recovery fresh boot guard" {
     assert boot_fresh_allowed(false)
     assert !boot_fresh_allowed(true)
+    // final72 recovery-guard false positive regressions
+    assert !boot_empty_fatal("main", false, 0) // valid empty main + rescue/tmp/envelope: serve
+    assert !boot_empty_fatal("main", false, 17)
+    assert !boot_empty_fatal("bak", false, 0) // valid .bak, main missing/short: serve
+    assert boot_empty_fatal("bak", true, 0) // corrupt newest main, zero salvaged: refuse
+    assert !boot_empty_fatal("bak", true, 3)
+    assert boot_empty_fatal("refuse", true, 0) // both corrupt, zero salvaged: refuse
+    assert !boot_empty_fatal("refuse", true, 1)
+    assert !boot_empty_fatal("fresh", false, 0)
     assert boot_choice(false, false, false, false) == "fresh"
     assert boot_choice(true, false, true, false) == "refuse"
     assert boot_choice(true, false, true, true) == "bak"

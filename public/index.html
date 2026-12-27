@@ -107,13 +107,13 @@ if((q.get('app')||ua)&&['driver','customer','admin'].indexOf(mode)>=0){
 // PWA: cache the app shell so YT Cabs opens offline (booking/AI still need internet).
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   var hadController = !!navigator.serviceWorker.controller;
-  // final71 busy = app busy count OR a Razorpay checkout frame on screen
+  // final72 busy = app busy count OR a Razorpay checkout frame on screen
   // (frame check covers a checkout opened before app.js set the count).
   var ytSwBusy = function(){
     if (window.__ytBusyPaymentBooking) return true;
     try { return !!document.querySelector('.razorpay-checkout-frame, iframe[src*="razorpay"]'); } catch (e) { return false; }
   };
-  // final71 SW recovery asks before reloading: answer busy mid-payment
+  // final72 SW recovery asks before reloading: answer busy mid-payment
   navigator.serviceWorker.addEventListener('message', function(e){
     if (e.data && e.data.type === 'yt-busy-check' && e.ports && e.ports[0]) {
       try { e.ports[0].postMessage({ busy: ytSwBusy() }); } catch (err) {}
@@ -121,14 +121,14 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   });
   var ytSwReloadPending = false;
   var ytSwTryReload = function(){
-    // final71 one path for immediate + deferred reload: busy check,
+    // final72 one path for immediate + deferred reload: busy check,
     // then the once-per-version/hour marker, then reload. The deferred
     // path used to bypass the marker and could reload a second time.
     if (ytSwBusy()) return false;
     var rec=null; try{rec=JSON.parse(sessionStorage.getItem('yt_sw_reloaded')||'null');}catch(e){}
     var now=Date.now();
-    if(rec&&rec.v==='final71'&&now-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1)return true; // already reloaded: done, no loop
-    try{sessionStorage.setItem('yt_sw_reloaded',JSON.stringify({v:'final71',at:now,count:1}));}catch(e){return true;}
+    if(rec&&rec.v==='final72'&&now-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1)return true; // already reloaded: done, no loop
+    try{sessionStorage.setItem('yt_sw_reloaded',JSON.stringify({v:'final72',at:now,count:1}));}catch(e){return true;}
     window.__ytSwReloading = true; // app.js refuses to start pay/book/recharge into the reload
     location.reload();
     return true;
@@ -137,7 +137,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     // a newer version took over: reload ONCE so phone never stays on old cache
     if (!hadController || ytSwReloadPending) return;
     if (ytSwTryReload()) return;
-    // final71 never reload mid-payment/booking; defer until it
+    // final72 never reload mid-payment/booking; defer until it
     // finishes, then reload once (max ~5 min wait, then give up —
     // the stale page keeps working and the next open is fresh).
     ytSwReloadPending = true;
@@ -165,13 +165,13 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
   +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final71"></script>
+<script src="bug-ai.js?v=final72"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final71',S=8,A=28,CH={"s":[[20004,"874b17183951b4d7f292231e81ad624a1a2054415e3edfd6d6efd80d846c271e"],[20002,"fdaa3f3a753fdc800e4785d3f62f009c8a6df2e2f3e7b2b1fdc2e2bc472babeb"],[20006,"d7d5b355a5fb04c7add80361cd850030d545a8f27075ffb91de023aae54c9bad"],[20006,"410669e2838b7f1597d132f02f3a2a2cdf71a61109921aa6f00329f35a7f9be4"],[20002,"12b4641967fd37e8e203262d39fc31138a54adec3f7e0327dc8351beef270c2e"],[20000,"ff71c6ac0923ecea8aa96997e4420bf6be953ffb05abe231f9df5326087abc32"],[20000,"798f37946368b1ad12ff9f863549f859bfe66db12ecc9e406f0079bc6c052ff2"],[1658,"7ecbd26bb25e92c7c07eea607f7b9761c1bd8e9a79362116a468995fbf24a204"]],"a":[[21542,"ccfaedd597b0f0e1bed56ed17bc00919d58be36252f7091816f7ec247fea69b4"],[21225,"5f5da9c48df979c4ae0248f36133cd21a13b4246742b8f8580c0a71cc642655b"],[21000,"8eb65f56ccd01d0fde55b80fbba788017097a555a88e91bd5f723b8c4b520b05"],[21016,"8e90fb575deb569db15cfc3b575dd6b629b984a6ea9a9b8cebb9cee86b620690"],[20322,"b65d5a71ca13afdff768801f2e5aee39e85a9c8377c8503fd3063e7c860de3e3"],[21590,"71c61ab3d9b8f311c246caae5472c03854db24fc0af1f2a8aa6632763a3643e2"],[21138,"c6c18bfb65b7fab84f5e6b5d5de7535eee1ee25097f10fa75f0114d77cedf9b8"],[22674,"978989f902d04afab8c82a32c3460eee0a911ef16aadace566fafdb4d5250959"],[22503,"5907fa479a775b835391f13c5960469083701e16887cc7c44c86c2a193d12fc7"],[21570,"537fec8e7862cff96d6a6771b63bb02c6232c225121d01f14b4673e69b662717"],[22085,"eea1adb35edd4003b65ff27a1c8cfcb7513283a1e4cde7c6320039a2684b116c"],[21912,"3473df4c057fc56b2371b14e13ce9203f817a74f2ebeb05c979e39ee47ce55e3"],[21598,"e220b33a4843f36ffc4965ce9779cfe23c4d04067ddce1b3c81ba9f010ff027a"],[24393,"655c9e41539b34d553541980391004b92e7937851a3fd530d1a163a7e415f98f"],[21814,"4676be136253eaa79977a6c0141c37fad1b70ffefa2a6cde3dd6ac9dae2cf2aa"],[22359,"c30a40a59069f4db681a6afa89c44052f9bac53356a5803a5f25f2f968de1b8a"],[21529,"a3f38a68e483b1b6307981352df24a5cfc307d73f94a2fab7a93bba17d3df022"],[23518,"f7b9ab7b7aff8ae735e3bdfbc9a30b37a8785d04cef30df42c4d2e4c5e7d2b6e"],[24308,"5c8945f2f1ea0abd5e29f344b2f872a41b19c200ef248424c486f1a59fc2c8ed"],[24716,"a1125f9c4518575a2a711a162224e9d8d2da54fb7005e8294004888faeffaf8e"],[24802,"ddfe7458d32a618622efbbea2c069b8d4265518dc807d8e0f5d52e7ef723fd9e"],[23546,"d4c37ae829fcf5ab78bc838088b8bcdc96fd72c58d52bb596726d1990d110086"],[21856,"e8c5132152640390240757c4b6aa00fd00e3912799fd17435a03c85a8dd3a8a2"],[22022,"c24ca78a02c631b422da9e71a50c41446beb515917b03bdc7dbbbe8aa9754cb6"],[24234,"b9e0b40dfe80cf1e6d62a26b213174d85cb7f5cac3a3c7f195cfd7295b23f820"],[28351,"1006817b69e0302bf6286c1bcff7c621378687b3af327d02756b6a03d3262251"],[20747,"7d48f153d0b21d1e369f1b847c309e671211ca7e15095f135d9e0ef7a74a1799"],[2153,"51027dc2d87d210697c5b29618af11fa3908000c25d1059984ecc3fd914255a6"]],"f":{"/app.js":[610523,"566f7b13014c3c733dcf33394fa990ba6935fd00f4dda3b334e0c10754684f4b"],"/style.css":[141678,"99375b10e90f6fc3eab0c008f3a79cd2ea63e31a3bcab465d345556824041ab6"],"/bug-ai.js":[18443,"aa0da10d3ce67be7755b55588246bc4b7bd6165d858b6dd8267a8d799d64ff34"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"d241010f12e604042486ae5878240557f8d8dd7386316418e5338e2b0c8d49c9"],"/contact.html":[2911,"8731a9857a704b4fba656e4363212d3b88741717b421c78e43563746c384d77b"],"/privacy.html":[5189,"9fa888e8b45773ecb4899e9dbeb8c6b5db17735f331ca8fa03da9e0d7c3d28b6"],"/terms.html":[4985,"f5807aecaaf3dada23295c58185c84f720608b3168a51de70a1ca9e8835ce6c8"],"/refund.html":[4446,"62e0ce497e428d38d2b8d3b0bad19fe9898d7eef7e37277b16cc6671d595155c"],"/icons/icon-192.png":[5924,"2e00d9eb71c25dbb4ddaf5090aa5cecdd84a3d7df554c44856662d0bd4ec3ec5"],"/icons/icon-512.png":[16018,"a7d8a5a56f56ea86e989fbdcf23869f01e0e006e9960037402e06c385cae097a"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"],"/vendor/leaflet/leaflet.js":[147552,"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"],"/vendor/leaflet/leaflet.css":[14806,"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"],"/vendor/leaflet/images/layers.png":[696,"1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6"],"/vendor/leaflet/images/layers-2x.png":[1259,"066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf"],"/vendor/leaflet/images/marker-icon.png":[1466,"574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437"],"/vendor/leaflet/images/marker-icon-2x.png":[2464,"00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528"],"/vendor/leaflet/images/marker-shadow.png":[618,"264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da"]}}; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
+var V='final72',S=8,A=28,CH={"s":[[20004,"874b17183951b4d7f292231e81ad624a1a2054415e3edfd6d6efd80d846c271e"],[20002,"fdaa3f3a753fdc800e4785d3f62f009c8a6df2e2f3e7b2b1fdc2e2bc472babeb"],[20006,"d7d5b355a5fb04c7add80361cd850030d545a8f27075ffb91de023aae54c9bad"],[20006,"410669e2838b7f1597d132f02f3a2a2cdf71a61109921aa6f00329f35a7f9be4"],[20002,"12b4641967fd37e8e203262d39fc31138a54adec3f7e0327dc8351beef270c2e"],[20000,"ff71c6ac0923ecea8aa96997e4420bf6be953ffb05abe231f9df5326087abc32"],[20000,"798f37946368b1ad12ff9f863549f859bfe66db12ecc9e406f0079bc6c052ff2"],[1658,"7ecbd26bb25e92c7c07eea607f7b9761c1bd8e9a79362116a468995fbf24a204"]],"a":[[21542,"ccfaedd597b0f0e1bed56ed17bc00919d58be36252f7091816f7ec247fea69b4"],[21225,"5f5da9c48df979c4ae0248f36133cd21a13b4246742b8f8580c0a71cc642655b"],[21000,"8eb65f56ccd01d0fde55b80fbba788017097a555a88e91bd5f723b8c4b520b05"],[21016,"8e90fb575deb569db15cfc3b575dd6b629b984a6ea9a9b8cebb9cee86b620690"],[20322,"b65d5a71ca13afdff768801f2e5aee39e85a9c8377c8503fd3063e7c860de3e3"],[21590,"71c61ab3d9b8f311c246caae5472c03854db24fc0af1f2a8aa6632763a3643e2"],[21138,"c6c18bfb65b7fab84f5e6b5d5de7535eee1ee25097f10fa75f0114d77cedf9b8"],[22674,"978989f902d04afab8c82a32c3460eee0a911ef16aadace566fafdb4d5250959"],[22503,"5907fa479a775b835391f13c5960469083701e16887cc7c44c86c2a193d12fc7"],[21570,"537fec8e7862cff96d6a6771b63bb02c6232c225121d01f14b4673e69b662717"],[22085,"adeae92fb8e2920b182b4689b41c86e87dc95f9b80f5fc2f1bf162378b80b6fc"],[21912,"3473df4c057fc56b2371b14e13ce9203f817a74f2ebeb05c979e39ee47ce55e3"],[21598,"e220b33a4843f36ffc4965ce9779cfe23c4d04067ddce1b3c81ba9f010ff027a"],[24393,"655c9e41539b34d553541980391004b92e7937851a3fd530d1a163a7e415f98f"],[21814,"4676be136253eaa79977a6c0141c37fad1b70ffefa2a6cde3dd6ac9dae2cf2aa"],[22359,"c30a40a59069f4db681a6afa89c44052f9bac53356a5803a5f25f2f968de1b8a"],[21529,"a3f38a68e483b1b6307981352df24a5cfc307d73f94a2fab7a93bba17d3df022"],[23518,"f7b9ab7b7aff8ae735e3bdfbc9a30b37a8785d04cef30df42c4d2e4c5e7d2b6e"],[24308,"5c8945f2f1ea0abd5e29f344b2f872a41b19c200ef248424c486f1a59fc2c8ed"],[24716,"a1125f9c4518575a2a711a162224e9d8d2da54fb7005e8294004888faeffaf8e"],[24802,"ddfe7458d32a618622efbbea2c069b8d4265518dc807d8e0f5d52e7ef723fd9e"],[23546,"d4c37ae829fcf5ab78bc838088b8bcdc96fd72c58d52bb596726d1990d110086"],[21856,"e8c5132152640390240757c4b6aa00fd00e3912799fd17435a03c85a8dd3a8a2"],[22022,"c24ca78a02c631b422da9e71a50c41446beb515917b03bdc7dbbbe8aa9754cb6"],[24234,"b9e0b40dfe80cf1e6d62a26b213174d85cb7f5cac3a3c7f195cfd7295b23f820"],[28351,"1006817b69e0302bf6286c1bcff7c621378687b3af327d02756b6a03d3262251"],[20747,"7d48f153d0b21d1e369f1b847c309e671211ca7e15095f135d9e0ef7a74a1799"],[2153,"51027dc2d87d210697c5b29618af11fa3908000c25d1059984ecc3fd914255a6"]],"f":{"/app.js":[610523,"e0d6c50e4dcdaaa7bab0c4ad319419f3f99e1ed04b23de4342bc6f22e8dfd7eb"],"/style.css":[141678,"99375b10e90f6fc3eab0c008f3a79cd2ea63e31a3bcab465d345556824041ab6"],"/bug-ai.js":[18443,"1bf82960f09fa20435398f6fbfb23da8b9d1c307ee13dbfb83b143cb85136e6c"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"d241010f12e604042486ae5878240557f8d8dd7386316418e5338e2b0c8d49c9"],"/contact.html":[2911,"8731a9857a704b4fba656e4363212d3b88741717b421c78e43563746c384d77b"],"/privacy.html":[5189,"9fa888e8b45773ecb4899e9dbeb8c6b5db17735f331ca8fa03da9e0d7c3d28b6"],"/terms.html":[4985,"f5807aecaaf3dada23295c58185c84f720608b3168a51de70a1ca9e8835ce6c8"],"/refund.html":[4446,"62e0ce497e428d38d2b8d3b0bad19fe9898d7eef7e37277b16cc6671d595155c"],"/icons/icon-192.png":[5924,"2e00d9eb71c25dbb4ddaf5090aa5cecdd84a3d7df554c44856662d0bd4ec3ec5"],"/icons/icon-512.png":[16018,"a7d8a5a56f56ea86e989fbdcf23869f01e0e006e9960037402e06c385cae097a"],"/icons/logo.png":[7354,"82bc4dd7b7d47aa747344dcf47e01ee8ce6d892fd271ea061bd1120133aa5bdf"],"/vendor/leaflet/leaflet.js":[147552,"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"],"/vendor/leaflet/leaflet.css":[14806,"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"],"/vendor/leaflet/images/layers.png":[696,"1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6"],"/vendor/leaflet/images/layers-2x.png":[1259,"066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf"],"/vendor/leaflet/images/marker-icon.png":[1466,"574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437"],"/vendor/leaflet/images/marker-icon-2x.png":[2464,"00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528"],"/vendor/leaflet/images/marker-shadow.png":[618,"264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da"]}}; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
 function sha256Hex(buf){
   if(!(window.crypto&&crypto.subtle&&crypto.subtle.digest))return Promise.resolve(null); // length-only fallback
   return crypto.subtle.digest('SHA-256',buf).then(function(h){
@@ -249,7 +249,7 @@ function reloadForDirectAppJs(){
   // flag so the loader goes straight to app.js; app/mode are preserved.
   try{
     var rec=null;try{rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');}catch(e){}
-    if(rec&&rec.v===V&&Date.now()-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1){fail();return;} /* final71 max 1 fallback reload/version/hour */
+    if(rec&&rec.v===V&&Date.now()-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1){fail();return;} /* final72 max 1 fallback reload/version/hour */
     sessionStorage.setItem('yt_chunk_fallback',JSON.stringify({v:V,at:Date.now(),count:1}));
   }catch(e){fail();return;}
   var q=new URLSearchParams(location.search),p=new URLSearchParams();
@@ -258,7 +258,7 @@ function reloadForDirectAppJs(){
   location.replace(location.pathname+'?'+p.toString());
 }
 var useDirect=false;
-try{var _rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');useDirect=!!(_rec&&_rec.v===V&&Date.now()-Number(_rec.at||0)<3600000);}catch(e){} /* final71 marker kept: count persists, no reload loop */
+try{var _rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');useDirect=!!(_rec&&_rec.v===V&&Date.now()-Number(_rec.at||0)<3600000);}catch(e){} /* final72 marker kept: count persists, no reload loop */
 // final59: style chunk failure must be VISIBLE, never a silent unstyled
 // page. Fall back to the single style.css and show a banner (inline
 // styles, so it is readable even with no stylesheet at all) until the
