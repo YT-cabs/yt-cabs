@@ -1,4 +1,9 @@
-{chips}</div>
+ted from wallet at trip end; if the customer pays online, that commission is refunded to your wallet.')}</p>
+  </div>`)
+  + sec('recharge', `<h3>${L('பணப்பையை நிரப்பு', 'Recharge wallet')}</h3>
+  <div class="rech-step"><span class="rech-step-no">1</span><div class="rech-step-body">
+    <label for="rechAmt">${L('நிரப்பும் தொகை', 'Recharge amount')} <span class="muted">(${L('எவ்வளவு வேண்டுமானாலும்', 'any amount')})</span></label>
+    <div class="rech-chips">${chips}</div>
     <div class="rech-amt-wrap"><span>₹</span><input id="rechAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="500" value="${esc(draft)}"></div>
   </div></div>
   <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
@@ -260,9 +265,4 @@ function adminDriverPopup(d) { // final59 plain text; popupTextEl renders it
 function focusAdminDriver(id) { // click online driver in Admin list -> map goes straight to them
   const d = (adminState?.drivers || []).find(x => String(x.id) === String(id));
   if (!d) return;
-  if (!driverFreshOnMap(d)) { removeMarker('drv' + d.id); showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver is ONLINE with location allowed.')}</p>`); return; }
-  adminFocusDriverId = id;
-  drawAdmin(); // refresh list highlight / show-all button first (focus kept, map not refit)
-  const mapEl = $('#map'); if (mapEl) { mapEl.style.display = 'block'; mapEl.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-  if (!map || !Leaf()) initMap({ lat: +d.lat, lng: +d.lng });
-  setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType 
+  if (!driverFreshOnMap(d)) { removeMarker('drv' + d.id); showModal(`<h3>📍 ${esc(d.name)}</h3><p>${L('இந்த ஓட்டுநரின் இருப்பிடம் இன்னும் வரவில்லை. ஓட்டுநர் இயங்கி இருப்பிடம் அனுமதித்தால் வரைபடத்தில் காட்டும்.', 'No location from this driver yet. It shows on the map once the driver i

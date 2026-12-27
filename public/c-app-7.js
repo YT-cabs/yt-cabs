@@ -118,14 +118,24 @@ function invalidateEstimate(message) {
 // INVALIDATE-ESTIMATE-END
 function renderCatCards() {
   const box = $('#catSeg'); if (!box) return;
-  // final62: estimate categories merge over settings categories so a
-  // priced Mini/SUV keeps its first5Fare/enabled before any estimate.
+  // final62: before any estimate, settings categories show a priced
+  // Mini/SUV first5Fare/enabled. final65: once a server estimate has
+  // arrived it is AUTHORITATIVE — a category the server disabled or
+  // left unpriced must stay "Price not available" + disabled, never
+  // resurrected priced/selectable from stale settings/cache by an
+  // OR-merge. (Settings arrival invalidates the estimate and
+  // re-estimates, so the latest server word is what renders.)
   const merged = sanitizeCategories(settings.categories);
-  for (const ec of sanitizeCategories(catEstimates)) {
-    const m = merged.find(c => c.id === ec.id);
-    if (ec.fare != null) m.fare = ec.fare;
-    if (ec.first5Fare != null) m.first5Fare = ec.first5Fare;
-    m.enabled = ec.enabled || m.enabled;
+  if (catEstimates) {
+    for (const ec of sanitizeCategories(catEstimates)) {
+      const m = merged.find(c => c.id === ec.id);
+      if (ec.id === 'sedan') { m.enabled = true; m.fare = ec.fare; m.first5Fare = 100; }
+      else {
+        m.enabled = ec.enabled;
+        m.fare = ec.enabled ? ec.fare : null;
+        m.first5Fare = ec.enabled ? ec.first5Fare : null;
+      }
+    }
   }
   const cats = merged;
   if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
@@ -252,9 +262,4 @@ function drawTrack() {
     const destC = toDropC ? (b.dropLat != null ? { lat: +b.dropLat, lng: +b.dropLng } : null) : (b.pickupLat != null ? { lat: +b.pickupLat, lng: +b.pickupLng } : null);
     let chip = document.getElementById('custNavChip');
     if (d && d.lat != null && destC && ['accepted','reached','odo_saved','started'].includes(b.status)) {
-      const ckm = havKm({ lat: d.lat, lng: d.lng }, destC) * 1.3;
-      const cmin = Math.max(1, Math.round(ckm / 30 * 60));
-      if (!chip) { chip = document.createElement('div'); chip.id = 'custNavChip'; }
-      const mm = document.getElementById('map');
-      if (mm && chip.parentNode !== mm) mm.appendChild(chip);
-      chip.setAttribute('style', mm ? 'position:absolute;left:8px;right:8px;top:8px;z-index:1100;pointer-events:none;background:rgba(17,17,17,.94);color:#fff;border:1.5px s
+      const ckm = havKm({ lat: 

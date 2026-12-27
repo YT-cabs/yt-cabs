@@ -1,4 +1,60 @@
-{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped)) return true; // slab: above 5 km ₹30
+eway)\s+(charge|fee|deduction|cut)\b/i.test(stripped)) return true;
+  if (/\b(company|owner|proprietor|platform|yt\s*cabs|driver)\b[^.!?\n]{0,40}\b(share|keeps?|gets?|takes?|deducts?|cuts?|earns?|receives?|retains?|withholds?|holds?\s+back)\b/i.test(stripped)) return true;
+  if (/\b(share|keeps?|gets?|takes?|deducts?|cuts?|retains?|withholds?)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?|\d+\s*(%|percent)|of\s+(the\s+)?fare|from\s+(the\s+)?(fare|driver|trip)|out\s+of\s+(100|hundred))/i.test(stripped)) return true;
+  // percent in words: "95 out of 100 to the driver", "retain 5 out of 100"
+  if (new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+out\\s+of\\s+(100|hundred)\\b[^.!?\\n]{0,40}\\b(driver|company|owner|platform|fare|share|retain|keep|get|goes|given)\\b', 'i').test(stripped)) return true;
+  if (new RegExp('\\b(driver|company|owner|platform|retain|retains|keep|keeps|share)\\b[^.!?\\n]{0,40}\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
+  if (/\b(goes|given|paid|sent|transferred)\s+to\s+(the\s+)?(driver|company|owner|platform)\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d|net|after)/i.test(stripped)) return true;
+  if (/\b(driver\s*net|net\s*(amount|pay|payout|to\s+driver)|payout\s*(pending|amount)?\s*(₹|rs\.?|\d))/i.test(stripped)) return true;
+  if (/(எடுக்கும்|எடுத்துக்கொள்ளும்|வைத்துக்கொள்ளும்|குறைக்கும்|பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)[^.!?\n]{0,40}(₹|\d|தரகு|ஓட்டுநர்|நிறுவனம்)/.test(stripped)) return true;
+  if (/(ஓட்டுநர|நிறுவனம்|உரிமையாளர்)[^.!?\n]{0,40}(பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)/.test(stripped)) return true;
+  if (/(owner|proprietor|உரிமையாளர்)\b[^.!?\n]{0,30}(name|phone|number|mobile|contact|பெயர்|எண்|கைபேசி)/i.test(r)) return true; // generic, no hardcoded name
+  if (/(personal|private)\s+(number|phone|mobile)/i.test(r)) return true;
+  // final65 proprietor-name paraphrases: "proprietor is Mr Kumar",
+  // "owned/operated/run by Kumar" (proper-name shape; "run by YT Cabs"
+  // and "owner is responsible" stay allowed). No name is hardcoded.
+  if (/\b([Pp]roprietor|[Oo]wner|[Ff]ounder)\s*(is|:|-|–|named|called)\s*([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b([Oo]wned|[Oo]perated|[Rr]un)(\s+and\s+(operated|run))?\s+by\s+([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b([Pp]roprietor|[Oo]wner|[Ff]ounder)\s+([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  // final65 office-address paraphrases: public site shows no address;
+  // Help is the contact route. "office hours" stays allowed.
+  if (/\b(registered\s+office|head\s+office|office|shop|headquarters)\s+(address|is\s+at|is\s+in|is\s+located|located\s+(at|in)|at|:)/i.test(r)) return true;
+  if (/\b(office|shop|headquarters)\s+(in|at)\s+[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b\d{1,4}\s*,?\s+[A-Z][a-z]+\s+(Road|Street|Nagar|Layout)\b/.test(r)) return true; // "12 Main Road"
+  if (/\b(address\s+is|address\s*:|door\s*(no|number)\b|plot\s*(no|number)\b)/i.test(r)) return true;
+  if (/\b(address|office|street|road|nagar|layout|karur|tamil\s*nadu)\b[^.!?\n]{0,40}\b[1-9]\d{5}\b/i.test(norm)) return true; // pincode with address context
+  if (/\b[1-9]\d{5}\b[^.!?\n]{0,40}\b(address|office|street|road|nagar|layout|karur|tamil\s*nadu)\b/i.test(norm)) return true;
+  // --- final64 availability-radius leak: the pickup radius must never
+  // be stated. Spelled-out forms ("50 kilometres", "fifty km") have no
+  // legit Help use and block outright; plain "50 km" blocks only in a
+  // radius/within/nearby context, so Drop Taxi / waiting "over 50 km"
+  // public facts stay allowed.
+  if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
+  if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
+  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்)/.test(norm)) return true;
+  // final65 same radius in metres: "50,000 metres" / "fifty thousand
+  // metres" (comma already stripped in norm). "500 metres away" for a
+  // cab/pickup distance stays allowed.
+  if (/\b50000\s*(metres?|meters?)\b/i.test(norm)) return true;
+  if (/\bfifty\s+thousand\s*(metres?|meters?|m)\b/i.test(norm)) return true;
+  if (/\b50\s+thousand\s*(metres?|meters?)\b/i.test(norm)) return true;
+  // final65 BUG FIX: radiusCtx is a plain string fed to RegExp, so its
+  // escapes must be doubled — single \s collapsed to "s" ("ups*to",
+  // "nos+mores+than", "searchs+area") and "up to / no more than /
+  // search area 50 km" slipped through.
+  const radiusCtx = '(radius|range|within|inside|nearby|near\\s+by|around|up\\s+to|upto|less\\s+than|no\\s+more\\s+than|maximum|max|search\\s+area|service\\s+area|booking\\s+area|search\\s+within|available\\s+within|from\\s+(the\\s+)?(pickup|you|your)|of\\s+(the\\s+)?(pickup|you|your))';
+  if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b(50|fifty)\\s*(km|kilomet)', 'i').test(norm)) return true;
+  if (new RegExp('\\b(50|fifty)[\\s-]*(km|kilomet\\w*)[^.!?\\n]{0,30}\\b' + radiusCtx + '\\b', 'i').test(norm)) return true;
+  if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b50000\\s*(metres?|meters?|m)\\b', 'i').test(norm)) return true;
+  if (/\b50000\s*(metres?|meters?|m)\b[^.!?\n]{0,30}\b(radius|within|around|search|pickup)\b/i.test(norm)) return true;
+  if (/(சுற்றளவு|சுற்றி|உள்ளே|உள்ள|அருகில்|வரை|தேடும்\s*பகுதி|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்|km)(க்குள்|க்குள்ளே)?[^.!?\n]{0,30}(சுற்றளவு|சுற்றி|உள்ளே|உள்ள|அருகில்|வரை|தேடும்\s*பகுதி|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)க்குள்/.test(norm)) return true;
+  // --- slab / per-km rate constructions ---
+  if (new RegExp('(₹|rs\\.?|rupees?)\\s*\\d+\\s*(\\/|per\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
+  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)\\s*(\\/|per\\s+|a\\s+|each\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
+  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(per\\s+km|\\/\\s*km|per\\s+kilomet|a\\s+kilomet)\\b', 'i').test(stripped)) return true;
+  if (/\b(above|over|up\s*to|upto|below|under|within|between|from)\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped)) return true; // slab: above 5 km ₹30
   if (/\b\d+\s*[-–]\s*\d+\s*(km|kilomet)[^.!?\n]{0,40}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // slab: 31-50 km ₹20
   if (/(₹|rs\.?|rupees?)\s*\d+[^.!?\n]{0,30}\b(for\s+each|per|a)\s*(km|kilomet)/i.test(stripped)) return true;
   // "30 rupees for 1 km" / "₹30 for one kilometre" / "30 for each km"
@@ -7,6 +63,8 @@
   // "One km is 30" / "1 km = ₹30" / "each km costs 30" / "per km is 30"
   if (new RegExp('\\b(one|1|each|every|per)\\s*(km|kilomet\\w*)\\s*(is|=|:|costs?|charges?|comes\\s+to)?\\s*(₹|rs\\.?|rupees?)?\\s*(\\d+|' + wordNum + ')\\b(?!\\s*(min|minutes?|seconds?|hours?|metres?|meters?))', 'i').test(stripped)) return true;
   if (/\bkm\s*(ku|kku|க்கு)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // km ku 30 rupees
+  if (/\b(kilomet\w*|km)\s+(ku|kku)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // kilometre ku 30
+  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s+per\\s+(one|1)\\s*(km|kilomet)', 'i').test(stripped)) return true; // 30 per one km
   if (/(கிலோமீட்டருக்கு|ஒரு\s*km-?க்கு|km-?க்கு)[^.!?\n]{0,20}(₹)?\s*\d+/.test(stripped)) return true;
   // Tamil per-km: கிமீக்கு / ஒரு கிலோமீட்டருக்கு / ஒவ்வொரு கிமீக்கும் + amount
   // (digits or Tamil number words), and reverse "30 ரூபாய் ஒரு கிலோமீட்டருக்கு"
@@ -40,6 +98,22 @@
   if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
       && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
   if (/(சலுகை|தள்ளுபடி)\s*\d/.test(r)) return true;
+  // final65 discount paraphrases: "₹50 off", "50 rupees off",
+  // "flat 50 off", "save ₹50", "₹50 discount", cashback amounts.
+  if (/(₹|rs\.?|rupees?)\s*\d+\s*off\b/i.test(r)) return true;
+  if (/\b\d+\s*(rupees?|rs\.?)\s+off\b/i.test(r)) return true;
+  if (/\b(flat|get|save|extra|additional|up\s+to)\s+(₹|rs\.?|rupees?)?\s*\d+\s*off\b/i.test(r)) return true;
+  if (/\b(save|saving|savings)\s+(of\s+)?(₹|rs\.?|rupees?)\s*\d+/i.test(r)) return true;
+  if (/(₹|rs\.?|rupees?)?\s*\d+\s*(discount|offer|cashback)\b/i.test(r)
+      && !/no (offer|discount|cashback)|சலுகை எதுவும் இல்லை/i.test(r)) return true;
+  if (/\bcashback\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d)/i.test(r)) return true;
+  // coupon/promo/voucher claims (negated "no coupon needed" allowed)
+  if (/\b(coupon|promo\s*code|voucher)\b/i.test(r)
+      && !/\b(no|not|none|never|without)\b[^.!?\n]{0,25}\b(coupon|promo|voucher)\b/i.test(r)
+      && !/\b(coupon|promo|voucher)\b[^.!?\n]{0,25}\b(not|no longer|unavailable|needed|required)\b/i.test(r)) return true;
+  if (/கூப்பன்/.test(r) && !/கூப்பன்[^.!?\n]{0,25}இல்லை/.test(r) && !/இல்லை[^.!?\n]{0,25}கூப்பன்/.test(r)) return true;
+  if (/\b(half\s+price|buy\s+one\s+get\s+one|bogo)\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,20}\b(half\s+price|buy\s+one|bogo)\b/i.test(r)) return true;
   return false;
 }
 function helpReplySafe(reply) {
@@ -108,112 +182,4 @@ function offlineHelpReply(q) {
   else if (has('driver', 'join', 'attach', 'ஓட்டுநர்', 'சேர'))
     a = ta ? 'ஓட்டுநராகச் சேர கீழே உள்ள ஓட்டுநர் பக்கத்தில் பதிவு செய்து ஆவணங்கள் கொடுங்கள். ஒப்புதலுக்குப் பிறகு பயணங்கள் வரும். பதிவுக்கு இணையம் வேணும்.' : 'To join as a driver, register in the Driver tab below with your documents. Trips come after approval. Registration needs internet.';
   else if (has('contact', 'phone', 'call', 'தொடர்பு', 'அழை'))
-    a = ta ? 'YT Cabs தொடர்புக்கு இணையம் வந்ததும் website-ல் உள்ள Help-ஐப் பயன்படுத்துங்கள்.' : 'To contact YT Cabs, use the Help option on the website when you are back online.';
-  else if (has('airport', 'விமான'))
-    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
-  if (!a) { const cached = helpCacheFind(q); if (cached && !helpReplyUnsafe(cached)) a = cached; } // final59 cached replies re-filtered
-  if (!a) a = ta ? 'இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் 112-ஐ அழையுங்கள்.'
-                 : 'AI help will answer this when internet is back. In an emergency, call 112.';
-  return head + a;
-}
-// OFFLINE-HELP-END
-function drawOfflineBar() {
-  const bar = $('#offlineBar'); if (!bar) return;
-  const off = !navigator.onLine;
-  bar.hidden = !off;
-  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
-                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
-}
-window.addEventListener('offline', () => { drawOfflineBar(); try { invalidateEstimate(L('📴 இணையம் இல்லை — கட்டணம் மீண்டும் சரிபார்க்கப்படும்', '📴 No internet — fare will be rechecked')); } catch {} }); // final59
-window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
-// Booking draft (this phone only, never auto-sent).
-let draftRestored = false;
-function bookingDraftSave() {
-  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
-    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
-    const boundPos = (pos, posText, text) => (text.trim() && posText === text.trim() && validDraftPos(pos))
-      ? { lat: Number(pos.lat), lng: Number(pos.lng) } : null; // coords never saved for empty/mismatched text
-    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
-      when: $('#when')?.value || '', tripType, vehicleCategory,
-      pickupPos: boundPos(pickupPos, pickupPosText, p.value),
-      dropPos: boundPos(dropPos, dropPosText, d.value), at: Date.now() })); } catch {} // final59 no stale estKm in draft; estKm never restored
-}
-const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
-  && Number(p.lat) >= 6 && Number(p.lat) <= 38 && Number(p.lng) >= 68 && Number(p.lng) <= 98;
-function bookingDraftLoad() {
-  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
-    if (!d || typeof d !== 'object' || !Number.isFinite(Number(d.at)) || Date.now() - Number(d.at) > 86400000) return null;
-    const out = { pickup: String(d.pickup || '').slice(0, 200), drop: String(d.drop || '').slice(0, 200),
-      when: '', tripType: d.tripType === 'drop' ? 'drop' : 'round',
-      vehicleCategory: catId(d.vehicleCategory) || 'sedan',
-      pickupPos: validDraftPos(d.pickupPos) ? { lat: Number(d.pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
-      dropPos: validDraftPos(d.dropPos) ? { lat: Number(d.dropPos.lat), lng: Number(d.dropPos.lng) } : null, at: Number(d.at) };
-    const whenMs = d.when ? new Date(d.when).getTime() : NaN;
-    if (Number.isFinite(whenMs) && whenMs > Date.now() - 3600000 && whenMs < Date.now() + 30 * 86400000) out.when = String(d.when);
-    if (!out.pickup.trim()) out.pickupPos = null;
-    if (!out.drop.trim()) out.dropPos = null;
-    if (!out.pickup && !out.drop) return null;
-    return out; } catch { return null; }
-}
-
-// ---------- daily advertisement + customer support chat ----------
-// Ad card sits in normal page flow under the banner — never covers booking.
-// Support is a small floating button above the bottom tabs; panel opens on tap.
-let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
-let supportDraft = '', supportListening = false, supportRecog = null;
-let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
-let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
-let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
-
-// Help-chat language is SEPARATE from the website interface language:
-// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
-// switches ONLY this chat (text + mic + voice reply), never the full site.
-const SUPPORT_LANGS = {
-  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
-  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
-  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
-  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
-  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
-  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
-  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
-  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
-  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
-  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
-  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
-  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
-  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
-  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
-  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
-  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
-  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
-  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
-  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
-  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
-  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
-  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
-  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
-};
-const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollunga','bolo','boliye','matladu','matladandi','samsarikku','samsaarikk','matanadi','matanadri','katha','பேசு','பேசுங்க','பேசணும்','சொல்லு','சொல்லுங்க','बोलो','बोलिए','మాట్లాడు','మాట్లాడండి','സംസാരിക്കൂ','ಮಾತನಾಡಿ','বলুন','बोला','બોલો','ਬੋਲੋ','କୁହନ୍ତୁ','কওক','بولیں','switch','change'];
-function detectSupportLangSwitch(q) {
-  const m = ' ' + String(q || '').toLowerCase().trim() + ' ';
-  let best = null, bestAt = -1;
-  for (const [code, info] of Object.entries(SUPPORT_LANGS)) {
-    for (const n of info.names) {
-      const at = m.indexOf(n); if (at < 0) continue;
-      const around = m.slice(Math.max(0, at - 14), at + n.length + 18);
-      const wants = SUPPORT_SPEECH_VERBS.some(v => /^[a-z]+$/.test(v) ? new RegExp('\\b' + v + '\\b').test(around) : around.includes(v))
-        || /(^|\s)(in|la|li|lo|alli|madhye|mein|me|il|yil)\s*$/.test(m.slice(0, at))
-        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|alli|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
-        || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
-        || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
-      if (wants && at >= bestAt) { best = code; bestAt = at; }
-    }
-  }
-  return best;
-}
-
-let supportLang = (() => { try { const v = localStorage.getItem('yt_support_lang'); return SUPPORT_LANGS[v] ? v : null; } catch { return null; } })();
-const supportChatLang = () => supportLang || lang; // chat-only; interface `lang` untouched
-const SL = (ta, en) => supportChatLang() === 'ta' ? ta : en;
-const SUPPORT_UI = {
-  en:{title:'YT Cabs Support',greet:'Hello! Ask about fare or booking. Tap 🎤 once and keep talking — tap ⏹ to 
+    a = ta ? 'YT Cabs தொடர்புக்கு இணையம் வந்ததும் website-ல் உள்ள Help-ஐப் பயன்படுத்துங்கள்.' : 'To contact YT Cabs, use the Help option on the website when you a

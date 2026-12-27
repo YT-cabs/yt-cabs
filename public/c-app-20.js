@@ -1,4 +1,132 @@
-stop. Say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” to change only this chat language.',ph:'Your question…',send:'Send',listen:'Listening… speak now · tap ⏹ to stop',think:'Thinking…',speak:'Speaking…',voice:'Voice reply',hear:'Listen',ask:'Ask by voice',stop:'Stop voice conversation',noVoice:'Voice input is not available on this phone. Please type your question and I will reply.',noMic:'Please allow microphone permission, then tap 🎤 and speak. Or type your question.'},
+re back online.';
+  else if (has('airport', 'விமான'))
+    a = ta ? 'விமான நிலையப் பயணமும் முன்பதிவு செய்யலாம். கட்டணம் தூரத்தைப் பொறுத்தது — இணையம் வந்ததும் தோராயக் கட்டணம் தெரியும்.' : 'Airport trips can be booked too. Fare depends on distance — the approx fare shows when online.';
+  if (!a) { const cached = helpCacheFind(q); if (cached && !helpReplyUnsafe(cached)) a = cached; } // final59 cached replies re-filtered
+  if (!a) a = ta ? 'இந்தக் கேள்விக்கு இணையம் வந்ததும் AI உதவி பதில் சொல்லும். அவசரம் என்றால் 112-ஐ அழையுங்கள்.'
+                 : 'AI help will answer this when internet is back. In an emergency, call 112.';
+  return head + a;
+}
+// OFFLINE-HELP-END
+function drawOfflineBar() {
+  const bar = $('#offlineBar'); if (!bar) return;
+  const off = !navigator.onLine;
+  bar.hidden = !off;
+  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
+                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
+}
+window.addEventListener('offline', () => { drawOfflineBar(); try { invalidateEstimate(L('📴 இணையம் இல்லை — கட்டணம் மீண்டும் சரிபார்க்கப்படும்', '📴 No internet — fare will be rechecked')); } catch {} }); // final59
+window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
+// Booking draft (this phone only, never auto-sent).
+// BOOKING-DRAFT-START (extracted by offline tests; keep self-contained)
+let draftRestored = false;
+// final65 draft is bound to the logged-in customer account (hashed
+// phone, no second plain copy): on a shared phone the next account
+// must never inherit the previous account's pickup/drop. Logout/401
+// already deletes the draft; this covers account switch without
+// logout and legacy unbound drafts.
+const draftAccountKey = () => {
+  const digits = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+  if (digits.length !== 10) return ''; // account identity not known yet
+  let h = 5381;
+  for (const ch of digits) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  return 'a' + h.toString(36);
+};
+function bookingDraftSave() {
+  try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
+    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
+    const acct = draftAccountKey();
+    if (!acct) return; // never save an unbound draft / overwrite a bound one
+    const boundPos = (pos, posText, text) => (text.trim() && posText === text.trim() && validDraftPos(pos))
+      ? { lat: Number(pos.lat), lng: Number(pos.lng) } : null; // coords never saved for empty/mismatched text
+    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
+      when: $('#when')?.value || '', tripType, vehicleCategory, acct,
+      pickupPos: boundPos(pickupPos, pickupPosText, p.value),
+      dropPos: boundPos(dropPos, dropPosText, d.value), at: Date.now() })); } catch {} // final59 no stale estKm in draft; estKm never restored
+}
+const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
+  && Number(p.lat) >= 6 && Number(p.lat) <= 38 && Number(p.lng) >= 68 && Number(p.lng) <= 98;
+function bookingDraftLoad() {
+  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
+    if (!d || typeof d !== 'object' || !Number.isFinite(Number(d.at)) || Date.now() - Number(d.at) > 86400000) return null;
+    const acct = draftAccountKey();
+    if (!acct) return null; // identity not known yet (probe/login fills it): ignore for now, keep stored
+    if (d.acct !== acct) { store.del('yt_booking_draft'); return null; } // other account / legacy unbound: clear, never restore
+    const out = { pickup: String(d.pickup || '').slice(0, 200), drop: String(d.drop || '').slice(0, 200),
+      when: '', tripType: d.tripType === 'drop' ? 'drop' : 'round',
+      vehicleCategory: catId(d.vehicleCategory) || 'sedan',
+      pickupPos: validDraftPos(d.pickupPos) ? { lat: Number(d.pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
+      dropPos: validDraftPos(d.dropPos) ? { lat: Number(d.dropPos.lat), lng: Number(d.dropPos.lng) } : null, at: Number(d.at) };
+    const whenMs = d.when ? new Date(d.when).getTime() : NaN;
+    if (Number.isFinite(whenMs) && whenMs > Date.now() - 3600000 && whenMs < Date.now() + 30 * 86400000) out.when = String(d.when);
+    if (!out.pickup.trim()) out.pickupPos = null;
+    if (!out.drop.trim()) out.dropPos = null;
+    if (!out.pickup && !out.drop) return null;
+    return out; } catch { return null; }
+}
+// BOOKING-DRAFT-END
+
+// ---------- daily advertisement + customer support chat ----------
+// Ad card sits in normal page flow under the banner — never covers booking.
+// Support is a small floating button above the bottom tabs; panel opens on tap.
+let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
+let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceSession = 0; // final65 bumped on every voice start/stop: stale recognition callbacks (logout/401/close) are dropped
+let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
+let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
+let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
+
+// Help-chat language is SEPARATE from the website interface language:
+// saying "Tamil pesu" / "Hindi bolo" / "Speak in Telugu" inside the chat
+// switches ONLY this chat (text + mic + voice reply), never the full site.
+const SUPPORT_LANGS = {
+  ta:{name:'Tamil',speech:'ta-IN',names:['tamil','tamizh','தமிழ்']},
+  en:{name:'English',speech:'en-IN',names:['english','ஆங்கிலம்']},
+  te:{name:'Telugu',speech:'te-IN',names:['telugu','తెలుగు']},
+  ml:{name:'Malayalam',speech:'ml-IN',names:['malayalam','മലയാളം']},
+  kn:{name:'Kannada',speech:'kn-IN',names:['kannada','ಕನ್ನಡ']},
+  hi:{name:'Hindi',speech:'hi-IN',names:['hindi','हिन्दी','हिंदी']},
+  bn:{name:'Bengali',speech:'bn-IN',names:['bengali','bangla','বাংলা']},
+  mr:{name:'Marathi',speech:'mr-IN',names:['marathi','मराठी']},
+  gu:{name:'Gujarati',speech:'gu-IN',names:['gujarati','ગુજરાતી']},
+  pa:{name:'Punjabi',speech:'pa-IN',names:['punjabi','ਪੰਜਾਬੀ']},
+  or:{name:'Odia',speech:'or-IN',names:['odia','oriya','ଓଡ଼ିଆ']},
+  as:{name:'Assamese',speech:'as-IN',names:['assamese','অসমীয়া']},
+  ur:{name:'Urdu',speech:'ur-IN',names:['urdu','اردو']},
+  sa:{name:'Sanskrit',speech:'sa-IN',names:['sanskrit','संस्कृत']},
+  ne:{name:'Nepali',speech:'ne-IN',names:['nepali','नेपाली']},
+  kok:{name:'Konkani',speech:'kok-IN',names:['konkani','कोंकणी']},
+  mai:{name:'Maithili',speech:'mai-IN',names:['maithili','मैथिली']},
+  doi:{name:'Dogri',speech:'doi-IN',names:['dogri','डोगरी']},
+  brx:{name:'Bodo',speech:'brx-IN',names:['bodo','बड़ो']},
+  sat:{name:'Santali',speech:'sat-IN',names:['santali','santhali','ᱥᱟᱱᱛᱟᱲᱤ']},
+  sd:{name:'Sindhi',speech:'sd-IN',names:['sindhi','سنڌي']},
+  ks:{name:'Kashmiri',speech:'ks-IN',names:['kashmiri','कॉशुर']},
+  mni:{name:'Manipuri',speech:'mni-IN',names:['manipuri','meitei','ꯃꯅꯤꯄꯨꯔꯤ']},
+};
+const SUPPORT_SPEECH_VERBS = ['pesu','pesunga','pesalam','pesanum','pesunga','speak','talk','reply','answer','sollu','sollunga','bolo','boliye','matladu','matladandi','samsarikku','samsaarikk','matanadi','matanadri','katha','பேசு','பேசுங்க','பேசணும்','சொல்லு','சொல்லுங்க','बोलो','बोलिए','మాట్లాడు','మాట్లాడండి','സംസാരിക്കൂ','ಮಾತನಾಡಿ','বলুন','बोला','બોલો','ਬੋਲੋ','କୁହନ୍ତୁ','কওক','بولیں','switch','change'];
+function detectSupportLangSwitch(q) {
+  const m = ' ' + String(q || '').toLowerCase().trim() + ' ';
+  let best = null, bestAt = -1;
+  for (const [code, info] of Object.entries(SUPPORT_LANGS)) {
+    for (const n of info.names) {
+      const at = m.indexOf(n); if (at < 0) continue;
+      const around = m.slice(Math.max(0, at - 14), at + n.length + 18);
+      const wants = SUPPORT_SPEECH_VERBS.some(v => /^[a-z]+$/.test(v) ? new RegExp('\\b' + v + '\\b').test(around) : around.includes(v))
+        || /(^|\s)(in|la|li|lo|alli|madhye|mein|me|il|yil)\s*$/.test(m.slice(0, at))
+        || new RegExp('^\\s*' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(\\s*(la|li|lo|alli|madhye|mein|me|il|yil|language|mozhi|bhasha))?\\s*[.!?]*\\s*$').test(m.trim())
+        || m.includes(n + ' la') || m.includes(n + 'li') || m.includes(n + 'lo') || m.includes(n + 'il') || m.includes(n + 'yil') || m.includes(n + 'alli') || m.includes(n + 'madhye') || m.includes(n + 'mein')
+        || m.includes('தமிழ்ல') || m.includes('தமிழில்') || m.includes('ஆங்கிலத்தில்');
+      if (wants && at >= bestAt) { best = code; bestAt = at; }
+    }
+  }
+  return best;
+}
+
+let supportLang = (() => { try { const v = localStorage.getItem('yt_support_lang'); return SUPPORT_LANGS[v] ? v : null; } catch { return null; } })();
+const supportChatLang = () => supportLang || lang; // chat-only; interface `lang` untouched
+const SL = (ta, en) => supportChatLang() === 'ta' ? ta : en;
+const SUPPORT_UI = {
+  en:{title:'YT Cabs Support',greet:'Hello! Ask about fare or booking. Tap 🎤 once and keep talking — tap ⏹ to stop. Say “Tamil pesu”, “Hindi bolo” or “Speak in Telugu” to change only this chat language.',ph:'Your question…',send:'Send',listen:'Listening… speak now · tap ⏹ to stop',think:'Thinking…',speak:'Speaking…',voice:'Voice reply',hear:'Listen',ask:'Ask by voice',stop:'Stop voice conversation',noVoice:'Voice input is not available on this phone. Please type your question and I will reply.',noMic:'Please allow microphone permission, then tap 🎤 and speak. Or type your question.'},
   ta:{title:'YT Cabs உதவி',greet:'வணக்கம்! கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள். 🎤 ஒரு தடவை அழுத்தினா தொடர்ந்து பேசலாம், நிறுத்த ⏹ அழுத்துங்கள். வேற மொழியில் பேசச் சொன்னா இந்த உதவி மட்டும் மாறும்.',ph:'உங்கள் கேள்வி…',send:'அனுப்பு',listen:'கேட்கிறேன்… பேசுங்கள் · நிறுத்த ⏹ அழுத்துங்கள்',think:'யோசிக்கிறேன்…',speak:'பதில் சொல்றேன்…',voice:'குரல் பதில்',hear:'குரலில் கேளுங்கள்',ask:'குரலில் கேளுங்கள்',stop:'குரல் உரையாடலை நிறுத்து',noVoice:'இந்தக் கைபேசியில் குரல் வசதி இல்லைங்க. கேள்வியை எழுதி அனுப்புங்கள், நான் பதில் சொல்றேன்.',noMic:'மைக் அனுமதி கொடுங்க, அப்புறம் 🎤 அழுத்திப் பேசுங்கள். இல்லைன்னா எழுதியும் கேட்கலாம்.'},
   te:{title:'YT Cabs సహాయం',greet:'నమస్కారం! ఛార్జీ లేదా బుకింగ్ గురించి అడగండి. 🎤 ఒకసారి నొక్కి మాట్లాడుతూ ఉండండి — ఆపడానికి ⏹ నొక్కండి.',ph:'మీ ప్రశ్న…',send:'పంపండి',listen:'వింటున్నాను… మాట్లాడండి · ఆపడానికి ⏹',think:'ఆలోచిస్తున్నాను…',speak:'సమాధానం చెబుతున్నాను…',voice:'వాయిస్ సమాధానం',hear:'వినండి',ask:'వాయిస్‌లో అడగండి',stop:'వాయిస్ సంభాషణ ఆపండి',noVoice:'ఈ ఫోన్‌లో వాయిస్ సౌకర్యం లేదు. ప్రశ్న రాసి పంపండి, సమాధానం చెబుతాను.',noMic:'మైక్ అనుమతి ఇచ్చి 🎤 నొక్కి మాట్లాడండి. లేదా రాసి అడగండి.'},
   ml:{title:'YT Cabs സഹായം',greet:'നമസ്കാരം! നിരക്കോ ബുക്കിംഗോ ചോദിക്കൂ. 🎤 ഒരിക്കൽ അമർത്തി സംസാരിച്ചുകൊണ്ടിരിക്കൂ — നിർത്താൻ ⏹ അമർത്തൂ.',ph:'നിങ്ങളുടെ ചോദ്യം…',send:'അയയ്ക്കൂ',listen:'കേൾക്കുന്നു… സംസാരിക്കൂ · നിർത്താൻ ⏹',think:'ആലോചിക്കുന്നു…',speak:'മറുപടി പറയുന്നു…',voice:'ശബ്ദ മറുപടി',hear:'കേൾക്കൂ',ask:'ശബ്ദത്തിൽ ചോദിക്കൂ',stop:'ശബ്ദ സംഭാഷണം നിർത്തൂ',noVoice:'ഈ ഫോണിൽ ശബ്ദ സൗകര്യമില്ല. ചോദ്യം എഴുതി അയയ്ക്കൂ, മറുപടി പറയാം.',noMic:'മൈക്ക് അനുമതി നൽകി 🎤 അമർത്തി സംസാരിക്കൂ. അല്ലെങ്കിൽ എഴുതി ചോദിക്കൂ.'},
@@ -100,137 +228,4 @@ function speakSupport(text, onDone, force, langOverride, slow) {
         if (/google|microsoft|natural|neural|premium|enhanced/i.test(v.name||'')) n += 15;
         if (/compact|eloquence|espeak/i.test(v.name||'')) n -= 30;
         return n; };
-      return voices.map(v=>[score(v),v]).filter(x=>x[0]>=0).sort((a,b)=>b[0]-a[0])[0]?.[1] || null;
-    };
-    let idx = 0, retried = false;
-    const speakNext = () => {
-      if (gen !== supportSpeechGen || finished) return;
-      if (idx >= chunks.length) { done(); return; }
-      const chunk = chunks[idx];
-      const u = new SpeechSynthesisUtterance(chunk);
-      supportUtterances.push(u); // keep ref: GC'd utterance = voice cut
-      u.lang = langCode; u.rate = slow ? 0.68 : 0.8; u.pitch = 0.95; u.volume = 1; // slow + clear
-      const v = pickVoice(); if (v) u.voice = v;
-      let advanced = false;
-      const advance = retry => {
-        if (advanced || gen !== supportSpeechGen) return;
-        advanced = true; clearTimeout(watchdog);
-        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
-      };
-      u.onend = () => advance(false);
-      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
-      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
-      try { speechSynthesis.speak(u); } catch { advance(true); }
-    };
-    // cancel() + immediate speak() cuts the first words on Chrome: delay.
-    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
-  } catch { done(); }
-}
-if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
-function stopSupportVoice() { // user stop / panel close: end the continuous conversation
-  supportVoiceMode = false; supportPendingVoice = null;
-  clearTimeout(supportRestartTimer);
-  try { if (supportRecog) supportRecog.stop(); } catch {}
-  try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
-  supportListening = false; supportRecog = null;
-  stopSupportSpeech();
-}
-function restartSupportListening(delay = 350) {
-  clearTimeout(supportRestartTimer);
-  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
-  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
-}
-function waShareLink() {
-  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}
-${L('முதல் 5 km ₹100', 'First 5 km Rs.100')}
-${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs.islive.here`;
-  return 'https://wa.me/?text=' + encodeURIComponent(text);
-}
-function drawDailyAd() { const box = $('#dailyAd'); if (box) { box.hidden = true; box.innerHTML = ''; } } // final49: offer/ad banner removed
-async function loadDailyAd() { drawDailyAd(); }
-
-
-// Repeat-confirm (all Indian languages): robot repeats what it heard, user
-// says yes/no (voice or button) before the question is sent. Prevents
-// misheard Tamil/Hindi/etc. questions going to the AI wrong.
-const SUPPORT_CONFIRM = {
-  ta:{heard:q=>`நீங்கள் கேட்டது: ${q}. சரியா? ஆமாம், இல்லை என்று சொல்லுங்கள்.`,yes:'ஆமாம், சரி',no:'இல்லை, மறுபடி',again:'சரி, மறுபடி சொல்லுங்கள்.',yesWords:['ஆமாம்','ஆமா','சரி','yes','ok'],noWords:['இல்லை','இல்ல','தப்பு','no']},
-  en:{heard:q=>`You asked: ${q}. Is that right? Say yes or no.`,yes:'Yes, correct',no:'No, repeat',again:'Okay, please say it again.',yesWords:['yes','correct','right','ok'],noWords:['no','wrong']},
-  hi:{heard:q=>`आपने पूछा: ${q}. सही है? हाँ या नहीं बोलिए।`,yes:'हाँ, सही',no:'नहीं, फिर से',again:'ठीक है, फिर से बोलिए।',yesWords:['हाँ','हां','सही','yes'],noWords:['नहीं','गलत','no']},
-  te:{heard:q=>`మీరు అడిగింది: ${q}. సరైనదేనా? అవును లేదా కాదు చెప్పండి.`,yes:'అవును, సరి',no:'కాదు, మళ్లీ',again:'సరే, మళ్లీ చెప్పండి.',yesWords:['అవును','సరి','yes'],noWords:['కాదు','తప్పు','no']},
-  ml:{heard:q=>`നിങ്ങൾ ചോദിച്ചത്: ${q}. ശരിയാണോ? അതെ അല്ലെങ്കിൽ അല്ല എന്ന് പറയൂ.`,yes:'അതെ, ശരി',no:'അല്ല, വീണ്ടും',again:'ശരി, വീണ്ടും പറയൂ.',yesWords:['അതെ','ശരി','yes'],noWords:['അല്ല','തെറ്റ്','no']},
-  kn:{heard:q=>`ನೀವು ಕೇಳಿದ್ದು: ${q}. ಸರಿಯೇ? ಹೌದು ಅಥವಾ ಇಲ್ಲ ಹೇಳಿ.`,yes:'ಹೌದು, ಸರಿ',no:'ಇಲ್ಲ, ಮತ್ತೆ',again:'ಸರಿ, ಮತ್ತೆ ಹೇಳಿ.',yesWords:['ಹೌದು','ಸರಿ','yes'],noWords:['ಇಲ್ಲ','ತಪ್ಪು','no']},
-  bn:{heard:q=>`আপনি জিজ্ঞাসা করেছেন: ${q}. ঠিক আছে? হ্যাঁ বা না বলুন।`,yes:'হ্যাঁ, ঠিক',no:'না, আবার',again:'ঠিক আছে, আবার বলুন।',yesWords:['হ্যাঁ','ঠিক','yes'],noWords:['না','ভুল','no']},
-  mr:{heard:q=>`तुम्ही विचारले: ${q}. बरोबर आहे का? हो किंवा नाही म्हणा.`,yes:'हो, बरोबर',no:'नाही, पुन्हा',again:'ठीक आहे, पुन्हा म्हणा.',yesWords:['हो','बरोबर','yes'],noWords:['नाही','चूक','no']},
-  gu:{heard:q=>`તમે પૂછ્યું: ${q}. બરાબર છે? હા અથવા ના કહો.`,yes:'હા, બરાબર',no:'ના, ફરી',again:'બરાબર, ફરી કહો.',yesWords:['હા','બરાબર','yes'],noWords:['ના','ખોટું','no']},
-  pa:{heard:q=>`ਤੁਸੀਂ ਪੁੱਛਿਆ: ${q}. ਠੀਕ ਹੈ? ਹਾਂ ਜਾਂ ਨਹੀਂ ਕਹੋ।`,yes:'ਹਾਂ, ਠੀਕ',no:'ਨਹੀਂ, ਫਿਰ',again:'ਠੀਕ ਹੈ, ਫਿਰ ਕਹੋ।',yesWords:['ਹਾਂ','ਠੀਕ','yes'],noWords:['ਨਹੀਂ','ਗਲਤ','no']},
-  or:{heard:q=>`ଆପଣ ପଚାରିଲେ: ${q}. ଠିକ୍ ଅଛି? ହଁ କିମ୍ବା ନା କୁହନ୍ତୁ।`,yes:'ହଁ, ଠିକ୍',no:'ନା, ପୁଣି',again:'ଠିକ୍ ଅଛି, ପୁଣି କୁହନ୍ତୁ।',yesWords:['ହଁ','ଠିକ୍','yes'],noWords:['ନା','ଭୁଲ','no']},
-  ur:{heard:q=>`آپ نے پوچھا: ${q}. ٹھیک ہے؟ ہاں یا نہیں کہیں۔`,yes:'ہاں، ٹھیک',no:'نہیں، پھر',again:'ٹھیک ہے، پھر کہیں۔',yesWords:['ہاں','ٹھیک','yes'],noWords:['نہیں','غلط','no']},
-};
-const supConfirm = () => SUPPORT_CONFIRM[supportChatLang()] || SUPPORT_CONFIRM.en;
-function confirmVoiceQuestion(q) {
-  supportPendingVoice = { q };
-  drawSupport();
-  speakSupport(supConfirm().heard(q), () => restartSupportListening(250));
-}
-function resolveVoiceConfirm(ok) {
-  const pend = supportPendingVoice; supportPendingVoice = null;
-  if (!pend) { drawSupport(); return; }
-  if (ok) { drawSupport(); sendSupport(pend.q, true); }
-  else { drawSupport(); speakSupport(supConfirm().again, () => restartSupportListening(250)); }
-}
-
-async function sendSupport(qOverride, viaVoice) {
-  const input = $('#supInput'); const q = String(qOverride ?? input?.value ?? '').trim();
-  if (!q || supportBusy) { restartSupportListening(); return; }
-  supportDraft = '';
-  const switchTo = detectSupportLangSwitch(q); // chat-only switch, interface unchanged
-  if (switchTo) { supportLang = switchTo; try { localStorage.setItem('yt_support_lang', switchTo); } catch {} }
-  const gen = supportGen; // final64 logout/401 bumps this; stale reply dropped
-  supportMsgs.push({ role: 'user', text: q }); supportBusy = true; drawSupport();
-  const box = $('#supMsgs'); if (box) box.scrollTop = box.scrollHeight;
-  let reply = '';
-  if (!navigator.onLine) reply = offlineHelpReply(q); // saved answers/rules only — no fake offline AI
-  else try {
-    const r = await api('/api/support-chat', { body: { message: q, history: supportMsgs.slice(-7, -1), chatLang: supportChatLang() } });
-    if (gen !== supportGen) return; // logged out / 401 meanwhile: no push/speak/cache
-    if (r.lang && SUPPORT_LANGS[r.lang]) { supportLang = r.lang; try { localStorage.setItem('yt_support_lang', r.lang); } catch {} }
-    reply = helpReplySafe(r.reply || ''); // final57 frontend filter before display/cache
-    if (reply) helpCacheSave(q, reply);
-  } catch (e) { if (gen !== supportGen) return; // cleanup already reset busy/panel
-    if (e.status === 401) { supportBusy = false; drawSupport(); return; } // final64 session gone: no push/speak
-    reply = e.status === 0 ? offlineHelpReply(q) : helpReplySafe(e.message); } // final59 error messages filtered too
-  if (gen !== supportGen) return; // never push/speak after cleanup
-  supportMsgs.push({ role: 'bot', text: reply });
-  supportBusy = false; drawSupport();
-  const b2 = $('#supMsgs'); if (b2) b2.scrollTop = b2.scrollHeight;
-  if (viaVoice || supportVoiceMode) {
-    // Mic stays off only while AI speaks (no echo), then auto-restarts — call-like, no re-tap.
-    speakSupport(reply, () => restartSupportListening());
-    if (supportOpen) drawSupport();
-  } else { const i2 = $('#supInput'); if (i2) i2.focus(); }
-}
-function startSupportListening() {
-  if (!supportVoiceMode || !supportOpen || supportListening || supportBusy || supportSpeaking) return;
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const nativeMic = ytNative();
-  if (!SR && nativeMic && nativeMic.startVoiceInput) {
-    if (!supportSpeaking) stopSupportSpeech();
-    supportListening = true; drawSupport();
-    window.__ytVoiceResult = (text, err) => {
-      supportListening = false;
-      if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
-      const q = String(text || '').trim();
-      if (err === 'not-allowed') {
-        supportVoiceMode = false;
-        supportMsgs.push({ role: 'bot', text: supT('noMic') }); drawSupport(); return;
-      }
-      if (q) {
-        supportDraft = q; const i = $('#supInput'); if (i) i.value = q;
-        if (supportPendingVoice) {
-          const low = q.toLowerCase(), c = supConfirm();
-          if (c.noWords.some(w => low.includes(w))) resolveVoiceConfirm(false);
-          else if (c.yesWords.some(w => low.includes(w))) resolveVoiceConfirm(true);
-          else { supportPendingVoice = null; confirmVoiceQ
+     

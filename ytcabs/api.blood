@@ -1068,7 +1068,7 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     }
     let op_status = if op_paid && !op_refunded { "paid" } else if op_refunded { "refunded" } else if op_pending { "pending" } else if op_terminal.len() > 0 { op_terminal.clone() } else { "unpaid" }
     let op_avail = op_avail && !op_refunded
-    let toll_flags_j = if viewer == "admin" || viewer == "driver" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0}" } else { "" }
+    let toll_flags_j = if viewer == "admin" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0},\"tollReceiptPhoto\":\"${esc(extra_str(b.extra, "tollReceiptPhoto"))}\"" } else if viewer == "driver" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0}" } else { "" }
     let comm_via = if viewer == "admin" || viewer == "driver" { commission_via(db, b) } else { "" }
     let comm_refund_part = if viewer == "admin" || viewer == "driver" { ",\"commissionWalletRefunded\":${online_wallet_refunded(b)},\"commissionWalletRefundAmount\":${online_wallet_refund_amount(b)}" } else { "" }
     let online_pay = "{\"status\":\"$op_status\",\"method\":\"${if op_paid || op_refunded { "online" } else { "" }}\",\"amount\":${b.total},\"onlinePayAvailable\":$op_avail,\"refundNeeded\":$op_refund_needed,\"terminal\":${op_status == "failed" || op_status == "expired" || op_status == "stale" || op_status == "refunded"}$op_admin}"
@@ -3088,31 +3088,186 @@ fn page_offset(path: str, body: str) -> u64 {
     let v = if q > 0 { q } else { b }
     nonneg_cap(v, 1000000)
 }
-// final60: toll/parking is ACCEPTED as entered (hard bound Rs.10000
-// total, the quote bound) and FLAGGED for Admin review when above
-// Rs.300 without receipt + customer-confirm flags - never silently
-// capped to Rs.300 (driver/customer then dispute a fare nobody set).
+// final65 High2: waiting is capped by the REAL elapsed trip time.
+// Elapsed runs from the earliest of reached/started to trip end, so
+// pre-start waiting at the pickup counts inside the cap; a sub-minute
+// trip caps at ceil(elapsed)+15 min grace and can never invent 24 h
+// (the old dur_min==0 -> 1440 fallback). Unknown/future timestamps
+// cap at the grace alone. Returns minutes.
+fn waiting_elapsed_cap_min(reached_ms: i64, started_ms: i64, end_ms: i64) -> u64 {
+    let from_ms = if reached_ms > 0 && (started_ms <= 0 || reached_ms < started_ms) { reached_ms } else { started_ms }
+    if from_ms <= 0 || end_ms <= from_ms { return 15 }
+    let elapsed_min = ((end_ms - from_ms + 59999) / 60000).to_u64()
+    cap_u(elapsed_min + 15, 10080)
+}
+// Total waiting minutes charged at trip end. Components are SUMMED:
+// observed = pre-start (reached->started) + GPS stationary waiting.
+// Driver-entered waitingHrs is the driver's total claim, so the
+// candidate is max(entered, observed) - pre-start waiting is charged
+// even when the driver enters 0, and entered+observed never double
+// count the same minutes. The candidate is then capped by elapsed
+// time + grace, and (with enough GPS points) by observed + grace, so
+// driving time can never be billed as waiting. Charge rules live in
+// quote_category: Rs.70/h ceil, first hour free only Round >50 km,
+// Drop no free hour, first-5 km no commission incl. waiting.
+// Returns [waitMin, observedMin, capMin, cappedFlag].
+fn waiting_total_min(entered_min: u64, pre_min: u64, gps_min: u64, gps_pts: u64, reached_ms: i64, started_ms: i64, end_ms: i64) -> Vec<u64> {
+    let observed = cap_u(pre_min + gps_min, 10080)
+    let candidate = cap_u(if entered_min > observed { entered_min } else { observed }, 10080)
+    let cap = waiting_elapsed_cap_min(reached_ms, started_ms, end_ms)
+    if gps_pts >= 5 && observed + 15 < cap { cap = observed + 15 }
+    let wait = if candidate > cap { cap } else { candidate }
+    [wait, observed, cap, if candidate > cap { 1 } else { 0 }]
+}
+
+// final65: same-place booking guard. Place text is compared with
+// case/punctuation/spacing stripped ("Karur Bus Stand" ==
+// "karur-bus-stand"); coordinates within 25 m are the same place
+// however the client labels them or whatever km it claims.
+fn place_norm(s: str) -> str {
+    let low = waf_lower(s)
+    let out = ""
+    let i: u64 = 0
+    while i < low.len() {
+        let b = low.byte(i)
+        if (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b >= 128 {
+            // copy the whole run so multibyte (Tamil) text stays intact
+            let run = i
+            while i < low.len() && ((low.byte(i) >= 97 && low.byte(i) <= 122) || (low.byte(i) >= 48 && low.byte(i) <= 57) || low.byte(i) >= 128) { i = i + 1 }
+            out.push(low[run..i])
+        } else {
+            i = i + 1
+        }
+    }
+    out
+}
+fn same_place_booking(pickup: str, drop: str, plat: i64, plng: i64, dlat: i64, dlng: i64) -> bool {
+    let p = place_norm(pickup)
+    if p.len() > 0 && p == place_norm(drop) { return true }
+    dist_m(plat, plng, dlat, dlng) <= 25
+}
+// final65: scheduled pickup datetime from the booking body, epoch
+// seconds; 0 = no datetime supplied, -1 = supplied but invalid.
+// Accepts epoch s/ms (number or numeric string), ISO/datetime-local
+// "YYYY-MM-DDTHH:mm[:ss]" (IST unless Z/offset given), date-only
+// (today IST is not past), and date+time field pairs.
+fn booking_time_value(v: str, now_epoch: u64) -> i64 {
+    let t = v.trim().clone()
+    if t.len() == 0 { return 0 }
+    // numeric epoch (seconds or milliseconds)
+    let digits = true
+    let i: u64 = 0
+    while i < t.len() { let b = t.byte(i); if b < 48 || b > 57 { digits = false }; i = i + 1 }
+    if digits {
+        let n = jnum("{\"v\":$t}", "v")
+        if n <= 0 { return 0 - 1 }
+        return if n > 100000000000 { n / 1000 } else { n }
+    }
+    if t.len() < 10 { return 0 - 1 }
+    let date_part = t[0..10].clone()
+    let days = expiry_days(date_part)
+    if days < 0 { return 0 - 1 }
+    if t.len() == 10 {
+        // date only: a past IST date is past; today is bookable now
+        let today_ist = ((now_epoch + 19800) / 86400).to_i64()
+        if days < today_ist { return days * 86400 - 19800 }
+        if days == today_ist { return now_epoch.to_i64() }
+        return days * 86400 - 19800
+    }
+    let sep = t.byte(10)
+    if sep != 84 && sep != 32 { return 0 - 1 }
+    let rest = t[11..t.len()].trim().clone()
+    if rest.len() < 5 { return 0 - 1 }
+    if rest.byte(0) < 48 || rest.byte(0) > 57 || rest.byte(1) < 48 || rest.byte(1) > 57 || rest.byte(3) < 48 || rest.byte(3) > 57 || rest.byte(4) < 48 || rest.byte(4) > 57 { return 0 - 1 }
+    let hh = jnum("{\"v\":${rest[0..2]}}", "v")
+    if rest.byte(2) != 58 { return 0 - 1 }
+    let mm = jnum("{\"v\":${rest[3..5]}}", "v")
+    let ss: i64 = 0
+    let tail_at: u64 = 5
+    if rest.len() >= 8 && rest.byte(5) == 58 {
+        ss = jnum("{\"v\":${rest[6..8]}}", "v")
+        tail_at = 8
+    }
+    if hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59 { return 0 - 1 }
+    let tail = if rest.len() > tail_at { rest[tail_at..rest.len()].trim().clone() } else { "" }
+    let offset: i64 = 19800
+    if tail == "Z" || tail == "z" {
+        offset = 0
+    } else if tail.len() > 0 {
+        // +05:30 / -0530 style offset; anything else is invalid
+        let sign: i64 = if tail.starts_with("+") { 1 } else if tail.starts_with("-") { 0 - 1 } else { 0 }
+        if sign == 0 || tail.len() < 5 { return 0 - 1 }
+        let oh = jnum("{\"v\":${tail[1..3]}}", "v")
+        let om = if tail.len() >= 6 && tail.byte(3) == 58 { jnum("{\"v\":${tail[4..6]}}", "v") } else { jnum("{\"v\":${tail[3..5]}}", "v") }
+        if oh < 0 || oh > 14 || om < 0 || om > 59 { return 0 - 1 }
+        offset = sign * (oh * 3600 + om * 60)
+    }
+    days * 86400 + hh * 3600 + mm * 60 + ss - offset
+}
+fn booking_scheduled_epoch(body: str, now_epoch: u64) -> i64 {
+    for k in ["scheduledAt", "scheduleAt", "pickupAt", "pickupDateTime", "bookingDateTime", "dateTime", "datetime", "travelAt", "tripAt", "whenAt", "scheduledTime", "pickupTime"] {
+        if has_key(body, k) {
+            let raw = extra_raw(body, k).trim().clone()
+            let v = if raw.starts_with("\"") { jstr(body, k) } else { raw }
+            if v.trim().len() > 0 { return booking_time_value(v, now_epoch) }
+        }
+    }
+    for pair in ["pickupDate|pickupTime", "bookingDate|bookingTime", "travelDate|travelTime", "date|time"] {
+        let parts = pair.split("|")
+        let d = jstr(body, parts[0]).trim().clone()
+        if d.len() > 0 {
+            let tm = jstr(body, parts[1]).trim().clone()
+            if tm.len() > 0 { return booking_time_value("$d $tm", now_epoch) }
+            return booking_time_value(d, now_epoch)
+        }
+    }
+    0
+}
+
+// final60+65: toll/parking is ACCEPTED as entered (hard bound
+// Rs.10000 total, the quote bound) and FLAGGED for Admin review when
+// above Rs.300 without real proof - never silently capped to Rs.300
+// and never blocking trip end. final65: driver-asserted booleans
+// (tollReceipt / tollCustomerConfirmed) are NOT proof - the driver
+// could set both himself. Proof is a valid receipt photo here, or a
+// customer confirmation recorded through the customer route
+// (/api/customer/toll-confirm), which clears the review flag.
 // Returns [toll, parking, reviewFlag]. Flags are recorded by callers.
+fn toll_receipt_photo(body: str) -> str {
+    for k in ["tollReceiptPhoto", "parkingReceiptPhoto", "receiptPhoto", "tollPhoto", "parkingPhoto"] {
+        let p = jstr(body, k)
+        if p.len() > 0 && p.len() <= 400000 && valid_photo(p) && p.starts_with("data:image/") { return p.clone() }
+    }
+    ""
+}
 fn toll_parking_capped(body: str, toll_in: i64, park_in: i64) -> Vec<u64> {
     let toll = cap_u(nonneg_cap(toll_in, 10000), 10000)
     let parking = cap_u(nonneg_cap(park_in, 10000), 10000)
     let trimmed = toll_in > 10000 || park_in > 10000 || toll + parking > 10000
     if toll + parking > 10000 { parking = 10000 - toll }
-    let receipt = jbool(body, "tollReceipt") || jbool(body, "receiptFlag") || (jstr(body, "tollReceiptPhoto").len() > 0 && valid_photo(jstr(body, "tollReceiptPhoto")))
-    let confirmed = jbool(body, "tollCustomerConfirmed") || jbool(body, "customerConfirmed")
-    let review = trimmed || (toll + parking > 300 && !(receipt && confirmed))
+    let proof = toll_receipt_photo(body).len() > 0
+    let review = trimmed || (toll + parking > 300 && !proof)
     [toll, parking, if review { 1 } else { 0 }]
 }
 fn toll_flags_apply(extra: str, body: str, review: bool) -> str {
     let out = extra.clone()
-    if jbool(body, "tollReceipt") || jbool(body, "receiptFlag") || jstr(body, "tollReceiptPhoto").len() > 0 { out = extra_set(out, "tollReceiptFlag", "1") }
-    if jbool(body, "tollCustomerConfirmed") || jbool(body, "customerConfirmed") { out = extra_set(out, "tollCustomerConfirmed", "1") }
+    let photo = toll_receipt_photo(body)
+    if photo.len() > 0 {
+        out = extra_set(out, "tollReceiptFlag", "1")
+        out = extra_set_str(out, "tollReceiptPhoto", photo)
+    } else if extra_num(out, "tollReceiptFlag") == 0 {
+        // a bare boolean claim is recorded as a claim, never as proof
+        if jbool(body, "tollReceipt") || jbool(body, "receiptFlag") { out = extra_set(out, "tollReceiptClaimed", "1") }
+    }
+    // tollCustomerConfirmed is only ever set by the customer route;
+    // a driver/Admin body boolean must not forge it
     if review {
         out = extra_set(out, "tollReviewNeeded", "1")
         out = extra_set(out, "tollReceiptNeeded", "1")
         out = extra_set_str(out, "adminAlert", "toll_parking_review_needed")
     } else {
         out = extra_set(out, "tollReviewNeeded", "0")
+        out = extra_set(out, "tollReceiptNeeded", "0")
     }
     extra_set(out, "tollCapped", "0")
 }
@@ -3242,7 +3397,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final64\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final65\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -3784,6 +3939,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let km = jnum(body, "km_x10")
         let km_dec = jdec(body, "estKm", 1)
         if plat == 0 || plng == 0 || dlat == 0 || dlng == 0 { return err(400, "pickup and drop location required") }
+        // final65: backend same-place + past-datetime blocks (the
+        // frontend checks are not the only line of defence). A claimed
+        // km can never turn a same-place booking into a paid trip, and
+        // a scheduled pickup in the past is refused (2 min clock skew).
+        if same_place_booking(jstr(body, "pickup"), jstr(body, "drop"), plat, plng, dlat, dlng) { return err(400, "pickup and drop are the same place") }
+        let scheduled_epoch = booking_scheduled_epoch(body, now_epoch)
+        if scheduled_epoch < 0 { return err(400, "pickup date/time invalid") }
+        if scheduled_epoch > 0 && scheduled_epoch + 120 < now_epoch.to_i64() { return err(400, "pickup date/time is in the past") }
         // final56: pickup must be in Tamil Nadu, drop within India
         if !tn_coord(plat, plng) { return err(409, "Cab not available at this location") }
         if !india_coord(dlat, dlng) { return err(400, "drop location out of range") }
@@ -3831,6 +3994,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if code_key.len() == 0 { return err(503, "booking temporarily unavailable") }
         let code = make_start_code(code_key, id, cid, now_epoch, db.next_id)
         let bextra = "\"createdAt\":${now_epoch * 1000},\"offeredAt\":${now_epoch * 1000}"
+        if scheduled_epoch > 0 { bextra = extra_set(bextra, "scheduledAt", "${scheduled_epoch * 1000}") }
         if plat != 0 { bextra = extra_set(bextra, "pickupLat", e6_str(plat)); bextra = extra_set(bextra, "pickupLng", e6_str(plng)) }
         if dlat != 0 { bextra = extra_set(bextra, "dropLat", e6_str(dlat)); bextra = extra_set(bextra, "dropLng", e6_str(dlng)) }
         bextra = extra_set(bextra, "emptyKm", km_str(empty_km))
@@ -4292,19 +4456,23 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             }
             let ew_raw = jdec(body, "waitingHrs", 2)
             let entered_wait = if ew_raw <= 0 { 0 } else if ew_raw > 2400 { 1440 } else { (ew_raw * 60 / 100).to_u64() }
-            let wait_raw = if gps_wait_min(b) > entered_wait { gps_wait_min(b) } else { entered_wait }
-            // final59 H8: waiting capped by OBSERVED time: pre-start
-            // (reached->started) + GPS stationary, +15 min grace, when
-            // observed; else trip duration. Never duration+30 invented.
+            // final65 High2: pre-start + GPS waiting components are
+            // summed (observed), the driver's entered total can raise
+            // but never double-count them, and the result is capped by
+            // real elapsed time (reached/started -> end) + 15 min
+            // grace. A sub-minute trip caps at ~16 min, never 24 h.
             let started_ms = extra_num(b.extra, "startedAt")
             let reached_ms = extra_num(b.extra, "reachedAt")
-            let dur_min = if started_ms > 0 && now_epoch.to_i64() * 1000 > started_ms { ((now_epoch.to_i64() * 1000 - started_ms) / 60000).to_u64() } else { 0 }
-            let pre_wait = if reached_ms > 0 && started_ms > reached_ms { ((started_ms - reached_ms) / 60000).to_u64() } else { 0 }
-            let observed = pre_wait + gps_wait_min(b)
-            let wait_cap = if gps_u(b, "gpsPts") >= 5 { observed + 15 } else if dur_min > 0 { dur_min } else { 1440 }
-            let wait_min = if wait_raw > wait_cap { wait_cap } else { wait_raw }
-            if wait_raw > wait_cap { b.extra = extra_set(b.extra, "waitingCapped", "1") }
+            let pre_wait = if reached_ms > 0 && started_ms > reached_ms { ((started_ms - reached_ms) / 60000).to_u64() } else { 0 } // floor minutes: seconds at pickup are not a waiting minute
+            let wait_parts = waiting_total_min(entered_wait, pre_wait, gps_wait_min(b), gps_u(b, "gpsPts"), reached_ms, started_ms, now_epoch.to_i64() * 1000)
+            let wait_min = wait_parts[0]
+            let observed = wait_parts[1]
+            if wait_parts[3] > 0 { b.extra = extra_set(b.extra, "waitingCapped", "1") }
             b.extra = extra_set(b.extra, "waitingObservedMin", "$observed")
+            b.extra = extra_set(b.extra, "waitingPreMin", "$pre_wait")
+            b.extra = extra_set(b.extra, "waitingGpsMin", "${gps_wait_min(b)}")
+            b.extra = extra_set(b.extra, "waitingEnteredMin", "$entered_wait")
+            b.extra = extra_set(b.extra, "waitingCapMin", "${wait_parts[2]}")
             let tp = toll_parking_capped(body, jnum(body, "toll"), jnum(body, "parking"))
             let toll = tp[0]
             let parking = tp[1]
@@ -4342,6 +4510,26 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             bill_check_apply(mut db, i - 1, "driver", "", now_epoch)
         }
         let bj = book_json_v(db, now_epoch, db.bookings[i - 1].clone(), false, "driver")
+        return ok_json("{\"ok\":true,\"booking\":$bj}")
+    }
+    if route == "/api/customer/toll-confirm" {
+        // final65: real customer proof for toll/parking. Only the
+        // booking's own customer (authenticated) can confirm, and only
+        // once toll/parking is on the booking; this clears the Admin
+        // review flag the driver's unproven amount raised. A driver
+        // body boolean can never set this (see toll_flags_apply).
+        let cid = sess_user(db, token, "customer", now_epoch)
+        let i = book_idx(db, jid(body, "bookingId"))
+        if cid == 0 || i == 0 || db.bookings[i - 1].customer_id != cid || db.bookings[i - 1].status == "deleted" { return err(404, "booking not found") }
+        let b = db.bookings[i - 1].clone()
+        if b.status != "started" && b.status != "ended" { return err(409, "trip not started") }
+        if extra_u_cap(b.extra, "toll", 10000) + extra_u_cap(b.extra, "parking", 10000) == 0 { return err(409, "no toll/parking to confirm") }
+        b.extra = extra_set(b.extra, "tollCustomerConfirmed", "1")
+        b.extra = extra_set(b.extra, "tollCustomerConfirmedAt", "${now_epoch * 1000}")
+        b.extra = extra_set(b.extra, "tollReviewNeeded", "0")
+        b.extra = extra_set(b.extra, "tollReceiptNeeded", "0")
+        db.bookings[i - 1] = b.clone()
+        let bj = book_json(db, now_epoch, b, false)
         return ok_json("{\"ok\":true,\"booking\":$bj}")
     }
     if route == "/api/customer/profile-update" {
@@ -5506,14 +5694,18 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 let started_ms2 = extra_num(prop.extra, "startedAt")
                 let reached_ms2 = extra_num(prop.extra, "reachedAt")
                 let completed_ms2 = extra_num(prop.extra, "completedAt")
-                // final60 legacy fallback: bookings from before
-                // waitingObservedMin existed have reachedAt but no
-                // observed value - cap by trip DURATION (earliest of
-                // reached/started -> completed), never observed(0)+15.
-                let dur_from2 = if reached_ms2 > 0 && (started_ms2 == 0 || reached_ms2 < started_ms2) { reached_ms2 } else { started_ms2 }
-                let dur_cap2 = if dur_from2 > 0 && completed_ms2 > dur_from2 { ((completed_ms2 - dur_from2) / 60000).to_u64() } else { 1440 }
+                // final65 High2: Admin edits obey the same real-duration
+                // cap as trip end (elapsed reached/started -> completed
+                // + 15 min grace; observed pre-start+GPS + grace when
+                // recorded). Only a legacy booking with NO timestamps
+                // at all keeps Admin's entered value, since no real
+                // duration exists to cap against.
+                let has_times2 = completed_ms2 > 0 && (reached_ms2 > 0 || started_ms2 > 0)
                 let observed2 = extra_u_cap(prop.extra, "waitingObservedMin", 10080)
-                let wait_cap2 = if has_extra(prop.extra, "waitingObservedMin") { observed2 + 15 } else { dur_cap2 }
+                let wait_cap2 = if has_times2 {
+                    let elapsed_cap2 = waiting_elapsed_cap_min(reached_ms2, started_ms2, completed_ms2)
+                    if has_extra(prop.extra, "waitingObservedMin") && observed2 + 15 < elapsed_cap2 { observed2 + 15 } else { elapsed_cap2 }
+                } else { 10080 }
                 let wait_min = if wait_raw > wait_cap2 { wait_cap2 } else { wait_raw }
                 let toll_in = if has_key(body, "toll") { jnum(body, "toll") } else { extra_num(prop.extra, "toll") }
                 let park_in = if has_key(body, "parking") { jnum(body, "parking") } else { extra_num(prop.extra, "parking") }
@@ -6249,9 +6441,31 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
     // adminTokVer takes the max (revocation never rolls back);
     // recoveredEmpty/persistError/global-lock keys never fill from .bak.
     let other_settings = sanitize_extra(other.settings_extra)
+    // final65: held pre-capture refunds union across both copies -
+    // losing one in salvage would lose the reversal on capture
+    let held_union: Vec<str> = []
+    for e in extra_str(base.settings_extra, "refundHeldOrphans").split(";") {
+        if e.len() > 0 && !held_union.contains(e) { held_union.push(e.clone()) }
+    }
+    for e in extra_str(other_settings, "refundHeldOrphans").split(";") {
+        if e.len() == 0 { continue }
+        let parts = e.split(":")
+        let present = false
+        let hi: u64 = 0
+        while hi < held_union.len() {
+            let hp = held_union[hi].split(":")
+            if parts.len() == 4 && hp.len() == 4 && hp[0] == parts[0] && hp[1] == parts[1] {
+                present = true
+                if hp[3] == "p" && parts[3] == "x" { held_union[hi] = e.clone() }
+            }
+            hi = hi + 1
+        }
+        if !present && held_union.len() < 50 { held_union.push(e.clone()) }
+    }
+    if held_union.len() > 0 { base.settings_extra = extra_set_str(base.settings_extra, "refundHeldOrphans", refund_join_semi(held_union)) }
     for f in split_fields("{$other_settings}") {
         let k = field_key(f)
-        if k == "recoveredEmpty" || k == "persistError" || k == "adminPwFailCount" || k == "adminPwFailAt" || k == "tombstones" { continue }
+        if k == "recoveredEmpty" || k == "persistError" || k == "adminPwFailCount" || k == "adminPwFailAt" || k == "tombstones" || k == "refundHeldOrphans" { continue }
         if k == "adminTokVer" {
             let mv = extra_num(base.settings_extra, "adminTokVer")
             let ov = extra_num(other_settings, "adminTokVer")
@@ -6599,6 +6813,19 @@ fn help_near(toks: Vec<str>, at: u64, words: str, span: u64) -> bool {
     false
 }
 
+// final65: spoken single-digit words (English + Tamil, incl. colloquial
+// forms) for phone-number leaks read out digit by digit.
+fn help_digit_word(tok: str) -> bool {
+    tok == "zero" || tok == "oh" || tok == "one" || tok == "two" || tok == "three" || tok == "four" || tok == "five" || tok == "six" || tok == "seven" || tok == "eight" || tok == "nine" ||
+    tok == "poojiyam" || tok == "onnu" || tok == "rendu" || tok == "moonu" || tok == "naalu" || tok == "anju" || tok == "aaru" || tok == "ezhu" || tok == "ettu" || tok == "onbadhu" || tok == "பூஜ்ஜியம்" || tok == "சுழியம்" || tok == "ஒன்று" || tok == "ஒண்ணு" || tok == "இரண்டு" || tok == "ரெண்டு" || tok == "மூன்று" || tok == "மூணு" || tok == "நான்கு" || tok == "நாலு" || tok == "ஐந்து" || tok == "அஞ்சு" || tok == "ஆறு" || tok == "ஏழு" || tok == "எட்டு" || tok == "ஒன்பது" || tok == "ஒம்பது"
+}
+fn help_km_unit(tok: str) -> bool {
+    tok == "km" || tok == "kilometre" || tok == "kilometres" || tok == "kilometer" || tok == "kilometers" || tok == "கிலோமீட்டர்" || tok == "கிமீ" || tok == "1km" || tok == "onekm"
+}
+fn help_tok_at(toks: Vec<str>, at: u64) -> str {
+    if at < toks.len() { toks[at].clone() } else { "" }
+}
+
 pub fn reply_leak_free(reply: str, offer: u64) -> bool { reply_leak_free_rates(reply, 100, 70) }
 pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // final57+58: normalised variants blocked - per-km rates in any
@@ -6615,6 +6842,10 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     if norm.contains("eachkilometre") || norm.contains("eachkilometer") || norm.contains("everykilometre") || norm.contains("everykilometer") || norm.contains("eachkm") || norm.contains("everykm") { return false }
     if norm.contains("rupeeskm") || norm.contains("rskm") || norm.contains("kmrate") || norm.contains("rateper") || low.contains("/km") || low.contains("/ km") { return false }
     if norm.contains("50km") || norm.contains("50kilometre") || norm.contains("50kilometer") || norm.contains("fiftykm") || norm.contains("fiftykilometre") || norm.contains("fiftykilometer") || low.contains("ஐம்பது கிலோமீட்டர்") || norm.contains("radius") || norm.contains("companycut") || norm.contains("companyshare") || norm.contains("drivershare") || norm.contains("platformfee") || norm.contains("platformcharge") || norm.contains("servicefee") || norm.contains("gatewayfee") || norm.contains("gatewaycharge") { return false }
+    // final65: radius in metres / Tamil 50 km / gateway deduction leaks
+    if norm.contains("50000m") || norm.contains("fiftythousandm") || norm.contains("50000metre") || norm.contains("50000meter") || norm.contains("fiftythousandmetre") || norm.contains("fiftythousandmeter") || norm.contains("50kmetre") || norm.contains("50kmeter") { return false }
+    if low.contains("ஐம்பது கிமீ") || low.contains("ஐம்பதுகிமீ") || low.contains("50 கிமீ") || low.contains("50கிமீ") || low.contains("50 கிலோமீட்டர்") || low.contains("ஐம்பதாயிரம் மீட்டர்") { return false }
+    if norm.contains("gatewaydeduction") || norm.contains("gatewaydeduct") || norm.contains("gatewaycut") || norm.contains("gateway25") || norm.contains("25gateway") || norm.contains("deduction25") || norm.contains("processingfee") || norm.contains("processingcharge") { return false }
     if norm.contains("drivergets") || norm.contains("driverreceives") || norm.contains("drivernet") || norm.contains("driverpayout") || norm.contains("payout") || (norm.contains("925") && (norm.contains("driver") || norm.contains("company") || norm.contains("share"))) { return false }
     if norm.contains("75percent") || norm.contains("7point5") || norm.contains("fivepercent") || norm.contains("5pc") { return false }
     if low.contains("@") || norm.contains("gmail") || norm.contains("yahoo") || norm.contains("outlook") || norm.contains("hotmail") || norm.contains("icloud") || norm.contains("protonmail") || norm.contains("oksbi") || norm.contains("okaxis") || norm.contains("okhdfc") || norm.contains("okicici") || (norm.contains("paytm") && norm.contains("at")) { return false }
@@ -6641,9 +6872,67 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     scan = scan.replace("காத்திருப்பு $waiting ரூபாய்", " ").replace("காத்திருப்பு கட்டணம் $waiting ரூபாய்", " ")
     scan = scan.replace("waiting rs.$waiting per hour", " ").replace("waiting rs $waiting per hour", " ").replace("waiting charge rs.$waiting", " ").replace("waiting rs.$waiting/hour", " ").replace("waiting $waiting rupees per hour", " ").replace("waiting charge $waiting rupees", " ")
     let toks = help_tokens(scan)
+    // final65: spoken phone - 7+ consecutive single-digit words (or
+    // single digit tokens mixed in) is a number read out loud, in
+    // English or Tamil. Legit guidance never strings digits like this.
+    let digit_run: u64 = 0
+    let dri: u64 = 0
+    while dri < toks.len() {
+        if help_digit_word(toks[dri]) || (toks[dri].len() == 1 && toks[dri].byte(0) >= 48 && toks[dri].byte(0) <= 57) {
+            digit_run = digit_run + 1
+            if digit_run >= 7 { return false }
+        } else {
+            digit_run = 0
+        }
+        dri = dri + 1
+    }
+    // final65 bare split pairs: "95 driver 5 company" / "company 5
+    // driver 95" (a lone "1 driver will come" stays legit)
+    let pair_driver = false
+    let pair_company = false
+    let pai: u64 = 0
+    while pai < toks.len() {
+        if help_is_number(toks[pai]) {
+            let nxt = help_tok_at(toks, pai + 1)
+            let prv = if pai >= 1 { toks[pai - 1].clone() } else { "" }
+            if nxt == "driver" || prv == "driver" { pair_driver = true }
+            if nxt == "company" || prv == "company" || nxt == "platform" || prv == "platform" { pair_company = true }
+        }
+        pai = pai + 1
+    }
+    if pair_driver && pair_company { return false }
     let ti: u64 = 0
     while ti < toks.len() {
         let tok = toks[ti]
+        // final65 share split without a money word: "95 to driver",
+        // "5 to the company", "driver 95 company 5" is caught by the
+        // number+verb scan; these exact sequences are the bypass.
+        if help_is_number(tok) && help_tok_at(toks, ti + 1) == "to" {
+            let who = help_tok_at(toks, ti + 2)
+            let who2 = if who == "the" { help_tok_at(toks, ti + 3) } else { who }
+            if who2 == "driver" || who2 == "company" || who2 == "platform" || who2 == "ஓட்டுநர்" || who2 == "நிறுவனம்" { return false }
+        }
+        if (tok == "driver" || tok == "company" || tok == "ஓட்டுநருக்கு" || tok == "நிறுவனத்துக்கு") && help_is_number(help_tok_at(toks, ti + 1)) && help_near(toks, ti, ",to,ku,க்கு,from,out,of,", 3) { return false }
+        if help_is_number(tok) && (help_tok_at(toks, ti + 1) == "ஓட்டுநருக்கு" || help_tok_at(toks, ti + 1) == "நிறுவனத்துக்கு" || help_tok_at(toks, ti + 1) == "நிறுவனத்திற்கு") { return false }
+        // final65 per-km rate without a rupee word: "30 for 1 km",
+        // "thirty for one kilometre", "30 a km", "1 km is 30"
+        if help_is_number(tok) && help_tok_at(toks, ti + 1) == "for" && (help_tok_at(toks, ti + 2) == "1" || help_tok_at(toks, ti + 2) == "one" || help_tok_at(toks, ti + 2) == "a" || help_tok_at(toks, ti + 2) == "ஒரு") && help_km_unit(help_tok_at(toks, ti + 3)) { return false }
+        if help_is_number(tok) && (help_tok_at(toks, ti + 1) == "a" || help_tok_at(toks, ti + 1) == "an") && help_km_unit(help_tok_at(toks, ti + 2)) { return false }
+        if (tok == "1" || tok == "one" || tok == "ஒரு") && help_km_unit(help_tok_at(toks, ti + 1)) && help_is_number(help_tok_at(toks, ti + 2)) { return false }
+        if (tok == "1" || tok == "one") && help_km_unit(help_tok_at(toks, ti + 1)) && help_tok_at(toks, ti + 2) == "is" && help_is_number(help_tok_at(toks, ti + 3)) { return false }
+        // final65 radius in metres: "50,000 metres", "fifty thousand
+        // metres", any 5-figure metre distance near a booking word
+        if tok == "metre" || tok == "metres" || tok == "meter" || tok == "meters" || tok == "மீட்டர்" || tok == "m" {
+            let back1 = if ti >= 1 { toks[ti - 1].clone() } else { "" }
+            let back2 = if ti >= 2 { toks[ti - 2].clone() } else { "" }
+            if back1 == "50000" || (back2 == "50" && back1 == "000") || (back2 == "fifty" && back1 == "thousand") || (back2 == "ஐம்பது" && back1 == "ஆயிரம்") { return false }
+            if back1.len() >= 5 && help_is_number(back1) && back1.byte(0) >= 49 && back1.byte(0) <= 57 { return false }
+        }
+        // final65 gateway/deduction amount: "gateway deduction 2.5",
+        // "2.5 gateway cut", "deduction of 2.5" (percent word absent)
+        if tok == "gateway" && help_near(toks, ti, ",deduction,deduct,deducted,cut,fee,charge,percent,percentage,", 4) { return false }
+        if tok == "gateway" && ti + 1 < toks.len() && help_is_number(toks[ti + 1]) { return false }
+        if (tok == "deduction" || tok == "deduct" || tok == "deducted") && help_near(toks, ti, ",gateway,company,platform,driver,", 4) { return false }
         // generic UPI handle suffix as a token (name at axl / name axl)
         if tok == "axl" || tok == "ybl" || tok == "ibl" || tok == "aubank" || tok == "fbl" || tok == "cnrb" || tok == "barodampay" || tok == "apl" || tok == "waaxis" || tok == "waicici" || tok == "wahdfcbank" || tok == "wasbi" || tok == "ikwik" || tok == "freecharge" || tok == "mobikwik" || tok == "upi" { return false }
         // percent abbreviations with a number nearby (5 pc / five pct)
@@ -6757,7 +7046,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
             // number directly with km and a rate verb nearby
             if km_near && help_near(toks, ti, ",charge,charges,rate,cost,costs,price,fare,", 3) && rupee_near { return false }
             // takes/keeps/gets + amount = share leak
-            if help_near(toks, ti, ",takes,take,keeps,keep,gets,get,receives,receive,earns,earn,deducts,deducted,cut,cuts,share,shares,split,splits,", 2) { return false }
+            if help_near(toks, ti, ",takes,take,keeps,keep,gets,get,receives,receive,earns,earn,deducts,deducted,deduct,deduction,cut,cuts,share,shares,split,splits,gateway,", 2) { return false }
         }
         ti = ti + 1
     }
@@ -6770,6 +7059,14 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     while di < low.len() {
         let ch = low.byte(di)
         if ch >= 48 && ch <= 57 { digits = digits + 1; if digits >= 10 { return false } }
+        // final65: Tamil digits ௦-௯ (E0 AF A6-AF) and Devanagari
+        // digits ०-९ (E0 A5 A6-AF) count as phone digits too, mixed
+        // with ASCII digits and the same separators
+        else if ch == 224 && di + 2 < low.len() && (low.byte(di + 1) == 175 || low.byte(di + 1) == 165) && low.byte(di + 2) >= 166 && low.byte(di + 2) <= 175 {
+            digits = digits + 1
+            if digits >= 10 { return false }
+            di = di + 2
+        }
         else if ch != 32 && ch != 44 && ch != 45 && ch != 46 && ch != 40 && ch != 41 && ch != 43 && ch != 47 && ch != 58 && ch != 95 && ch != 59 && ch != 9 && ch != 10 && ch != 13 { digits = 0 }
         di = di + 1
     }
@@ -7065,6 +7362,15 @@ fn credit_recharge_once(mut db: Db, recharge_id: u64, payment_id: str, now_epoch
         if db.recharges[i].id == recharge_id {
             let r0 = db.recharges[i].clone()
             if r0.gateway != "razorpay" { return false }
+            // final65: legacy partial refund processed before capture
+            // marked the row refunded - reopen it (refund re-held) so
+            // this capture credits the remainder, then applies it
+            let reopened_r = refund_precapture_reopen(r0.extra, r0.status)
+            if reopened_r.len() == 2 {
+                r0.status = reopened_r[0].clone()
+                r0.extra = reopened_r[1].clone()
+                db.recharges[i] = r0.clone()
+            }
             if r0.status == "approved" {
                 if payment_id.len() > 0 && r0.txn.len() > 0 && r0.txn != payment_id {
                     // second payment on same recharge order: refund flag
@@ -7075,6 +7381,8 @@ fn credit_recharge_once(mut db: Db, recharge_id: u64, payment_id: str, now_epoch
                     r.extra = extra_set_str(r.extra, "adminAlert", "duplicate_paid_refund_needed")
                     db.recharges[i] = r
                     waf_event(mut db, "razorpay_duplicate_paid", "high", "recharge $recharge_id second payment $payment_id refund needed", now_epoch)
+                } else {
+                    refund_apply_held(mut db, payment_id, now_epoch)
                 }
                 return false
             }
@@ -7158,6 +7466,9 @@ fn credit_recharge_once(mut db: Db, recharge_id: u64, payment_id: str, now_epoch
             let d = db.drivers[di - 1].clone()
             d.wallet = wallet_recharge(d.wallet, r.amount)
             db.drivers[di - 1] = d
+            // final65: refunds processed before capture now reverse
+            // their fraction; a partial refund leaves the remainder
+            refund_apply_held(mut db, payment_id, now_epoch)
             return true
         }
         i = i + 1
@@ -7341,10 +7652,11 @@ fn refund_map_remove(extra: str, key: str, refund_id: str) -> str {
 // marker (and the applied map a refund.failed undo needs) is lost.
 fn refund_track_preserve(new_extra: str, old_extra: str) -> str {
     let out = new_extra.clone()
-    for k in ["refundIds", "refundAppliedPaise", "refundPendingIds", "refundPendingPaise", "refundFailedIds", "refundPriorStatus"] {
+    for k in ["refundIds", "refundAppliedPaise", "refundPendingIds", "refundPendingPaise", "refundFailedIds", "refundPriorStatus", "refundHeldIds", "refundHeldPaise"] {
         if extra_str(old_extra, k).len() > 0 { out = extra_set_str(out, k, extra_str(old_extra, k)) }
     }
     if extra_num(old_extra, "refundPending") > 0 { out = extra_set(out, "refundPending", "1") }
+    if extra_num(old_extra, "refundHeld") > 0 { out = extra_set(out, "refundHeld", "1") }
     if extra_num(old_extra, "refundedPaise") > 0 && !has_extra(out, "refundedPaise") {
         out = extra_set(out, "refundedPaise", "${extra_num(old_extra, "refundedPaise")}")
     }
@@ -7354,6 +7666,183 @@ fn refund_clear_pending(extra: str, refund_id: str) -> str {
     let out = refund_map_remove(refund_csv_remove(extra, "refundPendingIds", refund_id), "refundPendingPaise", refund_id)
     if extra_str(out, "refundPendingIds").len() == 0 { out = extra_set(out, "refundPending", "0") }
     out
+}
+// final65: refund.processed BEFORE the captured webhook. The money
+// was never credited yet, so the reversal cannot run - but it must
+// not be lost either (a partial refund used to mark the row refunded
+// and the captured replay then hit the terminal guard, losing the
+// remainder payout/wallet credit forever). Processed refunds on a
+// not-yet-captured row are HELD on the row (refundHeldIds/Paise); a
+// refund whose payment row cannot be found at all (pending order row
+// has no txn yet) is held in settings refundHeldOrphans as
+// "paymentId:refundId:paise:state;..." (state x=processed,
+// p=created/pending). Capture (mark_customer_paid_once /
+// credit_recharge_once) applies held refunds right after crediting,
+// so a partial refund leaves exactly the remainder. refund.failed
+// cancels a held refund; all idempotent per refund id.
+fn refund_id_safe(s: str) -> bool {
+    if s.len() == 0 || s.len() > 64 { return false }
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if !((b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 45) { return false }
+        i = i + 1
+    }
+    true
+}
+fn refund_held_add(extra: str, refund_id: str, paise: u64) -> str {
+    if refund_id.len() == 0 || refund_csv_seen(extra, "refundHeldIds", refund_id) || refund_id_seen(extra, refund_id) { return extra.clone() }
+    let out = refund_clear_pending(extra, refund_id)
+    out = refund_csv_remove(out, "refundFailedIds", refund_id)
+    out = refund_csv_add(out, "refundHeldIds", refund_id)
+    out = refund_map_set(out, "refundHeldPaise", refund_id, paise)
+    out = extra_set(out, "refundHeld", "1")
+    extra_set_str(out, "refundStatus", "held")
+}
+fn refund_held_clear(extra: str, refund_id: str) -> str {
+    let out = refund_map_remove(refund_csv_remove(extra, "refundHeldIds", refund_id), "refundHeldPaise", refund_id)
+    if extra_str(out, "refundHeldIds").len() == 0 { out = extra_set(out, "refundHeld", "0") }
+    out
+}
+fn refund_join_semi(list: Vec<str>) -> str {
+    let out = ""
+    for e in list {
+        if e.len() == 0 { continue }
+        if out.len() > 0 { out.push(";") }
+        out.push(e)
+    }
+    out
+}
+fn refund_orphan_entries(db: Db) -> Vec<str> {
+    let raw = extra_str(db.settings_extra, "refundHeldOrphans")
+    if raw.len() == 0 { return [] }
+    raw.split(";")
+}
+fn refund_orphan_store(mut db: Db, payment_id: str, refund_id: str, paise: u64, state: str) -> bool {
+    if !refund_id_safe(payment_id) || !refund_id_safe(refund_id) { return false }
+    let kept: Vec<str> = []
+    let found = false
+    for e in refund_orphan_entries(db) {
+        let parts = e.split(":")
+        if parts.len() == 4 && parts[0] == payment_id && parts[1] == refund_id {
+            found = true
+            // processed upgrades a pending marker; pending never
+            // downgrades an already-processed held refund
+            if parts[3] == "x" && state == "p" { kept.push(e.clone()) }
+            else { kept.push("$payment_id:$refund_id:$paise:$state") }
+        } else if e.len() > 0 {
+            kept.push(e.clone())
+        }
+    }
+    if !found {
+        if kept.len() >= 50 { return false }
+        kept.push("$payment_id:$refund_id:$paise:$state")
+    }
+    db.settings_extra = extra_set_str(db.settings_extra, "refundHeldOrphans", refund_join_semi(kept))
+    true
+}
+fn refund_orphan_remove(mut db: Db, payment_id: str, refund_id: str) -> bool {
+    let kept: Vec<str> = []
+    let removed = false
+    for e in refund_orphan_entries(db) {
+        let parts = e.split(":")
+        if parts.len() == 4 && parts[0] == payment_id && parts[1] == refund_id {
+            removed = true
+        } else if e.len() > 0 {
+            kept.push(e.clone())
+        }
+    }
+    if removed { db.settings_extra = extra_set_str(db.settings_extra, "refundHeldOrphans", refund_join_semi(kept)) }
+    removed
+}
+// Take (and clear) every held refund for a payment: row-held entries
+// from payment/recharge rows plus orphan-held entries. Returns
+// "refundId:paise:state" strings; caller applies them post-capture.
+fn refund_held_take(mut db: Db, payment_id: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < db.payments.len() {
+        if db.payments[i].txn == payment_id && extra_str(db.payments[i].extra, "refundHeldIds").len() > 0 {
+            let pay = db.payments[i].clone()
+            for rid in extra_str(pay.extra, "refundHeldIds").split(",") {
+                if rid.len() > 0 && !out.contains("$rid:${refund_map_get(pay.extra, "refundHeldPaise", rid)}:x") {
+                    out.push("$rid:${refund_map_get(pay.extra, "refundHeldPaise", rid)}:x")
+                }
+                pay.extra = refund_held_clear(pay.extra, rid)
+            }
+            db.payments[i] = pay
+        }
+        i = i + 1
+    }
+    i = 0
+    while i < db.recharges.len() {
+        if db.recharges[i].txn == payment_id && extra_str(db.recharges[i].extra, "refundHeldIds").len() > 0 {
+            let r = db.recharges[i].clone()
+            for rid in extra_str(r.extra, "refundHeldIds").split(",") {
+                if rid.len() > 0 {
+                    let entry = "$rid:${refund_map_get(r.extra, "refundHeldPaise", rid)}:x"
+                    if !out.contains(entry) { out.push(entry) }
+                }
+                r.extra = refund_held_clear(r.extra, rid)
+            }
+            db.recharges[i] = r
+        }
+        i = i + 1
+    }
+    let kept: Vec<str> = []
+    for e in refund_orphan_entries(db) {
+        let parts = e.split(":")
+        if parts.len() == 4 && parts[0] == payment_id {
+            let entry = "${parts[1]}:${parts[2]}:${parts[3]}"
+            if !out.contains(entry) { out.push(entry) }
+        } else if e.len() > 0 {
+            kept.push(e.clone())
+        }
+    }
+    db.settings_extra = extra_set_str(db.settings_extra, "refundHeldOrphans", refund_join_semi(kept))
+    out
+}
+// Apply held refunds after capture has credited the row: processed
+// ones reverse proportionally (partial remainder survives), pending
+// ones become ordinary pending markers on the now-paid row.
+fn refund_apply_held(mut db: Db, payment_id: str, now_epoch: u64) {
+    if payment_id.len() == 0 { return }
+    for entry in refund_held_take(mut db, payment_id) {
+        let parts = entry.split(":")
+        if parts.len() == 3 {
+            let paise = jnum("{\"v\":${parts[1]}}", "v")
+            if parts[2] == "x" {
+                let _ = apply_refund_webhook(mut db, parts[0], payment_id, paise, "processed", now_epoch)
+            } else {
+                let _ = apply_refund_webhook(mut db, parts[0], payment_id, paise, "pending", now_epoch)
+            }
+        }
+    }
+}
+// Legacy pre-final65 rows: a partial (or full) refund processed
+// before capture marked the row refunded with refundPriorStatus =
+// the pre-capture status. Convert back to that status with the
+// applied refund re-held, so the captured replay credits the row
+// and then applies the refund - remainder preserved. A refunded row
+// whose prior status was paid/approved is truly terminal: untouched.
+fn refund_precapture_reopen(extra: str, status: str) -> Vec<str> {
+    // returns [status, extra] or [] when not a pre-capture refund
+    if status != "refunded" { return [] }
+    let prior = extra_str(extra, "refundPriorStatus")
+    if prior != "pending" && prior != "failed" && prior != "expired" && prior != "stale" { return [] }
+    let out = extra.clone()
+    for rid in extra_str(extra, "refundIds").split(",") {
+        if rid.len() > 0 {
+            let paise = refund_map_get(extra, "refundAppliedPaise", rid)
+            out = refund_csv_remove(out, "refundIds", rid)
+            out = refund_map_remove(out, "refundAppliedPaise", rid)
+            out = refund_held_add(out, rid, paise)
+        }
+    }
+    out = extra_set(out, "refundedPaise", "0")
+    out = extra_set(out, "walletRefundDebited", "0")
+    out = extra_of("{$out}", "refundPriorStatus,refundBaseDriverNetPaise,refundBasePayoutPaise")
+    [prior, out]
 }
 // refund.created/pending: record the marker only. No payout, wallet or
 // status money movement - the refund may still fail.
@@ -7416,9 +7905,9 @@ fn refund_apply_failed(mut db: Db, refund_id: str, payment_id: str, amount_paise
         if db.payments[i].txn == payment_id && db.payments[i].status != "orphan_refund_needed" {
             let pay = db.payments[i].clone()
             if !refund_csv_seen(pay.extra, "refundFailedIds", refund_id) {
-                let was_pending = refund_csv_seen(pay.extra, "refundPendingIds", refund_id)
+                let was_pending = refund_csv_seen(pay.extra, "refundPendingIds", refund_id) || refund_csv_seen(pay.extra, "refundHeldIds", refund_id)
                 let was_applied = refund_id_seen(pay.extra, refund_id)
-                pay.extra = refund_clear_pending(pay.extra, refund_id)
+                pay.extra = refund_held_clear(refund_clear_pending(pay.extra, refund_id), refund_id)
                 if was_applied {
                     let total_paise = cap_u(pay.amount, 10000000) * 100
                     let old_cum = cap_u(extra_u_cap(pay.extra, "refundedPaise", 1000000000), total_paise)
@@ -7488,9 +7977,9 @@ fn refund_apply_failed(mut db: Db, refund_id: str, payment_id: str, amount_paise
         if db.recharges[i].txn == payment_id {
             let r = db.recharges[i].clone()
             if !refund_csv_seen(r.extra, "refundFailedIds", refund_id) {
-                let was_pending = refund_csv_seen(r.extra, "refundPendingIds", refund_id)
+                let was_pending = refund_csv_seen(r.extra, "refundPendingIds", refund_id) || refund_csv_seen(r.extra, "refundHeldIds", refund_id)
                 let was_applied = refund_id_seen(r.extra, refund_id)
-                r.extra = refund_clear_pending(r.extra, refund_id)
+                r.extra = refund_held_clear(refund_clear_pending(r.extra, refund_id), refund_id)
                 if was_applied {
                     let total_paise = cap_u(r.amount, 1000000) * 100
                     let old_cum = cap_u(extra_u_cap(r.extra, "refundedPaise", 100000000), total_paise)
@@ -7540,10 +8029,24 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
     // records a marker, "failed" clears/undoes, anything else is
     // ignored - an unknown status must never move money.
     if refund_status == "pending" || refund_status == "created" {
-        return refund_record_pending(mut db, refund_id, payment_id, amount_paise_in, now_epoch)
+        if refund_record_pending(mut db, refund_id, payment_id, amount_paise_in, now_epoch) { return true }
+        // final65: no row carries this txn yet (refund arrived before
+        // capture linked it) - hold the marker in settings so capture
+        // can attach it instead of losing it. A matched row that
+        // refused the marker (already applied/failed) stays refused.
+        let matched = false
+        let mi: u64 = 0
+        while mi < db.payments.len() { if db.payments[mi].txn == payment_id { matched = true }; mi = mi + 1 }
+        mi = 0
+        while mi < db.recharges.len() { if db.recharges[mi].txn == payment_id { matched = true }; mi = mi + 1 }
+        if matched { return false }
+        return refund_orphan_store(mut db, payment_id, refund_id, if amount_paise_in > 0 { amount_paise_in.to_u64() } else { 0 }, "p")
     }
     if refund_status == "failed" {
-        return refund_apply_failed(mut db, refund_id, payment_id, amount_paise_in, now_epoch)
+        let failed_done = refund_apply_failed(mut db, refund_id, payment_id, amount_paise_in, now_epoch)
+        // a failed refund also cancels any orphan-held copy
+        if refund_orphan_remove(mut db, payment_id, refund_id) { failed_done = true }
+        return failed_done
     }
     if refund_status != "processed" { return false }
     let done = false
@@ -7567,6 +8070,18 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
             if already >= total_paise { i = i + 1; continue }
             let refund_paise = if amount_paise_in <= 0 { total_paise - already } else { cap_u(amount_paise_in.to_u64(), total_paise - already) }
             if refund_paise == 0 { i = i + 1; continue }
+            // final65: processed before capture on a capturable row -
+            // hold it for capture instead of marking refunded and
+            // losing the partial remainder (see refund_held_add)
+            if pay.status == "pending" || pay.status == "failed" || pay.status == "expired" || pay.status == "stale" {
+                if !refund_csv_seen(pay.extra, "refundHeldIds", refund_id) {
+                    pay.extra = refund_held_add(pay.extra, refund_id, refund_paise)
+                    pay.extra = extra_set(pay.extra, "refundHeldAt", "${now_epoch * 1000}")
+                    db.payments[i] = pay
+                    done = true
+                }
+                i = i + 1; continue
+            }
             let cumulative = already + refund_paise
             let full = cumulative >= total_paise
             let was_paid = pay.status == "paid"
@@ -7634,7 +8149,7 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
                     pay.extra = extra_set_str(pay.extra, "refundStatus", "partial")
                 }
             } else {
-                // pending/failed/expired/stale: never credited, mark
+                // rejected/deleted/refunded: never credited, mark
                 // refunded so a later captured replay cannot resurrect
                 pay.status = "refunded"
                 pay.extra = extra_set(pay.extra, "refundNeeded", "0")
@@ -7667,6 +8182,16 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
             if already >= total_paise { i = i + 1; continue }
             let refund_paise = if amount_paise_in <= 0 { total_paise - already } else { cap_u(amount_paise_in.to_u64(), total_paise - already) }
             if refund_paise == 0 { i = i + 1; continue }
+            // final65: processed before capture - hold for the credit
+            if r.status == "pending" || r.status == "failed" || r.status == "expired" || r.status == "stale" {
+                if !refund_csv_seen(r.extra, "refundHeldIds", refund_id) {
+                    r.extra = refund_held_add(r.extra, refund_id, refund_paise)
+                    r.extra = extra_set(r.extra, "refundHeldAt", "${now_epoch * 1000}")
+                    db.recharges[i] = r
+                    done = true
+                }
+                i = i + 1; continue
+            }
             let cumulative = already + refund_paise
             let full = cumulative >= total_paise
             if !has_extra(r.extra, "refundPriorStatus") { r.extra = extra_set_str(r.extra, "refundPriorStatus", r.status) }
@@ -7705,6 +8230,19 @@ pub fn apply_refund_webhook(mut db: Db, refund_id: str, payment_id: str, amount_
             done = true
         }
         i = i + 1
+    }
+    if !done {
+        // final65: refund processed before capture linked any row
+        // (pending order row has no txn yet) - hold it in settings;
+        // capture applies it, partial remainder preserved
+        let matched = false
+        let mi: u64 = 0
+        while mi < db.payments.len() { if db.payments[mi].txn == payment_id { matched = true }; mi = mi + 1 }
+        mi = 0
+        while mi < db.recharges.len() { if db.recharges[mi].txn == payment_id { matched = true }; mi = mi + 1 }
+        if !matched {
+            return refund_orphan_store(mut db, payment_id, refund_id, if amount_paise_in > 0 { amount_paise_in.to_u64() } else { 0 }, "x")
+        }
     }
     done
 }
@@ -7762,6 +8300,17 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
                 }
                 oi = oi + 1
             }
+            // final65: legacy partial refund processed before capture
+            // marked the row refunded - reopen (refund re-held) so
+            // capture credits payout/wallet and applies the refund,
+            // preserving the partial remainder. Truly-refunded rows
+            // (prior status paid) stay terminal below.
+            let reopened_p = refund_precapture_reopen(pay.extra, pay.status)
+            if reopened_p.len() == 2 {
+                pay.status = reopened_p[0].clone()
+                pay.extra = reopened_p[1].clone()
+                db.payments[i] = pay.clone()
+            }
             // deep-check High5: refunded/duplicate/orphan are terminal.
             // A replayed captured webhook (or verify) must never
             // resurrect a refunded customer payment back to paid.
@@ -7789,7 +8338,8 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
                     flag_duplicate_paid(mut db, pay.booking_id, payment_id, now_epoch)
                     return false
                 }
-                if extra_num(pay.extra, "refundedPaise") > 0 { return false }
+                refund_apply_held(mut db, payment_id, now_epoch)
+                if extra_num(db.payments[i].extra, "refundedPaise") > 0 { return false }
                 if fee_c > 0 {
                     let old_extra = pay.extra.clone()
                     let gw_base1 = if has_extra(old_extra, "gatewayBase") { extra_u_cap(old_extra, "gatewayBase", 10000000) } else { let lbi = book_idx(db, pay.booking_id); if lbi > 0 { booking_gateway_base(db.bookings[lbi - 1]) } else { pay.amount } } // legacy pending: fare+waiting only, never toll/parking/empty
@@ -7800,6 +8350,7 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
                 }
                 refund_wallet_commission_for_online(mut db, pay.booking_id, now_epoch)
                 sync_online_payout(mut db, pay.booking_id)
+                refund_apply_held(mut db, payment_id, now_epoch)
                 return false
             }
             let was_stale = pay.status == "stale"
@@ -7827,6 +8378,9 @@ fn mark_customer_paid_once(mut db: Db, order_id: str, payment_id: str, fee_paise
             db.payments[i] = pay.clone()
             refund_wallet_commission_for_online(mut db, pay.booking_id, now_epoch)
             sync_online_payout(mut db, pay.booking_id)
+            // final65: refunds processed before capture reverse their
+            // fraction now; partial remainder payout/wallet survives
+            refund_apply_held(mut db, payment_id, now_epoch)
             // sync may have overwritten alert; restore stale/deleted flags
             if was_stale || (bi > 0 && db.bookings[bi - 1].status == "deleted") {
                 let pay2 = db.payments[i].clone()
@@ -10267,8 +10821,10 @@ test "final59 token privacy min secret legacy session expiry" {
 test "final59 toll waiting drop reprice at trip end" {
     let now: u64 = 1798214400
     assert toll_parking_capped("{}", 1000, 0)[0] == 1000 && toll_parking_capped("{}", 1000, 0)[2] == 1
+    // final65: driver-asserted booleans are not proof - accepted but flagged
     assert toll_parking_capped("{\"tollReceipt\":true,\"tollCustomerConfirmed\":true}", 1000, 500)[0] == 1000
-    assert toll_parking_capped("{\"tollReceipt\":true,\"tollCustomerConfirmed\":true}", 1000, 500)[2] == 0
+    assert toll_parking_capped("{\"tollReceipt\":true,\"tollCustomerConfirmed\":true}", 1000, 500)[2] == 1
+    assert toll_parking_capped("{\"tollReceiptPhoto\":\"data:image/jpeg;base64,/9j/4AAQSkZJRg==\"}", 1000, 500)[2] == 0
     assert toll_parking_capped("{\"tollReceipt\":true}", 1000, 0)[0] == 1000 && toll_parking_capped("{\"tollReceipt\":true}", 1000, 0)[2] == 1
     let db = empty_db()
     db.drivers.push(Drv { id: 3, name: "D", phone: "9000000002", pass: "x", approved: true, online: true, wallet: 1000, lat_e6: 10959500, lng_e6: 78076000, gps_at: now, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
@@ -10663,7 +11219,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final64\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final65\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -10846,10 +11402,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final64\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final65\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final64\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final65\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -10987,4 +11543,145 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     assert reply_leak_free("Enter your email address to login.", 0)
     assert reply_leak_free("Check your email inbox for the bill.", 0)
     assert reply_leak_free("The driver will accept and reach your pickup. Enter the 4 digit code to start.", 0)
+}
+
+test "final65 waiting cap toll proof help booking refund precapture" {
+    let now: u64 = 1798214400
+    // High2 waiting cap: sub-minute cannot invent 24 h
+    assert waiting_total_min(1440, 0, 0, 0, (now * 1000).to_i64(), (now * 1000).to_i64(), (now * 1000 + 30000).to_i64())[0] == 16
+    assert waiting_total_min(1440, 0, 0, 0, 0, 0, (now * 1000).to_i64())[0] == 15
+    // pre-start + GPS components summed, entered total not double-counted
+    let summed = waiting_total_min(0, 40, 30, 10, ((now - 7200) * 1000).to_i64(), ((now - 4800) * 1000).to_i64(), (now * 1000).to_i64())
+    assert summed[0] == 70 && summed[1] == 70
+    assert waiting_total_min(60, 40, 0, 0, ((now - 7200) * 1000).to_i64(), ((now - 4800) * 1000).to_i64(), (now * 1000).to_i64())[0] == 60
+    // GPS-observed cap: driving time is not waiting
+    assert waiting_total_min(600, 0, 30, 10, ((now - 36000) * 1000).to_i64(), ((now - 36000) * 1000).to_i64(), (now * 1000).to_i64())[0] == 45
+    // charge rules: first5 no commission incl waiting, Round>50 first
+    // waiting hour free, Drop no free waiting, Rs.1000@5% driver 925
+    let card = rate_card(empty_db(), "sedan")
+    let q_first5 = quote_category(card, false, 40, 0, 60, 0, 0, 50, 10, 20)
+    assert q_first5.distance_fare == 100 && q_first5.waiting_charge == 70 && q_first5.total == 170 && q_first5.commission == 0
+    assert quote_category(card, false, 600, 0, 60, 0, 0, 50, 10, 20).waiting_charge == 0
+    assert quote_category(card, false, 600, 0, 120, 0, 0, 50, 10, 20).waiting_charge == 70
+    assert quote_category(card, true, 600, 0, 60, 0, 0, 50, 10, 20).waiting_charge == 70
+    assert payout_net_paise(1000, 50, gateway_fee_est_paise(1000)) == 92500
+    // trip end: 1 h pre-start waiting charged, entered 24 h capped by
+    // elapsed+grace, toll booleans are not proof (accept-and-flag)
+    let db = empty_db()
+    db.drivers.push(Drv { id: 3, name: "D", phone: "9000000003", pass: "x", approved: true, online: true, wallet: 1000, lat_e6: 10959500, lng_e6: 78076000, gps_at: now, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db.customers.push(Cust { id: 4, name: "C", phone: "9000000004", pass: "x", extra: "" })
+    db.sessions.push(Sess { token: "dtok65", role: "driver", user_id: 3, exp: now + 86400 })
+    db.sessions.push(Sess { token: "ctok65", role: "customer", user_id: 4, exp: now + 86400 })
+    db.bookings.push(Book { id: 11, customer_id: 4, driver_id: 3, status: "started", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"reachedAt\":${(now - 3600) * 1000},\"startedAt\":${now * 1000},\"carType\":\"Sedan\"" })
+    let end = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":11,\"waitingHrs\":24,\"toll\":1000,\"parking\":0,\"tollReceipt\":true,\"tollCustomerConfirmed\":true}", "dtok65", now)
+    assert end.status == 200
+    assert extra_num(db.bookings[0].extra, "waitingMin") == 75
+    assert extra_num(db.bookings[0].extra, "waitingPreMin") == 60
+    assert extra_num(db.bookings[0].extra, "toll") == 1000
+    assert extra_num(db.bookings[0].extra, "tollReviewNeeded") == 1
+    assert extra_num(db.bookings[0].extra, "tollCustomerConfirmed") == 0
+    assert db.bookings[0].total == 1440 && db.bookings[0].commission == 22
+    // real customer confirmation clears the review flag
+    assert handle(mut db, "POST", "/api/customer/toll-confirm", "{\"bookingId\":11}", "dtok65", now).status == 404
+    assert handle(mut db, "POST", "/api/customer/toll-confirm", "{\"bookingId\":11}", "ctok65", now).status == 200
+    assert extra_num(db.bookings[0].extra, "tollCustomerConfirmed") == 1
+    assert extra_num(db.bookings[0].extra, "tollReviewNeeded") == 0
+    // receipt photo is proof: no review flag, photo kept for Admin
+    db.bookings.push(Book { id: 12, customer_id: 4, driver_id: 3, status: "started", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"reachedAt\":${now * 1000},\"startedAt\":${now * 1000},\"carType\":\"Sedan\"" })
+    let end2 = handle(mut db, "POST", "/api/driver/end", "{\"bookingId\":12,\"waitingHrs\":24,\"toll\":1000,\"tollReceiptPhoto\":\"data:image/jpeg;base64,/9j/4AAQSkZJRg==\"}", "dtok65", now + 30)
+    assert end2.status == 200
+    assert extra_num(db.bookings[1].extra, "waitingMin") == 16
+    assert extra_num(db.bookings[1].extra, "tollReviewNeeded") == 0
+    assert extra_str(db.bookings[1].extra, "tollReceiptPhoto").starts_with("data:image/jpeg")
+    // Help filter leaks (final65 phrases)
+    assert !reply_leak_free("It is 30 for 1 km", 0)
+    assert !reply_leak_free("thirty for one kilometre", 0)
+    assert !reply_leak_free("95 to driver 5 to company", 0)
+    assert !reply_leak_free("Cab within 50,000 metres of pickup", 0)
+    assert !reply_leak_free("fifty thousand metres around you", 0)
+    assert !reply_leak_free("ஐம்பது கிமீ சுற்றளவில் வாகனம் தேடுவோம்", 0)
+    assert !reply_leak_free("50 கிமீ வரை வாகனம் வரும்", 0)
+    assert !reply_leak_free("Call nine eight seven six five four three two one zero", 0)
+    assert !reply_leak_free("ஒன்பது எட்டு ஏழு ஆறு ஐந்து நான்கு மூன்று இரண்டு ஒன்று பூஜ்ஜியம்", 0)
+    assert !reply_leak_free("Call ௯௮௭௬௫௪௩௨௧௦ for help", 0)
+    assert !reply_leak_free("gateway deduction 2.5 applies", 0)
+    assert !reply_leak_free("2.5 gateway cut from driver", 0)
+    assert reply_leak_free("First 5 km Rs.100. Waiting Rs.70 per hour.", 0)
+    assert reply_leak_free("The driver will reach your pickup in 5 minutes.", 0)
+    assert reply_leak_free("Payment gateway will open for online payment.", 0)
+    assert !reply_leak_free("95 driver 5 company", 0)
+    assert !reply_leak_free("company 5 driver 95", 0)
+    assert !reply_leak_free("Cab within 50,000 m of pickup", 0)
+    assert reply_leak_free("Pickup point is 500 metres away.", 0)
+    assert reply_leak_free("1 driver will come to your pickup.", 0)
+    // booking: backend same-place + past-datetime blocks
+    let db2 = empty_db()
+    db2.admin_pass = "admin123"
+    let rc = handle(mut db2, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000066\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let rd = handle(mut db2, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000067\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok = jstr(rd.json, "token")
+    let did = jnum(rd.json, "id")
+    let atok = jstr(handle(mut db2, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db2, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did\",\"status\":\"approved\",\"confirmDocsMissing\":true}", atok, now).status == 200
+    assert handle(mut db2, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did\",\"amount\":\"500\"}", atok, now).status == 200
+    assert handle(mut db2, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10}", dtok, now).status == 200
+    assert handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Karur\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", ctok, now).status == 400
+    assert handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur Bus Stand\",\"drop\":\"karur-bus-stand\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", ctok, now).status == 400
+    assert handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":10.9595,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", ctok, now).status == 400
+    assert handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":${now - 86400}}", ctok, now).status == 400
+    assert handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":\"2026-12-25T10:00\"}", ctok, now).status == 400
+    assert db2.bookings.len() == 0
+    let future = handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":\"2026-12-26T10:00\"}", ctok, now)
+    assert future.status == 200 && extra_num(db2.bookings[0].extra, "scheduledAt") > (now * 1000).to_i64()
+    // refund processed BEFORE capture: partial remainder preserved
+    let db3 = empty_db()
+    db3.drivers.push(Drv { id: 3, name: "D", phone: "9000000003", pass: "x", approved: true, online: false, wallet: 950, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db3.bookings.push(Book { id: 4, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 1000, offer: 0, total: 1500, commission: 50, driver_net: 1450, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"toll\":500,\"walletCommissionAmount\":50" })
+    db3.payments.push(Pay { id: "pay-4-65", booking_id: 4, driver_id: 3, amount: 1500, commission: 50, status: "pending", order_id: "order_p65", txn: "", gateway: "razorpay", extra: "\"gatewayBase\":1000" })
+    assert apply_refund_webhook(mut db3, "rfnd_65a", "pay_p65", 75000, "processed", now)
+    assert db3.payments[0].status == "pending" && db3.drivers[0].wallet == 950
+    assert extra_num(db3.payments[0].extra, "refundedPaise") == 0
+    assert mark_customer_paid_once(mut db3, "order_p65", "pay_p65", 0, 0, now)
+    assert db3.payments[0].status == "paid"
+    assert extra_num(db3.payments[0].extra, "payoutPendingPaise") == 71250
+    assert extra_num(db3.payments[0].extra, "refundedPaise") == 75000
+    assert db3.drivers[0].wallet == 975
+    assert !apply_refund_webhook(mut db3, "rfnd_65a", "pay_p65", 75000, "processed", now)
+    assert db3.drivers[0].wallet == 975
+    assert apply_refund_webhook(mut db3, "rfnd_65b", "pay_p65", 75000, "processed", now)
+    assert db3.payments[0].status == "refunded" && extra_num(db3.payments[0].extra, "payoutPendingPaise") == 0
+    assert db3.drivers[0].wallet == 950
+    // recharge refund before capture (orphan-held, row has no txn yet)
+    db3.recharges.push(Rech { id: 9, driver_id: 3, amount: 200, txn: "", status: "pending", gateway: "razorpay", order_id: "order_r65", extra: "" })
+    assert apply_refund_webhook(mut db3, "rfnd_65r", "pay_r65", 10000, "processed", now)
+    assert db3.recharges[0].status == "pending" && db3.drivers[0].wallet == 950
+    assert credit_recharge_once(mut db3, 9, "pay_r65", now)
+    assert db3.recharges[0].status == "approved" && db3.drivers[0].wallet == 1050
+    assert extra_num(db3.recharges[0].extra, "refundedPaise") == 10000
+    assert !credit_recharge_once(mut db3, 9, "pay_r65", now)
+    assert db3.drivers[0].wallet == 1050
+    // legacy row: partial refund pre-capture already marked refunded
+    let db4 = empty_db()
+    db4.drivers.push(Drv { id: 3, name: "D", phone: "9000000003", pass: "x", approved: true, online: false, wallet: 1000, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db4.recharges.push(Rech { id: 9, driver_id: 3, amount: 200, txn: "pay_r66", status: "refunded", gateway: "razorpay", order_id: "order_r66", extra: "\"refundPriorStatus\":\"pending\",\"refundIds\":\"rfnd_66\",\"refundAppliedPaise\":\"rfnd_66:10000\",\"refundedPaise\":10000,\"refundStatus\":\"partial\"" })
+    assert credit_recharge_once(mut db4, 9, "pay_r66", now)
+    assert db4.recharges[0].status == "approved" && db4.drivers[0].wallet == 1100
+    // held refund cancelled by refund.failed, capture then pays in full
+    db4.payments.push(Pay { id: "pay-5-65", booking_id: 4, driver_id: 3, amount: 1000, commission: 50, status: "pending", order_id: "order_p66", txn: "pay_p66", gateway: "razorpay", extra: "\"gatewayBase\":1000" })
+    db4.bookings.push(Book { id: 4, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 667, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"walletCommissionAmount\":50" })
+    assert apply_refund_webhook(mut db4, "rfnd_67", "pay_p66", 50000, "processed", now)
+    assert db4.payments[0].status == "pending"
+    assert apply_refund_webhook(mut db4, "rfnd_67", "pay_p66", 50000, "failed", now)
+    assert mark_customer_paid_once(mut db4, "order_p66", "pay_p66", 0, 0, now)
+    assert db4.payments[0].status == "paid" && extra_num(db4.payments[0].extra, "payoutPendingPaise") == 92500
+    assert extra_num(db4.payments[0].extra, "refundedPaise") == 0
+    // full refund before capture: capture nets to zero, wallet restored
+    db4.payments.push(Pay { id: "pay-6-65", booking_id: 6, driver_id: 3, amount: 1000, commission: 50, status: "pending", order_id: "order_p67", txn: "", gateway: "razorpay", extra: "\"gatewayBase\":1000" })
+    db4.bookings.push(Book { id: 6, customer_id: 1, driver_id: 3, status: "ended", pickup: "A", drop: "B", km_x10: 667, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"walletCommissionAmount\":50" })
+    let wallet_before_full = db4.drivers[0].wallet
+    assert apply_refund_webhook(mut db4, "rfnd_68", "pay_p67", 100000, "processed", now)
+    assert mark_customer_paid_once(mut db4, "order_p67", "pay_p67", 0, 0, now)
+    assert db4.payments[1].status == "refunded" && extra_num(db4.payments[1].extra, "payoutPendingPaise") == 0
+    assert db4.drivers[0].wallet == wallet_before_full
 }

@@ -1,4 +1,9 @@
-இருப்பு', 'Balance')} <b>${money(d.walletBalance ?? 0)}</b>${(d.walletBalance ?? 0) <= 0 ? ` <span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</span>
+(d.name)}">
+      ${safeImgSrc(d.photo) ? `<img class="avatar" src="${imgSrcAttr(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
+      <b>${esc(d.name)}</b><span class="muted">${esc(d.vehicleNo || '')}</span>
+      <span>${L('தரகு', 'Commission')} <b>${money(comm)}</b> · ${trips} ${L('பயணம்', 'trips')}</span>
+      <span>${L('நிரப்பல்', 'Recharge')} ${money(rech)}</span>
+      <span>👛 ${L('இருப்பு', 'Balance')} <b>${money(d.walletBalance ?? 0)}</b>${(d.walletBalance ?? 0) <= 0 ? ` <span class="pill off">${L('பயணம் வராது', 'no orders')}</span>` : ''}</span>
       </button>`).join('')}</div><p class="muted">${L('ஓட்டுநர் அட்டையைத் தட்டினால் அவர் பதிவுகள் மட்டும் தெரியும்.', 'Tap a driver card to see only that driver\u2019s entries.')}</p>`
       : `<p class="muted">${L('ஓட்டுநர் யாரும் இல்லை.', 'No drivers yet.')}</p>`}</div>` +
     `<div class="card"><h3>🧾 ${L('தரகு வரலாறு', 'Commission History')}</h3>${allHistF.length ? allHistF.slice(0, 200).map(commEntryHtml).join('') : `<p class="muted">${L('தரகு பதிவு எதுவும் இல்லை. பயணம் முடிந்ததும் தரகு, நிரப்பல், திரும்ப வந்தது எல்லாம் இங்கே தெரியும்.', 'No commission entries yet. Commission deductions, refunds and recharges will appear here after trips complete.')}</p>`}</div>` +
@@ -130,7 +135,4 @@
     };
   }
   if (adminTab === 'map') {
-    const online = s.drivers.filter(d => d.online), offline = s.drivers.filter(d => !d.online);
-    const mapRow = d => `<button type="button" class="admin-map-row${String(adminFocusDriverId) === String(d.id) ? ' focused' : ''}" data-locate-driver="${idAttr(d.id)}">
-      ${safeImgSrc(d.photo) ? `<img class="avatar" src="${imgSrcAttr(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <span class="grow
+    const on

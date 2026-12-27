@@ -1,4 +1,8 @@
-icleCategory.slice(1) : 'Sedan');
+24) * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 11 * u, 0, Math.PI * 2); x.fillStyle = '#e8e8e8'; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 4 * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); };
+    wheel(cat === 'mini' ? 84 : 72); wheel(cat === 'mini' ? 222 : 232);
+    x.restore();
+  };
+  const vehCatLabel = d.carType || (b.vehicleCategory ? b.vehicleCategory[0].toUpperCase() + b.vehicleCategory.slice(1) : 'Sedan');
   font(900, 40); const vehNoLines = wrap(d.vehicleNo || '-', CW - 190).length;
   font(600, 29); const vehModelLines = wrap([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), CW - 190).length;
   const vehStripH = Math.max(100, 30 + vehNoLines * 50 + vehModelLines * 40);
@@ -216,9 +220,3 @@ const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', 
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.type === 'checkbox' ? el.checked : el.value; }); }
 function driverFormBusy() {
   const a = document.activeElement;
-  if (a && a.closest && a.closest('#driverBox,#drvDrawer') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
-  // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
-  // so any-value = busy forever -> refresh never redrew -> Accept modal
-  // never appeared while notification rang. Only CHANGED values are busy.
-  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el) return false;
-    if (el.type === 'checkbox') return el.che

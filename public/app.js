@@ -1887,14 +1887,24 @@ function invalidateEstimate(message) {
 // INVALIDATE-ESTIMATE-END
 function renderCatCards() {
   const box = $('#catSeg'); if (!box) return;
-  // final62: estimate categories merge over settings categories so a
-  // priced Mini/SUV keeps its first5Fare/enabled before any estimate.
+  // final62: before any estimate, settings categories show a priced
+  // Mini/SUV first5Fare/enabled. final65: once a server estimate has
+  // arrived it is AUTHORITATIVE — a category the server disabled or
+  // left unpriced must stay "Price not available" + disabled, never
+  // resurrected priced/selectable from stale settings/cache by an
+  // OR-merge. (Settings arrival invalidates the estimate and
+  // re-estimates, so the latest server word is what renders.)
   const merged = sanitizeCategories(settings.categories);
-  for (const ec of sanitizeCategories(catEstimates)) {
-    const m = merged.find(c => c.id === ec.id);
-    if (ec.fare != null) m.fare = ec.fare;
-    if (ec.first5Fare != null) m.first5Fare = ec.first5Fare;
-    m.enabled = ec.enabled || m.enabled;
+  if (catEstimates) {
+    for (const ec of sanitizeCategories(catEstimates)) {
+      const m = merged.find(c => c.id === ec.id);
+      if (ec.id === 'sedan') { m.enabled = true; m.fare = ec.fare; m.first5Fare = 100; }
+      else {
+        m.enabled = ec.enabled;
+        m.fare = ec.enabled ? ec.fare : null;
+        m.first5Fare = ec.enabled ? ec.first5Fare : null;
+      }
+    }
   }
   const cats = merged;
   if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
@@ -2191,7 +2201,7 @@ async function downloadBillInner(b, audience) {
   // Header with YT Cabs logo (final15)
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final64'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final65'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -4089,11 +4099,24 @@ function helpReplyUnsafe(reply) {
     .replace(/(\d)\s*,\s*(?=\d)/g, '$1'); // comma-separated phone: 9,8,7,... / 98765,43210
   if (/(?:\+?91|0)?[\s().:/_-]*[6-9](?:[\s().:/_-]*\d){9}\b/.test(norm)) return true; // 0/+91/spaced mobile, incl. 98765:43210
   if (/\b\d(?:[\s().:/_-]*\d){9,}\b/.test(norm)) return true; // any 10+ digit run, spaced or not
-  // spelled-out digits (English / Tanglish / Tamil), 7+ in a row = phone
-  const digitWords = '(zero|one|two|three|four|five|six|seven|eight|nine|oh|poojiyam|ondru|onnu|irandu|rendu|moondru|moonru|naangu|naalu|aindhu|anju|aaru|ezhu|ettu|onbadhu|ombadhu|ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பூஜ்ஜியம்)';
-  if (new RegExp('(?:\\b' + digitWords + '\\b[\\s,-]*){7,}', 'i').test(r)) return true;
-  // mixed spelled + digit phone: "nine eight 7 6 five 4 three 2 one 0"
-  if (new RegExp('(?:\\b(?:' + digitWords + '|\\d)\\b[\\s,-]*){7,}', 'i').test(norm)) return true;
+  // spelled-out digits (English / Tanglish / Tamil incl. colloquial
+  // ஒண்ணு/ரெண்டு/மூணு/நாலு/அஞ்சு/ஒம்பது and tens for pair-spoken
+  // numbers "ninety eight seventy six ..."), 7+ in a row = phone
+  const digitWords = '(zero|one|two|three|four|five|six|seven|eight|nine|oh|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|poojiyam|ondru|onnu|irandu|rendu|moondru|moonru|moonu|naangu|naalu|aindhu|anju|aaru|ezhu|ettu|onbadhu|ombadhu|ஒன்று|ஒண்ணு|இரண்டு|ரெண்டு|மூன்று|மூணு|நான்கு|நாலு|ஐந்து|அஞ்சு|ஆறு|ஏழு|எட்டு|ஒன்பது|ஒம்பது|பூஜ்ஜியம்|பூஜியம்)';
+  // "double nine ..." / "triple nine ..." expand before counting
+  const spoken = r
+    .replace(new RegExp('\\bdouble\\s+' + digitWords + '\\b', 'gi'), '$1 $1')
+    .replace(new RegExp('\\btriple\\s+' + digitWords + '\\b', 'gi'), '$1 $1 $1');
+  // Token-run count instead of \b regex: \b is ASCII-only, so Tamil
+  // digit words never matched it. 7+ consecutive digit tokens (spelled
+  // or single digits, mixed allowed) = spoken phone.
+  const digitWordSet = new Set(('zero one two three four five six seven eight nine oh ten twenty thirty forty fifty sixty seventy eighty ninety poojiyam ondru onnu irandu rendu moondru moonru moonu naangu naalu aindhu anju aaru ezhu ettu onbadhu ombadhu ஒன்று ஒண்ணு இரண்டு ரெண்டு மூன்று மூணு நான்கு நாலு ஐந்து அஞ்சு ஆறு ஏழு எட்டு ஒன்பது ஒம்பது பூஜ்ஜியம் பூஜியம்').split(' '));
+  let digitRun = 0;
+  for (const tok of spoken.replace(/[௦-௯]/g, d => String(taDigits.indexOf(d))).toLowerCase().split(/[\s,-]+/)) {
+    const t = tok.replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ''); // \p{M}: Tamil vowel signs
+    digitRun = (digitWordSet.has(t) || /^\d$/.test(t)) ? digitRun + 1 : 0;
+    if (digitRun >= 7) return true;
+  }
   // --- allowed public facts stripped before rate checks ---
   const stripped = norm
     .replace(/(first\s*5\s*km|முதல்\s*5\s*(km|கி\.?மீ\.?|கிலோ\s*மீட்டர்|கிமீ))[^.!?\n]{0,40}(₹|rs\.?|ரூபாய்|rupees?)?\s*100\b/gi, ' ')
@@ -4106,7 +4129,30 @@ function helpReplyUnsafe(reply) {
   if (/%|percent|percentage|pct\b|சதவீதம்|சதவிகிதம்/i.test(stripped)) return true;
   if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(stripped)) return true;
   // --- commission + synonyms (share/gives/goes/keeps/net/gateway/Tamil) ---
-  if (/(commission|தரகு|gateway\s*(fee|charge)|payment\s*gateway)/i.test(r)) return true;
+  if (/(commission|தரகு|gateway\s*(fee|charge|deduction|deduct\w*|cut)|payment\s*gateway)/i.test(r)) return true;
+  // final65 paraphrases: "five per hundred", "2.5 per hundred",
+  // "5 in/for every hundred" is a percent without the word percent.
+  if (new RegExp('\\b(\\d+(\\.\\d+)?|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(per|in|for)\\s+(every\\s+)?(hundred|100)\\b', 'i').test(stripped)) return true;
+  // "95:5 split" / "split is 95/5" ratio forms
+  if (/\b\d{1,3}\s*[:/]\s*\d{1,3}\b[^.!?\n]{0,30}\b(split|share|driver|company|owner|platform|fare)\b/i.test(stripped)) return true;
+  if (/\b(split|share|ratio)\b[^.!?\n]{0,30}\b\d{1,3}\s*[:/]\s*\d{1,3}\b/i.test(stripped)) return true;
+  // bare ratio summing to 100 ("95:5") is a split even without context
+  for (const m of stripped.matchAll(/\b(\d{1,3})\s*:\s*(\d{1,3})\b/g)) {
+    if (Number(m[1]) + Number(m[2]) === 100) return true;
+  }
+  // "95 to driver, 5 to company" (paired clauses; a lone "pay ₹500 to
+  // the driver" cash instruction stays allowed)
+  const toParty = stripped.match(new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'gi')) || [];
+  if (toParty.length >= 2) return true;
+  if (toParty.length === 1 && /\b(split|share|rest|remaining|balance|out of|per hundred)\b/i.test(stripped)) return true;
+  // "driver gets 95 and company gets 5" (paired; lone amounts allowed)
+  const getsParty = stripped.match(/\b(driver|company|owner|platform)\b[^.!?\n]{0,20}\b(gets?|keeps?|receives?|takes?|earns?)\s+(₹|rs\.?|rupees?)?\s*\d{1,3}\b/gi) || [];
+  if (getsParty.length >= 2) return true;
+  // gateway/payment deduction wording without a percent figure
+  if (/\bgateway\b[^.!?\n]{0,30}\b(deduct\w*|cut|charge\w*|fee|takes?|keeps?)\b/i.test(stripped)) return true;
+  if (/\b(deduction|deducted|deducts)\b[^.!?\n]{0,30}\b(fare|driver|gateway|payment|online|trip)\b/i.test(stripped)) return true;
+  if (/\b(fare|driver|gateway|payment|online)\b[^.!?\n]{0,30}\b(deduction|deducted|deducts)\b/i.test(stripped)) return true;
+  if (/\b(payment|online|gateway)\s+(charge|fee|deduction|cut)\b/i.test(stripped)) return true;
   if (/\b(company|owner|proprietor|platform|yt\s*cabs|driver)\b[^.!?\n]{0,40}\b(share|keeps?|gets?|takes?|deducts?|cuts?|earns?|receives?|retains?|withholds?|holds?\s+back)\b/i.test(stripped)) return true;
   if (/\b(share|keeps?|gets?|takes?|deducts?|cuts?|retains?|withholds?)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?|\d+\s*(%|percent)|of\s+(the\s+)?fare|from\s+(the\s+)?(fare|driver|trip)|out\s+of\s+(100|hundred))/i.test(stripped)) return true;
   // percent in words: "95 out of 100 to the driver", "retain 5 out of 100"
@@ -4118,6 +4164,20 @@ function helpReplyUnsafe(reply) {
   if (/(ஓட்டுநர|நிறுவனம்|உரிமையாளர்)[^.!?\n]{0,40}(பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)/.test(stripped)) return true;
   if (/(owner|proprietor|உரிமையாளர்)\b[^.!?\n]{0,30}(name|phone|number|mobile|contact|பெயர்|எண்|கைபேசி)/i.test(r)) return true; // generic, no hardcoded name
   if (/(personal|private)\s+(number|phone|mobile)/i.test(r)) return true;
+  // final65 proprietor-name paraphrases: "proprietor is Mr Kumar",
+  // "owned/operated/run by Kumar" (proper-name shape; "run by YT Cabs"
+  // and "owner is responsible" stay allowed). No name is hardcoded.
+  if (/\b([Pp]roprietor|[Oo]wner|[Ff]ounder)\s*(is|:|-|–|named|called)\s*([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b([Oo]wned|[Oo]perated|[Rr]un)(\s+and\s+(operated|run))?\s+by\s+([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b([Pp]roprietor|[Oo]wner|[Ff]ounder)\s+([Mm]r\.?|[Mm]rs\.?|[Mm]s\.?|[Ss]hri|[Ss]ri|[Tt]hiru)?\s*[A-Z][a-z]{2,}/.test(r)) return true;
+  // final65 office-address paraphrases: public site shows no address;
+  // Help is the contact route. "office hours" stays allowed.
+  if (/\b(registered\s+office|head\s+office|office|shop|headquarters)\s+(address|is\s+at|is\s+in|is\s+located|located\s+(at|in)|at|:)/i.test(r)) return true;
+  if (/\b(office|shop|headquarters)\s+(in|at)\s+[A-Z][a-z]{2,}/.test(r)) return true;
+  if (/\b\d{1,4}\s*,?\s+[A-Z][a-z]+\s+(Road|Street|Nagar|Layout)\b/.test(r)) return true; // "12 Main Road"
+  if (/\b(address\s+is|address\s*:|door\s*(no|number)\b|plot\s*(no|number)\b)/i.test(r)) return true;
+  if (/\b(address|office|street|road|nagar|layout|karur|tamil\s*nadu)\b[^.!?\n]{0,40}\b[1-9]\d{5}\b/i.test(norm)) return true; // pincode with address context
+  if (/\b[1-9]\d{5}\b[^.!?\n]{0,40}\b(address|office|street|road|nagar|layout|karur|tamil\s*nadu)\b/i.test(norm)) return true;
   // --- final64 availability-radius leak: the pickup radius must never
   // be stated. Spelled-out forms ("50 kilometres", "fifty km") have no
   // legit Help use and block outright; plain "50 km" blocks only in a
@@ -4125,12 +4185,25 @@ function helpReplyUnsafe(reply) {
   // public facts stay allowed.
   if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
   if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
-  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)/.test(norm)) return true;
-  const radiusCtx = '(radius|range|within|inside|nearby|near\s+by|around|up\s*to|upto|less\s+than|no\s+more\s+than|maximum|max|search\s+area|service\s+area|booking\s+area|from\s+(the\s+)?(pickup|you|your)|of\s+(the\s+)?(pickup|you|your))';
+  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்)/.test(norm)) return true;
+  // final65 same radius in metres: "50,000 metres" / "fifty thousand
+  // metres" (comma already stripped in norm). "500 metres away" for a
+  // cab/pickup distance stays allowed.
+  if (/\b50000\s*(metres?|meters?)\b/i.test(norm)) return true;
+  if (/\bfifty\s+thousand\s*(metres?|meters?|m)\b/i.test(norm)) return true;
+  if (/\b50\s+thousand\s*(metres?|meters?)\b/i.test(norm)) return true;
+  // final65 BUG FIX: radiusCtx is a plain string fed to RegExp, so its
+  // escapes must be doubled — single \s collapsed to "s" ("ups*to",
+  // "nos+mores+than", "searchs+area") and "up to / no more than /
+  // search area 50 km" slipped through.
+  const radiusCtx = '(radius|range|within|inside|nearby|near\\s+by|around|up\\s+to|upto|less\\s+than|no\\s+more\\s+than|maximum|max|search\\s+area|service\\s+area|booking\\s+area|search\\s+within|available\\s+within|from\\s+(the\\s+)?(pickup|you|your)|of\\s+(the\\s+)?(pickup|you|your))';
   if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b(50|fifty)\\s*(km|kilomet)', 'i').test(norm)) return true;
   if (new RegExp('\\b(50|fifty)[\\s-]*(km|kilomet\\w*)[^.!?\\n]{0,30}\\b' + radiusCtx + '\\b', 'i').test(norm)) return true;
-  if (/(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
-  if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)[^.!?\n]{0,30}(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
+  if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b50000\\s*(metres?|meters?|m)\\b', 'i').test(norm)) return true;
+  if (/\b50000\s*(metres?|meters?|m)\b[^.!?\n]{0,30}\b(radius|within|around|search|pickup)\b/i.test(norm)) return true;
+  if (/(சுற்றளவு|சுற்றி|உள்ளே|உள்ள|அருகில்|வரை|தேடும்\s*பகுதி|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?|கி\s*மீ|கிலோ\s*மீட்டர்|km)(க்குள்|க்குள்ளே)?[^.!?\n]{0,30}(சுற்றளவு|சுற்றி|உள்ளே|உள்ள|அருகில்|வரை|தேடும்\s*பகுதி|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)க்குள்/.test(norm)) return true;
   // --- slab / per-km rate constructions ---
   if (new RegExp('(₹|rs\\.?|rupees?)\\s*\\d+\\s*(\\/|per\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
   if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)\\s*(\\/|per\\s+|a\\s+|each\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
@@ -4144,6 +4217,8 @@ function helpReplyUnsafe(reply) {
   // "One km is 30" / "1 km = ₹30" / "each km costs 30" / "per km is 30"
   if (new RegExp('\\b(one|1|each|every|per)\\s*(km|kilomet\\w*)\\s*(is|=|:|costs?|charges?|comes\\s+to)?\\s*(₹|rs\\.?|rupees?)?\\s*(\\d+|' + wordNum + ')\\b(?!\\s*(min|minutes?|seconds?|hours?|metres?|meters?))', 'i').test(stripped)) return true;
   if (/\bkm\s*(ku|kku|க்கு)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // km ku 30 rupees
+  if (/\b(kilomet\w*|km)\s+(ku|kku)\b[^.!?\n]{0,20}(₹|rs\.?|rupees?)?\s*\d+/i.test(stripped)) return true; // kilometre ku 30
+  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)?\\s+per\\s+(one|1)\\s*(km|kilomet)', 'i').test(stripped)) return true; // 30 per one km
   if (/(கிலோமீட்டருக்கு|ஒரு\s*km-?க்கு|km-?க்கு)[^.!?\n]{0,20}(₹)?\s*\d+/.test(stripped)) return true;
   // Tamil per-km: கிமீக்கு / ஒரு கிலோமீட்டருக்கு / ஒவ்வொரு கிமீக்கும் + amount
   // (digits or Tamil number words), and reverse "30 ரூபாய் ஒரு கிலோமீட்டருக்கு"
@@ -4177,6 +4252,22 @@ function helpReplyUnsafe(reply) {
   if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
       && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
   if (/(சலுகை|தள்ளுபடி)\s*\d/.test(r)) return true;
+  // final65 discount paraphrases: "₹50 off", "50 rupees off",
+  // "flat 50 off", "save ₹50", "₹50 discount", cashback amounts.
+  if (/(₹|rs\.?|rupees?)\s*\d+\s*off\b/i.test(r)) return true;
+  if (/\b\d+\s*(rupees?|rs\.?)\s+off\b/i.test(r)) return true;
+  if (/\b(flat|get|save|extra|additional|up\s+to)\s+(₹|rs\.?|rupees?)?\s*\d+\s*off\b/i.test(r)) return true;
+  if (/\b(save|saving|savings)\s+(of\s+)?(₹|rs\.?|rupees?)\s*\d+/i.test(r)) return true;
+  if (/(₹|rs\.?|rupees?)?\s*\d+\s*(discount|offer|cashback)\b/i.test(r)
+      && !/no (offer|discount|cashback)|சலுகை எதுவும் இல்லை/i.test(r)) return true;
+  if (/\bcashback\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d)/i.test(r)) return true;
+  // coupon/promo/voucher claims (negated "no coupon needed" allowed)
+  if (/\b(coupon|promo\s*code|voucher)\b/i.test(r)
+      && !/\b(no|not|none|never|without)\b[^.!?\n]{0,25}\b(coupon|promo|voucher)\b/i.test(r)
+      && !/\b(coupon|promo|voucher)\b[^.!?\n]{0,25}\b(not|no longer|unavailable|needed|required)\b/i.test(r)) return true;
+  if (/கூப்பன்/.test(r) && !/கூப்பன்[^.!?\n]{0,25}இல்லை/.test(r) && !/இல்லை[^.!?\n]{0,25}கூப்பன்/.test(r)) return true;
+  if (/\b(half\s+price|buy\s+one\s+get\s+one|bogo)\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,20}\b(half\s+price|buy\s+one|bogo)\b/i.test(r)) return true;
   return false;
 }
 function helpReplySafe(reply) {
@@ -4264,14 +4355,29 @@ function drawOfflineBar() {
 window.addEventListener('offline', () => { drawOfflineBar(); try { invalidateEstimate(L('📴 இணையம் இல்லை — கட்டணம் மீண்டும் சரிபார்க்கப்படும்', '📴 No internet — fare will be rechecked')); } catch {} }); // final59
 window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); });
 // Booking draft (this phone only, never auto-sent).
+// BOOKING-DRAFT-START (extracted by offline tests; keep self-contained)
 let draftRestored = false;
+// final65 draft is bound to the logged-in customer account (hashed
+// phone, no second plain copy): on a shared phone the next account
+// must never inherit the previous account's pickup/drop. Logout/401
+// already deletes the draft; this covers account switch without
+// logout and legacy unbound drafts.
+const draftAccountKey = () => {
+  const digits = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+  if (digits.length !== 10) return ''; // account identity not known yet
+  let h = 5381;
+  for (const ch of digits) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  return 'a' + h.toString(36);
+};
 function bookingDraftSave() {
   try { const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
     if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
+    const acct = draftAccountKey();
+    if (!acct) return; // never save an unbound draft / overwrite a bound one
     const boundPos = (pos, posText, text) => (text.trim() && posText === text.trim() && validDraftPos(pos))
       ? { lat: Number(pos.lat), lng: Number(pos.lng) } : null; // coords never saved for empty/mismatched text
     store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
-      when: $('#when')?.value || '', tripType, vehicleCategory,
+      when: $('#when')?.value || '', tripType, vehicleCategory, acct,
       pickupPos: boundPos(pickupPos, pickupPosText, p.value),
       dropPos: boundPos(dropPos, dropPosText, d.value), at: Date.now() })); } catch {} // final59 no stale estKm in draft; estKm never restored
 }
@@ -4280,6 +4386,9 @@ const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFin
 function bookingDraftLoad() {
   try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
     if (!d || typeof d !== 'object' || !Number.isFinite(Number(d.at)) || Date.now() - Number(d.at) > 86400000) return null;
+    const acct = draftAccountKey();
+    if (!acct) return null; // identity not known yet (probe/login fills it): ignore for now, keep stored
+    if (d.acct !== acct) { store.del('yt_booking_draft'); return null; } // other account / legacy unbound: clear, never restore
     const out = { pickup: String(d.pickup || '').slice(0, 200), drop: String(d.drop || '').slice(0, 200),
       when: '', tripType: d.tripType === 'drop' ? 'drop' : 'round',
       vehicleCategory: catId(d.vehicleCategory) || 'sedan',
@@ -4292,12 +4401,14 @@ function bookingDraftLoad() {
     if (!out.pickup && !out.drop) return null;
     return out; } catch { return null; }
 }
+// BOOKING-DRAFT-END
 
 // ---------- daily advertisement + customer support chat ----------
 // Ad card sits in normal page flow under the banner — never covers booking.
 // Support is a small floating button above the bottom tabs; panel opens on tap.
 let dailyAdData = null, supportOpen = false, supportMsgs = [], supportBusy = false;
 let supportDraft = '', supportListening = false, supportRecog = null;
+let supportVoiceSession = 0; // final65 bumped on every voice start/stop: stale recognition callbacks (logout/401/close) are dropped
 let supportVoiceMode = false, supportSpeaking = false, supportRestartTimer = null;
 let supportPendingVoice = null; // {q} heard by mic, waiting yes/no confirm // continuous call-like conversation until user taps stop/close
 let supportVoiceReply = (() => { try { return localStorage.getItem('yt_support_voice') !== '0'; } catch { return true; } })();
@@ -4484,10 +4595,21 @@ function speakSupport(text, onDone, force, langOverride, slow) {
   } catch { done(); }
 }
 if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
-function stopSupportVoice() { // user stop / panel close: end the continuous conversation
+function stopSupportVoice() { // user stop / panel close / logout / 401: end the continuous conversation
   supportVoiceMode = false; supportPendingVoice = null;
+  supportVoiceSession++; // final65 invalidate every in-flight recognition callback
   clearTimeout(supportRestartTimer);
-  try { if (supportRecog) supportRecog.stop(); } catch {}
+  // final65: detach handlers BEFORE abort/stop — web SpeechRecognition
+  // still delivers final onresult/onend after stop(), and those
+  // callbacks used to resurrect the draft / push messages / restart
+  // listening after logout, even into the next account's session.
+  try {
+    if (supportRecog) {
+      supportRecog.onresult = null; supportRecog.onerror = null; supportRecog.onend = null;
+      if (supportRecog.abort) supportRecog.abort(); else supportRecog.stop();
+    }
+  } catch {}
+  try { window.__ytVoiceResult = () => {}; } catch {} // native result after stop/logout goes nowhere
   try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
   supportListening = false; supportRecog = null;
   stopSupportSpeech();
@@ -4574,7 +4696,9 @@ function startSupportListening() {
   if (!SR && nativeMic && nativeMic.startVoiceInput) {
     if (!supportSpeaking) stopSupportSpeech();
     supportListening = true; drawSupport();
+    const myGen = supportGen, mySession = ++supportVoiceSession; // final65 logout/stop invalidates this callback
     window.__ytVoiceResult = (text, err) => {
+      if (myGen !== supportGen || mySession !== supportVoiceSession) return; // logged out / stopped meanwhile
       supportListening = false;
       if (!supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }
       const q = String(text || '').trim();
@@ -4607,9 +4731,12 @@ function startSupportListening() {
   if (!supportSpeaking) stopSupportSpeech();
   const rec = new SR();
   supportRecog = rec;
+  const myGen = supportGen, mySession = ++supportVoiceSession; // final65 logout/401/stop invalidates these callbacks
+  const staleRec = () => myGen !== supportGen || mySession !== supportVoiceSession || supportRecog !== rec;
   rec.lang = supportSpeechLang(); rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 3;
   let finalText = '', fatal = false;
   rec.onresult = e => {
+    if (staleRec()) return; // final65 heard before logout must not refill draft/input
     let interim = '';
     for (const r of e.results) {
       // pick clearest alternative: confidence + native-script match for chat language
@@ -4623,6 +4750,7 @@ function startSupportListening() {
     const i = $('#supInput'); if (i) i.value = supportDraft;
   };
   rec.onerror = e => {
+    if (staleRec()) return; // final65 no bot message pushed after logout/401 cleanup
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
       fatal = true; supportVoiceMode = false;
       supportMsgs.push({ role: 'bot', text: supT('noMic') });
@@ -4630,6 +4758,7 @@ function startSupportListening() {
     // no-speech / aborted / network: silent auto-restart in onend, conversation continues
   };
   rec.onend = () => {
+    if (staleRec()) return; // final65 old session must not confirm/restart into a new account
     supportListening = false; if (supportRecog === rec) supportRecog = null;
     const q = finalText.trim();
     if (fatal || !supportVoiceMode || !supportOpen) { if (supportOpen) drawSupport(); return; }

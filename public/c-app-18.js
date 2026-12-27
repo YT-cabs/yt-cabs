@@ -1,4 +1,13 @@
-ls (Ramzan/Bakrid/Deepavali/…)
+ check documents, then approve'),
+      ['#adName', '#adPhone', '#adPass', '#adVeh', '#adModel',
+       ...['licence','rc','permit','insurance','pollution'].flatMap(k => ['#adNewDoc_' + k, '#adNewExp_' + k])]);
+  };
+  const lo = $('#alogout'); if (lo) lo.onclick = () => logoutRole('admin', renderAdmin); // final59
+}
+
+
+// ---------- festival greetings (auto, IST date; banner only, never blocks booking) ----------
+// Fixed dates repeat yearly. Movable festivals (Ramzan/Bakrid/Deepavali/…)
 // use the Tamil Nadu dates table below — refresh it each year (moon-sighting
 // can shift Eid by a day). Greeting only: no fare/offer/commission change.
 const FESTIVAL_FIXED = [ // [month, dayFrom, dayTo, emoji, taTitle, enTitle, taText, enText]
@@ -161,11 +170,24 @@ function helpReplyUnsafe(reply) {
     .replace(/(\d)\s*,\s*(?=\d)/g, '$1'); // comma-separated phone: 9,8,7,... / 98765,43210
   if (/(?:\+?91|0)?[\s().:/_-]*[6-9](?:[\s().:/_-]*\d){9}\b/.test(norm)) return true; // 0/+91/spaced mobile, incl. 98765:43210
   if (/\b\d(?:[\s().:/_-]*\d){9,}\b/.test(norm)) return true; // any 10+ digit run, spaced or not
-  // spelled-out digits (English / Tanglish / Tamil), 7+ in a row = phone
-  const digitWords = '(zero|one|two|three|four|five|six|seven|eight|nine|oh|poojiyam|ondru|onnu|irandu|rendu|moondru|moonru|naangu|naalu|aindhu|anju|aaru|ezhu|ettu|onbadhu|ombadhu|ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பூஜ்ஜியம்)';
-  if (new RegExp('(?:\\b' + digitWords + '\\b[\\s,-]*){7,}', 'i').test(r)) return true;
-  // mixed spelled + digit phone: "nine eight 7 6 five 4 three 2 one 0"
-  if (new RegExp('(?:\\b(?:' + digitWords + '|\\d)\\b[\\s,-]*){7,}', 'i').test(norm)) return true;
+  // spelled-out digits (English / Tanglish / Tamil incl. colloquial
+  // ஒண்ணு/ரெண்டு/மூணு/நாலு/அஞ்சு/ஒம்பது and tens for pair-spoken
+  // numbers "ninety eight seventy six ..."), 7+ in a row = phone
+  const digitWords = '(zero|one|two|three|four|five|six|seven|eight|nine|oh|ten|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|poojiyam|ondru|onnu|irandu|rendu|moondru|moonru|moonu|naangu|naalu|aindhu|anju|aaru|ezhu|ettu|onbadhu|ombadhu|ஒன்று|ஒண்ணு|இரண்டு|ரெண்டு|மூன்று|மூணு|நான்கு|நாலு|ஐந்து|அஞ்சு|ஆறு|ஏழு|எட்டு|ஒன்பது|ஒம்பது|பூஜ்ஜியம்|பூஜியம்)';
+  // "double nine ..." / "triple nine ..." expand before counting
+  const spoken = r
+    .replace(new RegExp('\\bdouble\\s+' + digitWords + '\\b', 'gi'), '$1 $1')
+    .replace(new RegExp('\\btriple\\s+' + digitWords + '\\b', 'gi'), '$1 $1 $1');
+  // Token-run count instead of \b regex: \b is ASCII-only, so Tamil
+  // digit words never matched it. 7+ consecutive digit tokens (spelled
+  // or single digits, mixed allowed) = spoken phone.
+  const digitWordSet = new Set(('zero one two three four five six seven eight nine oh ten twenty thirty forty fifty sixty seventy eighty ninety poojiyam ondru onnu irandu rendu moondru moonru moonu naangu naalu aindhu anju aaru ezhu ettu onbadhu ombadhu ஒன்று ஒண்ணு இரண்டு ரெண்டு மூன்று மூணு நான்கு நாலு ஐந்து அஞ்சு ஆறு ஏழு எட்டு ஒன்பது ஒம்பது பூஜ்ஜியம் பூஜியம்').split(' '));
+  let digitRun = 0;
+  for (const tok of spoken.replace(/[௦-௯]/g, d => String(taDigits.indexOf(d))).toLowerCase().split(/[\s,-]+/)) {
+    const t = tok.replace(/^[^\p{L}\p{M}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, ''); // \p{M}: Tamil vowel signs
+    digitRun = (digitWordSet.has(t) || /^\d$/.test(t)) ? digitRun + 1 : 0;
+    if (digitRun >= 7) return true;
+  }
   // --- allowed public facts stripped before rate checks ---
   const stripped = norm
     .replace(/(first\s*5\s*km|முதல்\s*5\s*(km|கி\.?மீ\.?|கிலோ\s*மீட்டர்|கிமீ))[^.!?\n]{0,40}(₹|rs\.?|ரூபாய்|rupees?)?\s*100\b/gi, ' ')
@@ -178,33 +200,27 @@ function helpReplyUnsafe(reply) {
   if (/%|percent|percentage|pct\b|சதவீதம்|சதவிகிதம்/i.test(stripped)) return true;
   if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(stripped)) return true;
   // --- commission + synonyms (share/gives/goes/keeps/net/gateway/Tamil) ---
-  if (/(commission|தரகு|gateway\s*(fee|charge)|payment\s*gateway)/i.test(r)) return true;
-  if (/\b(company|owner|proprietor|platform|yt\s*cabs|driver)\b[^.!?\n]{0,40}\b(share|keeps?|gets?|takes?|deducts?|cuts?|earns?|receives?|retains?|withholds?|holds?\s+back)\b/i.test(stripped)) return true;
-  if (/\b(share|keeps?|gets?|takes?|deducts?|cuts?|retains?|withholds?)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?|\d+\s*(%|percent)|of\s+(the\s+)?fare|from\s+(the\s+)?(fare|driver|trip)|out\s+of\s+(100|hundred))/i.test(stripped)) return true;
-  // percent in words: "95 out of 100 to the driver", "retain 5 out of 100"
-  if (new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+out\\s+of\\s+(100|hundred)\\b[^.!?\\n]{0,40}\\b(driver|company|owner|platform|fare|share|retain|keep|get|goes|given)\\b', 'i').test(stripped)) return true;
-  if (new RegExp('\\b(driver|company|owner|platform|retain|retains|keep|keeps|share)\\b[^.!?\\n]{0,40}\\b(\\d{1,3}|' + wordNum + ')\\s+out\\s+of\\s+(100|hundred)\\b', 'i').test(stripped)) return true;
-  if (/\b(goes|given|paid|sent|transferred)\s+to\s+(the\s+)?(driver|company|owner|platform)\b[^.!?\n]{0,30}(₹|rs\.?|rupees?|\d|net|after)/i.test(stripped)) return true;
-  if (/\b(driver\s*net|net\s*(amount|pay|payout|to\s+driver)|payout\s*(pending|amount)?\s*(₹|rs\.?|\d))/i.test(stripped)) return true;
-  if (/(எடுக்கும்|எடுத்துக்கொள்ளும்|வைத்துக்கொள்ளும்|குறைக்கும்|பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)[^.!?\n]{0,40}(₹|\d|தரகு|ஓட்டுநர்|நிறுவனம்)/.test(stripped)) return true;
-  if (/(ஓட்டுநர|நிறுவனம்|உரிமையாளர்)[^.!?\n]{0,40}(பங்கு|செல்லும்|கிடைக்கும்|நிகர|பிடித்தம்)/.test(stripped)) return true;
-  if (/(owner|proprietor|உரிமையாளர்)\b[^.!?\n]{0,30}(name|phone|number|mobile|contact|பெயர்|எண்|கைபேசி)/i.test(r)) return true; // generic, no hardcoded name
-  if (/(personal|private)\s+(number|phone|mobile)/i.test(r)) return true;
-  // --- final64 availability-radius leak: the pickup radius must never
-  // be stated. Spelled-out forms ("50 kilometres", "fifty km") have no
-  // legit Help use and block outright; plain "50 km" blocks only in a
-  // radius/within/nearby context, so Drop Taxi / waiting "over 50 km"
-  // public facts stay allowed.
-  if (/\b50\s*(kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
-  if (/\bfifty\s*(km|kilometres?|kilometers?|kms)\b/i.test(norm)) return true;
-  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)/.test(norm)) return true;
-  const radiusCtx = '(radius|range|within|inside|nearby|near\s+by|around|up\s*to|upto|less\s+than|no\s+more\s+than|maximum|max|search\s+area|service\s+area|booking\s+area|from\s+(the\s+)?(pickup|you|your)|of\s+(the\s+)?(pickup|you|your))';
-  if (new RegExp('\\b' + radiusCtx + '[^.!?\\n]{0,30}\\b(50|fifty)\\s*(km|kilomet)', 'i').test(norm)) return true;
-  if (new RegExp('\\b(50|fifty)[\\s-]*(km|kilomet\\w*)[^.!?\\n]{0,30}\\b' + radiusCtx + '\\b', 'i').test(norm)) return true;
-  if (/(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)[^.!?\n]{0,30}50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)/.test(norm)) return true;
-  if (/50\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்|km)[^.!?\n]{0,30}(சுற்றளவு|உள்ளே|அருகில்|ஏறும்\s*இடத்திலிருந்து)/.test(norm)) return true;
-  // --- slab / per-km rate constructions ---
-  if (new RegExp('(₹|rs\\.?|rupees?)\\s*\\d+\\s*(\\/|per\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
-  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(rupees?|rs\\.?)\\s*(\\/|per\\s+|a\\s+|each\\s+)?\\s*(km|kilomet)', 'i').test(stripped)) return true;
-  if (new RegExp('\\b(\\d+|' + wordNum + ')\\s*(per\\s+km|\\/\\s*km|per\\s+kilomet|a\\s+kilomet)\\b', 'i').test(stripped)) return true;
-  if (/\b(above|over|up\s*to|upto|below|under|within|between|from)\s*\d+\s*(km|kilomet)[^.!?\n]
+  if (/(commission|தரகு|gateway\s*(fee|charge|deduction|deduct\w*|cut)|payment\s*gateway)/i.test(r)) return true;
+  // final65 paraphrases: "five per hundred", "2.5 per hundred",
+  // "5 in/for every hundred" is a percent without the word percent.
+  if (new RegExp('\\b(\\d+(\\.\\d+)?|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(per|in|for)\\s+(every\\s+)?(hundred|100)\\b', 'i').test(stripped)) return true;
+  // "95:5 split" / "split is 95/5" ratio forms
+  if (/\b\d{1,3}\s*[:/]\s*\d{1,3}\b[^.!?\n]{0,30}\b(split|share|driver|company|owner|platform|fare)\b/i.test(stripped)) return true;
+  if (/\b(split|share|ratio)\b[^.!?\n]{0,30}\b\d{1,3}\s*[:/]\s*\d{1,3}\b/i.test(stripped)) return true;
+  // bare ratio summing to 100 ("95:5") is a split even without context
+  for (const m of stripped.matchAll(/\b(\d{1,3})\s*:\s*(\d{1,3})\b/g)) {
+    if (Number(m[1]) + Number(m[2]) === 100) return true;
+  }
+  // "95 to driver, 5 to company" (paired clauses; a lone "pay ₹500 to
+  // the driver" cash instruction stays allowed)
+  const toParty = stripped.match(new RegExp('\\b(\\d{1,3}|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(to|for)\\s+(the\\s+)?(driver|company|owner|platform)\\b', 'gi')) || [];
+  if (toParty.length >= 2) return true;
+  if (toParty.length === 1 && /\b(split|share|rest|remaining|balance|out of|per hundred)\b/i.test(stripped)) return true;
+  // "driver gets 95 and company gets 5" (paired; lone amounts allowed)
+  const getsParty = stripped.match(/\b(driver|company|owner|platform)\b[^.!?\n]{0,20}\b(gets?|keeps?|receives?|takes?|earns?)\s+(₹|rs\.?|rupees?)?\s*\d{1,3}\b/gi) || [];
+  if (getsParty.length >= 2) return true;
+  // gateway/payment deduction wording without a percent figure
+  if (/\bgateway\b[^.!?\n]{0,30}\b(deduct\w*|cut|charge\w*|fee|takes?|keeps?)\b/i.test(stripped)) return true;
+  if (/\b(deduction|deducted|deducts)\b[^.!?\n]{0,30}\b(fare|driver|gateway|payment|online|trip)\b/i.test(stripped)) return true;
+  if (/\b(fare|driver|gateway|payment|online)\b[^.!?\n]{0,30}\b(deduction|deducted|deducts)\b/i.test(stripped)) return true;
+  if (/\b(payment|online|gat

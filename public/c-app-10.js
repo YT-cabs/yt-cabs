@@ -1,4 +1,9 @@
-cked !== el.defaultChecked;
+  if (a && a.closest && a.closest('#driverBox,#drvDrawer') && /INPUT|SELECT|TEXTAREA/.test(a.tagName)) return true;
+  // final38 ROOT CAUSE: profile inputs are prefilled (name/phone/vehicle),
+  // so any-value = busy forever -> refresh never redrew -> Accept modal
+  // never appeared while notification rang. Only CHANGED values are busy.
+  if (DRIVER_FIELDS.some(sel => { const el = $(sel); if (!el) return false;
+    if (el.type === 'checkbox') return el.checked !== el.defaultChecked;
     if (!el.value || ['0'].includes(el.value)) return false;
     // final40: <select> has no defaultValue (undefined) -> #pType value
     // "Sedan" counted busy FOREVER, blocking every redraw incl. active
@@ -203,7 +208,4 @@ function drawDriver() {
     ${tollParkFlagsHtml('tp', active)}
     <button class="big green" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button><button type="button" class="big" id="skipEndOdoBtn">⏭ ${L('தூரமானி இல்லாமல் முடி (Skip)', 'End without odometer (Skip)')}</button>`}
     <button class="sos" id="dSos">🆘 ${L('அவசரம்', 'SOS')}</button></div>` : ''}
-  <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
-  <aside class="drawer driver-drawer" aria-label="${L('பட்டியல்', 'Menu')}">
-    <div class="drawer-head">${safeImgSrc(s.me.photo) ? `<img class="avatar" src="${imgSrcAttr(s.me.photo)}">` : `<span class="avatar avatar-initial">${esc((s.me.name || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(s.me.nam
+ 

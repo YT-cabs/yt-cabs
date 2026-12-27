@@ -1365,6 +1365,27 @@ fn boot_write_probe(data_file: str) -> bool needs { std.sys.Fs, std.sys.Process 
     back == "yt-cabs-probe" && removed
 }
 
+// final65 High1: a corrupt/unopenable main must never be silently
+// destroyed by a later persist (e.g. .bak rollback). Byte-copy it to a
+// content-named rescue file and verify (cmp) before the caller may
+// replace main; an identical rescue already on disk also counts.
+// Returns false when the bytes could not be preserved - the caller
+// must then refuse the write instead of overwriting them.
+fn corrupt_main_rescued(data_file: str, cur: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let stamp = sha256_hex(cur)[0..16].clone()
+    let attempt: u64 = 0
+    while attempt < 8 {
+        let dst = if attempt == 0 { "$data_file.corrupt-$stamp" } else { "$data_file.corrupt-$stamp-$attempt" }
+        if path_exists(dst) {
+            if run_cmd2("cmp", data_file, dst) { return true }
+        } else if rescue_verified(data_file, dst) {
+            return true
+        }
+        attempt = attempt + 1
+    }
+    false
+}
+
 pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     // final57: mirror WAF counters/lockouts into the encoded file
     // (db_encode does not include db.waf) before every write
@@ -1401,6 +1422,12 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         if cur_opened.ok && db_text_valid(cur_opened.text) {
             if !run_mv(data_file, "$data_file.bak") { return false }
             rotated = true
+        } else if cur.trim().len() > 2 {
+            // final65 High1: corrupt main is preserved byte-for-byte
+            // (verified rescue copy) before tmp replaces it, and the
+            // good .bak is left untouched. If the rescue cannot be
+            // verified, refuse the write rather than destroy bytes.
+            if !corrupt_main_rescued(data_file, cur) { return false }
         }
     }
     if !run_mv(tmp, data_file) {
@@ -1434,6 +1461,23 @@ priv fn boot_choice(main_has: bool, main_valid: bool, bak_has: bool, bak_valid: 
     if bak_valid { return "bak" }
     if !main_has && !bak_has { return "fresh" }
     "refuse"
+}
+
+// final65 High1: corrupt main + valid .bak. The corrupt main is the
+// NEWEST persist, so its complete records and tombstones are salvaged
+// and merged over the older .bak (db_salvage_merge: main wins per
+// record, .bak fills what truncation lost, tombstones union, live
+// sessions never filled from .bak) instead of rolling back to .bak
+// alone and losing everything written since. An unopenable envelope
+// main cannot be salvaged as plaintext - .bak alone is decoded and
+// the envelope bytes stay preserved by the caller's rescue copy.
+pub fn boot_bak_salvage(main_text: str, bak_text: str) -> Db {
+    if main_text.trim().len() <= 2 || is_data_envelope(main_text) {
+        let db = db_decode(bak_text)
+        db.recovered = true
+        return db
+    }
+    db_salvage_merge(db_decode(main_text), db_decode(bak_text))
 }
 
 fn file_crypt(cmd_name: str, in_file: str, out_file: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio } fails { std.sys.IoError } {
@@ -1834,23 +1878,63 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         }
     }
     if choice == "main" || choice == "bak" {
-        let use_text = if choice == "main" { opened.text.clone() } else { bak_opened.text.clone() }
-        let use_raw = if choice == "main" { existing.clone() } else { bak_text.clone() }
         let enc_k = db.data_enc_key.clone()
         let mac_k = db.data_mac_key.clone()
-        db = db_decode(use_text)
-        db.data_enc_key = enc_k
-        db.data_mac_key = mac_k
-        db.data_at_rest = is_data_envelope(use_raw)
-        if choice == "bak" {
+        if choice == "bak" && main_exists && existing.trim().len() > 2 && !(opened.ok && opened.text.len() > 2) {
+            // final65 High1: corrupt main + valid .bak is NOT a plain
+            // rollback. Rescue-copy the corrupt bytes (verified, unique
+            // name, never overwritten) BEFORE anything replaces main,
+            // salvage newer records/tombstones from it merged over
+            // .bak, move the corrupt original aside, and let the boot
+            // persist below write the merged DB as the new main. If
+            // the rescue cannot be verified, refuse to serve rather
+            // than destroy the only copy of the newest records.
+            let stamp = ""
+            let stamp_try: u64 = 0
+            while stamp_try < 8 && stamp.len() == 0 {
+                let cand = od_urandom_hex(8)
+                let cand2 = if cand.len() == 16 { cand.clone() } else { sha256_hex("$existing:$bak_text:$stamp_try")[0..16].clone() }
+                if !path_exists("$data_file.rescue-$cand2") && !path_exists("$data_file.corrupt-$cand2") {
+                    stamp = cand2.clone()
+                }
+                stamp_try = stamp_try + 1
+            }
+            if stamp.len() == 0 || !rescue_verified(data_file, "$data_file.rescue-$stamp") {
+                std.sys.Stdio.write_out("FATAL recovery: corrupt main rescue copy could not be byte-verified; refusing to serve, files untouched\n")?
+                return
+            }
+            db = boot_bak_salvage(existing, bak_opened.text)
+            db.data_enc_key = enc_k
+            db.data_mac_key = mac_k
+            db.data_at_rest = is_data_envelope(bak_text)
             db.recovered = true
-            std.sys.Stdio.write_out("WARN main data file missing/short/corrupt; recovered from $data_file.bak\n")?
+            set_recovered_empty(mut db, db_record_count(db) == 0)
+            std.sys.Stdio.write_out("RECOVERY corrupt main salvaged over .bak customers=${db.customers.len()} drivers=${db.drivers.len()} bookings=${db.bookings.len()} recharges=${db.recharges.len()} payments=${db.payments.len()} rescue=$data_file.rescue-$stamp merged DB persisted at boot\n")?
+            if path_exists(data_file) {
+                let _ = run_cmd2("mv", data_file, "$data_file.corrupt-$stamp")
+            }
+        } else {
+            let use_text = if choice == "main" { opened.text.clone() } else { bak_opened.text.clone() }
+            let use_raw = if choice == "main" { existing.clone() } else { bak_text.clone() }
+            db = db_decode(use_text)
+            db.data_enc_key = enc_k
+            db.data_mac_key = mac_k
+            db.data_at_rest = is_data_envelope(use_raw)
+            if choice == "bak" {
+                db.recovered = true
+                std.sys.Stdio.write_out("WARN main data file missing/short; recovered from $data_file.bak\n")?
+            }
         }
     }
     // One-time plaintext -> encrypted migration, with a pre-encryption
     // backup kept once for rollback (delete it after phone verification;
     // until then that backup copy is still plaintext).
-    if db.data_enc_key.len() > 0 && existing.len() > 2 && !is_data_envelope(existing) {
+    // final65: migration only from a valid main - on a recovery boot
+    // (bak/refuse) it would overwrite the good .bak with the recovered
+    // copy and strand the corrupt original as the plaintext backup;
+    // the recovery persist below writes the merged DB instead and
+    // leaves .bak + rescue copies untouched.
+    if choice == "main" && db.data_enc_key.len() > 0 && existing.len() > 2 && !is_data_envelope(existing) {
         let pre = "$data_file.pre-encryption.bak"
         let pre_exists = try { std.sys.Fs.exists(pre)? } catch { std.sys.IoError => false }
         if !pre_exists {
@@ -2362,4 +2446,37 @@ test "final60 bounded urandom cookies probe fingerprints waf maybe" {
     }
     assert persist_needed("POST", "/api/driver/bank-link", 403)
     assert !persist_needed("POST", "/api/driver/bank-link", 401)
+}
+
+test "final65 corrupt main salvage over bak tombstones newer records" {
+    // corrupt (truncated) main is the newest persist: its complete
+    // records + tombstones win, .bak fills what truncation lost
+    let corrupt_main = "{\"settings\":{\"nextId\":20,\"tombstones\":\"customer:2\"},\"customers\":[{\"id\":1,\"name\":\"Newer\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":7,\"name\":\"Fresh\",\"phone\":\"9000000007\",\"passHash\":\"y\"}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":999,\"commission\":50}],\"drivers\":[{\"id\":3,\"name\":\"D\""
+    let bak = "{\"settings\":{\"nextId\":20},\"customers\":[{\"id\":1,\"name\":\"Older\",\"phone\":\"9000000001\",\"passHash\":\"x\"},{\"id\":2,\"name\":\"Gone\",\"phone\":\"9000000002\",\"passHash\":\"z\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":4,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50},{\"id\":5,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":800,\"commission\":40}],\"sessions\":[{\"token\":\"tok-bak-live\",\"role\":\"customer\",\"userId\":1,\"exp\":9999999999}]}"
+    assert !db_text_valid(corrupt_main) && db_text_valid(bak)
+    assert boot_choice(true, false, true, true) == "bak"
+    let merged = boot_bak_salvage(corrupt_main, bak)
+    assert merged.recovered
+    assert merged.customers.len() == 2
+    let names = ""
+    for c in merged.customers { names.push(c.name); names.push(",") }
+    assert names.contains("Newer") && names.contains("Fresh") && !names.contains("Gone") && !names.contains("Older")
+    assert merged.drivers.len() == 1 && merged.drivers[0].id == 3
+    assert merged.bookings.len() == 2
+    let b4_total: u64 = 0
+    for bk in merged.bookings { if bk.id == 4 { b4_total = bk.total } }
+    assert b4_total == 999
+    assert extra_str(merged.settings_extra, "tombstones").contains("customer:2")
+    // live .bak sessions never fill a salvage
+    for ss in merged.sessions { assert ss.token != "tok-bak-live" }
+    // merged DB persists as valid main (boot persist path)
+    let enc = db_encode(merged)
+    assert db_text_valid(enc)
+    assert db_decode(enc).customers.len() == 2
+    // unopenable envelope main: .bak alone, bytes preserved by rescue
+    let envelope = "{\"ytcabsEncrypted\":1,\"alg\":\"HMAC-SHA256-CTR+EtM\",\"tag\":\"abc\",\"data\":\"xyz\"}"
+    let from_bak = boot_bak_salvage(envelope, bak)
+    assert from_bak.customers.len() == 2 && from_bak.recovered
+    // missing/short main: plain .bak decode, no salvage merge
+    assert boot_bak_salvage("", bak).customers.len() == 2
 }
