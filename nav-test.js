@@ -13,7 +13,7 @@ global.window={}; global.localStorage={getItem:()=>null,setItem:()=>{}};
 let code=`
 let lang='ta'; const L=(ta,en)=>ta; const esc=s=>String(s??''); const num=(v,d=0)=>{const n=Number(v);return Number.isFinite(n)?n:d;}; const money=v=>'₹'+num(v).toLocaleString('en-IN'); const idAttr=v=>String(v??'').replace(/[^A-Za-z0-9_-]/g,'');
 let view='driver', myPos={lat:10.96,lng:78.07}, map=null, markers={}, routeLayers=[], routePts=[], routeKey='', routeSeq=0, routeFetch={};
-let driverState={me:{carType:'Sedan'}};
+let driverState={me:{carType:'Sedan'}}; let mapUserInteracted=false; function hideMapRecenterBtn(){} function ytSessionCapture(){return 1;} function ytSessionStill(){return true;}
 const $=s=>null; const Leaf=()=>null;
 function setMarker(){} function bearingDeg(){return 0;} function refreshMapSize(){} function clearRouteLayers(){}
 `+seg('function havKm','function recentPlaces')+`

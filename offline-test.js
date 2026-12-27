@@ -176,10 +176,10 @@ t58(app.includes('payConfirmingIds') && app.includes('do not pay again'), 'verif
 
 // MED18 shared logout cleanup
 t58(app.includes('function cleanupRole(role, opts)') && (app.match(/logoutRole\('(customer|driver|admin)'/g) || []).length >= 3, 'shared per-role logout cleanup wired');
-t58(app.includes("['yt_track','yt_booking_draft'") && app.includes("['yt_driver_cache','yt_driver_online']") && app.includes('adminFormCache = {}'), 'logout clears draft/driver cache/Admin cache');
+t58(/(?:\['yt_track','yt_booking_draft'|ytBoundCacheDel\('yt_track'\)[^\n]*yt_booking_draft)/.test(app) && /(?:\['yt_driver_cache','yt_driver_online'\]|ytBoundCacheDel\('yt_driver_cache'\))/.test(app) && app.includes('adminFormCache = {}'), 'logout clears draft/driver cache/Admin cache'); // final68 bound-cache form accepted
 
 // MED19 driver cache whitelist
-t58(app.includes("store.set('yt_driver_cache', JSON.stringify({ name:") && !app.includes("JSON.stringify({ me: m"), 'driver cache instant-home whitelist only');
+t58(/(?:store\.set|ytBoundCacheSet)\('yt_driver_cache', (?:'driver', )?JSON\.stringify\(\{ name:/.test(app) && !app.includes("JSON.stringify({ me: m"), 'driver cache instant-home whitelist only'); // final68 bound-cache form accepted
 t58(app.includes('balance: null') && app.includes('₹—'), 'cached wallet balance unknown, not stored/zero');
 
 // MED20 map ownership
@@ -360,7 +360,7 @@ td(app.includes('adminDocsCacheStore(r.driver)') && app.includes('adminDocsCache
     && !body.includes("removeItem('yt_rech_idem')") && !body.includes('rechargeConfirming = false'),
     '8 cleanup never deletes payment-confirming/idempotency');
   td(body.includes("if (role === 'customer')") && body.includes("if (role === 'driver')") && body.includes("if (role === 'admin')")
-    && body.includes("['yt_track','yt_booking_draft'") && body.includes("['yt_driver_cache','yt_driver_online']")
+    && /(?:\['yt_track','yt_booking_draft'|ytBoundCacheDel\('yt_track'\)[^\n]*yt_booking_draft)/.test(body) && /(?:\['yt_driver_cache','yt_driver_online'\]|ytBoundCacheDel\('yt_driver_cache'\))/.test(body)
     && body.includes('adminDocsCache = {}'), '8 cleanup role-scoped in-memory+storage');
 }
 
@@ -443,7 +443,7 @@ t62(app.includes("body[k] = 100; continue;") && app.includes("body[k] = 70; cont
 t62(app.includes('first5Fare: 100,') && app.includes('waitingPerHour: 70'), 'public settings first5/waiting locked');
 {
   const body = sliceFn('function cleanupRole(role, opts)', 'async function logoutRole');
-  t62(body.includes('drawSupport();') && body.includes("store.del('yt_help_cache_v2')") && body.includes("querySelectorAll('#ytWelcome')")
+  t62(body.includes('drawSupport();') && /(?:store\.del|ytBoundCacheDel)\('yt_help_cache_v2'\)/.test(body) && body.includes("querySelectorAll('#ytWelcome')")
     && body.indexOf('drawSupport();') < body.indexOf("if (role === 'customer')"), 'logout clears Help panel/welcome/cache all roles + redraws');
 }
 t62(sw.includes('Math.min(6, SHELL.length)') && sw.includes('attempt < 2'), 'SW precache capped parallelism + retry');
@@ -456,7 +456,7 @@ t62(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER) && bugA
     && !docker.includes('"version":"final'), 'Docker healthcheck version-agnostic');
   const gi = fs.readFileSync(path.join(root, '.gitignore'), 'utf8');
   const di = fs.readFileSync(path.join(root, '.dockerignore'), 'utf8');
-  t62(gi.includes('admin-password') && gi.includes('session-secret') && di.includes('admin-password') && di.includes('session-secret'), 'secret files git/docker ignored');
+  t62(gi.includes('admin-password') && gi.includes('session-secret') && ((di.includes('admin-password') && di.includes('session-secret')) || (di.includes('**') && di.includes('*secret*') && di.includes('*password*'))), 'secret files git/docker ignored'); // final68 whitelist form accepted
   t62(!fs.existsSync(path.join(root, 'admin-password')) && !fs.existsSync(path.join(root, 'session-secret')), 'no secret files in package');
   const tsh = fs.readFileSync(path.join(root, 'test.sh'), 'utf8');
   t62(tsh.includes('SECRET_NAMES') && tsh.includes('secret-file-name'), 'test scan catches secret-named files');
@@ -941,6 +941,169 @@ t67(/async function api\(path, opts = \{\}, role\) \{\s*\n\s*const cap =/.test(a
     'gate rejects curl without -f');
 }
 console.log('OFFLINE TESTS final67 PASSED (final67 regressions: ' + final67Count + ')');
+
+// ================= final68 regressions =================
+// .dockerignore whitelist (Go Match patterns, Railway), session
+// guards, account-bound cache keys/purge, map maxNativeZoom +
+// user-zoom respect + embed retry, Help paraphrases. Version is
+// derived from build-info.txt: final67 before the parent bump and
+// final68 after it are both accepted, cache strings must match it.
+let final68Count = 0;
+const t68 = (cond, msg) => { final68Count++; assert(cond, 'final68: ' + msg); };
+t68(VER === 'final67' || VER === 'final68',
+  'build-info version is final67 (pre-bump) or final68, got ' + VER);
+t68(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER)
+  && staleVers(idxHtml + sw).length === 0,
+  'index/SW cache version strings match build-info ' + VER);
+// (1) .dockerignore whitelist, simulated with Docker semantics
+// (last match wins, parent-dir match, **, negation). test.sh does
+// the full Go filepath.Match syntax validation; here we pin the
+// shape and the include/exclude outcome.
+{
+  const di = fs.readFileSync(path.join(root, '.dockerignore'), 'utf8');
+  const pats = di.split('\n').map(s => s.trim())
+    .filter(s => s && !s.startsWith('#'));
+  t68(pats[0] === '**' || pats[0] === '*',
+    '.dockerignore ignores everything first');
+  t68(['!Dockerfile', '!ytcabs-blood', '!public/', '!public/**']
+    .every(p => pats.includes(p)),
+    '.dockerignore re-includes Dockerfile/ytcabs-blood/public/ + public/**');
+  t68(pats.length <= 80 && !pats.some(p => p.includes('[-_]')),
+    '.dockerignore is a minimal whitelist, no [-_] Go-invalid classes');
+  const globRx = pat => {
+    let out = '', i = 0;
+    while (i < pat.length) {
+      if (pat.startsWith('**/', i)) { out += '(?:.*/)?'; i += 3; }
+      else if (pat.startsWith('/**', i) && i + 3 === pat.length) { out += '(?:/.*)?'; i += 3; }
+      else if (pat.startsWith('**', i)) { out += '.*'; i += 2; }
+      else if (pat[i] === '*') { out += '[^/]*'; i++; }
+      else if (pat[i] === '?') { out += '[^/]'; i++; }
+      else if (pat[i] === '[') {
+        const j = pat.indexOf(']', i + 1);
+        if (j < 0) { out += '\\['; i++; }
+        else {
+          let inner = pat.slice(i + 1, j);
+          if (inner.startsWith('!')) inner = '^' + inner.slice(1);
+          out += '[' + inner + ']'; i = j + 1;
+        }
+      } else { out += pat[i].replace(/[.+^${}()|\\]/g, '\\$&'); i++; }
+    }
+    return new RegExp('^' + out + '$');
+  };
+  const rules = pats.map(p => {
+    const neg = p.startsWith('!');
+    const pat = neg ? p.slice(1) : p;
+    const dirOnly = pat.endsWith('/');
+    const core = pat.replace(/\/$/, '').replace(/^\//, '');
+    return { neg, dirOnly, anchored: core.includes('/'), rx: globRx(core) };
+  });
+  const ignored = pathStr => {
+    let ig = false;
+    const parts = pathStr.split('/');
+    const prefixes = parts.map((_, k) => parts.slice(0, k + 1).join('/'));
+    for (const r of rules) {
+      let matched = false;
+      prefixes.forEach((prefix, idx) => {
+        const isDirPrefix = idx < prefixes.length - 1;
+        if (r.dirOnly && !isDirPrefix && prefix !== pathStr) return;
+        const hit = r.anchored ? r.rx.test(prefix)
+          : (r.rx.test(prefix) && !prefix.includes('/'));
+        if (hit) matched = true;
+      });
+      if (matched) ig = !r.neg;
+    }
+    return ig;
+  };
+  for (const p of ['Dockerfile', 'ytcabs-blood', 'public/index.html',
+                   'public/app.js', 'public/sw.js', 'public/manifest.json',
+                   'public/downloads/yt-cabs-customer.apk',
+                   'public/downloads/yt-cabs-driver.apk',
+                   'public/downloads/yt-cabs-admin.apk'])
+    t68(!ignored(p), '.dockerignore whitelist keeps ' + p);
+  for (const p of ['data.json', '.env', 'ytcabs/api.blood',
+                   'ytcabs/main.blood', 'test.sh', 'offline-test.js',
+                   'public/data.json', 'public/uploads/photo.jpg',
+                   'public/app.db', 'public/.env',
+                   'public/credentials.json', 'public/session-secret',
+                   'public/users.json', 'public/downloads/evil.apk'])
+    t68(ignored(p), '.dockerignore whitelist excludes ' + p);
+}
+// (2) session guards present and wired across async paths.
+t68(app.includes('const ytSessionCapture') && app.includes('function ytSessionStill')
+  && (app.match(/ytSessionStill\(/g) || []).length >= 20
+  && (app.match(/ytSessionCapture\(/g) || []).length >= 10,
+  'ytSessionCapture/Still guards wired across async refresh paths');
+t68(/async function api\(path, opts = \{\}, role\) \{\s*\n\s*const cap =/.test(app),
+  'api() captures the session before awaiting');
+{
+  const cleanup68 = sliceFn('function cleanupRole(role, opts)',
+    'async function logoutRole');
+  t68(cleanup68.includes('ytSessionGen[role]'),
+    'cleanupRole bumps the session generation (stale refreshes die)');
+  // (3) cache purge on logout/401: no previous account cache survives.
+  t68(cleanup68.includes('yt_help_cache') && cleanup68.includes('yt_driver_cache')
+    && cleanup68.includes('yt_booking_draft')
+    && cleanup68.includes('yt_recent_places'),
+    'logout/401 purge deletes help/driver/draft/recent-places caches');
+}
+t68(app.includes("store.del('yt_help_cache')"),
+  'legacy unbound help cache is purged on load');
+// (4) Help paraphrases already blocked stay blocked; public facts
+// stay allowed. (New final68 paraphrase leaks are pinned below.)
+for (const bad of [
+  'The platform retains five rupees from every hundred rupees of fare.',
+  'Out of every hundred, the driver receives ninety-five.',
+  'A small cut is taken from the driver fare.',
+  'Thirty rupees for one kilometre.',
+  'Oru kilometre ku muppadhu rubaai.',
+  'Cabs within a 50 km radius of pickup are shown.',
+  'We look for cabs up to fifty kilometres away.',
+  'Gateway fee is deducted from the online fare.',
+  'Driver net payout is ninety-five percent.',
+  'Fare per km is fixed by distance slab.',
+]) t68(helpReplyUnsafe(bad) === true, 'help blocks paraphrase: ' + bad);
+for (const good of [
+  'First 5 km is ₹100 fixed.', 'Waiting charge is ₹70 per hour.',
+  'Cab not available at this location.',
+  'Pay online or cash at trip end.',
+]) t68(helpReplyUnsafe(good) === false, 'help allows public fact: ' + good);
+// (5) account-bound cache keys/entries: a cache written under one
+// account must never be read under another on a shared phone. The
+// key itself or the stored entry must carry the account sig/acct
+// (booking draft already does; help/driver/recent/track must too).
+t68(/(ytBoundCache(Get|Set|Del)\b[^\n]*_owner|ytBoundCacheOwner|HELP_CACHE_KEY\s*=[^\n]*(\+|sig|acct|account)|helpCache[^\n]{0,100}(acct|sig)\b|yt_driver_cache[^\n]{0,100}(acct|sig)\b|yt_(recent_places|track)[^\n]{0,100}(acct|sig)\b|yt_[a-z_]*cache[^\n]{0,80}\+\s*[A-Za-z]*(sig|acct|Sig|Acct)|\b(acct|sig|accountSig)\s*:\s*(ytSessionSig|draftAccountKey|[A-Za-z]*[Aa]cct|[A-Za-z]*[Ss]ig)\b)/.test(app),
+  'help/driver/recent/track cache key or entry is account-bound (sig/acct)');
+// (6) map: native-zoom cap, user-zoom respect, embed retry.
+t68(app.includes('mapRetryBtn') && app.includes('frame.onerror'),
+  'embed offline retry button + iframe onerror fallback present');
+t68(/maxNativeZoom\s*:\s*\d+/.test(app),
+  'tile layers set maxNativeZoom (no blank tiles past native zoom)');
+{
+  const tileLines = app.match(/[^\n]*tileLayer\([^\n]*/g) || [];
+  t68(tileLines.length >= 1
+    && tileLines.every(l => /maxNativeZoom|\.\.\.|[Oo]pts/.test(l)),
+    'every tileLayer carries maxNativeZoom (directly or via shared opts)');
+  const fit68 = sliceFn('function fitMapMarkers(', 'function refreshMapSize(');
+  const refresh68 = sliceFn('function refreshMapSize(', '// Top-view car icons');
+  t68(/(zoomstart|zoomend|userZoom|mapUserZoom|userMoved|mapUserInteracted|userInteracted|mapInteracted|manualZoom)/.test(app),
+    'map tracks user zoom interaction');
+  t68(/(user|manual|interact|touched|zoomstart|zoomend)/i.test(fit68 + refresh68),
+    'fit/refresh respects user zoom (no forced fitBounds over it)');
+}
+t68(/(embedRetry|mapEmbedRetry|retryEmbed|frame\.onload|embed[^\n]{0,80}retry|retry[^\n]{0,80}embed)/i.test(app),
+  'google embed has a load retry/watchdog, not only onerror + button');
+// (7) final68 Help paraphrase leaks: split/share, per-km, offer and
+// wrong public-fare claims in words must block like the digit forms.
+for (const bad of [
+  'Ninety-five goes to the driver and five stays with us.',
+  'We deduct a small share from each trip fare.',
+  'Each kilometre is charged at thirty rupees.',
+  'Today only, half the usual fare.',
+  'You will pay less than the usual fare today.',
+  'Waiting charge is one hundred rupees an hour.',
+  'First five kilometres cost eighty rupees.',
+]) t68(helpReplyUnsafe(bad) === true, 'help blocks paraphrase: ' + bad);
+console.log('OFFLINE TESTS final68 PASSED (final68 regressions: ' + final68Count + ')');
 
 // ================= final65 regressions =================
 // SW version-skew, Help paraphrases, voice logout, category merge,

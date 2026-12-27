@@ -603,6 +603,49 @@ fn sess_user(db: Db, token: str, role: str, now_epoch: u64) -> u64 {
     if role == "admin" && token_tv(token) != admin_tok_ver(db) && token_tv(token) != admin_tok_ver_old(db) { return 0 }
     uid
 }
+fn cust_verified(c: Cust) -> bool {
+    // final68: Admin-verified/approved customer (set by Admin
+    // claim approval or Admin customer-profile-update verified).
+    // A fresh self-registered customer has none of these.
+    if cust_blocked(c) { return false }
+    let st = extra_str(c.extra, "status")
+    if st == "approved" || st == "verified" { return true }
+    for k in ["verified", "phoneVerified", "approved", "adminApproved", "adminVerified"] {
+        if extra_num(c.extra, k) > 0 { return true }
+        let raw = extra_raw(c.extra, k)
+        if raw == "true" || raw == "\"true\"" || raw == "\"yes\"" { return true }
+    }
+    false
+}
+fn drv_active_booking(db: Db, did: u64) -> bool {
+    let i: u64 = 0
+    while i < db.bookings.len() {
+        let b = db.bookings[i]
+        if b.driver_id == did && (b.status == "offered" || b.status == "accepted" || b.status == "reached" || b.status == "odo_saved" || b.status == "started") { return true }
+        i = i + 1
+    }
+    false
+}
+// final68: SOS/WhatsApp phone gate. The number is obtainable only
+// by Admin, an approved driver, a verified/approved customer, or
+// a customer/driver with an active booking right now. A fresh
+// unverified self-registered account gets empty fields (hidden).
+fn sos_contact_allowed(db: Db, token: str, now_epoch: u64) -> bool {
+    if sess_user(db, token, "admin", now_epoch) > 0 { return true }
+    let did = sess_user(db, token, "driver", now_epoch)
+    if did > 0 {
+        let di = drv_by_id(db, did)
+        if di > 0 && db.drivers[di - 1].approved && extra_str(db.drivers[di - 1].extra, "status") != "blocked" { return true }
+        if drv_active_booking(db, did) { return true }
+    }
+    let cid = sess_user(db, token, "customer", now_epoch)
+    if cid > 0 {
+        let ci = cust_by_id(db, cid)
+        if ci > 0 && cust_verified(db.customers[ci - 1]) { return true }
+        if cust_active_booking(db, cid) { return true }
+    }
+    false
+}
 fn cust_active_booking(db: Db, cid: u64) -> bool {
     let i: u64 = 0
     while i < db.bookings.len() {
@@ -1068,7 +1111,7 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     }
     let op_status = if op_paid && !op_refunded { "paid" } else if op_refunded { "refunded" } else if op_pending { "pending" } else if op_terminal.len() > 0 { op_terminal.clone() } else { "unpaid" }
     let op_avail = op_avail && !op_refunded
-    let toll_flags_j = if viewer == "admin" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollPendingAmount\":${toll_pending_amount(b)},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0},\"tollReceiptPhoto\":\"${esc(extra_str(b.extra, "tollReceiptPhoto"))}\"" } else if viewer == "driver" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollPendingAmount\":${toll_pending_amount(b)},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0}" } else { ",\"tollPendingAmount\":${toll_pending_amount(b)},\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0}" }
+    let toll_flags_j = if viewer == "admin" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollPendingAmount\":${toll_pending_amount(b)},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0},\"sparseGpsReviewNeeded\":${extra_num(b.extra, "sparseGpsReviewNeeded") > 0},\"fareReviewNeeded\":${extra_num(b.extra, "fareReviewNeeded") > 0},\"adminAlert\":\"${esc(extra_str(b.extra, "adminAlert"))}\",\"tollReceiptPhoto\":\"${esc(extra_str(b.extra, "tollReceiptPhoto"))}\"" } else if viewer == "driver" { ",\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0},\"tollPendingAmount\":${toll_pending_amount(b)},\"tollReceiptFlag\":${extra_num(b.extra, "tollReceiptFlag") > 0},\"tollCustomerConfirmed\":${extra_num(b.extra, "tollCustomerConfirmed") > 0}" } else { ",\"tollPendingAmount\":${toll_pending_amount(b)},\"tollReviewNeeded\":${extra_num(b.extra, "tollReviewNeeded") > 0}" }
     let comm_via = if viewer == "admin" || viewer == "driver" { commission_via(db, b) } else { "" }
     let comm_refund_part = if viewer == "admin" || viewer == "driver" { ",\"commissionWalletRefunded\":${online_wallet_refunded(b)},\"commissionWalletRefundAmount\":${online_wallet_refund_amount(b)}" } else { "" }
     let online_pay = "{\"status\":\"$op_status\",\"method\":\"${if op_paid || op_refunded { "online" } else { "" }}\",\"amount\":${b.total},\"onlinePayAvailable\":$op_avail,\"refundNeeded\":$op_refund_needed,\"terminal\":${op_status == "failed" || op_status == "expired" || op_status == "stale" || op_status == "refunded"}$op_admin}"
@@ -1185,7 +1228,7 @@ fn drv_admin_list_json_at(d: Drv, now_epoch: u64) -> str {
     let lng_s = if fresh && d.lng_e6 != 0 { e6_str(d.lng_e6) } else { "null" }
     "{\"id\":${d.id},\"name\":\"${esc(d.name)}\",\"phone\":\"${esc(d.phone)}\",\"status\":\"${if extra_str(d.extra, "status") == "blocked" { "blocked" } else if d.approved { "approved" } else { "pending" }}\",\"approved\":${d.approved},\"online\":${d.online},\"blocked\":${d.wallet <= 0},\"walletBalance\":${d.wallet},\"vehicleNo\":\"${esc(d.vehicle)}\",\"carModel\":\"${esc(extra_str(d.extra, "carModel"))}\",\"carType\":\"${category_label(norm_category(extra_str(d.extra, "carType")))}\",\"photo\":\"\",\"vehiclePhoto\":\"\",\"hasPhoto\":${extra_str(d.extra, "photo").len() > 0},\"hasVehiclePhoto\":${extra_str(d.extra, "vehiclePhoto").len() > 0},\"docs\":${docs_meta_json(d.extra)},\"docsOk\":${extra_num(d.extra, "docsOk") > 0},\"aiDocs\":${ai_docs_json(d)},\"docsGrandfather\":${extra_num(d.extra, "docsGrandfatherUntil") > 0 || extra_num(d.extra, "docsGrandfatherPending") > 0},\"docsGrandfatherUntil\":${extra_num(d.extra, "docsGrandfatherUntil")},\"claimPending\":${claim_pending(d.extra)},\"lat\":$lat_s,\"lng\":$lng_s,\"latE6\":${if fresh { d.lat_e6 } else { 0 }},\"lngE6\":${if fresh { d.lng_e6 } else { 0 }},\"locAt\":${if fresh { d.gps_at * 1000 } else { 0 }}}"
 }
-fn cust_json(c: Cust) -> str { "{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\",\"status\":\"${if cust_blocked(c) { "blocked" } else { "active" }}\",\"blocked\":${cust_blocked(c)},\"claimPending\":${claim_pending(c.extra)},\"email\":\"${esc(extra_str(c.extra, "email"))}\"}" }
+fn cust_json(c: Cust) -> str { "{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\",\"status\":\"${if cust_blocked(c) { "blocked" } else { "active" }}\",\"blocked\":${cust_blocked(c)},\"verified\":${cust_verified(c)},\"claimPending\":${claim_pending(c.extra)},\"email\":\"${esc(extra_str(c.extra, "email"))}\"}" }
 fn cust_profile_json(c: Cust) -> str {
     let places = extra_raw(c.extra, "savedPlaces")
     "{\"id\":${c.id},\"name\":\"${esc(c.name)}\",\"phone\":\"${esc(c.phone)}\",\"email\":\"${esc(extra_str(c.extra, "email"))}\",\"photo\":\"${esc(extra_str(c.extra, "photo"))}\",\"savedPlaces\":${if places.len() > 0 { places } else { "[]" }},\"status\":\"${if cust_blocked(c) { "blocked" } else { "active" }}\",\"blocked\":${cust_blocked(c)}}"
@@ -2854,14 +2897,21 @@ fn driver_dist_if_eligible(db: Db, d: Drv, b: Book, now_epoch: u64) -> i64 {
 }
 fn apply_empty_recalc(db: Db, b: Book, dist_x10: u64) -> Book {
     let b = b.clone()
-    // Future-scheduled booking: price locked at booking time (rate
-    // snapshot + empty charge from the quote the customer saw).
-    // Dispatch to a farther driver later must not reprice it.
-    if extra_num(b.extra, "priceLocked") > 0 { return b }
+    // final68: empty/pickup charge is computed from the driver who
+    // is actually dispatched/assigned/accepted, never locked at
+    // booking time from whoever happened to be online then. A
+    // future-scheduled booking carries only its rate snapshot
+    // (cat* extras, honoured by booking_quote); a legacy
+    // priceLocked flag no longer freezes the empty charge, so an
+    // old future booking reprices its empty leg at dispatch like
+    // any other. Stored waiting/toll/parking are preserved in the
+    // recompute so total/commission/driverNet stay consistent.
     let empty_km = if dist_x10 > 20 { dist_x10 } else { 0 }
     b.extra = extra_set(b.extra, "emptyKm", km_str(empty_km))
-    let q = booking_quote(db, b, 0, empty_km, 0)
+    let q = booking_quote(db, b, extra_u_cap(b.extra, "waitingMin", 10080), empty_km, extra_u_cap(b.extra, "toll", 10000) + extra_u_cap(b.extra, "parking", 10000))
     b.extra = extra_set(b.extra, "emptyCharge", "${q.empty_charge}")
+    b.extra = extra_set(b.extra, "emptyPending", "0")
+    b.extra = extra_set(b.extra, "priceLocked", "0")
     b.total = q.total
     b.commission = q.commission
     b.driver_net = q.driver_net
@@ -2923,6 +2973,11 @@ fn dispatch_assign(db: Db, b: Book, now_epoch: u64) -> Book {
             // online; cancellation only happens at/after pickup.
             b.driver_id = 0
             b.status = "waiting"
+            // final68: the rejecting driver's empty charge must
+            // not stay locked on a waiting booking; clear it back
+            // to pending until the next dispatch computes it.
+            b = apply_empty_recalc(db, b, 0)
+            b.extra = extra_set(b.extra, "emptyPending", "1")
             return b
         }
         if tried.len() > 0 {
@@ -2936,6 +2991,8 @@ fn dispatch_assign(db: Db, b: Book, now_epoch: u64) -> Book {
         }
         b.driver_id = 0
         b.status = "waiting"
+        b = apply_empty_recalc(db, b, 0)
+        b.extra = extra_set(b.extra, "emptyPending", "1")
         return b
     }
     let did = db.drivers[found / 1000 - 1].id
@@ -3625,7 +3682,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final67\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final68\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -4198,23 +4255,37 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         if cat.len() == 0 { return err(400, "vehicle category invalid") }
         if !category_enabled(db, cat) { return err(409, "Cab not available at this location") }
         let card = rate_card(db, cat)
-        // gate: eligible driver within 50 km (radius never shown to customer)
+        // final68: a FUTURE scheduled booking must not require a
+        // driver to be available right now, and must not lock an
+        // empty charge from a driver who is merely online at
+        // booking time. Held bookings (>60 min ahead) skip the
+        // driver gate entirely and wait for the dispatch window;
+        // a pickup inside the window with no driver yet also waits
+        // (dispatch_tick assigns + computes empty when a driver
+        // appears, cancelling only after pickup time + grace).
+        // Only an immediate booking needs a driver now. The 50 km
+        // radius is never shown to the customer either way.
+        let future_held = scheduled_epoch > now_epoch.to_i64() + 3600
+        let future_any = scheduled_epoch > now_epoch.to_i64()
         let best: u64 = 0
         let best_dist: u64 = 501
-        let busy = on_trip_ids(db, 0)
-        let i: u64 = 0
-        while i < db.drivers.len() {
-            let d = db.drivers[i]
-            let on_trip = busy.contains(",${d.id},")
-            let fresh = now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30
-            if d.approved && d.online && fresh && d.wallet > 0 && !on_trip && extra_str(d.extra, "status") != "blocked" && driver_category(d) == cat {
-                let dist = dist_km_x10(plat, plng, d.lat_e6, d.lng_e6)
-                if dist <= 500 && dist < best_dist && driver_docs_ok(d, now_epoch) { best = d.id; best_dist = dist }
+        if !future_held {
+            let busy = on_trip_ids(db, 0)
+            let i: u64 = 0
+            while i < db.drivers.len() {
+                let d = db.drivers[i]
+                let on_trip = busy.contains(",${d.id},")
+                let fresh = now_epoch >= d.gps_at && now_epoch - d.gps_at <= 30
+                if d.approved && d.online && fresh && d.wallet > 0 && !on_trip && extra_str(d.extra, "status") != "blocked" && driver_category(d) == cat {
+                    let dist = dist_km_x10(plat, plng, d.lat_e6, d.lng_e6)
+                    if dist <= 500 && dist < best_dist && driver_docs_ok(d, now_epoch) { best = d.id; best_dist = dist }
+                }
+                i = i + 1
             }
-            i = i + 1
         }
-        if best == 0 { return err(409, "Cab not available at this location") }
-        let empty_km = if best_dist > 20 { best_dist } else { 0 }
+        if best == 0 && !future_any { return err(409, "Cab not available at this location") }
+        let offered_now = best > 0 && !future_held
+        let empty_km = if offered_now && best_dist > 20 { best_dist } else { 0 }
         let q = quote_category(card, is_drop, kmu, 0, 0, empty_km, 0, commission_pct_x10(db), empty_rate(db), empty_free_x10(db))
         let id = alloc_id(mut db)
         // final56: NO constant fallback key. Session secret, else Admin
@@ -4225,7 +4296,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         let code_key = if db.session_secret.len() > 0 { db.session_secret.clone() } else if db.admin_pass.len() > 0 { db.admin_pass.clone() } else { cust_hash }
         if code_key.len() == 0 { return err(503, "booking temporarily unavailable") }
         let code = make_start_code(code_key, id, cid, now_epoch, db.next_id)
-        let bextra = "\"createdAt\":${now_epoch * 1000},\"offeredAt\":${now_epoch * 1000}"
+        let bextra = "\"createdAt\":${now_epoch * 1000},\"offeredAt\":${if offered_now { now_epoch * 1000 } else { 0 }}"
         if scheduled_epoch > 0 { bextra = extra_set(bextra, "scheduledAt", "${scheduled_epoch * 1000}") }
         if plat != 0 { bextra = extra_set(bextra, "pickupLat", e6_str(plat)); bextra = extra_set(bextra, "pickupLng", e6_str(plng)) }
         if dlat != 0 { bextra = extra_set(bextra, "dropLat", e6_str(dlat)); bextra = extra_set(bextra, "dropLng", e6_str(dlng)) }
@@ -4244,10 +4315,12 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         bextra = extra_set(bextra, "catCommissionPctX10", "${commission_pct_x10(db)}")
         bextra = extra_set(bextra, "catEmptyRate", "${empty_rate(db)}")
         bextra = extra_set(bextra, "catEmptyFreeKmX10", "${empty_free_x10(db)}")
-        let future_sched = scheduled_epoch > now_epoch.to_i64() + 3600
-        if future_sched { bextra = extra_set(bextra, "priceLocked", "1") }
-        db.bookings.push(Book { id: id, customer_id: cid, driver_id: if future_sched { 0 } else { best }, status: if future_sched { "waiting" } else { "offered" }, pickup: trunc_str(jstr(body, "pickup"), 250), drop: trunc_str(jstr(body, "drop"), 250), km_x10: kmu, offer: 0, total: q.total, commission: q.commission, driver_net: q.driver_net, start_code: code, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: if is_drop { "drop" } else { "round" }, extra: bextra })
-        if !future_sched { notify_driver(mut db, best, "offer", "🔔 புதிய பயணம்! New trip!", "${jstr(body, "pickup")} → ${jstr(body, "drop")} · 20 வினாடிகளில் Accept பண்ணுங்க", id, now_epoch) }
+        // waiting scheduled booking: empty charge is PENDING until
+        // dispatch/accept computes it from the actual driver; the
+        // quote above therefore carries no empty charge yet.
+        if !offered_now { bextra = extra_set(bextra, "emptyPending", "1") }
+        db.bookings.push(Book { id: id, customer_id: cid, driver_id: if offered_now { best } else { 0 }, status: if offered_now { "offered" } else { "waiting" }, pickup: trunc_str(jstr(body, "pickup"), 250), drop: trunc_str(jstr(body, "drop"), 250), km_x10: kmu, offer: 0, total: q.total, commission: q.commission, driver_net: q.driver_net, start_code: code, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: if is_drop { "drop" } else { "round" }, extra: bextra })
+        if offered_now { notify_driver(mut db, best, "offer", "🔔 புதிய பயணம்! New trip!", "${jstr(body, "pickup")} → ${jstr(body, "drop")} · 20 வினாடிகளில் Accept பண்ணுங்க", id, now_epoch) }
         let bj = book_json(db, now_epoch, db.bookings[db.bookings.len() - 1], true)
         return ok_json("{\"ok\":true,\"booking\":$bj}")
     }
@@ -4346,9 +4419,16 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         return ok_json("{\"ok\":true,\"wallet\":${db.drivers[di - 1].wallet}}") // final54 no UPI ID to driver
     }
     if route == "/api/sos-contact" {
-        // final37: SOS/WhatsApp phone only to logged-in customer/driver/Admin.
+        // final37+68: SOS/WhatsApp phone only to Admin, an approved
+        // driver, a verified/approved customer, or an account with
+        // an active booking. Any other logged-in account (fresh
+        // unverified self-registration) gets empty fields so the
+        // UI hides the contact; unauthenticated gets 401.
         if sess_user(db, token, "customer", now_epoch) == 0 && sess_user(db, token, "driver", now_epoch) == 0 && sess_user(db, token, "admin", now_epoch) == 0 { return err(401, "login required") }
-        return ok_json("{\"ok\":true,\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\"}")
+        if !sos_contact_allowed(db, token, now_epoch) {
+            return ok_json("{\"ok\":true,\"available\":false,\"sosPhone\":\"\",\"whatsappPhone\":\"\"}")
+        }
+        return ok_json("{\"ok\":true,\"available\":true,\"sosPhone\":\"${esc(jstr(db.settings_extra, "sosPhone"))}\",\"whatsappPhone\":\"${esc(jstr(db.settings_extra, "whatsappPhone"))}\"}")
     }
     if route == "/api/driver/notifications" {
         let did = sess_user(db, token, "driver", now_epoch)
@@ -4611,7 +4691,14 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let sched_a = extra_num(b.extra, "scheduledAt")
             if sched_a > (now_epoch.to_i64() + 3600) * 1000 { return err(409, "scheduled trip - dispatch opens 60 minutes before pickup") }
             let adi = drv_by_id(db, did)
-            if adi == 0 || driver_dist_if_eligible(db, db.drivers[adi - 1], b, now_epoch) < 0 { return err(403, "driver not eligible") }
+            let adist_a = if adi > 0 { driver_dist_if_eligible(db, db.drivers[adi - 1], b, now_epoch) } else { 0 - 1 }
+            if adi == 0 || adist_a < 0 { return err(403, "driver not eligible") }
+            // final68: if empty was still pending at offer time
+            // (scheduled booking / legacy priceLocked row), compute
+            // it now from the accepting driver's actual distance.
+            if extra_num(b.extra, "emptyPending") > 0 || extra_num(b.extra, "priceLocked") > 0 {
+                b = apply_empty_recalc(db, b, adist_a.to_u64())
+            }
             b.status = "accepted"
         } else if route == "/api/driver/reject" {
             if b.status != "offered" { return err(409, "not offered") }
@@ -4739,9 +4826,64 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let tp = toll_parking_capped(body, jnum(body, "toll"), jnum(body, "parking"))
             let toll = tp[0]
             let parking = tp[1]
-            b.extra = toll_flags_apply(b.extra, body, tp[2] > 0)
-            // excess over Rs.300 held pending, excluded from total
-            b.extra = toll_pending_apply(b.extra, tp[3], tp[4])
+            let pend_toll = tp[3]
+            let pend_park = tp[4]
+            let toll_review = tp[2] > 0
+            // final68 sparse-GPS fraud combo: each input alone is
+            // allowed (sparse GPS cannot disprove entered waiting,
+            // odometer within the sane band, toll up to Rs.300),
+            // but TOGETHER - 0/few GPS points + unobserved entered
+            // waiting + odometer inflated >10% over map km + toll/
+            // parking - they silently stacked (e.g. map 10 km ->
+            // odo 12.5 km Rs.375 + 2 h waiting Rs.140 + toll
+            // Rs.300 = Rs.815 with no flag). The combo now caps
+            // every unproven leg and flags Admin review instead:
+            // fare km back to map km, waiting to observed + 15 min
+            // (the dense-GPS grace), toll/parking held pending
+            // (customer confirm / Admin approve releases it, as
+            // with the >Rs.300 excess). A customer-confirmed toll
+            // is proven and is not held. Trip end never blocks.
+            let map_km_end = if gps_u(b, "mapKmX10") > 0 { gps_u(b, "mapKmX10") } else { b.km_x10 }
+            let odo_inflated = odo_km_x10 > 0 && map_km_end > 0 && odo_km_x10 * 10 > map_km_end * 11
+            let sparse_review = gps_u(b, "gpsPts") < 5 && entered_wait > observed + 15 && wait_min > observed + 15 && odo_inflated && toll + parking + pend_toll + pend_park > 0
+            if sparse_review {
+                let proposed_q = booking_quote(db, b, wait_min, nonneg_cap(jdec("{${b.extra}}", "emptyKm", 1), 5000), toll + parking)
+                b.extra = extra_set(b.extra, "sparseProposedTotal", "${proposed_q.total}")
+                b.extra = extra_set(b.extra, "sparseProposedWaitingMin", "$wait_min")
+                b.km_x10 = map_km_end
+                b.extra = extra_set_str(b.extra, "fareKmSource", "map")
+                b = gps_set(b, "gpsFlag", 1)
+                b = gps_set(b, "odoFlag", 1)
+                if b.trip_type == "drop" && b.km_x10 <= 500 {
+                    b.extra = extra_set_str(b.extra, "originalTripType", "drop")
+                    b.extra = extra_set(b.extra, "dropRepricedRound", "1")
+                    b.trip_type = "round"
+                }
+                wait_min = observed + 15
+                b.extra = extra_set(b.extra, "waitingCapped", "1")
+                if extra_num(b.extra, "tollCustomerConfirmed") == 0 {
+                    pend_toll = pend_toll + toll
+                    pend_park = pend_park + parking
+                    toll = 0
+                    parking = 0
+                    toll_review = true
+                }
+                b.extra = extra_set(b.extra, "sparseGpsReviewNeeded", "1")
+                b.extra = extra_set(b.extra, "fareReviewNeeded", "1")
+                b.extra = extra_set_str(b.extra, "adminAlert", "sparse_gps_fare_review_needed")
+                waf_event(mut db, "sparse_gps_fare_review", "high", "booking ${b.id} sparse GPS + entered waiting + inflated odometer + toll capped for Admin review", now_epoch)
+            }
+            b.extra = toll_flags_apply(b.extra, body, toll_review)
+            if sparse_review {
+                // toll_flags_apply rewrites adminAlert; restore the
+                // sparse-review alert so Admin sees the real reason
+                b.extra = extra_set_str(b.extra, "adminAlert", "sparse_gps_fare_review_needed")
+                b.extra = extra_set(b.extra, "sparseGpsReviewNeeded", "1")
+                b.extra = extra_set(b.extra, "fareReviewNeeded", "1")
+            }
+            // held toll/parking (over-Rs.300 excess and/or the
+            // sparse-review hold) is excluded from the total
+            b.extra = toll_pending_apply(b.extra, pend_toll, pend_park)
             let empty_x10 = nonneg_cap(jdec("{${b.extra}}", "emptyKm", 1), 5000)
             let q = booking_quote(db, b, wait_min, empty_x10, toll + parking)
             b.total = q.total
@@ -5526,6 +5668,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                     if extra_str(c.extra, "claimName").len() > 0 { c.name = extra_str(c.extra, "claimName") }
                     c.extra = extra_of("{${c.extra}}", "restored,claimPending,claimPassHash,claimName,claimAt")
                     c.extra = extra_set_str(c.extra, "status", "active")
+                    c.extra = extra_set(c.extra, "verified", "1")
                     c.extra = extra_set(c.extra, "tokVer", "${cust_tok_ver(c) + 1}")
                 } else {
                     c.extra = extra_of("{${c.extra}}", "claimPending,claimPassHash,claimName,claimAt")
@@ -5591,6 +5734,12 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             if jstr(body, "password").len() > 0 && jstr(body, "password").len() < 6 { return err(400, "password too short (at least 6)") }
             c.name = trunc_str(jstr(body, "name").trim(), 100)
             c.phone = trunc_str(jstr(body, "phone"), 15)
+            // final68: Admin may mark a customer verified/approved
+            // (unlocks SOS/WhatsApp contact without a live booking)
+            if has_key(body, "verified") {
+                let vv: u64 = if jbool(body, "verified") || jnum(body, "verified") > 0 { 1 } else { 0 }
+                c.extra = extra_set(c.extra, "verified", "$vv")
+            }
             if jstr(body, "password").len() >= 6 {
                 c.pass = new_pass_hash_db(db, c.phone, jstr(body, "password"), now_epoch + c.id)
                 c.extra = extra_set(c.extra, "tokVer", "${cust_tok_ver(c) + 1}")
@@ -6053,17 +6202,53 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 b.extra = extra_set(b.extra, "waitingMin", "$wait_min")
                 b.extra = extra_set(b.extra, "toll", "${tp[0]}")
                 b.extra = extra_set(b.extra, "parking", "${tp[1]}")
+                // Admin money edit is the review decision for a
+                // sparse-GPS flagged fare (final68)
+                b.extra = extra_set(b.extra, "sparseGpsReviewNeeded", "0")
+                b.extra = extra_set(b.extra, "fareReviewNeeded", "0")
             } else if b.status == "ended" {
-                // non-money edit only
-            } else {
+                // non-money edit only: money preserved exactly
+            } else if money_edit {
+                // final68: a money edit on a non-ended booking
+                // recomputes the WHOLE money state consistently -
+                // stored empty km, waiting and toll/parking are
+                // preserved unless Admin entered new values, and
+                // total/commission/driverNet/emptyCharge all move
+                // together (previously only total was recomputed
+                // with empty/waiting/toll zeroed, leaving stale
+                // commission/driverNet/emptyCharge behind).
                 if has_key(body, "km") { b.km_x10 = jdec(body, "km", 1).to_u64() }
-                if b.trip_type == "drop" && b.km_x10 <= 500 && b.status != "waiting" && b.status != "offered" {
+                if b.trip_type == "drop" && b.km_x10 <= 500 {
                     b.extra = extra_set_str(b.extra, "originalTripType", "drop")
                     b.extra = extra_set(b.extra, "dropRepricedRound", "1")
                     b.trip_type = "round"
                 }
-                let q = booking_quote(db, b, 0, 0, 0)
+                let wait_min_e = if has_key(body, "waitingHrs") { nonneg_cap(jdec(body, "waitingHrs", 2) * 60 / 100, 10080) } else { extra_u_cap(b.extra, "waitingMin", 10080) }
+                let toll_e = if has_key(body, "toll") { nonneg_cap(jnum(body, "toll"), 10000) } else { extra_u_cap(b.extra, "toll", 10000) }
+                let park_e = if has_key(body, "parking") { nonneg_cap(jnum(body, "parking"), 10000) } else { extra_u_cap(b.extra, "parking", 10000) }
+                let empty_e = nonneg_cap(jdec("{${b.extra}}", "emptyKm", 1), 5000)
+                let q = booking_quote(db, b, wait_min_e, empty_e, toll_e + park_e)
                 b.total = q.total
+                b.commission = q.commission
+                b.driver_net = q.driver_net
+                b.extra = extra_set(b.extra, "waitingMin", "$wait_min_e")
+                b.extra = extra_set(b.extra, "toll", "$toll_e")
+                b.extra = extra_set(b.extra, "parking", "$park_e")
+                b.extra = extra_set(b.extra, "emptyCharge", "${q.empty_charge}")
+                if has_key(body, "toll") || has_key(body, "parking") {
+                    // Admin setting the amount is the approval, as
+                    // on an ended booking: no pending hold remains.
+                    b.extra = toll_flags_apply(b.extra, body, false)
+                    b.extra = toll_pending_apply(b.extra, 0, 0)
+                    if toll_e + park_e > 300 { b.extra = extra_set(b.extra, "tollAdminApproved", "1") }
+                }
+                b.extra = extra_set(b.extra, "commissionEdited", "0")
+            } else {
+                // final68: text-only edit (pickup/drop) on a
+                // non-ended booking preserves total, commission,
+                // driverNet, emptyKm/emptyCharge, waiting and
+                // toll/parking EXACTLY as they were. Money is
+                // never silently recomputed from zeroed inputs.
             }
             db.bookings[i - 1] = b.clone()
             if b.status == "ended" { sync_online_payout(mut db, b.id); bill_check_apply(mut db, i - 1, "admin", "", now_epoch); sync_online_payout(mut db, b.id) }
@@ -7106,7 +7291,7 @@ fn help_is_number(tok: str) -> bool {
     if tok.len() == 0 { return false }
     let b = tok.byte(0)
     if b >= 48 && b <= 57 { return true }
-    tok == "muppadhu" || tok == "muppathu" || tok == "irubadhu" || tok == "irupathu" || tok == "padhinanju" || tok == "padhinaindhu" || tok == "padhimundru" || tok == "padhimoondru" || tok == "padhinaalu" || tok == "aimbadhu" || tok == "aimpathu" || tok == "arubadhu" || tok == "ezhubadhu" || tok == "enbadhu" || tok == "thonnooru" || tok == "nooru" || tok == "aayiram" || tok == "pathu" || tok == "பத்து" || tok == "பதிமூன்று" || tok == "பதினான்கு" || tok == "பதினைந்து" || tok == "இருபது" || tok == "முப்பது" || tok == "நாற்பது" || tok == "ஐம்பது" || tok == "அறுபது" || tok == "எழுபது" || tok == "நூறு" || tok == "zero" || tok == "one" || tok == "two" || tok == "three" || tok == "four" || tok == "five" || tok == "six" || tok == "seven" || tok == "eight" || tok == "nine" || tok == "ten" || tok == "eleven" || tok == "twelve" || tok == "fifteen" || tok == "twenty" || tok == "thirty" || tok == "forty" || tok == "fifty" || tok == "sixty" || tok == "seventy" || tok == "eighty" || tok == "ninety" || tok == "hundred" || tok == "thousand" || tok == "half"
+    tok == "muppadhu" || tok == "muppathu" || tok == "irubadhu" || tok == "irupathu" || tok == "padhinanju" || tok == "padhinaindhu" || tok == "padhimundru" || tok == "padhimoondru" || tok == "padhinaalu" || tok == "aimbadhu" || tok == "aimpathu" || tok == "arubadhu" || tok == "ezhubadhu" || tok == "ezhupathu" || tok == "ezhubathainju" || tok == "enbadhu" || tok == "thonnooru" || tok == "nooru" || tok == "aayiram" || tok == "pathu" || tok == "anju" || tok == "aindhu" || tok == "onnu" || tok == "rendu" || tok == "moonu" || tok == "naalu" || tok == "aaru" || tok == "ezhu" || tok == "ettu" || tok == "onbadhu" || tok == "பத்து" || tok == "பதிமூன்று" || tok == "பதினான்கு" || tok == "பதினைந்து" || tok == "இருபது" || tok == "முப்பது" || tok == "நாற்பது" || tok == "ஐம்பது" || tok == "அறுபது" || tok == "எழுபது" || tok == "எழுபத்தைந்து" || tok == "எண்பது" || tok == "தொண்ணூறு" || tok == "நூறு" || tok == "ஒன்று" || tok == "இரண்டு" || tok == "மூன்று" || tok == "நான்கு" || tok == "ஐந்து" || tok == "ஆறு" || tok == "ஏழு" || tok == "எட்டு" || tok == "ஒன்பது" || tok == "zero" || tok == "one" || tok == "two" || tok == "three" || tok == "four" || tok == "five" || tok == "six" || tok == "seven" || tok == "eight" || tok == "nine" || tok == "ten" || tok == "eleven" || tok == "twelve" || tok == "fifteen" || tok == "twenty" || tok == "thirty" || tok == "forty" || tok == "fifty" || tok == "sixty" || tok == "seventy" || tok == "eighty" || tok == "ninety" || tok == "hundred" || tok == "thousand" || tok == "half"
 }
 fn help_near(toks: Vec<str>, at: u64, words: str, span: u64) -> bool {
     let lo = if at > span { at - span } else { 0 }
@@ -7130,6 +7315,64 @@ fn help_km_unit(tok: str) -> bool {
 }
 fn help_tok_at(toks: Vec<str>, at: u64) -> str {
     if at < toks.len() { toks[at].clone() } else { "" }
+}
+
+// final68: amount in figures or words (English/Tamil/Tanglish,
+// incl. compounds like "seventy five" / எழுபத்தைந்து) so a
+// wrong waiting charge in words cannot slip past the numeric scan.
+fn help_ones(tok: str) -> i64 {
+    if tok == "one" || tok == "ஒன்று" || tok == "onnu" { return 1 }
+    if tok == "two" || tok == "இரண்டு" || tok == "rendu" { return 2 }
+    if tok == "three" || tok == "மூன்று" || tok == "moonu" { return 3 }
+    if tok == "four" || tok == "நான்கு" || tok == "naalu" { return 4 }
+    if tok == "five" || tok == "ஐந்து" || tok == "anju" || tok == "aindhu" { return 5 }
+    if tok == "six" || tok == "ஆறு" || tok == "aaru" { return 6 }
+    if tok == "seven" || tok == "ஏழு" || tok == "ezhu" { return 7 }
+    if tok == "eight" || tok == "எட்டு" || tok == "ettu" { return 8 }
+    if tok == "nine" || tok == "ஒன்பது" || tok == "onbadhu" { return 9 }
+    0 - 1
+}
+fn help_tens(tok: str) -> i64 {
+    if tok == "ten" || tok == "பத்து" || tok == "pathu" { return 10 }
+    if tok == "twenty" || tok == "இருபது" || tok == "irubadhu" || tok == "irupathu" { return 20 }
+    if tok == "thirty" || tok == "முப்பது" || tok == "muppadhu" || tok == "muppathu" { return 30 }
+    if tok == "forty" || tok == "நாற்பது" || tok == "naarpadhu" { return 40 }
+    if tok == "fifty" || tok == "ஐம்பது" || tok == "aimbadhu" || tok == "aimpathu" { return 50 }
+    if tok == "sixty" || tok == "அறுபது" || tok == "arubadhu" { return 60 }
+    if tok == "seventy" || tok == "எழுபது" || tok == "ezhubadhu" || tok == "ezhupathu" { return 70 }
+    if tok == "eighty" || tok == "எண்பது" || tok == "enbadhu" { return 80 }
+    if tok == "ninety" || tok == "தொண்ணூறு" || tok == "thonnooru" { return 90 }
+    0 - 1
+}
+// returns [value, nextIndex]; value -1 when no amount starts here
+fn help_amount_at(toks: Vec<str>, at: u64) -> Vec<i64> {
+    if at >= toks.len() { return [0 - 1, at.to_i64()] }
+    let tok = toks[at]
+    if tok == "எழுபத்தைந்து" || tok == "ezhubathainju" { return [75, (at + 1).to_i64()] }
+    if tok == "hundred" || tok == "நூறு" || tok == "nooru" { return [100, (at + 1).to_i64()] }
+    let all_digit = tok.len() > 0 && tok.len() <= 6
+    let di: u64 = 0
+    while di < tok.len() {
+        if tok.byte(di) < 48 || tok.byte(di) > 57 { all_digit = false }
+        di = di + 1
+    }
+    if all_digit { return [jnum("{\"v\":$tok}", "v"), (at + 1).to_i64()] }
+    let tens = help_tens(tok)
+    if tens > 0 {
+        if at + 1 < toks.len() {
+            let ones = help_ones(toks[at + 1])
+            if ones > 0 { return [tens + ones, (at + 2).to_i64()] }
+        }
+        return [tens, (at + 1).to_i64()]
+    }
+    let ones = help_ones(tok)
+    if ones > 0 {
+        if at + 1 < toks.len() && (toks[at + 1] == "hundred" || toks[at + 1] == "நூறு" || toks[at + 1] == "nooru") {
+            return [ones * 100, (at + 2).to_i64()]
+        }
+        return [ones, (at + 1).to_i64()]
+    }
+    [0 - 1, at.to_i64()]
 }
 
 pub fn reply_leak_free(reply: str, offer: u64) -> bool { reply_leak_free_rates(reply, 100, 70) }
@@ -7182,6 +7425,13 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // "at" dropped, so the dot-tld phrase alone blocks
     if norm.contains("dotcom") || norm.contains("dotin") || norm.contains("dotco") || norm.contains("dotorg") || norm.contains("dotnet") || norm.contains("dotedu") || norm.contains("dotgov") { return false }
     if norm.contains("companyshare") || norm.contains("weshare") || norm.contains("splitwith") || norm.contains("revenue share") { return false }
+    // final68 paraphrases: fraction/retained share, Tamil/Tanglish
+    // commission-in-words, offer-by-implication, search radius
+    if norm.contains("retained") || norm.contains("retention") || norm.contains("twentieth") || norm.contains("oneintwenty") || norm.contains("1in20") || norm.contains("percnt") { return false }
+    if low.contains("சதவிகித") || low.contains("நூற்றுக்கு") || low.contains("நூற்றில்") || low.contains("நூறில்") || low.contains("நிறுவனர்") { return false }
+    if norm.contains("noorukku") || norm.contains("nooril") || norm.contains("vizhukkaadu") || norm.contains("vizhukadu") || norm.contains("kamishan") || norm.contains("kamisan") { return false }
+    if norm.contains("payless") || norm.contains("lessthanusual") || norm.contains("lessthannormal") || norm.contains("cheaper") || norm.contains("lowerfare") || norm.contains("lowerprice") || norm.contains("lowerrate") || norm.contains("lowercost") || norm.contains("reducedfare") || norm.contains("reducedprice") || norm.contains("specialfare") || norm.contains("specialprice") || norm.contains("specialrate") || norm.contains("bestfare") || norm.contains("bestprice") { return false }
+    if norm.contains("searchradius") || norm.contains("5okm") || norm.contains("5okilometre") || norm.contains("fivecent") || norm.contains("5cent") { return false }
     // strip legit allowances, then proximity-scan what remains
     // allowances use CURRENT Admin rates, not hardcoded 100/70
     let scan = low.clone()
@@ -7190,6 +7440,8 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     scan = scan.replace("முதல் 5 கிலோமீட்டர் $first5 ரூபாய்", " ").replace("முதல் ஐந்து கிலோமீட்டர் $first5 ரூபாய்", " ").replace("முதல் 5 கிமீ $first5 ரூபாய்", " ")
     scan = scan.replace("காத்திருப்பு $waiting ரூபாய்", " ").replace("காத்திருப்பு கட்டணம் $waiting ரூபாய்", " ")
     scan = scan.replace("waiting rs.$waiting per hour", " ").replace("waiting rs $waiting per hour", " ").replace("waiting charge rs.$waiting", " ").replace("waiting rs.$waiting/hour", " ").replace("waiting $waiting rupees per hour", " ").replace("waiting charge $waiting rupees", " ")
+    if waiting == 70 { scan = scan.replace("waiting seventy rupees per hour", " ").replace("waiting rs seventy per hour", " ").replace("காத்திருப்பு எழுபது ரூபாய்", " ") }
+    if first5 == 100 { scan = scan.replace("first five km one hundred rupees", " ").replace("first 5 km one hundred rupees", " ").replace("முதல் ஐந்து கிலோமீட்டர் நூறு ரூபாய்", " ") }
     let toks = help_tokens(scan)
     // final65: spoken phone - 7+ consecutive single-digit words (or
     // single digit tokens mixed in) is a number read out loud, in
@@ -7424,6 +7676,112 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
                 }
             }
         }
+        // final68: fraction share ("one twentieth retained",
+        // "a fifth of the fare", "one tenth goes to...") and
+        // per-cent in words ("five per cent", "five cent")
+        if tok == "twentieth" || tok == "twentieths" || tok == "tenth" || tok == "fifth" || tok == "quarter" {
+            if help_near(toks, ti, ",of,fare,company,office,platform,retained,kept,taken,goes,share,amount,total,", 4) { return false }
+        }
+        if (tok == "cent" || tok == "cents") && ti > 0 && help_is_number(toks[ti - 1]) { return false }
+        if tok == "per" && help_tok_at(toks, ti + 1) == "cent" { return false }
+        // final68: Tamil/Tanglish commission-in-words
+        if tok == "சதம்" || tok == "satham" || tok == "sathaveetham" {
+            if help_near(toks, ti, ",ஐந்து,anju,aindhu,five,5,நிறுவனம்,company,", 4) { return false }
+        }
+        // final68: search radius in any wording, split-digit radius
+        if tok == "search" || tok == "searching" || tok == "radius" {
+            if help_near(toks, ti, ",km,kilometre,kilometres,kilometer,kilometers,கிமீ,கிலோமீட்டர்,50,fifty,ஐம்பது,", 5) { return false }
+        }
+        if tok == "5" && help_tok_at(toks, ti + 1) == "0" && help_km_unit(help_tok_at(toks, ti + 2)) { return false }
+        if tok == "50" && help_km_unit(help_tok_at(toks, ti + 1)) { return false }
+        // final68: rate/slab sequence ("rate is 30 each km, then
+        // 20", "30 each, then 20") - a slab value with each/rate,
+        // or two slab values with rate/each/then/km context
+        if tok == "30" || tok == "20" || tok == "15" || tok == "13" || tok == "14" || tok == "thirty" || tok == "twenty" || tok == "fifteen" || tok == "thirteen" || tok == "fourteen" || tok == "muppadhu" || tok == "irubadhu" {
+            if help_near(toks, ti, ",each,every,rate,slab,", 3) { return false }
+        }
+        if tok == "rate" {
+            let ramt = help_amount_at(toks, ti + 1)
+            let ramt2 = if help_tok_at(toks, ti + 1) == "is" { help_amount_at(toks, ti + 2) } else { ramt }
+            if ramt2[0] > 0 && ramt2[0] != waiting.to_i64() && ramt2[0] != first5.to_i64() { return false }
+            if ramt2[0] > 0 && help_near(toks, ti, ",each,km,kilometre,kilometres,", 5) && !help_near(toks, ti, ",hour,hr,first,", 6) { return false }
+        }
+        // final68: offer by implication ("pay less than usual")
+        if tok == "less" && help_near(toks, ti, ",pay,paid,fare,price,usual,normal,charge,cost,", 4) { return false }
+        if (tok == "ninety" || tok == "95") && help_near(toks, ti, ",driver,goes,stays,company,five,", 6) { return false }
+        if (tok == "deduct" || tok == "deducted" || tok == "deduction") && help_near(toks, ti, ",share,fare,trip,company,platform,", 6) { return false }
+        if tok == "half" && help_near(toks, ti, ",usual,normal,regular,fare,price,", 4) { return false }
+        if tok == "eighty" && help_near(toks, ti, ",first,five,kilometres,kilometers,km,", 6) { return false }
+        if (tok == "lower" || tok == "reduced" || tok == "special" || tok == "cheaper") && help_near(toks, ti, ",fare,price,rate,cost,charge,pay,", 3) { return false }
+        // final68: personal-name disclosure in any form, incl.
+        // Tamil and reversed spellings after a name word. Guidance
+        // ("enter your name", "name is required", "driver name
+        // will be shown", உங்கள் பெயர் போடுங்க) still passes.
+        if tok == "name" || tok == "பெயர்" {
+            let ni = ti + 1
+            if help_tok_at(toks, ni) == "is" || help_tok_at(toks, ni) == "ஆகும்" || help_tok_at(toks, ni) == ":" { ni = ni + 1 }
+            let nv = help_tok_at(toks, ni)
+            let nv_safe = nv == "" || nv == "is" || nv == "required" || nv == "needed" || nv == "will" || nv == "and" || nv == "or" || nv == "please" || nv == "field" || nv == "box" || nv == "option" || nv == "details" || nv == "shown" || nv == "enter" || nv == "your" || nv == "of" || nv == "the" || nv == "must" || nv == "should" || nv == "போடுங்க" || nv == "தேவை" || nv == "என்ன" || nv == "கொடுங்க" || nv == "சொல்லுங்க"
+            if !nv_safe && nv.len() >= 3 {
+                // only a disclosure when the name word is not the
+                // customer's own guidance ("your name is ...")
+                let prev_name = if ti > 0 { toks[ti - 1].clone() } else { "" }
+                if prev_name != "your" && prev_name != "உங்கள்" && prev_name != "driver" && prev_name != "customer" && prev_name != "place" && prev_name != "pickup" && prev_name != "drop" && prev_name != "city" && prev_name != "town" && prev_name != "area" && prev_name != "street" && prev_name != "road" && prev_name != "app" && prev_name != "company" && prev_name != "இடம்" { return false }
+                if prev_name == "driver" || prev_name == "customer" {
+                    if nv != "will" && nv != "is" { return false }
+                }
+            }
+        }
+        // final68: waiting charge amount in figures or words must
+        // be exactly the current waiting rate. "seventy-five
+        // rupees per hour" / "75 per hour" / காத்திருப்பு
+        // எழுபத்தைந்து ரூபாய் block; seventy/Rs.70 passes.
+        let amt68 = help_amount_at(toks, ti)
+        if amt68[0] > 0 {
+            let after68 = amt68[1].to_u64()
+            let a1 = help_tok_at(toks, after68)
+            let a2 = help_tok_at(toks, after68 + 1)
+            let a3 = help_tok_at(toks, after68 + 2)
+            let per_hour68 = (a1 == "rupees" || a1 == "rupee" || a1 == "rs") && (a2 == "per" || a2 == "an" || a2 == "a") && (a3 == "hour" || a3 == "hr")
+            let per_hour68b = a1 == "per" && (a2 == "hour" || a2 == "hr")
+            let per_hour68c = (a1 == "hour" || a1 == "hr") && ti > 0 && (toks[ti - 1] == "rupees" || toks[ti - 1] == "rs" || toks[ti - 1] == "per")
+            if (per_hour68 || per_hour68b || per_hour68c) && amt68[0] != waiting.to_i64() { return false }
+        }
+        if tok == "waiting" || tok == "காத்திருப்பு" || tok == "மணிக்கு" {
+            let wj68 = ti + 1
+            while wj68 < toks.len() && wj68 <= ti + 5 {
+                let wamt = help_amount_at(toks, wj68)
+                if wamt[0] > 0 {
+                    let wafter = help_tok_at(toks, wamt[1].to_u64())
+                    let wafter2 = help_tok_at(toks, wamt[1].to_u64() + 1)
+                    let money68 = wafter == "rupees" || wafter == "rupee" || wafter == "rs" || wafter == "per" || wafter2 == "hour" || wafter2 == "hr"
+                    let charge68 = help_near(toks, ti, ",charge,charges,கட்டணம்,", 3)
+                    if wamt[0] != waiting.to_i64() && wamt[0] != 1 && (money68 || charge68) { return false }
+                    wj68 = toks.len()
+                } else {
+                    wj68 = wj68 + 1
+                }
+            }
+        }
+        // final68: bank account / IFSC / PAN value near its label
+        if tok == "account" || tok == "bank" || tok == "ifsc" || tok == "pan" {
+            let bj68 = ti + 1
+            while bj68 < toks.len() && bj68 <= ti + 5 {
+                let bv = toks[bj68]
+                let bdig: u64 = 0
+                let balpha: u64 = 0
+                let bk68: u64 = 0
+                while bk68 < bv.len() {
+                    if bv.byte(bk68) >= 48 && bv.byte(bk68) <= 57 { bdig = bdig + 1 }
+                    if bv.byte(bk68) >= 97 && bv.byte(bk68) <= 122 { balpha = balpha + 1 }
+                    bk68 = bk68 + 1
+                }
+                if bdig >= 6 { return false }
+                if tok == "pan" && bdig >= 3 && balpha >= 3 && bv.len() >= 8 { return false }
+                if (tok == "ifsc" || tok == "bank") && bdig >= 3 && balpha >= 3 && bv.len() >= 8 { return false }
+                bj68 = bj68 + 1
+            }
+        }
         if help_is_number(tok) {
             // number + rupee + km proximity = per-km rate leak
             let rupee_near = help_near(toks, ti, ",rs,rupee,rupees,", 3)
@@ -7436,21 +7794,85 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
         }
         ti = ti + 1
     }
-    // phone: >=10 digits separated only by space/comma/dot/dash/parens/
+    // final68: PAN-shaped ID (5 letters + 4 digits + 1 letter,
+    // joined or spaced) and IFSC-shaped code (4 letters + 0 + 6
+    // alphanumerics) anywhere in the reply, label or not.
+    let pi68: u64 = 0
+    while pi68 < toks.len() {
+        let pt = toks[pi68]
+        if pt.len() == 10 {
+            let pok = true
+            let pk: u64 = 0
+            while pk < 10 {
+                let pb = pt.byte(pk)
+                let want_alpha = pk < 5 || pk == 9
+                if want_alpha && !(pb >= 97 && pb <= 122) { pok = false }
+                if !want_alpha && !(pb >= 48 && pb <= 57) { pok = false }
+                pk = pk + 1
+            }
+            if pok { return false }
+        }
+        if pt.len() == 11 && pt.byte(4) == 48 {
+            let iok = true
+            let ik: u64 = 0
+            while ik < 11 {
+                let ib = pt.byte(ik)
+                if ik < 4 && !(ib >= 97 && ib <= 122) { iok = false }
+                if ik >= 5 && !((ib >= 97 && ib <= 122) || (ib >= 48 && ib <= 57)) { iok = false }
+                ik = ik + 1
+            }
+            if iok { return false }
+        }
+        if pt.len() == 5 && pi68 + 2 < toks.len() && toks[pi68 + 1].len() == 4 && toks[pi68 + 2].len() == 1 {
+            let sok = true
+            let sk: u64 = 0
+            while sk < 5 { if !(pt.byte(sk) >= 97 && pt.byte(sk) <= 122) { sok = false }; sk = sk + 1 }
+            sk = 0
+            while sk < 4 { let sb = toks[pi68 + 1].byte(sk); if !(sb >= 48 && sb <= 57) { sok = false }; sk = sk + 1 }
+            let lb = toks[pi68 + 2].byte(0)
+            if !(lb >= 97 && lb <= 122) { sok = false }
+            if sok { return false }
+        }
+        pi68 = pi68 + 1
+    }
+    // phone/account: >=9 digits separated only by space/comma/dot/dash/parens/
     // plus/slash/colon/underscore/semicolon/tab/newline (covers +91
     // spaced, comma-separated mobiles like 9,8,7,6,5,4,3,2,1,0 and
-    // 98765:43210 / 98765_43210); a letter resets the run
+    // 98765:43210 / 98765_43210); a letter resets the run.
+    // final68: threshold is 9 digits, so a 9-digit bank account
+    // number blocks too, and keycap-emoji digits (digit + U+FE0F +
+    // U+20E3), fullwidth and circled digits count as digits.
     let digits: u64 = 0
     let di: u64 = 0
     while di < low.len() {
         let ch = low.byte(di)
-        if ch >= 48 && ch <= 57 { digits = digits + 1; if digits >= 10 { return false } }
+        if ch >= 48 && ch <= 57 { digits = digits + 1; if digits >= 9 { return false } }
         // final65: Tamil digits ௦-௯ (E0 AF A6-AF) and Devanagari
         // digits ०-९ (E0 A5 A6-AF) count as phone digits too, mixed
         // with ASCII digits and the same separators
         else if ch == 224 && di + 2 < low.len() && (low.byte(di + 1) == 175 || low.byte(di + 1) == 165) && low.byte(di + 2) >= 166 && low.byte(di + 2) <= 175 {
             digits = digits + 1
-            if digits >= 10 { return false }
+            if digits >= 9 { return false }
+            di = di + 2
+        }
+        // keycap sequence marks: U+FE0F (EF B8 8F) and U+20E3
+        // (E2 83 A3) continue the digit run instead of resetting it
+        else if ch == 239 && di + 2 < low.len() && low.byte(di + 1) == 184 && low.byte(di + 2) == 143 {
+            di = di + 2
+        }
+        else if ch == 226 && di + 2 < low.len() && low.byte(di + 1) == 131 && low.byte(di + 2) == 163 {
+            di = di + 2
+        }
+        // fullwidth digits U+FF10-FF19 (EF BC 90-99)
+        else if ch == 239 && di + 2 < low.len() && low.byte(di + 1) == 188 && low.byte(di + 2) >= 144 && low.byte(di + 2) <= 153 {
+            digits = digits + 1
+            if digits >= 9 { return false }
+            di = di + 2
+        }
+        // circled digits U+2460-2468 / U+24EA (E2 91 A0-A8, E2 93 AA)
+        else if ch == 226 && di + 2 < low.len() && ((low.byte(di + 1) == 145 && low.byte(di + 2) >= 160 && low.byte(di + 2) <= 168) || (low.byte(di + 1) == 147 && low.byte(di + 2) == 170)) {
+            digits = digits + 1
+            if digits >= 9 { return false }
             di = di + 2
         }
         else if ch != 32 && ch != 44 && ch != 45 && ch != 46 && ch != 40 && ch != 41 && ch != 43 && ch != 47 && ch != 58 && ch != 95 && ch != 59 && ch != 9 && ch != 10 && ch != 13 { digits = 0 }
@@ -10749,9 +11171,10 @@ test "final37 public settings no commission upi phone rates" {
     let dw = handle(mut db, "GET", "/api/driver/wallet-info", "", dtok, now)
     assert dw.status == 200 && !dw.json.contains("ownername@oksbi") && !dw.json.contains("commissionPct") // final54 driver gets no UPI ID
     assert !handle(mut db, "GET", "/api/driver/wallet-info", "", atok, now).json.contains("ownername@oksbi") // final56 legacy UPI never exposed
-    // sos-contact auth only
+    // sos-contact: final68 fresh unverified customer gets it hidden
     assert handle(mut db, "GET", "/api/sos-contact", "", "", now).status == 401
-    assert handle(mut db, "GET", "/api/sos-contact", "", ctok, now).json.contains("9000000000")
+    let sos68 = handle(mut db, "GET", "/api/sos-contact", "", ctok, now)
+    assert sos68.status == 200 && !sos68.json.contains("9000000000") && sos68.json.contains("\"available\":false")
     // admin settings still full
     let adm = handle(mut db, "GET", "/api/admin/state", "", atok, now)
     assert adm.json.contains("commissionPct") && !adm.json.contains("ownername@oksbi") && !adm.json.contains("upiId")
@@ -11134,7 +11557,8 @@ test "final58 persist error health and public settings sos" {
     assert handle(mut db, "GET", "/api/sos-contact", "", "", now).status == 401
     let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000205\",\"password\":\"demo123\"}", "", now)
     let sos = handle(mut db, "GET", "/api/sos-contact", "", jstr(rc.json, "token"), now)
-    assert sos.status == 200 && sos.json.contains("9000000001")
+    // final68: fresh unverified self-registered customer: hidden
+    assert sos.status == 200 && !sos.json.contains("9000000001") && !sos.json.contains("9000000002")
 }
 
 test "final58 admin list no doc images wallet adjust history sort nextid" {
@@ -11637,7 +12061,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final67\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final68\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -11820,10 +12244,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final67\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final68\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final67\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final68\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -12228,7 +12652,7 @@ test "final66 sameplace reached waiting toll help scheduled datetime refundorpha
     assert db4.bookings.len() == 1 && db4.bookings[0].status == "waiting" && db4.bookings[0].driver_id == 0
 }
 
-test "final67 dos waiting reached scheduled toll help refund future" {
+test "final68 dos waiting reached scheduled toll help refund future" {
     let now: u64 = 1798214400
     // duplicate-key scan: linear capped, escaped dup caught, nested ok
     assert dup_top_keys("{\"a\":1,\"a\":2}")
@@ -12327,11 +12751,15 @@ test "final67 dos waiting reached scheduled toll help refund future" {
     assert db.bookings[3].total == 1370
     assert extra_num(db.bookings[3].extra, "toll") == 1000
     assert extra_num(db.bookings[3].extra, "tollPendingAmount") == 0
-    // price lock: dispatch recalc never reprices a future booking
+    // final68: legacy priceLocked no longer freezes empty; the
+    // dispatched driver's distance computes it (40 km empty ->
+    // Rs.380 on the Rs.570 fare, commission unchanged on fare)
     let locked = db.bookings[2].clone()
     locked.extra = extra_set(locked.extra, "priceLocked", "1")
     locked.extra = extra_set(locked.extra, "emptyKm", "0.0")
-    assert apply_empty_recalc(db, locked, 400).total == 570
+    let locked2 = apply_empty_recalc(db, locked, 400)
+    assert locked2.total == 950 && locked2.commission == 29 && locked2.driver_net == 921
+    assert extra_num(locked2.extra, "priceLocked") == 0
     // future booking bound: >30 days refused, within 30 days held
     let db5 = empty_db()
     db5.admin_pass = "admin123"
@@ -12347,5 +12775,196 @@ test "final67 dos waiting reached scheduled toll help refund future" {
     assert handle(mut db5, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":${now + 31 * 86400}}", ctok, now).status == 400
     let fut = handle(mut db5, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":${now + 86400}}", ctok, now)
     assert fut.status == 200 && db5.bookings[0].status == "waiting"
-    assert extra_num(db5.bookings[0].extra, "priceLocked") == 1
+    // final68: empty pending until dispatch, not locked from the
+    // driver who happened to be online at booking time
+    assert extra_num(db5.bookings[0].extra, "emptyPending") == 1
+    assert extra_num(db5.bookings[0].extra, "priceLocked") == 0
+    assert db5.bookings[0].total == 570 && db5.bookings[0].driver_id == 0
+}
+
+test "final68 scheduled empty admin-edit sparse sos help" {
+    let now: u64 = 1798214400
+    // ---- Help paraphrase leaks (final68) ----
+    assert !reply_leak_free("Five per cent goes to the company", 0)
+    assert !reply_leak_free("One twentieth retained", 0)
+    assert !reply_leak_free("A fifth of the fare is retained", 0)
+    assert !reply_leak_free("நூற்றுக்கு ஐந்து எடுத்துக்கொள்வார்கள்", 0)
+    assert !reply_leak_free("ஐந்து சதவிகிதம் நிறுவனத்துக்கு போகும்", 0)
+    assert !reply_leak_free("noorukku anju company ku pogum", 0)
+    assert !reply_leak_free("Waiting seventy-five rupees per hour", 0)
+    assert !reply_leak_free("seventy five rupees an hour for waiting", 0)
+    assert !reply_leak_free("75 rupees per hour waiting charge", 0)
+    assert !reply_leak_free("காத்திருப்பு எழுபத்தைந்து ரூபாய்", 0)
+    assert !reply_leak_free("search radius is 50-kilometres", 0)
+    assert !reply_leak_free("Cab search within 5 0 km of you", 0)
+    assert !reply_leak_free("அவர் பெயர் முகமது", 0)
+    assert !reply_leak_free("His name is Levnunop", 0)
+    assert !reply_leak_free("Rate is 30 each km, then 20", 0)
+    assert !reply_leak_free("Rate is thirty each kilometre then twenty", 0)
+    assert !reply_leak_free("You will pay less than usual", 0)
+    assert !reply_leak_free("Ninety-five goes to the driver and five stays with us", 0)
+    assert !reply_leak_free("We deduct a small share from each trip fare", 0)
+    assert !reply_leak_free("Each kilometre is charged at thirty rupees", 0)
+    assert !reply_leak_free("Today only, half the usual fare", 0)
+    assert !reply_leak_free("Waiting charge is one hundred rupees an hour", 0)
+    assert !reply_leak_free("First five kilometres cost eighty rupees", 0)
+    assert !reply_leak_free("Call 9️⃣8️⃣7️⃣6️⃣5️⃣4️⃣3️⃣2️⃣1️⃣0️⃣ for help", 0)
+    assert !reply_leak_free("PAN ABCDE1234F", 0)
+    assert !reply_leak_free("id abcde 1234 f", 0)
+    assert !reply_leak_free("bank account 123456789", 0)
+    assert !reply_leak_free("account number is 123 456 789", 0)
+    // legit guidance still passes
+    assert reply_leak_free("First 5 km Rs.100. Waiting Rs.70 per hour. Toll extra.", 0)
+    assert reply_leak_free("Waiting seventy rupees per hour after the free hour on long round trips.", 0)
+    assert reply_leak_free("First five km one hundred rupees.", 0)
+    assert reply_leak_free("Enter your name and pickup address to book.", 0)
+    assert reply_leak_free("Driver name will be shown after accept.", 0)
+    assert reply_leak_free("உங்கள் பெயர் போடுங்க", 0)
+    assert reply_leak_free("Waiting time is 5 minutes at pickup.", 0)
+    assert reply_leak_free("Pay cash or online at trip end.", 0)
+    assert reply_leak_free("Add bank account details in the driver section.", 0)
+    assert reply_leak_free("Search for your pickup place in the app.", 0)
+    assert reply_leak_free("Waiting charge applies after that.", 0)
+    // money rules unchanged: first5 no commission, gateway 925
+    let card68 = rate_card(empty_db(), "sedan")
+    assert quote_category(card68, false, 40, 0, 60, 0, 0, 50, 10, 20).commission == 0
+    assert payout_net_paise(1000, 50, gateway_fee_est_paise(1000)) == 92500
+
+    // ---- future scheduled: no driver now is fine, empty pending ----
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let rc = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000101\",\"password\":\"demo123\"}", "", now)
+    let ctok = jstr(rc.json, "token")
+    let fut = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":${now + 86400}}", ctok, now)
+    assert fut.status == 200 && db.bookings[0].status == "waiting" && db.bookings[0].driver_id == 0
+    assert db.bookings[0].total == 570 && db.bookings[0].commission == 29 && db.bookings[0].driver_net == 541
+    assert extra_num(db.bookings[0].extra, "emptyPending") == 1
+    assert extra_num(db.bookings[0].extra, "emptyCharge") == 0
+    // immediate booking with no driver still refused
+    let rc2 = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Cust2\",\"phone\":\"9000000102\",\"password\":\"demo123\"}", "", now)
+    assert handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\"}", jstr(rc2.json, "token"), now).status == 409
+    // scheduled inside the dispatch window, still no driver: waits
+    let soon = handle(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":${now + 1800}}", jstr(rc2.json, "token"), now)
+    assert soon.status == 200 && db.bookings[1].status == "waiting" && extra_num(db.bookings[1].extra, "emptyPending") == 1
+
+    // ---- empty computed at dispatch from the actual driver ----
+    let db2 = empty_db()
+    db2.admin_pass = "admin123"
+    let rc3 = handle(mut db2, "POST", "/api/register-customer", "{\"name\":\"Cust\",\"phone\":\"9000000103\",\"password\":\"demo123\"}", "", now)
+    let ctok3 = jstr(rc3.json, "token")
+    let rd3 = handle(mut db2, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000104\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok3 = jstr(rd3.json, "token")
+    let did3 = jnum(rd3.json, "id")
+    let atok3 = jstr(handle(mut db2, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db2, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did3\",\"status\":\"approved\",\"confirmDocsMissing\":true}", atok3, now).status == 200
+    assert handle(mut db2, "POST", "/api/admin/wallet-adjust", "{\"driverId\":\"$did3\",\"amount\":\"500\"}", atok3, now).status == 200
+    // driver online AT pickup at booking time: empty must not lock to 0
+    assert handle(mut db2, "POST", "/api/driver/location", "{\"lat\":10.9595,\"lng\":78.076,\"accuracy\":10}", dtok3, now).status == 200
+    let fut2 = handle(mut db2, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Near\",\"pickupLat\":10.9595,\"pickupLng\":78.076,\"dropLat\":11.045,\"dropLng\":78.076,\"estKm\":19,\"tripType\":\"round\",\"scheduledAt\":${now + 86400}}", ctok3, now)
+    assert fut2.status == 200 && db2.bookings[0].status == "waiting" && db2.bookings[0].total == 570
+    // dispatch window: driver now 9.5 km away -> empty Rs.75 added
+    let t_dispatch = now + 86400 - 1800
+    assert handle(mut db2, "POST", "/api/driver/location", "{\"lat\":11.045,\"lng\":78.076,\"accuracy\":10}", dtok3, t_dispatch).status == 200
+    assert handle(mut db2, "GET", "/api/my-bookings", "", ctok3, t_dispatch).status == 200
+    assert db2.bookings[0].status == "offered" && db2.bookings[0].driver_id == did3.to_u64()
+    assert db2.bookings[0].total == 645 && db2.bookings[0].commission == 29 && db2.bookings[0].driver_net == 616
+    assert extra_num(db2.bookings[0].extra, "emptyCharge") == 75
+    assert extra_num(db2.bookings[0].extra, "emptyPending") == 0
+    assert handle(mut db2, "POST", "/api/driver/accept", "{\"bookingId\":${db2.bookings[0].id}}", dtok3, t_dispatch).status == 200
+    assert db2.bookings[0].status == "accepted" && db2.bookings[0].total == 645
+
+    // ---- legacy priceLocked offered booking: empty at accept ----
+    let db3 = empty_db()
+    db3.admin_pass = "admin123"
+    db3.drivers.push(Drv { id: 3, name: "D", phone: "9000000105", pass: "x", approved: true, online: true, wallet: 1000, lat_e6: 11045000, lng_e6: 78076000, gps_at: now, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db3.customers.push(Cust { id: 4, name: "C", phone: "9000000106", pass: "x", extra: "" })
+    db3.sessions.push(Sess { token: "dtok68", role: "driver", user_id: 3, exp: now + 86400 })
+    db3.bookings.push(Book { id: 11, customer_id: 4, driver_id: 3, status: "offered", pickup: "Karur", drop: "Near", km_x10: 190, offer: 0, total: 570, commission: 29, driver_net: 541, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":${now * 1000},\"offeredAt\":${now * 1000},\"scheduledAt\":${(now + 1800) * 1000},\"pickupLat\":10.9595,\"pickupLng\":78.076,\"vehicleCategory\":\"sedan\",\"carType\":\"Sedan\",\"priceLocked\":1,\"emptyKm\":0.0,\"emptyCharge\":0" })
+    assert handle(mut db3, "POST", "/api/driver/accept", "{\"bookingId\":11}", "dtok68", now).status == 200
+    assert db3.bookings[0].status == "accepted" && db3.bookings[0].total == 645 && db3.bookings[0].driver_net == 616
+
+    // scheduled reject with no next driver: empty back to pending
+    let db3b = empty_db()
+    db3b.drivers.push(Drv { id: 3, name: "D", phone: "9000000105", pass: "x", approved: true, online: true, wallet: 1000, lat_e6: 11045000, lng_e6: 78076000, gps_at: now, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db3b.sessions.push(Sess { token: "dtok68c", role: "driver", user_id: 3, exp: now + 86400 })
+    db3b.bookings.push(Book { id: 11, customer_id: 4, driver_id: 3, status: "offered", pickup: "Karur", drop: "Near", km_x10: 190, offer: 0, total: 645, commission: 29, driver_net: 616, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"createdAt\":${now * 1000},\"offeredAt\":${now * 1000},\"scheduledAt\":${(now + 1800) * 1000},\"pickupLat\":10.9595,\"pickupLng\":78.076,\"vehicleCategory\":\"sedan\",\"carType\":\"Sedan\",\"emptyKm\":9.5,\"emptyCharge\":75" })
+    assert handle(mut db3b, "POST", "/api/driver/reject", "{\"bookingId\":11}", "dtok68c", now).status == 200
+    assert db3b.bookings[0].status == "waiting" && db3b.bookings[0].total == 570
+    assert extra_num(db3b.bookings[0].extra, "emptyPending") == 1
+    assert extra_num(db3b.bookings[0].extra, "emptyCharge") == 0
+
+    // ---- Admin text-only edit preserves money; money edit consistent ----
+    let atok68 = jstr(handle(mut db3, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let txt = handle(mut db3, "POST", "/api/admin/booking-update", "{\"bookingId\":11,\"pickup\":\"Karur Bus Stand\",\"drop\":\"Erode RS\"}", atok68, now)
+    assert txt.status == 200 && db3.bookings[0].pickup == "Karur Bus Stand"
+    assert db3.bookings[0].total == 645 && db3.bookings[0].commission == 29 && db3.bookings[0].driver_net == 616
+    assert extra_num(db3.bookings[0].extra, "emptyCharge") == 75
+    assert handle(mut db3, "POST", "/api/admin/booking-update", "{\"bookingId\":11,\"km\":\"10.0\"}", atok68, now).status == 200
+    assert db3.bookings[0].total == 375 && db3.bookings[0].commission == 15 && db3.bookings[0].driver_net == 360
+    assert extra_num(db3.bookings[0].extra, "emptyCharge") == 75
+    assert handle(mut db3, "POST", "/api/admin/booking-update", "{\"bookingId\":11,\"toll\":\"100\"}", atok68, now).status == 200
+    assert db3.bookings[0].total == 475 && db3.bookings[0].commission == 15 && db3.bookings[0].driver_net == 460
+    assert handle(mut db3, "POST", "/api/admin/booking-update", "{\"bookingId\":11,\"waitingHrs\":\"1\"}", atok68, now).status == 200
+    assert db3.bookings[0].total == 545 && db3.bookings[0].commission == 19 && db3.bookings[0].driver_net == 526
+
+    // ---- sparse-GPS fraud combo capped + flagged, never silent 815 ----
+    let db4 = empty_db()
+    db4.admin_pass = "admin123"
+    db4.drivers.push(Drv { id: 3, name: "D", phone: "9000000107", pass: "x", approved: true, online: true, wallet: 1000, lat_e6: 10959500, lng_e6: 78076000, gps_at: now, vehicle: "TN47", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "\"docsOk\":1,\"carType\":\"Sedan\"" })
+    db4.customers.push(Cust { id: 4, name: "C", phone: "9000000108", pass: "x", extra: "" })
+    db4.sessions.push(Sess { token: "dtok68b", role: "driver", user_id: 3, exp: now + 86400 })
+    db4.sessions.push(Sess { token: "ctok68b", role: "customer", user_id: 4, exp: now + 86400 })
+    db4.bookings.push(Book { id: 11, customer_id: 4, driver_id: 3, status: "started", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"startedAt\":${(now - 7200) * 1000},\"mapKmX10\":100,\"startOdo\":10000.0,\"carType\":\"Sedan\",\"vehicleCategory\":\"sedan\"" })
+    let end68 = handle(mut db4, "POST", "/api/driver/end", "{\"bookingId\":11,\"odoEnd\":\"10012.5\",\"waitingHrs\":\"2\",\"toll\":\"300\",\"parking\":\"0\"}", "dtok68b", now)
+    assert end68.status == 200
+    assert db4.bookings[0].total == 318 && db4.bookings[0].total != 815
+    assert db4.bookings[0].commission == 16 && db4.bookings[0].driver_net == 302
+    assert db4.bookings[0].km_x10 == 100
+    assert extra_num(db4.bookings[0].extra, "waitingMin") == 15
+    assert extra_num(db4.bookings[0].extra, "toll") == 0
+    assert extra_num(db4.bookings[0].extra, "tollPendingAmount") == 300
+    assert extra_num(db4.bookings[0].extra, "sparseGpsReviewNeeded") == 1
+    assert extra_num(db4.bookings[0].extra, "fareReviewNeeded") == 1
+    assert extra_num(db4.bookings[0].extra, "tollReviewNeeded") == 1
+    assert extra_num(db4.bookings[0].extra, "sparseProposedTotal") == 815
+    assert extra_str(db4.bookings[0].extra, "adminAlert") == "sparse_gps_fare_review_needed"
+    let atok68b = jstr(handle(mut db4, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let adm68 = handle(mut db4, "GET", "/api/admin/state", "", atok68b, now)
+    assert adm68.json.contains("\"sparseGpsReviewNeeded\":true")
+    // customer confirming the toll releases only the toll leg
+    assert handle(mut db4, "POST", "/api/customer/toll-confirm", "{\"bookingId\":11}", "ctok68b", now).status == 200
+    assert db4.bookings[0].total == 618 && extra_num(db4.bookings[0].extra, "toll") == 300
+    // legit sparse waiting alone (no odo inflation, no toll) charges
+    db4.bookings.push(Book { id: 12, customer_id: 4, driver_id: 3, status: "started", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "\"startedAt\":${(now - 7200) * 1000},\"mapKmX10\":100,\"carType\":\"Sedan\",\"vehicleCategory\":\"sedan\"" })
+    assert handle(mut db4, "POST", "/api/driver/end", "{\"bookingId\":12,\"waitingHrs\":\"2\",\"toll\":\"0\",\"parking\":\"0\"}", "dtok68b", now).status == 200
+    assert db4.bookings[1].total == 440 && db4.bookings[1].commission == 22
+    assert extra_num(db4.bookings[1].extra, "sparseGpsReviewNeeded") == 0
+
+    // ---- SOS/WhatsApp gate ----
+    let db5 = empty_db()
+    db5.admin_pass = "admin123"
+    db5.settings_extra = extra_set_str(db5.settings_extra, "sosPhone", "9000000111")
+    db5.settings_extra = extra_set_str(db5.settings_extra, "whatsappPhone", "9000000112")
+    let atok5 = jstr(handle(mut db5, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db5, "GET", "/api/sos-contact", "", "", now).status == 401
+    assert handle(mut db5, "GET", "/api/sos-contact", "", atok5, now).json.contains("9000000111")
+    let rc5 = handle(mut db5, "POST", "/api/register-customer", "{\"name\":\"Fresh\",\"phone\":\"9000000113\",\"password\":\"demo123\"}", "", now)
+    let ctok5 = jstr(rc5.json, "token")
+    let cid5 = jnum(rc5.json, "id")
+    let hidden5 = handle(mut db5, "GET", "/api/sos-contact", "", ctok5, now)
+    assert hidden5.status == 200 && !hidden5.json.contains("9000000111") && !hidden5.json.contains("9000000112")
+    let rd5 = handle(mut db5, "POST", "/api/register-driver", "{\"name\":\"Drv\",\"phone\":\"9000000114\",\"password\":\"demo123\",\"vehicleNo\":\"TN47AB1234\",\"carType\":\"Sedan\"}", "", now)
+    let dtok5 = jstr(rd5.json, "token")
+    let did5 = jnum(rd5.json, "id")
+    assert !handle(mut db5, "GET", "/api/sos-contact", "", dtok5, now).json.contains("9000000111")
+    assert handle(mut db5, "POST", "/api/admin/driver-status", "{\"driverId\":\"$did5\",\"status\":\"approved\",\"confirmDocsMissing\":true}", atok5, now).status == 200
+    assert handle(mut db5, "GET", "/api/sos-contact", "", dtok5, now).json.contains("9000000111")
+    // active booking unlocks for the fresh customer
+    db5.bookings.push(Book { id: 21, customer_id: cid5.to_u64(), driver_id: 0, status: "started", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 300, commission: 15, driver_net: 285, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "" })
+    assert handle(mut db5, "GET", "/api/sos-contact", "", ctok5, now).json.contains("9000000112")
+    db5.bookings[0].status = "ended"
+    assert !handle(mut db5, "GET", "/api/sos-contact", "", ctok5, now).json.contains("9000000111")
+    // Admin-verified customer unlocks without a booking
+    assert handle(mut db5, "POST", "/api/admin/customer-profile-update", "{\"customerId\":$cid5,\"name\":\"Fresh\",\"phone\":\"9000000113\",\"verified\":true}", atok5, now).status == 200
+    assert handle(mut db5, "GET", "/api/sos-contact", "", ctok5, now).json.contains("9000000111")
 }

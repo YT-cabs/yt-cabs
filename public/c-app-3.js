@@ -1,7 +1,42 @@
-== seq || input.value.trim() !== q) return; // stale response
+s = (results, recent) => {
+    list.hidden = false;
+    list.innerHTML = (recent ? `<div class="place-note">🕘 ${L('சமீபத்திய இடங்கள்', 'Recent places')}</div>` : '')
+      + results.map((r, i) => `<button type="button" class="place-item" data-i="${num(i)}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (num(r.distKm) < 1 ? Math.round(num(r.distKm) * 1000) + ' m' : num(r.distKm).toFixed(num(r.distKm) < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
+    list.querySelectorAll('.place-item').forEach(btn => btn.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      const r = results[+btn.dataset.i];
+      input.value = r.label;
+      if (kind === 'pickup') { pickupPos = { lat: num(r.lat), lng: num(r.lng) }; pickupPosText = String(r.label || '').trim(); } else { dropPos = { lat: num(r.lat), lng: num(r.lng) }; dropPosText = String(r.label || '').trim(); }
+      rememberPlace(r); invalidateEstimate(); estKm = null; bookingDraftSave(); // place-select: draft with coords
+      setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? t('pickup') : t('drop'));
+      mapUserInteracted = false; hideMapRecenterBtn(); if (pickupPos && dropPos) refreshMapSize(true, true); else if (map) mapMove(() => map.setView([r.lat, r.lng], 13), true); // final68 explicit selection recenters
+      hide(); updateFare();
+    }));
+  };
+  input.addEventListener('focus', () => { // Google-style: recent places before typing
+    if (input.value.trim().length < 3 && recentPlaces().length) showResults(recentPlaces(), true);
+  });
+  input.addEventListener('input', () => {
+    if (kind === 'pickup') { pickupPos = null; pickupPosText = ''; } else { dropPos = null; dropPosText = ''; } // typed text no longer matches old coords
+    fareSeq++; invalidateEstimate(); // final59 central stale-fare clear
+    removeMarker(kind); // old marker + route line must not stay for a changed place
+    estKm = null;
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { if (recentPlaces().length) showResults(recentPlaces(), true); else hide(); return; }
+    list.hidden = false;
+    list.innerHTML = `<div class="place-note">${L('இடம் தேடுகிறோம்…', 'Searching places…')}</div>`;
+    timer = setTimeout(async () => { // debounce: search only after typing pauses
+      const mySeq = ++seq;
+      const placeCap = ytSessionCapture('customer'); // final68
+      if (ctl) ctl.abort(); ctl = new AbortController();
+      try {
+        const results = await searchPlaces(q, ctl.signal, anchorFor());
+        if (mySeq !== seq || input.value.trim() !== q || !input.isConnected
+            || (ytSessionGen.customer || 0) !== placeCap.gen || ytSessionSig('customer') !== placeCap.sig) return; // stale response / logout-switch
         if (!results.length) { list.innerHTML = `<div class="place-note">${L('இடம் கிடைக்கவில்லை — வேறு பெயரை முயலுங்கள்', 'No place found — try another name')}</div>`; return; }
         showResults(results, false);
-      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq) list.innerHTML = `<div class="place-note">${L('தேடல் வேலை செய்யவில்லை — இணையத்தைச் சரிபாருங்கள்', 'Search failed — check connection')}</div>`; }
+      } catch (e) { if (e.name !== 'AbortError' && mySeq === seq && input.isConnected && (ytSessionGen.customer || 0) === placeCap.gen) list.innerHTML = `<div class="place-note">${L('தேடல் வேலை செய்யவில்லை — இணையத்தைச் சரிபாருங்கள்', 'Search failed — check connection')}</div>`; }
     }, 350);
   });
   input.addEventListener('blur', () => setTimeout(hide, 200));
@@ -62,9 +97,12 @@ function ensurePickupDropRoute() {
   if (key !== routeKey) { // new pair: straight line NOW, road shape when it lands
     routeKey = key; routePts = [[a.lat, a.lng], [b.lat, b.lng]];
     const seq = ++routeSeq;
+    const routeGens = YT_ROLES.map(r => ytSessionGen[r] || 0).join(','); // final68
     fetchRoute(a, b).then(rt => {
       if (seq !== routeSeq || routeKey !== key) return; // pair changed meanwhile
-      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers
+      if (YT_ROLES.map(r => ytSessionGen[r] || 0).join(',') !== routeGens) return; // logout/switch meanwhile
+      if (markerView.pickup !== view || markerView.drop !== view) return;
+      routePts = rt.pts; drawRouteLine(); refreshMapSize(true); // fit whole road + both markers (only if user has not moved map)
     }).catch(() => {});
   }
   drawRouteLine();
@@ -138,7 +176,7 @@ function navBannerHtml(arrow, distTxt, instr, remainTxt, dest) {
     <div style="font-size:26px;line-height:1;flex:none">${esc(arrow)}</div>
     <div style="flex:1;min-width:0;line-height:1.25"><div style="font-size:14px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(distTxt)} · ${esc(instr)}</div>
     <div style="font-size:12.5px;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(remainTxt)}${dest ? ' · ' + esc(dest) : ''}</div></div>
-    <button type="button" id="navFollowBtn" aria-label="${L('பின்தொடர்', 'Follow')}" style="flex:none;background:#f5c518;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
+    <button type="button" id="navFollowBtn" aria-label="${L('பின்தொடர்', 'Follow')}" aria-pressed="${navFollow && !mapUserInteracted}" style="flex:none;background:${navFollow && !mapUserInteracted ? '#f5c518' : '#fff'};color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🧭</button>
     <a href="geo:${num(navState.dest.lat)},${num(navState.dest.lng)}?q=${num(navState.dest.lat)},${num(navState.dest.lng)}" style="text-decoration:none;flex:none"><button type="button" aria-label="${L('வரைபடம்', 'Maps')}" style="background:#fff;color:#111;border:0;border-radius:8px;padding:6px 8px;font-weight:800;font-size:13px">🗺</button></a></div>`;
 }
 function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached after map re-render
@@ -146,7 +184,7 @@ function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached afte
   if (!b) { b = document.createElement('div'); b.id = 'navBanner'; }
   const m = document.getElementById('map');
   if (m) { if (b.parentNode !== m) m.appendChild(b);
-    b.setAttribute('style', 'position:absolute;left:8px;right:8px;top:8px;z-index:1100;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
+    b.setAttribute('style', 'position:absolute;left:56px;right:8px;top:8px;z-index:1100;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4);pointer-events:auto');
   } else { if (b.parentNode !== document.body) document.body.appendChild(b);
     b.setAttribute('style', 'position:fixed;left:10px;right:10px;top:calc(70px + env(safe-area-inset-top));z-index:1350;background:rgba(17,17,17,.94);color:#fff;border:1.5px solid #f5c518;border-radius:12px;padding:7px 10px;box-shadow:0 4px 16px rgba(0,0,0,.4)');
   }
@@ -155,7 +193,10 @@ function navChipEl() { // chip lives INSIDE #map (map overlay), re-attached afte
 function showNavBanner(html) {
   const b = navChipEl(); b.innerHTML = html;
   const fb = document.getElementById('navFollowBtn');
-  if (fb) fb.onclick = () => { navFollow = !navFollow; if (navState) updateNavBanner(myPos || navState.origin); };
+  if (fb) fb.onclick = () => { // final68 tap = recenter + follow again; tap while following = stop following
+    if (navFollow && !mapUserInteracted) navFollow = false;
+    else { navFollow = true; mapUserInteracted = false; hideMapRecenterBtn(); }
+    if (navState) updateNavBanner(myPos || navState.origin); };
 }
 function navStraightBanner(pos) { // immediate km/ETA before/without OSRM
   if (!navState || !pos) return false;
@@ -181,15 +222,17 @@ function updateNavBanner(pos) {
     navState.destLabel));
   // snapped cab marker + heading, map follows
   try { setMarker('me', { lat: snap.lat, lng: snap.lng, heading: snap.heading }, '🧑‍✈️ ' + L('நீங்கள்', 'You'), { car: driverState?.me?.carType || 'Sedan', heading: snap.heading }); } catch {}
-  if (navFollow && map && Leaf()) { try { map.setView([snap.lat, snap.lng], Math.max(map.getZoom() || 16, 16), { animate: true }); } catch {} }
+  if (navFollow && map && Leaf()) { try { mapMove(() => map.setView([snap.lat, snap.lng], Math.max(map.getZoom() || 16, 16), { animate: true })); } catch {} } // final68 user pinch/pan wins until recenter
   // off-route: re-route
   if (snap.off > 60 && Date.now() - navLastFetch > 8000) fetchNavRoute(pos, true);
 }
 async function fetchNavRoute(origin, force) {
   if (!navState || !origin) return;
   const key = navState.key;
+  const navCap = ytSessionCapture('driver'); // final68
   navLastFetch = Date.now();
   const rt = await fetchRoute(origin, navState.dest, true);
+  if (!ytSessionStill('driver', navCap)) return; // logout/switch: no nav redraw as next driver
   if (!navState || navState.key !== key) return;
   navState.pts = rt.pts; navState.steps = rt.steps || []; navState.approx = !!rt.approx;
   navState.totalDist = (rt.km || 0) * 1000; navState.totalDur = rt.dur || 0;
@@ -218,7 +261,7 @@ function updateNav(active, me) {
         (kkm ? L('மீதம் ', 'Remaining ') + Number(kkm).toFixed(1) + ' km · ' : '') + (kmin ? L('வரும் நேரம் சுமார் ', 'ETA ~') + kmin + ' ' + L('நிமிடம்', 'min') : L('GPS வருகிறது…', 'Waiting for GPS…')), ''));
     }
     if (origin) fetchNavRoute(origin, true);
-    if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); if (m) setTimeout(() => { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
+    if (navScrolledFor !== key) { navScrolledFor = key; const m = $('#map'); const navScrollCap = ytSessionCapture('driver'); if (m) setTimeout(() => { if (!ytSessionStill('driver', navScrollCap) || !navState || navState.key !== key || !m.isConnected) return; m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(false); }, 300); }
   } else {
     navState.destLabel = destLabel; navState.dest = dest;
     if (origin) { if (!navState.pts.length && Date.now() - navLastFetch > 8000) fetchNavRoute(origin, true); updateNavBanner(origin); }
@@ -238,64 +281,4 @@ function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
   // turn with a short timeout each; map box shows its own message meanwhile.
   if (Leaf() && leafletCssApplied()) return Promise.resolve(true);
-  if (leafletLoading) return leafletLoading;
-  // final66: same-origin vendored Leaflet FIRST (public/vendor/leaflet/,
-  // precached by SW) — map must not depend on a CDN being reachable.
-  // CDNs remain only as fallback if the vendored copy fails.
-  const CDNS = [
-    '/vendor/leaflet/',
-    'https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/',
-    'https://unpkg.com/leaflet@1.9.4/dist/',
-    'https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/'
-  ];
-  const cssApplied = leafletCssApplied;
-  leafletLoading = (async () => {
-    for (const base of CDNS) {
-      if (Leaf() && cssApplied()) return true;
-      const ok = await new Promise(res => {
-        const sameOrigin = base.startsWith('/');
-        let jsDone = !!Leaf(), cssDone = false, settled = false;
-        const settle = () => { if (settled || !jsDone || !cssDone) return; settled = true; clearTimeout(to); res(!!Leaf() && cssApplied()); };
-        const css = document.createElement('link'); css.rel = 'stylesheet';
-        css.onload = () => { cssDone = true; settle(); };
-        css.onerror = () => { cssDone = true; settle(); }; // CSS failed: cssApplied() decides, next base tried
-        css.href = base + 'leaflet.css'; if (!sameOrigin) css.crossOrigin = 'anonymous'; css.referrerPolicy = 'no-referrer'; document.head.appendChild(css);
-        const js = document.createElement('script');
-        js.src = base + 'leaflet.js'; if (!sameOrigin) js.crossOrigin = 'anonymous'; js.referrerPolicy = 'no-referrer';
-        // final59: no SRI hash asserted — Leaflet is loaded from 3 CDN
-        // fallbacks and no verified hash is known for all three; CSP
-        // restricts script/style origins instead. Do not invent hashes.
-        const to = setTimeout(() => { if (!settled) { settled = true; res(!!Leaf() && cssApplied()); } }, 6000);
-        js.onload = () => { jsDone = true; settle(); };
-        js.onerror = () => { jsDone = true; settle(); };
-        document.head.appendChild(js);
-      });
-      if (ok) return true;
-    }
-    leafletLoading = null; // allow a later retry (e.g. connection came back)
-    return !!Leaf() && cssApplied();
-  })();
-  return leafletLoading;
-}
-// final59: Leaflet popups/tooltips render strings as HTML, so labels are
-// ALWAYS passed as a textContent element — place/driver/vehicle text can
-// never inject markup, centrally for setMarker + restore.
-const popupTextEl = label => { const el = document.createElement('div'); el.style.whiteSpace = 'pre-line'; el.textContent = String(label ?? ''); return el; };
-function clearStaleMapOwnership() { // final59: route/nav/chips of another view never stay
-  if (markerView.pickup !== view || markerView.drop !== view) { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
-  if (view !== 'driver') { const nb = document.getElementById('navBanner'); if (nb) nb.remove(); }
-  if (view !== 'book') { const cc = document.getElementById('custNavChip'); if (cc) cc.remove(); }
-}
-function fitMapMarkers() {
-  if (!map || !Leaf()) return;
-  const entries = Object.entries(markerPos).filter(([k, x]) => x && x.lat != null && markerView[k] === view); // only current view
-  let pts = entries.map(([, x]) => [x.lat, x.lng]);
-  if (markerView.pickup === view && markerView.drop === view && markerPos.pickup && markerPos.drop && routePts.length >= 2) pts = pts.concat(routePts); // final59 route owned by this view only
-  try {
-    if (pts.length >= 2) map.fitBounds(Leaf().latLngBounds(pts), { paddingTopLeft: [38, 38], paddingBottomRight: [38, 72], maxZoom: 15 });
-    else if (pts.length === 1) map.setView(pts[0], Math.max(map.getZoom() || 13, 14));
-  } catch {}
-}
-function refreshMapSize(fit) { // Leaflet in a just-rendered/animated sheet measures 0/grey tiles without this
-  if (!map) return;
-  [0, 120, 400, 900].forEach
+  if (leafletLoading) r

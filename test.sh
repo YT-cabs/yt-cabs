@@ -791,7 +791,13 @@ def glob_regex(pat):
                 out += "[" + inner + "]"; i = j + 1
         else:
             out += re.escape(c); i += 1
-    return re.compile("^" + out + "$")
+    try:
+        return re.compile("^" + out + "$")
+    except re.error:
+        # final68: an invalid class (e.g. [z-a]) must reach the Go
+        # Match validator below as a clean failure, not crash the
+        # simulation with a Python re traceback. Never matches.
+        return re.compile(r"(?!x)x")
 
 def load_ignore(name):
     rules = []
@@ -832,6 +838,138 @@ def is_ignored(rules, path, git):
         if matched:
             ignored = not neg
     return ignored
+
+# final68: Go filepath.Match pattern validation for .dockerignore.
+# Railway/Docker parse ignore patterns with Go Match semantics, NOT
+# Python fnmatch: inside [...] a '-' must form a valid lo-hi range
+# (lo <= hi, '-' never first/last), '^' negates, '\' escapes, and an
+# unclosed/empty class or a dangling '\' is ErrBadPattern. The old
+# blacklist shipped [-_] classes and broke the Railway build while
+# the Python simulation above happily accepted them, so validate
+# the syntax explicitly here. '**' path components are a Docker
+# patternmatcher extension on top of Match and stay allowed.
+def go_match_error(pat):
+    if not pat:
+        return "empty pattern"
+    if "\x00" in pat:
+        return "NUL in pattern"
+    def class_char(j):
+        # One class element char at j: '-' and ']' are only allowed
+        # escaped; returns (char, next_index) or (None, j).
+        if j >= len(pat):
+            return None, j
+        if pat[j] == "\\":
+            if j + 1 >= len(pat):
+                return None, j
+            return pat[j + 1], j + 2
+        if pat[j] in "-]":
+            return None, j
+        return pat[j], j + 1
+    i, n = 0, len(pat)
+    while i < n:
+        c = pat[i]
+        if c == "\\":
+            if i + 1 >= n:
+                return "dangling escape"
+            i += 2
+        elif c == "[":
+            i += 1
+            if i < n and pat[i] == "^":
+                i += 1
+            ranges = 0
+            while True:
+                if i >= n:
+                    return "unclosed character class"
+                if pat[i] == "]" and ranges:
+                    i += 1
+                    break
+                lo, i = class_char(i)
+                if lo is None:
+                    return ("bad character class element (leading/"
+                            "trailing '-' or empty class, e.g. [-_])")
+                if i < n and pat[i] == "-":
+                    hi, i = class_char(i + 1)
+                    if hi is None:
+                        return "bad character range (trailing '-' or missing hi)"
+                    if ord(lo) > ord(hi):
+                        return f"invalid character range {lo}-{hi} (lo > hi)"
+                ranges += 1
+        else:
+            i += 1
+    return None
+
+docker_patterns = []
+for _line in pathlib.Path(".dockerignore").read_text(
+        encoding="utf-8").splitlines():
+    _line = _line.strip()
+    if _line and not _line.startswith("#"):
+        docker_patterns.append(_line)
+for pat in docker_patterns:
+    err = go_match_error(pat[1:] if pat.startswith("!") else pat)
+    if err:
+        fail(f".dockerignore pattern {pat!r} is invalid under Go "
+             f"filepath.Match semantics: {err} "
+             "(Railway build would break)")
+# Validator self-test: the exact shapes that broke Railway, plus
+# other ErrBadPattern forms, must be rejected; valid classes and
+# the shipped whitelist shapes must be accepted.
+for bad_pat in ("[-_]", "[z-a]", "[a-]", "[-a]", "[]", "[^]",
+                "[abc", "abc\\", "[\\]"):
+    if go_match_error(bad_pat) is None:
+        fail(f"go_match_error validator accepted bad pattern "
+             f"{bad_pat!r} (validator regression)")
+for good_pat in ("**", "public/**", "public/**/*.json", "[a-z]",
+                 "[^a-z]", "[abc]", "[a-cx-z]", "ytcabs-blood"):
+    if go_match_error(good_pat) is not None:
+        fail(f"go_match_error validator rejected valid pattern "
+             f"{good_pat!r}: {go_match_error(good_pat)}")
+
+# final68 whitelist shape: ignore everything first, then re-include
+# ONLY Dockerfile + ytcabs-blood + public/ (plus the manifest and
+# the three known APKs restored after the public/ data exclusions).
+# Any other '!' re-inclusion, or a return to a huge blacklist,
+# fails here instead of silently widening the build context.
+if not docker_patterns or docker_patterns[0] not in ("**", "*"):
+    fail(".dockerignore must start by ignoring everything "
+         "(** or *) before the whitelist re-inclusions")
+allowed_neg = {"!Dockerfile", "!ytcabs-blood", "!public/",
+               "!public/**", "!public/manifest.json",
+               "!public/downloads/yt-cabs-customer.apk",
+               "!public/downloads/yt-cabs-driver.apk",
+               "!public/downloads/yt-cabs-admin.apk"}
+neg_patterns = [p for p in docker_patterns if p.startswith("!")]
+for needed in ("!Dockerfile", "!ytcabs-blood", "!public/",
+               "!public/**"):
+    if needed not in neg_patterns:
+        fail(f".dockerignore whitelist is missing {needed}")
+for pat in neg_patterns:
+    if pat not in allowed_neg:
+        fail(f".dockerignore re-includes non-whitelisted path: {pat}")
+if len(docker_patterns) > 80:
+    fail(f".dockerignore has {len(docker_patterns)} patterns; the "
+         "final68 whitelist must stay minimal (<= 80), "
+         "not grow back into a blacklist")
+docker_rules = load_ignore(".dockerignore")
+for path in ("Dockerfile", "ytcabs-blood", "public/index.html",
+             "public/app.js", "public/sw.js", "public/manifest.json",
+             "public/icons/logo.png",
+             "public/vendor/leaflet/leaflet.js",
+             "public/downloads/yt-cabs-customer.apk",
+             "public/downloads/yt-cabs-driver.apk",
+             "public/downloads/yt-cabs-admin.apk"):
+    if is_ignored(docker_rules, path, git=False):
+        fail(f".dockerignore whitelist excludes required "
+             f"runtime file: {path}")
+for path in ("data.json", ".env", "ytcabs/api.blood",
+             "ytcabs/main.blood", "test.sh", "offline-test.js",
+             "public/data.json", "public/uploads/photo.jpg",
+             "public/app.db", "public/.env",
+             "public/credentials.json", "public/session-secret",
+             "public/users.json", "public/downloads/evil.apk",
+             ".git/config", "README.md", "build-info.txt"):
+    if not is_ignored(docker_rules, path, git=False):
+        fail(f".dockerignore whitelist leaks non-runtime "
+             f"or secret/data path: {path}")
 
 git_rules = load_ignore(".gitignore")
 docker_rules = load_ignore(".dockerignore")
@@ -901,7 +1039,9 @@ print("Dockerfile/healthcheck/ignore consistency ok: one pinned FROM, "
       "runtime-only COPY, one parsed HEALTHCHECK (curl -f /api/health "
       "&& grep ok+persistent, no ||/;/comment needles, durations "
       "parsed), railway timeout covers budget, ignore files simulated "
-      "(secret paths ignored, required files kept)")
+      "(secret paths ignored, required files kept), final68 "
+      ".dockerignore whitelist + Go filepath.Match pattern "
+      "validation ok (no [-_] classes)")
 PYEOF2
 
 # --- 1+2. blood check/test/lint/build ---------------------------------

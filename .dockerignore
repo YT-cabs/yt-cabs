@@ -1,14 +1,75 @@
-# Build context = runtime only (ytcabs-blood + public/ + Dockerfile).
-*
+# final68: whitelist build context (runtime only).
+# The old 1000+ line blacklist used character classes such as [-_],
+# which are invalid under Go filepath.Match semantics (a '-' inside
+# a class must form a lo-hi range) and broke the Railway build.
+# Order matters (last match wins):
+#   1. ignore everything,
+#   2. re-include only Dockerfile + ytcabs-blood + public/,
+#   3. re-exclude data/secret shapes that could hide under public/,
+#   4. restore the two legitimate exceptions (manifest + known APKs).
+# test.sh validates every pattern below with Go Match semantics and
+# simulates this file: required runtime files in, everything else out.
+**
 !Dockerfile
 !ytcabs-blood
-!public
+!public/
 !public/**
+
+# Uploads and shipped data under public/ never enter the image.
 public/uploads
 public/uploads/**
-**/data.json
-**/*.db
-**/*.sqlite
-**/*.sqlite3
-**/.env
-**/.env.*
+public/data.json
+public/**/*.json
+public/**/*.jsonl
+public/**/*.ndjson
+public/**/*.db
+public/**/*.sqlite
+public/**/*.sqlite3
+public/**/*.sql
+public/**/*.csv
+public/**/*.tsv
+public/**/*.xlsx
+public/**/*.parquet
+public/**/*.bak
+public/**/backup*
+public/**/dump*
+public/**/users.*
+public/**/customers.*
+public/**/trips.*
+public/**/bookings.*
+
+# Env / credential / key material under public/, at any depth.
+public/**/.env
+public/**/.env.*
+public/**/env.*
+public/**/*.env
+public/**/*.pem
+public/**/*.key
+public/**/*.p12
+public/**/*.pfx
+public/**/*.keystore
+public/**/*.jks
+public/**/*secret*
+public/**/*password*
+public/**/*credential*
+public/**/*token*
+public/**/*private*
+public/**/*id_rsa*
+public/**/*id_ed25519*
+public/**/*id_ecdsa*
+public/**/*id_dsa*
+public/**/service_account*
+public/**/service-account*
+
+# Archives and unknown APKs under public/ never enter the image;
+# only the three known APKs below are restored.
+public/**/*.zip
+public/**/*.tar
+public/**/*.gz
+public/**/*.apk
+
+# Legitimate exceptions to the data/APK exclusions above.
+!public/manifest.json
+!public/downloads/yt-cabs-customer.apk
+!public/downloads/yt-cabs-driver.apk
+!public/downloads/yt-cabs-admin.apk

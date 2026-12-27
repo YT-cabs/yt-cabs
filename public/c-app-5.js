@@ -1,4 +1,125 @@
-e === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${esc(km)} km</p>
+urvive
+      if (fellBack || gen !== mapGen || map !== thisMap) return;
+      fellBack = true; baseIsStreet = true;
+      try { thisMap.removeLayer(tiles); labels.forEach(l => thisMap.removeLayer(l)); } catch {}
+      const ct = Leaf().tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { attribution: 'Esri, HERE, Garmin, OpenStreetMap contributors', maxZoom: 19, maxNativeZoom: 18 });
+      ct.on('tileload', () => { streetLoaded = true; streetErrors = 0; }); // final68 consecutive-error count
+      ct.on('tileerror', () => { if (++streetErrors >= 4) embedFallback(); }); // final68 not gated on lifetime streetLoaded (high-zoom failure too)
+      ct.addTo(thisMap); refreshMapSize(false); // final68 layer swap never moves user's map
+    };
+    tiles.on('tileload', () => { satLoaded = true; tileErrors = 0; }); // final68 consecutive-error count
+    tiles.on('tileerror', () => { // satellite blocked/missing (incl. high zoom) -> road map in place -> embed
+      if (gen !== mapGen || map !== thisMap) return;
+      if (++tileErrors >= 4) switchToStreet(); // final68 NOT gated on lifetime satLoaded
+    });
+    labels.forEach(layer => { // labels failing removes only that layer
+      let labelErrors = 0;
+      layer.on('tileload', () => { labelErrors = 0; });
+      layer.on('tileerror', () => {
+        if (++labelErrors >= 4 && gen === mapGen && map === thisMap) { // final68 not gated on lifetime load
+          try { thisMap.removeLayer(layer); } catch {}
+        }
+      });
+    });
+    // Slow tiles: never tear down markers/route on a timer alone. Swap
+    // the base layer in place first; only a street layer that also
+    // stays blank through an extension falls back to the embed.
+    const slowCheck = () => setTimeout(() => {
+      if (gen !== mapGen || map !== thisMap || $('#map') !== el) return;
+      if (!baseIsStreet && !satLoaded) { switchToStreet(); slowCheck(); }
+      else if (baseIsStreet && !streetLoaded) {
+        if (streetErrors === 0 && slowChecks++ < 1) slowCheck(); // slow, not failed: keep markers/route
+        else embedFallback();
+      }
+    }, 8000);
+    slowCheck();
+    tiles.addTo(map); labels.forEach(l => l.addTo(map));
+    // final23: restore ONLY pickup/drop. Cab/driver/me markers are never
+    // restored from cache - they reappear only from a fresh server poll,
+    // so an offline cab can never resurrect after refresh/re-render.
+    // final57: restore ONLY markers owned by the current view — drv*
+    // (Admin) must not resurrect in Book/Driver, cab (Book/Admin-trip)
+    // not in Driver, me (Driver) not in Book/Admin, and a pickup/drop
+    // from another view's trip must not appear here.
+    // final59 restore only FRESH markers: cab/me/drv <=30s, pickup/drop <=30min
+    const freshMarker = k => { const age = Date.now() - (markerAt[k] || 0);
+      return (k === 'pickup' || k === 'drop') ? age <= 30 * 60000 : age <= 30000; };
+    const restoreKeys = new Set([...prevMarkerKeys, 'pickup', 'drop'].filter(k => markerView[k] === view && freshMarker(k)));
+    restoreKeys.forEach(k => { const pos = markerPos[k]; if (!pos) return;
+      const car = markerCarState[k] || {};
+      markers[k] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(k, { car: car.car, heading: car.heading }), zIndexOffset: (k === 'pickup' || k === 'drop') ? 1000 : (k === 'cab' || k === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(pos.label || k));
+      const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[k];
+      if (short && markers[k].bindTooltip) markers[k].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' });
+    });
+    ensurePickupDropRoute(); // route line survives re-render / late Leaflet load
+    if (routePts.length >= 2 && markerView.pickup === view && markerView.drop === view) drawRouteLine();
+    if (view === 'driver' && navState && navState.pts.length >= 2) drawNavLine(); // final57 nav is Driver-only
+    if (view === 'driver' && prevNavHtml && navState) showNavBanner(prevNavHtml); // nav chip back inside new map
+    else if (view === 'driver' && navState) navChipEl();
+    if (window.ResizeObserver) { mapResizeObs = new ResizeObserver(() => { try { map && map.invalidateSize(); } catch {} }); mapResizeObs.observe(el); }
+    ensureMapRecenterBtn(); // final68 (hidden until user moves map)
+    refreshMapSize(true);
+  } catch { map = null; markers = {}; mapTileFailedAt = Date.now(); googleEmbed(el, center); } // visible fallback, never blank
+}
+window.addEventListener('resize', () => refreshMapSize(false));
+window.addEventListener('orientationchange', () => refreshMapSize(false)); // final68 resize only, keep user zoom/pan
+function setMarker(key, pos, label, opts) {
+  if (!pos || pos.lat == null || pos.lng == null) return;
+  // final57: a stale poll/GPS callback from another view must not plant
+  // its marker in the view now on screen (drv=Admin, me=Driver,
+  // cab=Book/Admin-trip; pickup/drop belong to whichever view set them).
+  const markerAllowed = key.startsWith('drv') ? view === 'admin'
+    : key === 'me' ? view === 'driver'
+    : key === 'cab' ? (view === 'book' || view === 'admin') : true;
+  if (!markerAllowed) return;
+  if (markerView[key] && markerView[key] !== view) { // final59 ownership change: stale layer/route out first
+    if (markers[key] && map) { try { map.removeLayer(markers[key]); } catch {} } delete markers[key];
+    if (key === 'pickup' || key === 'drop') { clearRouteLayers(); routePts = []; routeKey = ''; routeSeq++; }
+  }
+  markerView[key] = view;
+  opts = opts || {};
+  // final37: customer cab marker snapped to road route, heading along road
+  if (key === 'cab' && routePts.length >= 2) {
+    const sn = snapToPts(pos, routePts);
+    if (sn && sn.off <= 80) pos = { ...pos, lat: sn.lat, lng: sn.lng, heading: sn.heading };
+  }
+  const prev = markerPos[key];
+  let heading = Number.isFinite(pos.heading) ? pos.heading : (Number.isFinite(opts.heading) ? opts.heading : (markerCarState[key]?.heading ?? 0));
+  if (!Number.isFinite(pos.heading) && prev && havKm(prev, pos) * 1000 >= 12) heading = bearingDeg(prev, pos);
+  markerPos[key] = { lat: num(pos.lat), lng: num(pos.lng), label: label || key }; markerAt[key] = Date.now();
+  const carKey = (opts.car || markerCarState[key]?.car || 'Sedan') + ':' + Math.round(heading / 10) * 10;
+  if (!map || !Leaf()) { markerCarState[key] = { car: opts.car || 'Sedan', heading };
+    const mapBox = $('#map');
+    if (mapBox && mapEmbedEl === mapBox && mapEmbedView === view) {
+      // final68 embed re-points to the LIVE cab as it moves (throttled:
+      // >50 m moved or >20 s since last point, so the iframe is not
+      // reloaded on every 1.5 s poll), and on pickup/drop route change.
+      const liveMoved = (key === 'cab' || key === 'me')
+        && (!mapEmbedCenter || havKm(mapEmbedCenter, markerPos[key]) > 0.05 || Date.now() - mapEmbedAt > 20000);
+      if (liveMoved || ((key === 'pickup' || key === 'drop') && mapEmbedRouteKeyNow() !== mapEmbedRouteKey))
+        googleEmbed(mapBox, markerPos[key]);
+    } else if (mapBox) initMap(markerPos[key]);
+    return; }
+  if (markers[key]) { markers[key].setLatLng([pos.lat, pos.lng]);
+    if (markerCarState[key]?.iconKey !== carKey && markers[key].setIcon) markers[key].setIcon(markerIcon(key, { car: opts.car || markerCarState[key]?.car, heading }));
+    if (markers[key].setPopupContent) markers[key].setPopupContent(popupTextEl(label || key));
+    const short0 = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
+    if (short0 && markers[key].bindTooltip && !(markers[key].getTooltip && markers[key].getTooltip()))
+      markers[key].bindTooltip(popupTextEl(short0), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
+  else { markers[key] = Leaf().marker([pos.lat, pos.lng], { icon: markerIcon(key, { car: opts.car, heading }), zIndexOffset: (key === 'pickup' || key === 'drop') ? 1000 : (key === 'cab' || key === 'me') ? 900 : 500 }).addTo(map).bindPopup(popupTextEl(label || key));
+    const short = { pickup: '🟢 ' + L('ஏறும் இடம்', 'Pickup'), drop: '🔴 ' + L('இறங்கும் இடம்', 'Drop') }[key];
+    if (short && markers[key].bindTooltip) markers[key].bindTooltip(popupTextEl(short), { permanent: true, direction: 'top', offset: [0, -16], className: 'yt-tip' }); }
+  markerCarState[key] = { car: opts.car || markerCarState[key]?.car || 'Sedan', heading, iconKey: carKey };
+  if (key === 'pickup' || key === 'drop') ensurePickupDropRoute();
+  refreshMapSize(false);
+}
+function removeMarker(key) { delete markerPos[key]; delete markerView[key]; delete markerAt[key]; delete markerCarState[key]; if (markers[key] && map) { try { if (markers[key].isPopupOpen && markers[key].isPopupOpen()) map.closePopup(); map.removeLayer(markers[key]); } catch {} } delete markers[key]; if (key === 'pickup' || key === 'drop') ensurePickupDropRoute(); }
+// Round Trip fare is on up+down total km (pickup->drop->pickup);
+// estKm is the one-way route km, Drop Taxi stays one-way.
+const tripKm = () => (tripType === 'round' && estKm ? estKm * 2 : estKm);
+function fareInfo() {
+  const km = estKm ? tripKm().toFixed(1) : '?';
+  showModal(`<h3>${t('fare')}</h3><p><b>${tripType === 'drop' ? t('dropTaxi') : t('roundTrip')}</b></p><p>${esc(km)} km</p>
   ${tripType === 'drop' ? `<p>${L('ஒரு வழிப் பயணம் — மேலே காட்டும் கட்டணமே தோராயக் கட்டணம்', 'One-way trip — the fare shown above is the approximate charge')}</p>` : `<p>${L('முதல் 5 km', 'First 5 km')} ${money(settings.first5Fare)}</p>`}
   <p>${L('காத்திருப்பு', 'Waiting')}: ${money(settings.waitingPerHour)}/${L('மணி நேரம்', 'hour')}${tripType === 'drop' ? L(' (இலவச நேரம் இல்லை, முதல் மணி நேரத்திலிருந்தே கட்டணம்)', ' (no free hour, charged from the first hour)') : tripKm() > 50 ? L(' (முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல்)', ' (first 1 hour free — over 50 km)') : L(' (50 km-க்குள் இலவச நேரம் இல்லை)', ' (no free hour within 50 km)')}</p>
   <p>${L('ஏறும் இடத்திற்கு வாகனம் வரும் தூரம்', 'Empty distance for the cab to reach pickup')}: ${L('முதல்', 'first')} ${num(settings.emptyFreeKm ?? 2, 2)} km ${L('இலவசம், அதற்கு மேல்', 'free, beyond that')} ${L('கூடுதல் கட்டணம் (ஓட்டுநர் ஏற்றதும் சரியான கட்டணம் தெரியும்)', 'extra charge applies (exact charge shown once a driver accepts)')}</p>
@@ -30,10 +151,12 @@ const validIndianMobile = v => { const d = String(v ?? '').replace(/[^\d]/g, '')
   return /^[6-9]\d{9}$/.test(core) ? core : ''; };
 function sosTap(b, by) {
   ensureAudio(); if (navigator.vibrate) navigator.vibrate([300, 100, 300]);
+  const sosCap = ytSessionCapture(by); // final68: SOS of A never sends/shows under B
+  const sosStill = () => ytSessionStill(by, sosCap);
   let phone = sosAdminPhone();
   // final37/57: SOS phone is not public; fetch with login session, keep
   // it ONLY in this closure (never settings/DOM href), 112 shows instantly
-  api('/api/sos-contact', { timeoutMs: 4000 }, by).then(r => { if (r) { const core = validIndianMobile(r.sosPhone) || validIndianMobile(r.whatsappPhone); if (core) phone = '91' + core; const sh = document.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); } } }).catch(() => {});
+  api('/api/sos-contact', { timeoutMs: 4000 }, by).then(r => { if (r && sosStill()) { const core = validIndianMobile(r.sosPhone) || validIndianMobile(r.whatsappPhone); if (core) phone = '91' + core; const sh = document.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); } } }).catch(() => {});
   let pos = (typeof myPos !== 'undefined' && myPos && myPos.lat) ? { lat: myPos.lat, lng: myPos.lng }
     : (b && b.pickupLat != null ? { lat: b.pickupLat, lng: b.pickupLng } : null);
   const shareText = () => {
@@ -58,19 +181,21 @@ function sosTap(b, by) {
     <div id="sosShare">${shareHtml()}</div>`);
   wireShare(m);
   const done = ok => {
+    if (!sosStill() || !m.isConnected) return; // final68
     const st = m.querySelector('#sosStatus');
     if (st) st.textContent = ok ? L('✅ அவசரச் செய்தி நிர்வாகிக்கு அனுப்பப்பட்டது', '✅ SOS sent to Admin')
       : L('⚠️ நிர்வாகிக்கு அனுப்ப முடியவில்லை — 112 அழையுங்கள்', '⚠️ Could not reach Admin — call 112');
     const sh = m.querySelector('#sosShare'); if (sh) { sh.innerHTML = shareHtml(); wireShare(sh); }
   };
-  const send = () => api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
-    .then(() => done(true)).catch(() => done(false));
+  const send = () => { if (!sosStill()) return; // final68 never send A's SOS under B's session
+    api('/api/sos', { body: { bookingId: b.id, by, lat: pos ? pos.lat : 0, lng: pos ? pos.lng : 0 } }, by)
+    .then(() => done(true)).catch(() => done(false)); };
   if (navigator.geolocation) {
     let sent = false;
     const go = p => { if (sent) return; sent = true; if (p) pos = p; send(); };
     setTimeout(() => go(null), 4000); // never wait long for GPS in emergency
     navigator.geolocation.getCurrentPosition(
-      p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
+      p => { if (!sosStill()) return; myPos = { lat: p.coords.latitude, lng: p.coords.longitude }; go(myPos); },
       () => go(null), { enableHighAccuracy: true, timeout: 4000, maximumAge: 30000 });
   } else send();
 }
@@ -128,129 +253,4 @@ function payConfirmingReconcile(b) {
 }
 // A verify response that says paid/credited === false (or a non-paid
 // status) is NOT a success: caller treats it as confirming, never paid.
-const verifyPaidOk = v => !!v && v.paid !== false && v.credited !== false
-  && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
-    .includes(String(v.status || '').toLowerCase());
-const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
-const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
-function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refresh
-  try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
-  try { const cp = document.querySelector('#ctdPay'); if (cp) { const m = cp.closest('.modal'); if (m) m.remove(); custTripDetail(b); } } catch {}
-  try { if (view === 'book') loadMyTrips(); } catch {}
-}
-async function payTripOnline(b, msgEl, btnEl, onPaid) {
-  if (!b || isTripPaid(b) || !billTotalOk(b)) return;
-  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
-  const bid = String(b.id);
-  if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
-  payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid]) {
-    payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
-      (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
-  }
-  const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
-  const payCap = ytSessionCapture('customer');
-  window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
-  const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
-  const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
-  let settled = false;
-  const release = paid => {
-    if (settled) return; settled = true;
-    payOnlineInFlight.delete(bid);
-    if (paid) { delete payOnlineIdemKeys[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
-    window.__ytBusyPaymentBooking = false;
-    if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
-  };
-  setBtns(true);
-  try {
-    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
-    if (!ytSessionStill('customer', payCap)) { release(false); return; }
-    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
-    const rz = new window.Razorpay({
-      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
-      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
-      method: { upi: true, card: true, netbanking: true, wallet: true },
-      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
-      handler: async resp => {
-        try {
-          const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
-          if (!verifyPaidOk(v)) throw new Error('confirming'); // paid:false -> confirming, not paid
-          paidBookingIds.add(String(b.id)); payConfirmingClear(b.id);
-          b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
-          release(true);
-          if (!ytSessionStill('customer', payCap)) return; // no redraw/thanks under a new session
-          if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
-          refreshAfterPayment(b);
-          if (onPaid) try { onPaid(); } catch {}
-        } catch (e) { // verify-failure = confirming state, persisted, same key kept, buttons stay disabled
-          payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
-          if (msgEl) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
-          payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
-          if (ytSessionStill('customer', payCap)) setTimeout(() => { try { if (ytSessionStill('customer', payCap)) loadMyTrips(); } catch {} }, 4000);
-        }
-      },
-      modal: { ondismiss: () => release(false) },
-    });
-    rz.on('payment.failed', () => { if (msgEl) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); release(false); });
-    rz.open();
-  } catch (e) { release(false); if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
-}
-const onlinePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailable, total guarded
-  ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
-  : payConfirmingIds.has(String(b.id)) // final59 confirming renders everywhere, Pay never reappears
-    ? `<p><b>${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')}</b></p>`
-    : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b))
-      ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் UPI செலுத்து', 'Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted">${L('அல்லது பணமாக ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
-
-// Trip-end thank-you popup (customer side only): shown ONCE per trip when
-// the trip completes (live poll transition, or next app open within 24h).
-// Seen booking ids are kept in localStorage so it never repeats.
-let thanksPopupFor = null;
-let thanksPopupTimer = null;
-function maybeShowTripThanks(b, force = false) {
-  if (!b || b.status !== 'completed' || !b.bill || view !== 'book' || !hasSession('customer')) return false;
-  const myPhone = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
-  const bPhone = String(b.phone || '').replace(/\D/g, '').slice(-10);
-  if (myPhone && bPhone && myPhone !== bPhone) return false; // another account's trip: never thanks/cache
-  if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
-  let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
-  if (!Array.isArray(seen)) seen = [];
-  if (seen.includes(b.id)) return false;
-  if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
-  // final57: do NOT mark seen yet. Unpaid (cash / online unavailable /
-  // online pending) popup must stay until dismissed or paid; only then
-  // is it marked seen, so it can never vanish unpaid and never reappear.
-  thanksPopupFor = b.id;
-  const bill = b.bill;
-  // Rotate 12 celebration designs every time (flower/heart/star/sun/moon/
-  // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
-  // The last design is remembered, so the same design never repeats back-to-back.
-  const thanksDesigns = [
-    { name: 'flower', center: '❤', ring: '', float: '✿' },
-    { name: 'heart', center: '❤', ring: '♥', float: '♥' },
-    { name: 'star', center: '★', ring: '★', float: '★' },
-    { name: 'sun', center: '☀', ring: '', float: '✦' },
-    { name: 'moon', center: '☾', ring: '✦', float: '✦' },
-    { name: 'lotus', center: '🪷', ring: '', float: '❀' },
-    { name: 'butterfly', center: '🦋', ring: '🦋', float: '✿' },
-    { name: 'diya', center: '🪔', ring: '✦', float: '✦' },
-    { name: 'balloon', center: '🎈', ring: '●', float: '●' },
-    { name: 'crown', center: '♛', ring: '◆', float: '◆' },
-    { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
-    { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
-    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
-  ];
-  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
-  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
-    ? (lastDesign + 1) % thanksDesigns.length
-    : Math.floor(Math.random() * thanksDesigns.length);
-  store.set('yt_thanks_design', String(designIdx));
-  const design = thanksDesigns[designIdx];
-  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${num(i)}">${esc(design.ring)}</span>`).join('');
-  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${num(i)}">${esc(design.float)}</span>`).join('');
-  const modal = showModal(`<div class="thanks-popup thanks-${idAttr(design.name)}" data-design="${idAttr(design.name)}">
-    <div class="thanks-bg" aria-hidden="true">${floats}</div>
-    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${esc(design.center)}</div></div>
-    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
-    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
-    <p class
+const verifyPaidOk = 

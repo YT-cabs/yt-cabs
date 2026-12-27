@@ -120,6 +120,33 @@ function ytSessionStill(role, cap) {
   return !!cap && (ytSessionGen[role] || 0) === cap.gen
     && ytSessionSig(role) === cap.sig && hasSession(role);
 }
+// final68 account-bound caches: yt_recent_places / yt_track (customer),
+// yt_driver_cache (driver) and yt_help_cache_v2 (any role) carry a
+// sidecar owner hash (<key>_owner). A read whose owner is not the
+// CURRENT account (incl. legacy unbound entries) purges the entry, so
+// account B can never see account A's places/track/driver-home/Help
+// replies on a shared phone — switch without logout included. Logout
+// and fresh login purge outright (below).
+const ytBoundCacheOwner = role => role
+  ? (store.get('yt_id_sig_' + role) || (hasSession(role) ? ytSessionSig(role) : 'guest-' + role))
+  : (YT_ROLES.map(r => store.get('yt_id_sig_' + r) || (hasSession(r) ? ytSessionSig(r) : '')).join('|') || 'guest');
+function ytBoundCacheDel(key) { store.del(key); store.del(key + '_owner'); }
+function ytBoundCacheGet(key, role) {
+  const v = store.get(key);
+  if (v == null) return null;
+  if (store.get(key + '_owner') !== ytBoundCacheOwner(role)) { ytBoundCacheDel(key); return null; }
+  return v;
+}
+function ytBoundCacheSet(key, role, value) {
+  try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return false; } catch {}
+  store.set(key + '_owner', ytBoundCacheOwner(role));
+  store.set(key, value);
+  return true;
+}
+function ytPurgeStaleBoundCaches() { // drop only entries not owned by the current account(s)
+  ytBoundCacheGet('yt_recent_places', 'customer'); ytBoundCacheGet('yt_track', 'customer');
+  ytBoundCacheGet('yt_driver_cache', 'driver'); ytBoundCacheGet('yt_help_cache_v2', null);
+}
 let ytTabSigs = null;
 function ytSnapshotSigs() { ytTabSigs = { customer: ytSessionSig('customer'), driver: ytSessionSig('driver'), admin: ytSessionSig('admin') }; }
 function ytAccountChanged() { // stored account no longer matches this tab
@@ -153,7 +180,12 @@ function saveToken(role, tok, respRole, clearOthers = true, identity) {
     return false;
   }
   const wasLoggedIn = hasSession(role);
-  if (clearOthers) clearOtherRoleFlags(role); // login: other roles out
+  if (clearOthers) { // final68 fresh login: previous account's bound caches out first
+    if (role === 'customer') { ytBoundCacheDel('yt_recent_places'); ytBoundCacheDel('yt_track'); }
+    if (role === 'driver') ytBoundCacheDel('yt_driver_cache');
+    ytBoundCacheDel('yt_help_cache_v2');
+    clearOtherRoleFlags(role); // login: other roles out
+  }
   store.del('yt_session_out_' + role); // fresh login clears logout tombstone
   // Fresh login (or a probe establishing a session) starts a new
   // generation: refreshes from the previous session must not redraw.
@@ -219,10 +251,12 @@ function cleanupRole(role, opts) {
   // final64: invalidate any in-flight Help reply FIRST (logout/401 race):
   // sendSupport captures supportGen and drops its reply if it changed.
   try { supportGen++; } catch {}
+  try { placeCache.clear(); } catch {} // final68 in-memory place cache is account-scoped too
+  try { routeFetch = { key: '', promise: null }; } catch {}
   try { stopSupportVoice(); } catch {}
   try { supportMsgs = []; supportDraft = ''; supportOpen = false; supportPendingVoice = null; supportBusy = false; } catch {}
   try { document.querySelectorAll('#ytWelcome').forEach(el => el.remove()); if (typeof welcomeTimer !== 'undefined' && welcomeTimer) { clearTimeout(welcomeTimer); welcomeTimer = null; } } catch {}
-  if (!keepStored) { try { store.del('yt_help_cache_v2'); store.del('yt_help_cache'); } catch {} }
+  if (!keepStored) { try { ytBoundCacheDel('yt_help_cache_v2'); store.del('yt_help_cache'); } catch {} }
   try { drawSupport(); } catch {}
   if (role === 'customer') {
     try { document.querySelectorAll('.modal .thanks-popup').forEach(el => el.closest('.modal')?.remove()); } catch {}
@@ -234,7 +268,7 @@ function cleanupRole(role, opts) {
     try { thanksPopupFor = null; if (thanksPopupTimer) { clearTimeout(thanksPopupTimer); thanksPopupTimer = null; } } catch {}
     // payConfirmingIds / payOnlineIdemKeys / yt_pay_confirming /
     // yt_pay_idem deliberately kept (see header).
-    if (!keepStored) ['yt_track','yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen','yt_recent_places'].forEach(k => store.del(k));
+    if (!keepStored) { ytBoundCacheDel('yt_track'); ytBoundCacheDel('yt_recent_places'); ['yt_booking_draft','yt_cust_name','yt_cust_phone','yt_thanks_seen'].forEach(k => store.del(k)); }
     try { invalidateEstimate(); } catch {}
   }
   if (role === 'driver') {
@@ -244,43 +278,4 @@ function cleanupRole(role, opts) {
     try { document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } catch {}
     driverState = null; driverNotifs = null; driverMenuOpen = false; driverMenuSection = '';
     lastOfferId = null; tripDetailId = ''; histFilterDate = '';
-    tripPeriod = 'all'; tripSearch = ''; tripStatus = 'all';
-    // rechargeConfirming / yt_rech_confirming / yt_rech_idem kept.
-    try { rechargeInFlight = false; window.__rechAmtDraft = ''; } catch {}
-    try { driverFormCache = {}; } catch {}
-    try { syncBubbleOnline(false); } catch {}
-    try { stopWatch(); } catch {}
-    if (!keepStored) ['yt_driver_cache','yt_driver_online'].forEach(k => store.del(k));
-  }
-  if (role === 'admin') {
-    adminState = null; adminFocusDriverId = ''; adminTab = 'today';
-    adminHistDate = ''; adminCommSearch = ''; adminCommPeriod = 'all'; adminCommType = 'all';
-    try { adminFormCache = {}; adminDirty.clear(); adminClearKeys.clear(); adminNotice = ''; adminEditDriverId = ''; adminEditCustomerId = ''; adminBookingDetailId = ''; } catch {}
-    try { adminDocsCache = {}; } catch {}
-  }
-  if (!keepStored) clearToken(role);
-  else { try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} }
-}
-// final66 multi-tab: login/logout/account-switch in another tab.
-// STORAGE-SWITCH-START (extracted by offline tests)
-function handleStorageAccountChange(e) {
-  try {
-    const key = e && e.key;
-    if (key && !/^yt_(token|session|session_out|id_sig)_(customer|driver|admin)$/.test(key)
-        && key !== 'yt_cust_phone' && key !== 'yt_cust_name') return false;
-    if (!ytTabSigs) { ytSnapshotSigs(); return false; }
-    const changed = YT_ROLES.filter(r => ytSessionSig(r) !== ytTabSigs[r]);
-    if (!changed.length) return false;
-    for (const role of changed) {
-      try { cleanupRole(role, { keepStoredSession: true }); } catch {}
-    }
-    // places/draft inputs of the old account must not survive in memory
-    try { pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; estKm = null; } catch {}
-    try { closeAllModals(); } catch {}
-    ytSnapshotSigs(); // this tab now belongs to the stored account
-    try { render(); } catch {}
-    try { drawSupport(); } catch {}
-    return true;
-  } catch { return false; }
-}
-try { window.addEventListener('storage',
+    tripPeriod = 'all'; tripSearch = ''; 

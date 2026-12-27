@@ -1917,3 +1917,11 @@ html[data-theme="dark"] .stars button.on{color:#f5c518!important}
 .modal .card.thanks-card-flower .stars button.on,.modal .card.thanks-card-heart .stars button.on,.modal .card.thanks-card-sun .stars button.on,.modal .card.thanks-card-lotus .stars button.on,.modal .card.thanks-card-butterfly .stars button.on,.modal .card.thanks-card-balloon .stars button.on,.modal .card.thanks-card-diamond .stars button.on,.modal .card.thanks-card-rainbow .stars button.on{color:#8a6d00!important}
 .modal .card.thanks-card-star .stars button,.modal .card.thanks-card-moon .stars button,.modal .card.thanks-card-diya .stars button,.modal .card.thanks-card-crown .stars button,.modal .card.thanks-card-fireworks .stars button{color:#c7c7cc!important}
 .modal .card.thanks-card-star .stars button.on,.modal .card.thanks-card-moon .stars button.on,.modal .card.thanks-card-diya .stars button.on,.modal .card.thanks-card-crown .stars button.on,.modal .card.thanks-card-fireworks .stars button.on{color:#f5c518!important}
+
+/* final68 map: nav/customer chips clear the Leaflet zoom control
+   (top-left), recenter + embed Retry buttons, zoom control on top. */
+#navBanner,#custNavChip{left:56px!important}
+#map .leaflet-control-zoom{z-index:1200}
+.map-recenter-btn{position:absolute;right:10px;bottom:34px;z-index:1200;background:#111;color:#f5c518;border:1.5px solid #f5c518;border-radius:999px;padding:9px 14px;font-weight:800;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer}
+.map-recenter-btn[hidden]{display:none!important}
+.map-retry-btn{position:absolute;right:10px;bottom:34px;z-index:1200;background:#111;color:#f5c518;border:1.5px solid #f5c518;border-radius:999px;padding:9px 14px;font-weight:800;font-size:13px;box-shadow:0 4px 16px rgba(0,0,0,.35);cursor:pointer}

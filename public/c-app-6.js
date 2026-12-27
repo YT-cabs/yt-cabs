@@ -1,4 +1,130 @@
-="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
+v => !!v && v.paid !== false && v.credited !== false
+  && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
+    .includes(String(v.status || '').toLowerCase());
+const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
+const billTotalOk = b => Number.isFinite(Number(b?.bill?.total)) && Number(b.bill.total) > 0;
+function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refresh
+  try { if (trackBooking && String(trackBooking.id) === String(b.id)) { trackBooking.onlinePayment = b.onlinePayment; drawTrack(); } } catch {}
+  try { const cp = document.querySelector('#ctdPay'); if (cp) { const m = cp.closest('.modal'); if (m) m.remove(); custTripDetail(b); } } catch {}
+  try { if (view === 'book') loadMyTrips(); } catch {}
+}
+async function payTripOnline(b, msgEl, btnEl, onPaid) {
+  if (!b || isTripPaid(b) || !billTotalOk(b)) return;
+  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
+  const bid = String(b.id);
+  if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
+  payOnlineInFlight.add(bid);
+  if (!payOnlineIdemKeys[bid]) {
+    payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
+      (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+  }
+  const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
+  const payCap = ytSessionCapture('customer');
+  window.__ytBusyPaymentBooking = true; // final59 bug-ai must not reload mid-payment
+  const payBtns = () => [...document.querySelectorAll('#payOnlineBtn,#payOnlineBtnTrack,#ctdPay,.myPay[data-id="' + bid + '"]')];
+  const setBtns = dis => { payBtns().forEach(x => { x.disabled = dis; }); if (btnEl) btnEl.disabled = dis; };
+  let settled = false;
+  const release = paid => {
+    if (settled) return; settled = true;
+    payOnlineInFlight.delete(bid);
+    if (paid) { delete payOnlineIdemKeys[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
+    window.__ytBusyPaymentBooking = false;
+    if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
+  };
+  setBtns(true);
+  try {
+    const o = await api('/api/customer/razorpay-order', { body: { bookingId: b.id, code: b.code, idempotencyKey } }, 'customer');
+    if (!ytSessionStill('customer', payCap)) { release(false); return; }
+    if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
+    if (!ytSessionStill('customer', payCap)) { release(false); return; } // final68 checkout never opens under next account
+    const rz = new window.Razorpay({
+      key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
+      prefill: { name: b.name || '', contact: b.phone || '' }, theme: { color: '#111111' },
+      method: { upi: true, card: true, netbanking: true, wallet: true },
+      config: { display: { blocks: { banks: { name: 'Pay using UPI / Card / Netbanking / Wallet', instruments: [{ method: 'upi' }, { method: 'card' }, { method: 'netbanking' }, { method: 'wallet' }] } }, sequence: ['block.banks'], preferences: { show_default_blocks: false } } },
+      handler: async resp => {
+        try {
+          const v = await api('/api/customer/razorpay-verify', { body: { ...resp, bookingId: b.id, idempotencyKey } }, 'customer');
+          if (!verifyPaidOk(v)) throw new Error('confirming'); // paid:false -> confirming, not paid
+          paidBookingIds.add(String(b.id)); payConfirmingClear(b.id);
+          b.onlinePayment = { status: 'paid', method: 'online', amount: b.bill?.total, onlinePayAvailable: false };
+          release(true);
+          if (!ytSessionStill('customer', payCap)) return; // no redraw/thanks under a new session
+          if (msgEl) msgEl.textContent = L('✅ கட்டணம் செலுத்தியாச்சு. நன்றி!', '✅ Paid online. Thank you!');
+          refreshAfterPayment(b);
+          if (onPaid) try { onPaid(); } catch {}
+        } catch (e) { // verify-failure = confirming state, persisted, same key kept, buttons stay disabled
+          payConfirmingMark(b.id); window.__ytBusyPaymentBooking = false;
+          if (msgEl && ytSessionStill('customer', payCap)) msgEl.textContent = L('⏳ கட்டணம் முடிந்தது; உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment done; confirming — do not pay again.');
+          payOnlineInFlight.delete(String(b.id)); settled = true; setBtns(true);
+          if (ytSessionStill('customer', payCap)) setTimeout(() => { try { if (ytSessionStill('customer', payCap)) loadMyTrips(); } catch {} }, 4000);
+        }
+      },
+      modal: { ondismiss: () => release(false) },
+    });
+    rz.on('payment.failed', () => { if (msgEl && ytSessionStill('customer', payCap)) msgEl.textContent = L('கட்டணம் தோல்வி — மீண்டும் முயலுங்கள் அல்லது பணமாகச் செலுத்துங்கள்.', 'Payment failed — retry or pay cash.'); release(false); });
+    rz.open();
+  } catch (e) { release(false); if (!ytSessionStill('customer', payCap)) return; if (msgEl) msgEl.textContent = e.message; else alert(e.message); }
+}
+const onlinePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailable, total guarded
+  ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
+  : payConfirmingIds.has(String(b.id)) // final59 confirming renders everywhere, Pay never reappears
+    ? `<p><b>${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')}</b></p>`
+    : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b))
+      ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் UPI செலுத்து', 'Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted">${L('அல்லது பணமாக ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
+
+// Trip-end thank-you popup (customer side only): shown ONCE per trip when
+// the trip completes (live poll transition, or next app open within 24h).
+// Seen booking ids are kept in localStorage so it never repeats.
+let thanksPopupFor = null;
+let thanksPopupTimer = null;
+function maybeShowTripThanks(b, force = false) {
+  if (!b || b.status !== 'completed' || !b.bill || view !== 'book' || !hasSession('customer')) return false;
+  const myPhone = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+  const bPhone = String(b.phone || '').replace(/\D/g, '').slice(-10);
+  if (myPhone && bPhone && myPhone !== bPhone) return false; // another account's trip: never thanks/cache
+  if (thanksPopupFor === b.id || document.querySelector('.thanks-popup')) return false;
+  let seen = []; try { seen = JSON.parse(store.get('yt_thanks_seen') || '[]'); } catch {}
+  if (!Array.isArray(seen)) seen = [];
+  if (seen.includes(b.id)) return false;
+  if (!force && b.completedAt && Date.now() - b.completedAt > 24 * 3600 * 1000) return false; // old trip: no popup
+  // final57: do NOT mark seen yet. Unpaid (cash / online unavailable /
+  // online pending) popup must stay until dismissed or paid; only then
+  // is it marked seen, so it can never vanish unpaid and never reappear.
+  thanksPopupFor = b.id;
+  const bill = b.bill;
+  // Rotate 12 celebration designs every time (flower/heart/star/sun/moon/
+  // lotus/butterfly/diya/balloon/crown/diamond/rainbow/fireworks).
+  // The last design is remembered, so the same design never repeats back-to-back.
+  const thanksDesigns = [
+    { name: 'flower', center: '❤', ring: '', float: '✿' },
+    { name: 'heart', center: '❤', ring: '♥', float: '♥' },
+    { name: 'star', center: '★', ring: '★', float: '★' },
+    { name: 'sun', center: '☀', ring: '', float: '✦' },
+    { name: 'moon', center: '☾', ring: '✦', float: '✦' },
+    { name: 'lotus', center: '🪷', ring: '', float: '❀' },
+    { name: 'butterfly', center: '🦋', ring: '🦋', float: '✿' },
+    { name: 'diya', center: '🪔', ring: '✦', float: '✦' },
+    { name: 'balloon', center: '🎈', ring: '●', float: '●' },
+    { name: 'crown', center: '♛', ring: '◆', float: '◆' },
+    { name: 'diamond', center: '◆', ring: '◆', float: '✦' },
+    { name: 'rainbow', center: '🌈', ring: '', float: '☁' },
+    { name: 'fireworks', center: '✺', ring: '✺', float: '✦' },
+  ];
+  let lastDesign = -1; try { lastDesign = parseInt(store.get('yt_thanks_design'), 10); } catch {}
+  const designIdx = Number.isFinite(lastDesign) && lastDesign >= 0
+    ? (lastDesign + 1) % thanksDesigns.length
+    : Math.floor(Math.random() * thanksDesigns.length);
+  store.set('yt_thanks_design', String(designIdx));
+  const design = thanksDesigns[designIdx];
+  const ring = Array.from({ length: 12 }, (_, i) => `<span class="thanks-ray" style="--i:${num(i)}">${esc(design.ring)}</span>`).join('');
+  const floats = Array.from({ length: 14 }, (_, i) => `<span class="thanks-float" style="--i:${num(i)}">${esc(design.float)}</span>`).join('');
+  const modal = showModal(`<div class="thanks-popup thanks-${idAttr(design.name)}" data-design="${idAttr(design.name)}">
+    <div class="thanks-bg" aria-hidden="true">${floats}</div>
+    <div class="thanks-hero" aria-hidden="true"><div class="thanks-ring">${ring}</div><div class="thanks-center">${esc(design.center)}</div></div>
+    <h3>${L('YT Cabs-ஐ தேர்ந்தெடுத்ததற்கு நன்றி!', 'Thank you for choosing YT Cabs!')}</h3>
+    <p class="thanks-sub">${L('உங்கள் பயணம் இனிதாக அமைந்தது என்று நம்புகிறோம்.', 'We hope you had a pleasant trip.')}</p>
+    <p class="muted">${esc(b.pickup)} → ${esc(b.drop)}${b.driver ? `<br>🧑‍✈️ ${esc(b.driver.name)} · ${esc(b.driver.vehicleNo || '')}` : ''}</p>
     <p class="bill-total">${money(bill.total)}</p>
     <div class="kv"><span>${num(bill.km)} km · ${L('கட்டணம்', 'Fare')}</span><b>${money(bill.distanceFare)}</b></div>
     ${bill.waitingCharge ? `<div class="kv"><span>${L('காத்திருப்பு', 'Waiting')}</span><b>${money(bill.waitingCharge)}</b></div>` : ''}
@@ -60,13 +186,15 @@
   }); };
   document.querySelectorAll('#thanksStars button').forEach(st => st.onclick = async () => {
     keepThanksPopupOpen();
+    const rateCap = ytSessionCapture('customer'); // final68
     try {
       await api('/api/rate', { body: { bookingId: b.id, code: b.code, stars: +st.dataset.n } }, 'customer');
+      if (!ytSessionStill('customer', rateCap)) return; // no redraw/msg under next account
       b.rating = +st.dataset.n;
       if (trackBooking && trackBooking.id === b.id) { trackBooking.rating = b.rating; drawTrack(); }
       document.querySelectorAll('#thanksStars button').forEach(x => x.classList.toggle('on', +x.dataset.n <= b.rating));
       const m = $('#thanksMsg'); if (m) m.textContent = L('⭐ மதிப்பீட்டிற்கு நன்றி!', '⭐ Thanks for rating!');
-    } catch (e) { const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
+    } catch (e) { if (!ytSessionStill('customer', rateCap)) return; const m = $('#thanksMsg'); if (m) m.textContent = e.message; }
   });
   return true;
 }
@@ -139,124 +267,9 @@ function custAuthForm() {
 function wireCustAuth() {
   const custAuth = async path => {
     if (path.includes('register') && newPasswordBad($('#cpass').value, 6)) { $('#authMsg').textContent = newPasswordMsg(6); return; } // final57
+    const formEl = $('#clogin'), enteredPhone = $('#cphone').value.trim(); // final68
     try {
-      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: $('#cphone').value.trim(), password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
+      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: enteredPhone, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
+      if (!formEl || !formEl.isConnected) { delete r.token; return; } // switched/logged out meanwhile: never save this login over B
       if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
-      if (!saveToken('customer', r.token, r.role, true, cleanSaved(r.phone) || $('#cphone').value.trim())) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || $('#cname').value.trim()); store.set('yt_cust_phone', cleanSaved(r.phone) || $('#cphone').value.trim()); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
-      view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || $('#cname')?.value || store.get('yt_cust_name'));
-    } catch (e) { resetTurnstile('ts-cust'); $('#authMsg').textContent = e.message; }
-  };
-  mountTurnstile();
-  if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
-}
-
-// final32: Customer APK download card — WEBSITE Book page only, clearly
-// ONE place only at the BOTTOM (final35). Inside any APK (ytAppMode) it never shows;
-// in-app update banner handles updates there instead.
-const customerApkCard = () => ytAppMode ? '' : `<div class="card sheet-static customer-apk-card" style="border:3px solid var(--yellow,#f5c518);text-align:center;margin-bottom:48px">
-  <h3 class="card-title">📱 ${L('YT Cabs வாடிக்கையாளர் செயலி','YT Cabs Customer App')} v4.9</h3>
-  <p class="muted">${L('வாடிக்கையாளர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். வேகமாக முன்பதிவு செய்யலாம்.','Download and install the Customer App here for faster booking.')}</p>
-  <a href="/downloads/yt-cabs-customer.apk" download="yt-cabs-customer.apk"><button type="button" class="big yellow">⬇️ ${L('வாடிக்கையாளர் செயலியைப் பதிவிறக்கு','Download Customer App')} (v4.9)</button></a>
-  <p class="muted">Android · v4.9 · ${L('வாடிக்கையாளர்களுக்கு மட்டும்','Customers only')}</p></div>`;
-function syncTripTypeBtns() { // Drop/Round toggle always mirrors tripType
-  document.querySelectorAll('.tripTypeBtn').forEach(x => { const on = x.dataset.trip === tripType;
-    x.classList.toggle('ghost', !on); x.setAttribute('aria-pressed', String(on)); });
-}
-// BOOKING-VALIDATE-START (extracted by offline tests; keep self-contained)
-// final64: same-place / zero-km trips and past date-times are blocked in
-// the UI before any booking call. Returns '' or 'same' | 'past' | 'badwhen'.
-function placeDistKm(a, b) {
-  if (!a || !b) return null;
-  const la = Number(a.lat), ln = Number(a.lng), lb = Number(b.lat), lo = Number(b.lng);
-  if (![la, ln, lb, lo].every(Number.isFinite)) return null;
-  const rad = x => x * Math.PI / 180;
-  const h = Math.sin(rad(lb - la) / 2) ** 2 + Math.cos(rad(la)) * Math.cos(rad(lb)) * Math.sin(rad(lo - ln) / 2) ** 2;
-  return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-function bookingInputError(o) {
-  const normPlace = v => String(v || '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim().replace(/\s+/g, ' ');
-  const p = normPlace(o && o.pickupText), d = normPlace(o && o.dropText);
-  if (p && d && p === d) return 'same'; // identical pickup/drop label
-  const dist = placeDistKm(o && o.pickupPos, o && o.dropPos);
-  if (dist != null && dist < 0.1) return 'same'; // same spot (<100 m apart)
-  if (o && o.estKm != null && !(Number(o.estKm) > 0.05)) return 'same'; // zero-km route
-  const when = String((o && o.when) || '').trim();
-  if (when) {
-    const t = Date.parse(when);
-    if (!Number.isFinite(t)) return 'badwhen';
-    // 2-minute grace: picking the current minute must not read as past.
-    if (t < Number(o.now || Date.now()) - 120000) return 'past';
-  }
-  return '';
-}
-// BOOKING-VALIDATE-END
-function bookingInputMsg(code) {
-  return code === 'same'
-    ? L('📍 ஏறும் இடமும் இறங்கும் இடமும் ஒரே இடமாக இருக்கக் கூடாது — வேறு இறங்கும் இடத்தைத் தேர்ந்தெடுங்கள்.', '📍 Pickup and drop cannot be the same place — choose a different drop place.')
-    : code === 'past'
-    ? L('🕐 கடந்த தேதி/நேரத்திற்கு முன்பதிவு செய்ய முடியாது — இப்போது என்றால் காலியாக விடுங்கள், அல்லது வரும் நேரத்தைப் போடுங்கள்.', '🕐 Cannot book for a past date/time — leave it empty for now, or choose a future time.')
-    : L('🕐 தேதி/நேரம் சரியில்லை — மீண்டும் தேர்ந்தெடுங்கள்.', '🕐 Date/time is not valid — please choose it again.');
-}
-function renderBook() {
-  const logged = token('customer');
-  if (!logged) { // login/register first — no guest booking form
-    app.innerHTML = `<div id="map" class="hero-map"></div>` + custAuthForm() + customerApkCard();
-    initMap(myPos); wireCustAuth(); return;
-  }
-  const savedName = cleanSaved(store.get('yt_cust_name')), savedPhone = cleanSaved(store.get('yt_cust_phone'));
-  // Draft restore on EVERY Book render (tab switch away/back included),
-  // applied before the template so the Drop/Round toggle and vehicle
-  // category render in sync with the restored values. No draft = no
-  // stale coords survive into an empty form.
-  const draft = bookingDraftLoad();
-  if (draft) {
-    if (draft.tripType === 'drop' || draft.tripType === 'round') tripType = draft.tripType;
-    if (catId(draft.vehicleCategory)) vehicleCategory = catId(draft.vehicleCategory);
-    pickupPos = (draft.pickup && validDraftPos(draft.pickupPos)) ? draft.pickupPos : null;
-    pickupPosText = pickupPos ? draft.pickup.trim() : '';
-    dropPos = (draft.drop && validDraftPos(draft.dropPos)) ? draft.dropPos : null;
-    dropPosText = dropPos ? draft.drop.trim() : '';
-  } else { pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; }
-  estKm = null; routeApprox = false; // estimate always recomputed, never restored
-  app.innerHTML = `<div id="map" class="hero-map"></div>` + `<div class="card sheet"><div class="grab"></div>
-    <div class="top-row"><button class="burger" id="custBurger" aria-label="${L('பட்டியல்', 'Menu')}">☰</button>
-    <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
-    <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
-    <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
-    <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
-    <div class="segmented"><button class="${tripType==='round'?'':'ghost'} tripTypeBtn" data-trip="round" aria-pressed="${tripType==='round'}">${t('roundTrip')}</button><button class="${tripType==='drop'?'':'ghost'} tripTypeBtn" data-trip="drop" id="dropBtn" aria-pressed="${tripType==='drop'}">${t('dropTaxi')}</button></div>
-    <p class="muted" id="tripTypeMsg">${L('ஒரு வழிப் பயணம்: 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.', 'Drop Taxi: only for trips over 50 km.')}</p>
-    <div class="route-box"><div class="route-row"><span class="dot pickup-dot"></span><div class="route-field"><label>${t('pickup')}</label><div class="place-wrap"><input id="pickup" placeholder="${L('கரூர் பேருந்து நிலையம்', 'Karur bus stand')}" autocomplete="off"><div class="place-suggest" id="pickupSuggest" hidden></div></div></div></div><div class="route-line"></div><div class="route-divider"></div><div class="route-row"><span class="dot drop-dot"></span><div class="route-field"><label>${t('drop')}</label><div class="place-wrap"><input id="drop" placeholder="${L('ஈரோடு', 'Erode')}" autocomplete="off"><div class="place-suggest" id="dropSuggest" hidden></div></div></div></div></div>
-    <input id="name" type="hidden" value="${esc(savedName)}"><input id="phone" type="hidden" value="${esc(savedPhone)}">
-    <label>${L('வாகன வகை — இந்தத் தூரத்திற்கான கட்டணம்', 'Vehicle category — fare for this distance')}</label>
-    <div id="catSeg" class="cat-cards"></div>
-    <label>${t('when')} <span class="muted">(${L('விருப்பம் — இப்போது என்றால் காலியாக விடுங்கள்', 'optional — leave empty for now')})</span></label><input id="when" type="datetime-local">
-    <div class="fare-bar"><p class="fare" id="fareBox"></p></div>
-    <button class="big yellow" id="bookBtn">🚕 ${t('book')}</button>
-    <p class="muted msg" id="bookMsg"></p></div>` + customerApkCard() + `
-    <div class="drawer-wrap${custMenuOpen ? ' open' : ''}" id="custDrawer"><div class="drawer-backdrop" id="custBackdrop"></div>
-    <aside class="drawer" aria-label="${L('பட்டியல்', 'Menu')}">
-      <div class="drawer-head">${safeImgSrc(custProfile?.photo) ? `<img class="avatar" src="${imgSrcAttr(custProfile.photo)}">` : `<span class="avatar" style="display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:900;background:var(--yellow)">${esc((savedName || 'Y').trim().charAt(0).toUpperCase())}</span>`}
-      <div class="grow"><b>${esc(savedName)}</b><span class="muted">${esc(savedPhone)}</span></div>
-      <button class="drawer-close" id="custDrawerClose" aria-label="${L('மூடு', 'Close')}">✕</button></div>
-      <div class="menu-actions">
-        <button type="button" class="ghost cust-menu-item" id="custMyTripsBtn" aria-expanded="${custMenuSection==='trips'}"><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span> <i>›</i></button>
-        <button type="button" class="ghost cust-menu-item" id="custProfileBtn" aria-expanded="${custMenuSection==='profile'}"><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span> <i>›</i></button>
-      </div>
-      <section id="custPanelTrips"${custMenuSection==='trips'?'':' hidden'}>
-        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3><span class="menu-ico">🚖</span><span class="menu-label-text">${L('என் பயணங்கள்', 'My Trips')}</span></h3>
-        <div id="myTrips"><p class="muted">…</p></div>
-      </section>
-      <section id="custPanelProfile"${custMenuSection==='profile'?'':' hidden'}>
-        <button type="button" class="ghost cust-back">← ${L('பின்', 'Back')}</button>
-        <h3><span class="menu-ico">👤</span><span class="menu-label-text">${L('சுயவிவரம் திருத்து', 'Edit profile')}</span></h3>
-        <div id="custProfileBox"><p class="muted">…</p></div>
-      </section>
-      <div class="menu-label">${L('கணக்கு', 'Account')}</div>
-      <div class="menu-actions"><button class="ghost" id="logout">🚪 ${t('logout')}</button></div>
-    </aside></div>`;
-  initMap(myPos);
-  loadMyTrips();
-  { // visually restore the draft 
+      if (!saveToken('customer', r.token, r.role, true, cleanSaved(r.phone) || enteredPhone)) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || ''); store.set('y

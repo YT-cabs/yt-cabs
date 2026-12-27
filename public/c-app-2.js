@@ -1,4 +1,44 @@
- handleStorageAccountChange); } catch {}
+tripStatus = 'all';
+    // rechargeConfirming / yt_rech_confirming / yt_rech_idem kept.
+    try { rechargeInFlight = false; window.__rechAmtDraft = ''; } catch {}
+    try { driverFormCache = {}; } catch {}
+    try { syncBubbleOnline(false); } catch {}
+    try { stopWatch(); } catch {}
+    if (!keepStored) { ytBoundCacheDel('yt_driver_cache'); store.del('yt_driver_online'); }
+  }
+  if (role === 'admin') {
+    adminState = null; adminFocusDriverId = ''; adminTab = 'today';
+    adminHistDate = ''; adminCommSearch = ''; adminCommPeriod = 'all'; adminCommType = 'all';
+    try { adminFormCache = {}; adminDirty.clear(); adminClearKeys.clear(); adminNotice = ''; adminEditDriverId = ''; adminEditCustomerId = ''; adminBookingDetailId = ''; } catch {}
+    try { adminDocsCache = {}; } catch {}
+  }
+  if (!keepStored) clearToken(role);
+  else { try { if (ytTabSigs) ytTabSigs[role] = ytSessionSig(role); } catch {} }
+}
+// final66 multi-tab: login/logout/account-switch in another tab.
+// STORAGE-SWITCH-START (extracted by offline tests)
+function handleStorageAccountChange(e) {
+  try {
+    const key = e && e.key;
+    if (key && !/^yt_(token|session|session_out|id_sig)_(customer|driver|admin)$/.test(key)
+        && key !== 'yt_cust_phone' && key !== 'yt_cust_name') return false;
+    if (!ytTabSigs) { ytSnapshotSigs(); return false; }
+    const changed = YT_ROLES.filter(r => ytSessionSig(r) !== ytTabSigs[r]);
+    if (!changed.length) return false;
+    for (const role of changed) {
+      try { cleanupRole(role, { keepStoredSession: true }); } catch {}
+    }
+    // places/draft inputs of the old account must not survive in memory
+    try { pickupPos = null; dropPos = null; pickupPosText = ''; dropPosText = ''; estKm = null; } catch {}
+    try { closeAllModals(); } catch {}
+    ytSnapshotSigs(); // this tab now belongs to the stored account
+    try { ytPurgeStaleBoundCaches(); } catch {} // final68 A's caches never survive into B
+    try { render(); } catch {}
+    try { drawSupport(); } catch {}
+    return true;
+  } catch { return false; }
+}
+try { window.addEventListener('storage', handleStorageAccountChange); } catch {}
 // STORAGE-SWITCH-END
 async function logoutRole(role, renderFn) {
   // final59: local clear FIRST (UI logged out immediately, nothing of the
@@ -120,15 +160,17 @@ document.addEventListener('change', e => {
     else nameEl.textContent = '❌ ' + L('இது படம் இல்லை — புகைப்படம் தேர்ந்தெடுங்கள்', 'Not an image — choose a photo');
   }
 });
-function getLocation(cb, attempt) { // must be called from a tap
+function getLocation(cb, attempt, guard) { // must be called from a tap; final68 guard = session still-check
+  const still = () => !guard || guard();
   if (!navigator.geolocation) return alert(L('இந்தக் கைபேசியில் இருப்பிட வசதி இல்லை', 'GPS not supported on this phone'));
-  navigator.geolocation.getCurrentPosition(p => { myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
+  navigator.geolocation.getCurrentPosition(p => { if (!still()) return; myPos = { lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy || null, speed: p.coords.speed, heading: p.coords.heading }; cb && cb(myPos); },
     e => {
+      if (!still()) return; // final68 no retry/alert under next account
       // final35: in the APK the first call can race the Android permission
       // dialog and fail code 1 even though permission was just turned ON.
       // Retry twice quietly before telling the customer it is blocked.
       if (e && e.code === 1 && (attempt || 0) < 2) {
-        setTimeout(() => getLocation(cb, (attempt || 0) + 1), 1800);
+        setTimeout(() => { if (still()) getLocation(cb, (attempt || 0) + 1, guard); }, 1800);
         return;
       }
       alert(L('இருப்பிடம் தடுக்கப்பட்டுள்ளது. கைபேசி அமைப்பில் இருப்பிடத்தை இயக்கி, இந்தப் பக்கத்திற்கு அனுமதி கொடுங்கள்.', 'Location is blocked. Turn on Location in phone Settings and allow it for this page.'));
@@ -234,12 +276,12 @@ async function searchPlaces(q, signal, anchor) {
   return ranked;
 }
 async function geocode(q) { try { const r = await searchPlaces(q); return r[0] ? { lat: r[0].lat, lng: r[0].lng } : null; } catch { return null; } }
-function recentPlaces() { try { return JSON.parse(store.get('yt_recent_places') || '[]'); } catch { return []; } }
+function recentPlaces() { try { const v = JSON.parse(ytBoundCacheGet('yt_recent_places', 'customer') || '[]'); return Array.isArray(v) ? v : []; } catch { return []; } }
 function rememberPlace(r) {
   try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return; } catch {} // final66
   const list = [{ name: r.name, label: r.label, sub: r.sub || '', lat: r.lat, lng: r.lng },
     ...recentPlaces().filter(x => normPlace(x.label) !== normPlace(r.label))].slice(0, 5);
-  store.set('yt_recent_places', JSON.stringify(list)); // on this phone only
+  ytBoundCacheSet('yt_recent_places', 'customer', JSON.stringify(list)); // final68 bound to this account, this phone only
 }
 function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical behaviour for both
   const input = $('#' + kind), list = $('#' + kind + 'Suggest');
@@ -247,37 +289,4 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
   let timer = null, seq = 0, ctl = null;
   const hide = () => { list.hidden = true; list.innerHTML = ''; };
   const anchorFor = () => kind === 'drop' ? (pickupPos || myPos) : (myPos || dropPos);
-  const showResults = (results, recent) => {
-    list.hidden = false;
-    list.innerHTML = (recent ? `<div class="place-note">🕘 ${L('சமீபத்திய இடங்கள்', 'Recent places')}</div>` : '')
-      + results.map((r, i) => `<button type="button" class="place-item" data-i="${num(i)}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (num(r.distKm) < 1 ? Math.round(num(r.distKm) * 1000) + ' m' : num(r.distKm).toFixed(num(r.distKm) < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
-    list.querySelectorAll('.place-item').forEach(btn => btn.addEventListener('pointerdown', e => {
-      e.preventDefault();
-      const r = results[+btn.dataset.i];
-      input.value = r.label;
-      if (kind === 'pickup') { pickupPos = { lat: num(r.lat), lng: num(r.lng) }; pickupPosText = String(r.label || '').trim(); } else { dropPos = { lat: num(r.lat), lng: num(r.lng) }; dropPosText = String(r.label || '').trim(); }
-      rememberPlace(r); invalidateEstimate(); estKm = null; bookingDraftSave(); // place-select: draft with coords
-      setMarker(kind, { lat: r.lat, lng: r.lng }, kind === 'pickup' ? t('pickup') : t('drop'));
-      if (pickupPos && dropPos) refreshMapSize(true); else if (map) map.setView([r.lat, r.lng], 13);
-      hide(); updateFare();
-    }));
-  };
-  input.addEventListener('focus', () => { // Google-style: recent places before typing
-    if (input.value.trim().length < 3 && recentPlaces().length) showResults(recentPlaces(), true);
-  });
-  input.addEventListener('input', () => {
-    if (kind === 'pickup') { pickupPos = null; pickupPosText = ''; } else { dropPos = null; dropPosText = ''; } // typed text no longer matches old coords
-    fareSeq++; invalidateEstimate(); // final59 central stale-fare clear
-    removeMarker(kind); // old marker + route line must not stay for a changed place
-    estKm = null;
-    clearTimeout(timer);
-    const q = input.value.trim();
-    if (q.length < 3) { if (recentPlaces().length) showResults(recentPlaces(), true); else hide(); return; }
-    list.hidden = false;
-    list.innerHTML = `<div class="place-note">${L('இடம் தேடுகிறோம்…', 'Searching places…')}</div>`;
-    timer = setTimeout(async () => { // debounce: search only after typing pauses
-      const mySeq = ++seq;
-      if (ctl) ctl.abort(); ctl = new AbortController();
-      try {
-        const results = await searchPlaces(q, ctl.signal, anchorFor());
-        if (mySeq !
+  const showResult
