@@ -1,6 +1,32 @@
-t_cust_phone', cleanSaved(r.phone) || enteredPhone); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
+</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
+    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
+    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
+    ${turnstileSlot('ts-cust')}
+    <button class="big" id="clogin">${t('login')} →</button>
+    <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
+    <p class="muted msg" id="authMsg"></p></div>`;
+}
+function wireCustAuth() {
+  const custAuth = async path => {
+    if (path.includes('register') && newPasswordBad($('#cpass').value, 6)) { $('#authMsg').textContent = newPasswordMsg(6); return; } // final57
+    const formEl = $('#clogin'), enteredPhone = $('#cphone').value.trim(); // final68
+    // final69: both auth buttons disabled while pending (double-tap /
+    // login+register race), session captured so a logout/switch in
+    // another tab during the await drops this login instead of
+    // clobbering the newer session.
+    const authBtns = [$('#clogin'), $('#creg')].filter(Boolean);
+    if (authBtns.some(b => b.disabled)) return;
+    authBtns.forEach(b => { b.disabled = true; });
+    const loginCap = { gen: ytSessionGen.customer || 0, sig: ytSessionSig('customer') };
+    const loginStill = () => (ytSessionGen.customer || 0) === loginCap.gen && ytSessionSig('customer') === loginCap.sig;
+    try {
+      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: enteredPhone, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
+      if (!formEl || !formEl.isConnected || !loginStill()) { delete r.token; return; } // switched/logged out meanwhile: never save this login over B
+      if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
+      if (!saveToken('customer', r.token, r.role, true, cleanSaved(r.phone) || enteredPhone)) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || ''); store.set('yt_cust_phone', cleanSaved(r.phone) || enteredPhone); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
       view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || store.get('yt_cust_name'));
-    } catch (e) { if (!formEl || !formEl.isConnected) return; resetTurnstile('ts-cust'); const am = $('#authMsg'); if (am) am.textContent = e.message; }
+    } catch (e) { if (!formEl || !formEl.isConnected || !loginStill()) return; resetTurnstile('ts-cust'); const am = $('#authMsg'); if (am) am.textContent = e.message; }
+    finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
   };
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
@@ -198,30 +224,4 @@ function renderBook() {
     }
     { const lateErr = bookingInputError({ pickupText, dropText, pickupPos, dropPos, estKm, when: $('#when').value });
       if (lateErr) { $('#bookMsg').textContent = bookingInputMsg(lateErr);
-        $(lateErr === 'same' ? '#drop' : '#when')?.focus(); return; } }
-    if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
-    // Priced-category guard: non-Sedan books only on a fresh server
-    // word (estimate/availability) saying enabled+priced; stale
-    // settings/cache or a restored draft can never book an unpriced
-    // category that shows "Price not available".
-    if (vehicleCategory !== 'sedan') {
-      const src = catEstimates || catAvailability;
-      const cc = src ? sanitizeCategories(src).find(c => c.id === vehicleCategory) : null;
-      if (!cc || !cc.enabled || (cc.fare == null && cc.first5Fare == null)) {
-        vehicleCategory = 'sedan'; renderCatCards(); bookingDraftSave();
-        $('#bookMsg').textContent = L('விலை இல்லை — Sedan தேர்ந்தெடுக்கப்பட்டது. மீண்டும் முன்பதிவு அழுத்துங்கள்.', 'Price not available — Sedan selected. Tap Book again.');
-        refreshEstimate(); return;
-      }
-    }
-    try {
-      const r = await api('/api/book', { body: { pickup: pickupText, drop: dropText, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, vehicleCategory, pickupLat: num(pickupPos.lat), pickupLng: num(pickupPos.lng), dropLat: num(dropPos.lat), dropLng: num(dropPos.lng), estKm: tripKm() } }, 'customer');
-      if (!ytSessionStill('customer', bookCap)) return; // no cache/track UI under a new session
-      store.del('yt_booking_draft'); // booked for real now — draft gone
-      ytBoundCacheSet('yt_track', 'customer', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
-      $('#bookMsg').innerHTML = `✅ ${L('முன்பதிவு முடிந்தது! குறியீடு', 'Booked! Code')}: <b>${esc(r.booking.code)}</b> — ${L('மேலே உங்கள் வாகனம் நேரடியாகத் தெரியும்.', 'Your cab is shown live above.')}`;
-      await showTrackedBooking($('#phone').value, r.booking.code, true);
-      if (ytSessionStill('customer', bookCap)) loadMyTrips(); // final68
-    } catch (e) {
-      if (!ytSessionStill('customer', bookCap)) return;
-      if (e.status === 0) { invalidateEstimate(); bookingDraftSave(); // offline: keep draft, say plainly it is NOT booked
-        $('#bookMsg').innerHTML = L('📴 இணையம் இல்லை — விவரம் இந்தக் கைபேசியில் சேமிக்கப்பட்டது. இது முன்பதிவு அல்ல. இணையம் வந்ததும் மீண்டும் முன்பதிவு
+        $(lateErr === 'same' ? '#drop' : '#when')?.

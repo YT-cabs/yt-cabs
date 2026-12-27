@@ -1,22 +1,55 @@
-ts will be checked. You can login after Admin approval.')}</p></div>` + driverApkCard();
+நிர்வாகி செயலியைப் பதிவிறக்கு','Download Admin App')} (v4.9)</button></a>
+  <p class="muted">Android · v4.9 · ${L('நிர்வாகி மட்டும்','Admin only')}</p></div>`;
+const driverApkCard = () => ytAppMode ? '' : `<div class="card sheet-static"><h3 class="card-title">📱 ${L('ஓட்டுநர் செயலி','Driver App')} v4.9</h3>
+  <p class="muted">${L('புதிய ஓட்டுநர் செயலியை இங்கிருந்து பதிவிறக்கி நிறுவுங்கள். பழைய செயலி இருந்தால் இது அதன் மேலேயே புதுப்பிக்கும்.','Download and install the latest Driver App here. If you already have the app, this updates it in place.')}</p>
+  <a href="/downloads/yt-cabs-driver.apk" download="yt-cabs-driver.apk"><button type="button" class="big yellow">⬇️ ${L('ஓட்டுநர் செயலியைப் பதிவிறக்கு','Download Driver App')} (v4.9)</button></a>
+  <p class="muted">Android · v4.9</p></div>`;
+function renderDriver() {
+  if (!token('driver')) {
+    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
+    <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
+    ${turnstileSlot('ts-dlogin')}
+    <button class="big" id="dlogin">${t('login')}</button></div>
+    <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
+    <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
+    <label>${t('password')}</label><input id="rpass" type="password">
+    <label>${docLabel('profile')}</label>${photoField('rphoto')}
+    <label>🚗 ${L('வாகனப் படம்', 'Vehicle photo')}</label>${photoField('rvehPhoto')}
+    <label>${L('வாகன எண்', 'Vehicle number')}</label><input id="rveh"><label>${L('வாகன மாதிரி', 'Car model')}</label><input id="rmodel">
+    <label>${L('வாகன வகை', 'Car type')}</label><select id="rtype">${['Mini', 'Sedan', 'SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
+    ${['licence', 'rc', 'permit', 'insurance', 'pollution'].map(k => `<label>${docLabel(k)} ${L('படம்', 'photo')}</label>${photoField('doc_' + k)}<label>${docLabel(k)} ${L('காலாவதி', 'expiry')}</label><input id="exp_${k}" type="date">`).join('')}
+    ${turnstileSlot('ts-dreg')}
+    <button class="big" id="dreg">${t('register')}</button><p class="muted">${L('ஆவணங்கள் சரிபார்க்கப்படும். நிர்வாகி ஒப்புதல் கொடுத்ததும் உள்நுழையலாம்.', 'Documents will be checked. You can login after Admin approval.')}</p></div>` + driverApkCard();
     mountTurnstile();
     $('#dlogin').onclick = async e => {
       const formEl = e.currentTarget, enteredPhone = $('#dphone').value.trim(); // final68
-      try { const r = await api('/api/login-driver', { body: { phone: enteredPhone, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (!formEl.isConnected) { delete r.token; return; } if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || enteredPhone)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
-      catch (err) { if (!formEl.isConnected) return; resetTurnstile('ts-dlogin'); alert(err.message); }
+      const authBtns = [$('#dlogin'), $('#dreg')].filter(Boolean); // final69 disabled while pending
+      if (authBtns.some(b => b.disabled)) return;
+      authBtns.forEach(b => { b.disabled = true; });
+      const loginCap = { gen: ytSessionGen.driver || 0, sig: ytSessionSig('driver') }; // final69 session capture
+      const loginStill = () => (ytSessionGen.driver || 0) === loginCap.gen && ytSessionSig('driver') === loginCap.sig;
+      try { const r = await api('/api/login-driver', { body: { phone: enteredPhone, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (!formEl.isConnected || !loginStill()) { delete r.token; return; } if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || enteredPhone)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
+      catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dlogin'); alert(err.message); }
+      finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
     };
     $('#dreg').onclick = async e => {
       if (newPasswordBad($('#rpass').value)) { alert(newPasswordMsg()); return; } // final57
       const formEl = e.currentTarget; // final68: A's docs never submit/alert under B's form
+      const authBtns = [$('#dlogin'), $('#dreg')].filter(Boolean); // final69 disabled while pending
+      if (authBtns.some(b => b.disabled)) return;
+      authBtns.forEach(b => { b.disabled = true; });
+      const loginCap = { gen: ytSessionGen.driver || 0, sig: ytSessionSig('driver') }; // final69 session capture
+      const loginStill = () => (ytSessionGen.driver || 0) === loginCap.gen && ytSessionSig('driver') === loginCap.sig;
       try {
         const docs = {};
-        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) { docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value }; if (!formEl.isConnected) return; }
-        const photo = await fileToDataUrl($('#rphoto')); if (!formEl.isConnected) return;
-        const vehiclePhoto = await fileToDataUrl($('#rvehPhoto')); if (!formEl.isConnected) return;
+        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) { docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value }; if (!formEl.isConnected || !loginStill()) return; }
+        const photo = await fileToDataUrl($('#rphoto')); if (!formEl.isConnected || !loginStill()) return;
+        const vehiclePhoto = await fileToDataUrl($('#rvehPhoto')); if (!formEl.isConnected || !loginStill()) return;
         const rr = await api('/api/register-driver', { body: { name: $('#rname').value, phone: $('#rphone').value, password: $('#rpass').value, turnstileToken: turnstileToken('ts-dreg'), photo, vehiclePhoto, vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
-        if (!formEl.isConnected) return;
+        if (!formEl.isConnected || !loginStill()) return;
         alert(claimPendingOf(rr) ? claimPendingMsg() : L('✅ பதிவு முடிந்தது. நிர்வாகி ஒப்புதலுக்காகக் காத்திருங்கள்.', '✅ Registered. Please wait for Admin approval.'));
-      } catch (err) { if (!formEl.isConnected) return; resetTurnstile('ts-dreg'); alert(err.message); }
+      } catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dreg'); alert(err.message); }
+      finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
     };
     return;
   }
@@ -24,14 +57,17 @@ ts will be checked. You can login after Admin approval.')}</p></div>` + driverAp
   initMap();
   if (!driverState) { // final59 instant-home whitelist ONLY: name/vehicle/
     // model/canonical type. NO online state, me/docs/phone/location/wallet
-    // in localStorage — a cached driver always starts OFFLINE until the
-    // server state arrives.
+    // in localStorage (final69: in-memory home keeps last online intent
+    // so the cached draw does not force offline; storage stays clean).
     try { const c = JSON.parse(ytBoundCacheGet('yt_driver_cache', 'driver') || 'null');
       const src = c && (c.me || c); // old cache shape migrated + purged below
       if (src && src.name) {
         const home = { name: String(src.name), vehicleNo: String(src.vehicleNo || ''), carModel: String(src.carModel || ''),
-          carType: canonicalCarType(src.carType), online: false };
-        ytBoundCacheSet('yt_driver_cache', 'driver', JSON.stringify(home)); // purge any old private fields
+          carType: canonicalCarType(src.carType),
+          // final69 cached home must not force offline: keep last known
+          // online intent until server state arrives and decides.
+          online: !!(driverOnlineIntent || store.get('yt_driver_online') === '1') };
+        ytBoundCacheSet('yt_driver_cache', 'driver', JSON.stringify({ name: home.name, vehicleNo: home.vehicleNo, carModel: home.carModel, carType: home.carType })); // purge any old private fields, no online in storage
         driverState = { me: home, wallet: { balance: null, history: [], recharges: [] }, offer: null, active: null, done: [], cancelled: [], __cached: true };
         drawDriver();
       } else if (c) ytBoundCacheDel('yt_driver_cache');
@@ -121,6 +157,7 @@ function assignedChime() { // short two-tone: driver assigned (customer)
   if (navigator.vibrate) navigator.vibrate(200);
 }
 let driverFormCache = {};
+let endTripInFlight = false; // final69 End Trip + Skip share one submit guard
 const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
 const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#tpTollReceipt', '#tpTollCustConfirm', '#tpParkReceipt', '#tpParkCustConfirm', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.type === 'checkbox' ? el.checked : el.value; }); }
@@ -197,48 +234,4 @@ function renderOfferOverlay(offer) {
   }
   if (el && offerOverlayId === offer.id && el.querySelector('#acceptBtn2')) return; // already shown
   offerOverlayId = offer.id;
-  if (!el) { el = document.createElement('div'); el.id = 'offerOverlay'; document.body.appendChild(el); }
-  el.className = 'offer-modal'; el.setAttribute('role', 'alertdialog'); el.dataset.offerId = String(offer.id || ''); if (ytOfferBackHiddenId !== String(offer.id || '')) el.style.display = ''; // final66 new offer unhides after Back
-  const exp = Number(offer.offerExpiresAt || 0);
-  el.innerHTML = `<div class="offer-card"><h2>🔔 ${L('புதிய பயணம்!', 'New order!')}</h2>
-    <p><span class="pill">${tripLabel(offer)}</span> <b>${esc(offer.pickup || '')} → ${esc(offer.drop || '')}</b></p>
-    <p>${esc(offer.name || '')}${offer.phone ? ' · ' + esc(offer.phone) : ''}${offer.km ? ' · ' + num(offer.km) + ' km' : ''}${offer.offerDistKm != null ? ' · ' + L('ஏறும் இடம்', 'pickup') + ' ' + num(offer.offerDistKm) + ' km' : ''}${offer.etaMin ? ' · ' + L('வரும் நேரம் சுமார்', 'ETA ~') + num(offer.etaMin) + ' ' + L('நிமிடம்', 'min') : ''}${offer.estFare ? ' · ~' + money(offer.estFare) : ''}</p>
-    ${offerEmpty(offer) ? `<p>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${offerEmpty(offer).km.toFixed(1)} km · ${money(offerEmpty(offer).charge)}</p>` : ''}
-    ${exp ? `<p class="offer-countdown">⏳ <b id="offerCountdown"></b> ${L('வினாடிகளில் ஏற்றுக்கொள்ளுங்கள்', 'seconds to accept')}</p>` : ''}
-    <div class="row"><button class="green big" id="acceptBtn2" style="min-height:64px;font-size:20px">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2" style="min-height:64px;font-size:20px">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
-    ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${num(offer.pickupLat)},${num(offer.pickupLng)}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
-    </div>`;
-  const doAccept = () => acceptOffer(offer);
-  const doReject = async () => { const cap = ytSessionCapture('driver'); stopAllAlert(); renderOfferOverlay(null);
-    try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
-    catch (e) { if (ytSessionStill('driver', cap)) alert(e.message); } if (ytSessionStill('driver', cap)) refreshDriver(); };
-  el.querySelector('#acceptBtn2').onclick = doAccept;
-  el.querySelector('#rejectBtn2').onclick = doReject;
-  if (offerCountdownTimer) clearInterval(offerCountdownTimer);
-  if (exp) { const tick = () => { const n = document.getElementById('offerCountdown');
-      if (n) n.textContent = Math.max(0, Math.ceil((exp - Date.now()) / 1000)); };
-    tick(); offerCountdownTimer = setInterval(tick, 500); }
-}
-window.ytOpenOffer = function (id) { // final38: notification tap deep-link
-  if (ytLockedView && ytLockedView !== 'driver') return;
-  view = 'driver'; try { syncTabs(); } catch {}
-  if (driverState && driverState.offer && (!id || String(driverState.offer.id) === String(id))) renderOfferOverlay(driverState.offer);
-  refreshDriver(); driverPollNow();
-};
-
-
-// final38 driver notifications (server-persisted, own only)
-function notifUnread() { return num(driverNotifs ? driverNotifs.unread : driverState?.notifUnread); } // server count coerced
-function notifListHtml() {
-  if (!driverNotifs) return `<p class="muted">${L('வருகிறது…','Loading…')}</p>`;
-  const list = driverNotifs.notifications || [];
-  if (!list.length) return `<p class="muted">${L('அறிவிப்புகள் இல்லை','No notifications yet')}</p>`;
-  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${idAttr(n.bookingId)}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
-    <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
-    <div class="muted">${esc(n.body || '')}</div>
-    <div class="muted">${fmtDate(n.at)} IST</div></button>`).join('');
-}
-async function loadDriverNotifs() {
-  if (!token('driver')) return;
-  const cap = ytSessionCapture('driver');
-  try { const fresh = await api('/api/driver/notifications', 
+  if (!el) { el = document.createElement('

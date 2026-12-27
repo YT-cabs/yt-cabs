@@ -12,7 +12,7 @@
 //   No personal data: emails / long digit runs stripped client + server.
 (function () {
   'use strict';
-  var VERSION = 'final68';
+  var VERSION = 'final69';
 
   // ---------- pure logic (unit-tested in watchdog-test.js) ----------
   function sanitizeBugText(s) {

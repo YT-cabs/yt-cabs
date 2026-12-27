@@ -1,4 +1,24 @@
-v => !!v && v.paid !== false && v.credited !== false
+g ids are always kept.
+  for (const id of Object.keys(payOnlineIdemKeys))
+    if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
+} catch {} }
+payPersistLoad();
+function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payConfirmingOwner[String(id)] = payOwnerNow(); payPersistSave(); }
+function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payConfirmingOwner[String(id)]; delete payOnlineIdemKeys[String(id)]; delete payIdemOwner[String(id)]; payPersistSave(); }
+// Reconcile against server truth: paid, terminal (failed/cancelled/
+// refunded/expired/stale/…) or a stale confirming mark resolves;
+// anything else keeps the confirming block.
+function payConfirmingReconcile(b) {
+  if (!b || b.id == null) return;
+  if (payConfirmingIds.has(String(b.id)) && !payOwnerMine(payConfirmingOwner[String(b.id)])) return; // final69 another account's entry
+  const st = String(b.onlinePayment?.status || '').toLowerCase();
+  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
+  else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
+  else if (payConfirmingHas(b.id) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
+}
+// A verify response that says paid/credited === false (or a non-paid
+// status) is NOT a success: caller treats it as confirming, never paid.
+const verifyPaidOk = v => !!v && v.paid !== false && v.credited !== false
   && !['pending', 'confirming', 'created', 'initiated', 'unpaid', ...PAY_TERMINAL]
     .includes(String(v.status || '').toLowerCase());
 const isTripPaid = b => !!b && (b.onlinePayment?.status === 'paid' || paidBookingIds.has(String(b.id)));
@@ -10,13 +30,14 @@ function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refre
 }
 async function payTripOnline(b, msgEl, btnEl, onPaid) {
   if (!b || isTripPaid(b) || !billTotalOk(b)) return;
-  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
+  if (payConfirmingHas(b.id)) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
   const bid = String(b.id);
   if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
   payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid]) {
+  if (!payOnlineIdemKeys[bid] || !payOwnerMine(payIdemOwner[bid])) { // final69 never reuse another account's key
     payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
       (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+    payIdemOwner[bid] = payOwnerNow();
   }
   const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
   const payCap = ytSessionCapture('customer');
@@ -27,7 +48,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
   const release = paid => {
     if (settled) return; settled = true;
     payOnlineInFlight.delete(bid);
-    if (paid) { delete payOnlineIdemKeys[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
+    if (paid) { delete payOnlineIdemKeys[bid]; delete payIdemOwner[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
     window.__ytBusyPaymentBooking = false;
     if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
   };
@@ -68,7 +89,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
 }
 const onlinePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailable, total guarded
   ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
-  : payConfirmingIds.has(String(b.id)) // final59 confirming renders everywhere, Pay never reappears
+  : payConfirmingHas(b.id) // final59 confirming renders everywhere, Pay never reappears
     ? `<p><b>${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')}</b></p>`
     : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b))
       ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் UPI செலுத்து', 'Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted">${L('அல்லது பணமாக ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
@@ -172,7 +193,7 @@ function maybeShowTripThanks(b, force = false) {
     thanksPopupTimer = setTimeout(dismissThanks, 5000);
   } else if (thanksHint) {
     // unpaid: NO auto-close, whether online pay is offered or cash-only
-    thanksHint.textContent = payConfirmingIds.has(String(b.id)) ? L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.') : b.onlinePayment?.onlinePayAvailable
+    thanksHint.textContent = payConfirmingHas(b.id) ? L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.') : b.onlinePayment?.onlinePayAvailable
       ? L('ஆன்லைனில் அல்லது பணமாகச் செலுத்திய பிறகு சரி அழுத்துங்கள். என் பயணங்களிலும் செலுத்தலாம்', 'Pay Online or Cash — tap OK after paying. Also available in My Trips')
       : L('ஓட்டுநரிடம் பணமாகச் செலுத்துங்கள் — செலுத்திய பிறகு சரி அழுத்துங்கள்', 'Please pay cash to the driver — tap OK after paying');
   }
@@ -256,20 +277,4 @@ function custAuthForm() {
     <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
     <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
     <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
-    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
-    <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
-    <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
-    ${turnstileSlot('ts-cust')}
-    <button class="big" id="clogin">${t('login')} →</button>
-    <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
-    <p class="muted msg" id="authMsg"></p></div>`;
-}
-function wireCustAuth() {
-  const custAuth = async path => {
-    if (path.includes('register') && newPasswordBad($('#cpass').value, 6)) { $('#authMsg').textContent = newPasswordMsg(6); return; } // final57
-    const formEl = $('#clogin'), enteredPhone = $('#cphone').value.trim(); // final68
-    try {
-      const r = await api(path, { body: { name: $('#cname').value.trim(), phone: enteredPhone, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
-      if (!formEl || !formEl.isConnected) { delete r.token; return; } // switched/logged out meanwhile: never save this login over B
-      if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
-      if (!saveToken('customer', r.token, r.role, true, cleanSaved(r.phone) || enteredPhone)) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || ''); store.set('y
+    <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})

@@ -238,6 +238,7 @@ function cleanupRole(role, opts) {
   const keepStored = !!(opts && opts.keepStoredSession);
   ytSessionGen[role] = (ytSessionGen[role] || 0) + 1; // in-flight refreshes of this session are now stale
   try { closeAllModals(); } catch {} // final66 ALL modals/overlays, all roles
+  try { document.querySelectorAll('.yt-toast').forEach(el => el.remove()); } catch {} // final69 toasts never survive logout/switch
   const viewFor = { customer: 'book', driver: 'driver', admin: 'admin' }[role];
   Object.keys(markerPos).forEach(k => {
     if (markerView[k] === viewFor || (role === 'admin' && k.startsWith('drv'))
@@ -276,6 +277,4 @@ function cleanupRole(role, opts) {
     try { stopAllAlert(); } catch {}
     try { clearNav(); } catch {}
     try { document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); } catch {}
-    driverState = null; driverNotifs = null; driverMenuOpen = false; driverMenuSection = '';
-    lastOfferId = null; tripDetailId = ''; histFilterDate = '';
-    tripPeriod = 'all'; tripSearch = ''; 
+    driverState = null; driverNotifs = null; driverMenuOpen = fals

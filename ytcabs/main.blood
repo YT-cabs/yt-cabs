@@ -1890,6 +1890,20 @@ fn run_cmd2(name: str, a: str, b: str) -> bool needs { std.sys.Process } {
 fn path_exists(p: str) -> bool needs { std.sys.Fs } {
     try { std.sys.Fs.exists(p)? } catch { std.sys.IoError => true }
 }
+// final69: a fresh/empty boot is only allowed when no rescue/corrupt
+// copies exist. If main+.bak are gone but rescue/corrupt files remain
+// (e.g. an older recovery moved originals aside and then failed to
+// persist), serving a fresh empty DB would silently abandon the real
+// records - fail closed instead.
+pub fn boot_fresh_allowed(rescue_or_corrupt_exists: bool) -> bool { !rescue_or_corrupt_exists }
+fn rescue_or_corrupt_exists(data_file: str) -> bool needs { std.sys.Process } {
+    let cmd = std.sys.command("sh")
+    cmd.args.push("-c")
+    cmd.args.push("for pat in rescue corrupt bak.rescue bak.corrupt; do for f in \"$$1.$$pat-\"*; do [ -e \"$$f\" ] && exit 0; done; done; exit 1")
+    cmd.args.push("sh")
+    cmd.args.push(data_file.clone())
+    try { std.sys.Process.run(cmd)?; true } catch { std.sys.IoError => true, std.sys.Nonzero => false }
+}
 fn rescue_verified(src: str, dst: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     if path_exists(dst) { return false }
     if run_cmd2("cp", src, dst) && run_cmd2("cmp", src, dst) { return true }
@@ -1931,6 +1945,15 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     let main_valid = main_read.clean && opened.ok && opened.text.len() > 2
     let bak_valid = bak_read.clean && bak_opened.ok && bak_opened.text.len() > 2
     let choice = boot_choice(existing.trim().len() > 2, main_valid, bak_text.trim().len() > 2, bak_valid)
+    // final69 recovery ordering state: originals stay IN PLACE until
+    // the salvaged DB has been persisted atomically (persist_db
+    // rescue-copies a corrupt main itself before replacing it).
+    let recovery_stamp = ""
+    let recovery_bak_corrupt = false
+    if choice == "fresh" && !boot_fresh_allowed(rescue_or_corrupt_exists(data_file)) {
+        std.sys.Stdio.write_out("FATAL recovery: main and .bak are missing but rescue/corrupt copies exist for $data_file; refusing to serve a fresh empty DB over real records - restore a rescue copy as the data file and restart\n")?
+        return
+    }
     // deep-check High2: recovery ONLY when main is corrupt/unparseable
     // (or missing/short). A valid main with fewer records than .bak is
     // authoritative - deletions must never be resurrected by merging
@@ -1983,15 +2006,15 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
         db.recovered = true
         set_recovered_empty(mut db, db_record_count(db) == 0)
         std.sys.Stdio.write_out("RECOVERY salvaged customers=${db.customers.len()} drivers=${db.drivers.len()} bookings=${db.bookings.len()} recharges=${db.recharges.len()} payments=${db.payments.len()} serving recovered=true originals+rescue untouched\n")?
-        // Move corrupt originals aside (rescue copies verified above;
-        // original may already sit at the rescue name if cp failed
-        // and mv preserved it). Unique stamp: no overwrite possible.
-        if main_exists && path_exists(data_file) {
-            let _ = run_cmd2("mv", data_file, "$data_file.corrupt-$stamp")
-        }
-        if bak_exists && path_exists("$data_file.bak") {
-            let _ = run_cmd2("mv", "$data_file.bak", "$data_file.bak.corrupt-$stamp")
-        }
+        // final69: do NOT move the corrupt originals aside yet. The
+        // salvaged DB is persisted first (below); persist_db
+        // rescue-copies the corrupt main before atomically replacing
+        // it, and the corrupt .bak is moved aside only after that
+        // persist succeeds. If persist fails and the process
+        // restarts, both originals are still in place and recovery
+        // simply runs again - never a fresh empty DB.
+        recovery_stamp = stamp.clone()
+        recovery_bak_corrupt = bak_exists && bak_text.trim().len() > 2 && !bak_valid
     }
     if choice == "main" || choice == "bak" {
         let enc_k = db.data_enc_key.clone()
@@ -2026,9 +2049,11 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
             db.recovered = true
             set_recovered_empty(mut db, db_record_count(db) == 0)
             std.sys.Stdio.write_out("RECOVERY corrupt main salvaged over .bak customers=${db.customers.len()} drivers=${db.drivers.len()} bookings=${db.bookings.len()} recharges=${db.recharges.len()} payments=${db.payments.len()} rescue=$data_file.rescue-$stamp merged DB persisted at boot\n")?
-            if path_exists(data_file) {
-                let _ = run_cmd2("mv", data_file, "$data_file.corrupt-$stamp")
-            }
+            // final69: corrupt main stays in place until the boot
+            // persist below atomically replaces it (persist_db
+            // rescue-copies it first); a failed persist + restart
+            // re-runs this salvage instead of losing the newest copy.
+            recovery_stamp = stamp.clone()
         } else {
             let use_text = if choice == "main" { opened.text.clone() } else { bak_opened.text.clone() }
             let use_raw = if choice == "main" { existing.clone() } else { bak_text.clone() }
@@ -2084,11 +2109,30 @@ pub fn serve(port: u64, data_file: str) needs { Net, std.sys.Fs, std.sys.Stdio, 
     if choice == "bak" || choice == "refuse" {
         set_persist_error(mut db, false, 0)
         if persist_db(mut db, data_file) {
+            // Salvaged DB is now main. Only now may a corrupt .bak be
+            // moved aside (its rescue copy was byte-verified above);
+            // a second persist then rotates the salvaged main into a
+            // good .bak. If the move fails, leave .bak - the verified
+            // rescue copy still preserves its bytes.
+            if recovery_bak_corrupt && recovery_stamp.len() > 0 && path_exists("$data_file.bak") {
+                if run_cmd2("mv", "$data_file.bak", "$data_file.bak.corrupt-$recovery_stamp") {
+                    if !persist_db(mut db, data_file) {
+                        std.sys.Stdio.write_out("WARN recovery .bak rebuild persist failed data=$data_file; salvaged main is valid\n")?
+                    }
+                }
+            }
             prune_rescue_files(data_file)
             std.sys.Stdio.write_out("RECOVERY salvaged DB persisted to $data_file at boot\n")?
+        } else if choice == "refuse" && db_record_count(db) == 0 {
+            // final69 fail closed: both copies corrupt, nothing
+            // salvaged, and the empty recovered DB could not even be
+            // persisted. Serving it would let new records overwrite
+            // the originals (kept in place above) on a later save.
+            std.sys.Stdio.write_out("FATAL recovery: both data copies corrupt, no records salvaged and recovered DB could not be persisted; refusing to serve an empty DB, originals kept in place for manual recovery\n")?
+            return
         } else {
             set_persist_error(mut db, true, boot_now)
-            std.sys.Stdio.write_out("WARN recovery persist failed data=$data_file; health persistent:false until a save succeeds\n")?
+            std.sys.Stdio.write_out("WARN recovery persist failed data=$data_file; originals kept in place, health persistent:false until a save succeeds\n")?
         }
     } else if db.data_writable {
         // stale persistError must not pin health persistent:false when
@@ -2646,4 +2690,12 @@ test "final65 corrupt main salvage over bak tombstones newer records" {
     for c in merged_str.customers { names_str.push(c.name); names_str.push(",") }
     assert !names_str.contains("Gone") && !names_str.contains("Older")
     assert merged_str.bookings.len() == 2
+}
+
+test "final69 recovery fresh boot guard" {
+    assert boot_fresh_allowed(false)
+    assert !boot_fresh_allowed(true)
+    assert boot_choice(false, false, false, false) == "fresh"
+    assert boot_choice(true, false, true, false) == "refuse"
+    assert boot_choice(true, false, true, true) == "bak"
 }

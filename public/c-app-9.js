@@ -1,4 +1,51 @@
-|| c.id === 'sedan') ? money(c.id === 'sedan' ? 100 : c.first5Fare) + ' · ' + L('முதல் 5 km', 'First 5 km')
+on
+let estimateSeq = 0; // only the latest estimate may render
+// INVALIDATE-ESTIMATE-START (extracted by offline tests)
+// final59 central stale-fare invalidation: typing / place change /
+// rebook / failure / offline all go through here. Clears fare box,
+// category fares and lastEstimate, bumps estimateSeq so any in-flight
+// response for the old trip can never repaint.
+function invalidateEstimate(message) {
+  estimateSeq++;
+  lastEstimate = null;
+  catEstimates = null; // fares stale; catAvailability kept so a server-disabled/unpriced Mini/SUV never resurrects priced from stale settings
+  const box = $('#fareBox');
+  if (box) box.textContent = message || '';
+  renderCatCards();
+}
+// INVALIDATE-ESTIMATE-END
+function renderCatCards() {
+  const box = $('#catSeg'); if (!box) return;
+  // final62: before any estimate, settings categories show a priced
+  // Mini/SUV first5Fare/enabled. final65: once a server estimate has
+  // arrived it is AUTHORITATIVE — a category the server disabled or
+  // left unpriced must stay "Price not available" + disabled, never
+  // resurrected priced/selectable from stale settings/cache by an
+  // OR-merge. (Settings arrival invalidates the estimate and
+  // re-estimates, so the latest server word is what renders.)
+  const merged = sanitizeCategories(settings.categories);
+  const catSource = catEstimates || (typeof catAvailability !== 'undefined' ? catAvailability : null);
+  if (catSource) {
+    for (const ec of sanitizeCategories(catSource)) {
+      const m = merged.find(c => c.id === ec.id);
+      if (ec.id === 'sedan') { m.enabled = true; m.fare = catEstimates ? ec.fare : null; m.first5Fare = 100; }
+      else {
+        m.enabled = ec.enabled;
+        // final66 availability-only (fare invalidated): no stale trip
+        // fare, disabled/unpriced stays Price not available.
+        m.fare = catEstimates && ec.enabled ? ec.fare : null;
+        m.first5Fare = ec.enabled ? ec.first5Fare : null;
+      }
+    }
+  }
+  const cats = merged;
+  if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
+  box.innerHTML = cats.map(c => {
+    // final59: Sedan shows its first-5km price before any estimate;
+    // Mini/SUV stay "Price not available" + disabled until priced.
+    const priced = c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan');
+    const fare = c.fare != null && c.enabled ? money(c.fare)
+      : c.enabled && (c.first5Fare != null || c.id === 'sedan') ? money(c.id === 'sedan' ? 100 : c.first5Fare) + ' · ' + L('முதல் 5 km', 'First 5 km')
       : L('விலை இல்லை','Price not available');
     const inner = `<span class="cat-main"><b>${carTypeLabel(c.name)}</b><span class="muted">${num(c.seats)} ${L('இருக்கை','seater')}</span></span><b class="cat-fare">${fare}</b>`;
     return priced
@@ -196,48 +243,4 @@ function amountInWordsTa(n) {
   const hundreds = ['', 'நூறு', 'இருநூறு', 'முந்நூறு', 'நானூறு', 'ஐந்நூறு', 'அறுநூறு', 'எழுநூறு', 'எண்ணூறு', 'தொள்ளாயிரம்'];
   const three = x => (x >= 100 ? hundreds[Math.floor(x / 100)] + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
   let out = '';
-  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
-  if (crore) out += two(crore) + ' கோடி ';
-  if (lakh) out += two(lakh) + ' லட்சம் ';
-  if (thou) out += two(thou) + ' ஆயிரம் ';
-  if (rest) out += three(rest);
-  return out.trim() + ' ரூபாய் மட்டும்';
-}
-function amountInWords(n) {
-  if (lang === 'ta') return amountInWordsTa(n);
-  n = Math.round(Number(n) || 0);
-  if (!n) return 'Zero rupees only';
-  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
-  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
-  const two = x => x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? ' ' + ones[x % 10] : '');
-  const three = x => (x >= 100 ? ones[Math.floor(x / 100)] + ' Hundred' + (x % 100 ? ' ' : '') : '') + (x % 100 ? two(x % 100) : '');
-  let out = '';
-  const crore = Math.floor(n / 10000000), lakh = Math.floor(n / 100000) % 100, thou = Math.floor(n / 1000) % 100, rest = n % 1000;
-  if (crore) out += two(crore) + ' Crore ';
-  if (lakh) out += two(lakh) + ' Lakh ';
-  if (thou) out += two(thou) + ' Thousand ';
-  if (rest) out += three(rest);
-  return out.trim() + ' rupees only';
-}
-// BILL-ROLE-START (extracted by offline tests)
-const billShowsCommission = role => role === 'driver' || role === 'admin'; // customer NEVER
-const billAudience = role => billShowsCommission(role) ? role : 'customer'; // explicit, safest default
-// BILL-ROLE-END
-const billDownloadInFlight = new Set(); // final59 double-tap guard
-async function downloadBill(b, role) {
-  if (!b || !b.bill) return;
-  const audience = billAudience(role);
-  const billCap = ytSessionCapture(audience); // final68 bill of A never downloads under B
-  if (!ytSessionStill(audience, billCap)) return;
-  const guardKey = audience + ':' + b.id;
-  if (billDownloadInFlight.has(guardKey)) return;
-  billDownloadInFlight.add(guardKey);
-  try { await downloadBillInner(b, audience, billCap); } finally { billDownloadInFlight.delete(guardKey); }
-}
-async function downloadBillInner(b, audience, billCap) {
-  if (!b || !b.bill) return;
-  let bill = b.bill; const d = b.driver || {};
-  // final57 Bill Check AI (own server): verify + auto-correct before the
-  // bill is generated. Any failure here never blocks the download.
-  try {
-    const r = await api('/api/bill', { body: { bookingId: b.id, template: { lang, logo: true, ca
+  const crore = Math.floor(n / 10000000), lakh = M

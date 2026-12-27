@@ -1,4 +1,6 @@
-tripStatus = 'all';
+e; driverMenuSection = '';
+    lastOfferId = null; tripDetailId = ''; histFilterDate = '';
+    tripPeriod = 'all'; tripSearch = ''; tripStatus = 'all';
     // rechargeConfirming / yt_rech_confirming / yt_rech_idem kept.
     try { rechargeInFlight = false; window.__rechAmtDraft = ''; } catch {}
     try { driverFormCache = {}; } catch {}
@@ -287,6 +289,4 @@ function wirePlaceAutocomplete(kind) { // kind: 'pickup' | 'drop' — identical 
   const input = $('#' + kind), list = $('#' + kind + 'Suggest');
   if (!input || !list) return;
   let timer = null, seq = 0, ctl = null;
-  const hide = () => { list.hidden = true; list.innerHTML = ''; };
-  const anchorFor = () => kind === 'drop' ? (pickupPos || myPos) : (myPos || dropPos);
-  const showResult
+  const hide = () => { list.hidden = tru

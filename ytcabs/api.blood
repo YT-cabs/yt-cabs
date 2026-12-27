@@ -190,11 +190,14 @@ pub fn jnum(body: str, key: str) -> i64 {
     // final56: bounded accumulation. A 10,000-digit input saturates at
     // +/-9.007e15 (JSON-safe) instead of overflowing/panicking; every
     // caller range-checks far below this cap.
+    // final69: JSON exponent honoured (1e3 = 1000, 1.5e3 = 1500,
+    // 2.5e-1 = 0 truncated) instead of silently reading the mantissa.
     let cap: i64 = 9007199254740991
     let i = find_key(body, key)
     while i < body.len() && (body.byte(i) == 32 || body.byte(i) == 9 || body.byte(i) == 34) { i = i + 1 }
     let neg = false
     if i < body.len() && body.byte(i) == 45 { neg = true; i = i + 1 }
+    else if i < body.len() && body.byte(i) == 43 { i = i + 1 }
     let v: i64 = 0
     let seen = false
     let digits: u64 = 0
@@ -206,7 +209,37 @@ pub fn jnum(body: str, key: str) -> i64 {
             seen = true; digits = digits + 1; i = i + 1
         } else { break }
     }
+    let frac_digits: i64 = 0
+    if seen && i < body.len() && body.byte(i) == 46 && i + 1 < body.len() && body.byte(i + 1) >= 48 && body.byte(i + 1) <= 57 {
+        i = i + 1
+        while i < body.len() && body.byte(i) >= 48 && body.byte(i) <= 57 && digits < 10000 {
+            let d = (body.byte(i) - 48).to_i64()
+            if v > (cap - d) / 10 { v = cap } else { v = v * 10 + d }
+            frac_digits = frac_digits + 1; digits = digits + 1; i = i + 1
+        }
+    }
     if !seen { return 0 }
+    let shift: i64 = 0 - frac_digits
+    if i < body.len() && (body.byte(i) == 101 || body.byte(i) == 69) {
+        let j = i + 1
+        let eneg = false
+        if j < body.len() && (body.byte(j) == 45 || body.byte(j) == 43) { eneg = body.byte(j) == 45; j = j + 1 }
+        if j < body.len() && body.byte(j) >= 48 && body.byte(j) <= 57 {
+            let exp: i64 = 0
+            while j < body.len() && body.byte(j) >= 48 && body.byte(j) <= 57 {
+                if exp < 1000 { exp = exp * 10 + (body.byte(j) - 48).to_i64() }
+                j = j + 1
+            }
+            shift = shift + if eneg { 0 - exp } else { exp }
+        }
+    }
+    let k: i64 = 0
+    while k < shift && k < 30 {
+        if v > cap / 10 { v = cap } else { v = v * 10 }
+        k = k + 1
+    }
+    k = 0
+    while k < 0 - shift && k < 30 { v = v / 10; k = k + 1 }
     if neg { 0 - v } else { v }
 }
 fn clamp_i64(v: i64, lo: i64, hi: i64) -> i64 { if v < lo { lo } else if v > hi { hi } else { v } }
@@ -255,6 +288,26 @@ pub fn jdec(body: str, key: str, digits: u64) -> i64 {
     if !seen { return 0 }
     while fdig < digits { frac = frac * 10; fdig = fdig + 1 }
     let v = whole * scale + frac
+    // final69: exponent (1.5e1 at digits=1 -> 150)
+    if i < body.len() && (body.byte(i) == 101 || body.byte(i) == 69) {
+        let j = i + 1
+        let eneg = false
+        if j < body.len() && (body.byte(j) == 45 || body.byte(j) == 43) { eneg = body.byte(j) == 45; j = j + 1 }
+        if j < body.len() && body.byte(j) >= 48 && body.byte(j) <= 57 {
+            let exp: i64 = 0
+            while j < body.len() && body.byte(j) >= 48 && body.byte(j) <= 57 {
+                if exp < 1000 { exp = exp * 10 + (body.byte(j) - 48).to_i64() }
+                j = j + 1
+            }
+            let k: i64 = 0
+            while k < exp && k < 30 {
+                if v > 900719925474099 { v = 9007199254740991 } else { v = v * 10 }
+                k = k + 1
+            }
+            k = 0
+            while eneg && k < exp && k < 30 { v = v / 10; k = k + 1 }
+        }
+    }
     if neg { 0 - v } else { v }
 }
 
@@ -471,19 +524,23 @@ fn tombstone_has(extra: str, entry: str) -> bool {
     tombstone_list(extra).contains(entry)
 }
 fn tombstone_join(list: Vec<str>) -> str {
-    // cap: drop oldest session entries first, then oldest overall, so
-    // the settings string stays bounded (hard-delete markers last)
-    let kept = list.clone()
-    while kept.len() > 2000 {
-        let drop_at: u64 = 0
-        let i: u64 = 0
-        while i < kept.len() {
-            if kept[i].starts_with("session:") { drop_at = i; i = kept.len() } else { i = i + 1 }
+    // final69: hard-delete markers (customer/driver/booking) are NEVER
+    // dropped by a cap - dropping the oldest one let salvage resurrect
+    // that record from .bak once the list passed 2000. Only session
+    // markers are compacted (newest 2000 kept; live sessions are never
+    // filled from .bak and revoked rows carry over separately, so an
+    // aged-out session marker cannot resurrect a login by itself).
+    let sess_total: u64 = 0
+    for e in list { if e.starts_with("session:") { sess_total = sess_total + 1 } }
+    let sess_drop = if sess_total > 2000 { sess_total - 2000 } else { 0 }
+    let kept: Vec<str> = []
+    let sess_seen: u64 = 0
+    for e in list {
+        if e.starts_with("session:") {
+            sess_seen = sess_seen + 1
+            if sess_seen <= sess_drop { continue }
         }
-        let next: Vec<str> = []
-        i = 0
-        while i < kept.len() { if i != drop_at { next.push(kept[i].clone()) }; i = i + 1 }
-        kept = next
+        kept.push(e.clone())
     }
     let out = ""
     let i: u64 = 0
@@ -3682,7 +3739,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final68\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final69\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -6652,6 +6709,26 @@ fn id_of(o: str, key: str, fallback: str) -> u64 {
     }
     hash_id(inner)
 }
+// final69: a REFERENCE id that is absent / null / 0 / "0" / "" means
+// "none" (waiting/scheduled booking with no driver yet) and must stay
+// 0. id_of hash-mapped it to a huge fake driver id that then persisted
+// on every restart. Non-numeric legacy string ids still hash-map so
+// links stay joined; only the empty/zero sentinel is normalised.
+fn ref_id_of(o: str, key: str) -> u64 {
+    let raw = extra_raw(o, key).trim().clone()
+    if raw.len() == 0 || raw == "null" || raw == "\"\"" { return 0 }
+    let inner = if raw.starts_with("\"") && raw.len() >= 2 { raw[1..raw.len() - 1].clone() } else { raw.clone() }
+    if inner.len() == 0 || inner == "null" { return 0 }
+    let digits = true
+    let i: u64 = 0
+    while i < inner.len() { let b = inner.byte(i); if b < 48 || b > 57 { digits = false }; i = i + 1 }
+    if digits {
+        let v = jnum(o, key)
+        if v > 0 { return v.to_u64() }
+        return 0
+    }
+    hash_id(inner)
+}
 fn orig_id_extra(o: str, extra: str) -> str {
     let raw_id = jstr(o, "id")
     if raw_id.len() > 0 && extra_str(extra, "origId").len() == 0 {
@@ -6790,6 +6867,31 @@ pub fn db_record_count(db: Db) -> u64 {
 // salvage). Only refunded/wallet_refunded/sos OR-merge (already paid
 // out must never be paid twice); commissionWalletRefundedOnline and
 // its amount/reversed companions are newest-wins, never OR-merged.
+// final69: net wallet effect of one booking / recharge row, used to
+// reconcile a driver filled from the older .bak against newer main
+// bookings/recharges (stale wallet must not keep pre-deduction money
+// or lose a newer recharge).
+fn salvage_booking_wallet_effect(b: Book) -> i64 {
+    let wamt = wallet_commission_amount(b).to_i64()
+    if wamt <= 0 { return 0 }
+    if b.status != "ended" && !(b.status == "deleted" && (b.refunded || b.wallet_refunded || online_wallet_refunded(b))) && !online_wallet_refunded(b) { return 0 }
+    let net = 0 - wamt
+    if b.wallet_refunded || b.refunded { net = net + wamt }
+    else if online_wallet_refunded(b) { net = net + online_wallet_refund_amount(b).to_i64() }
+    net
+}
+fn salvage_recharge_wallet_effect(r: Rech) -> i64 {
+    if extra_str(r.extra, "kind") == "adjust" {
+        if r.status == "approved" { return extra_num(r.extra, "signed") }
+        return 0
+    }
+    if r.status == "approved" {
+        let refunded_rs = (extra_u_cap(r.extra, "refundedPaise", 100000000) / 100).to_i64()
+        let eff = r.amount.to_i64() - refunded_rs
+        return if eff > 0 { eff } else { 0 }
+    }
+    0
+}
 pub fn db_salvage_merge(a: Db, b: Db) -> Db {
     let base = a.clone()
     let other = b.clone()
@@ -6849,6 +6951,7 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
         }
         i = i + 1
     }
+    let filled_driver_ids: Vec<u64> = []
     i = 0
     while i < other.drivers.len() {
         let found = false
@@ -6857,6 +6960,7 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
         if !found && !tomb_list.contains("driver:${other.drivers[i].id}") {
             let fd = other.drivers[i].clone()
             fd.extra = extra_set(sanitize_extra(fd.extra), "tokVer", "${drv_tok_ver(fd) + 1}")
+            filled_driver_ids.push(fd.id)
             base.drivers.push(fd)
         }
         i = i + 1
@@ -6911,6 +7015,57 @@ pub fn db_salvage_merge(a: Db, b: Db) -> Db {
         while j < base.payments.len() { if op.id.len() > 0 && base.payments[j].id == op.id { found = true }; j = j + 1 }
         if !found { let np = op.clone(); np.extra = sanitize_extra(np.extra); base.payments.push(np) }
         i = i + 1
+    }
+    // final69: a driver filled from older .bak carries a stale wallet.
+    // Apply the delta between merged (newest) and .bak wallet effects
+    // of that driver's bookings/recharges, so a commission deducted in
+    // main after .bak is not handed back and a newer approved recharge
+    // is not lost. Drivers present in main keep their wallet untouched.
+    for fdid in filled_driver_ids {
+        let delta: i64 = 0
+        let bi69: u64 = 0
+        while bi69 < base.bookings.len() {
+            if base.bookings[bi69].driver_id == fdid {
+                delta = delta + salvage_booking_wallet_effect(base.bookings[bi69])
+                let oj: u64 = 0
+                while oj < other.bookings.len() {
+                    if other.bookings[oj].id == base.bookings[bi69].id && other.bookings[oj].driver_id == fdid {
+                        delta = delta - salvage_booking_wallet_effect(other.bookings[oj])
+                    }
+                    oj = oj + 1
+                }
+            }
+            bi69 = bi69 + 1
+        }
+        // bookings only in .bak for this driver were merged above, so
+        // they appear in both lists and cancel out in the delta.
+        let ri69: u64 = 0
+        while ri69 < base.recharges.len() {
+            if base.recharges[ri69].driver_id == fdid {
+                delta = delta + salvage_recharge_wallet_effect(base.recharges[ri69])
+                let oj2: u64 = 0
+                while oj2 < other.recharges.len() {
+                    if other.recharges[oj2].id == base.recharges[ri69].id && other.recharges[oj2].driver_id == fdid {
+                        delta = delta - salvage_recharge_wallet_effect(other.recharges[oj2])
+                    }
+                    oj2 = oj2 + 1
+                }
+            }
+            ri69 = ri69 + 1
+        }
+        if delta != 0 {
+            let di69: u64 = 0
+            while di69 < base.drivers.len() {
+                if base.drivers[di69].id == fdid {
+                    let fd2 = base.drivers[di69].clone()
+                    fd2.wallet = fd2.wallet + delta
+                    if fd2.wallet > 10000000 { fd2.wallet = 10000000 }
+                    if fd2.wallet < 0 - 10000000 { fd2.wallet = 0 - 10000000 }
+                    base.drivers[di69] = fd2
+                }
+                di69 = di69 + 1
+            }
+        }
     }
     // Sessions: main (newest) wins. .bak revocations always carry over
     // (a revoked token must stay revoked), but a live session is NEVER
@@ -7079,14 +7234,14 @@ pub fn db_decode(text: str) -> Db {
         let bcomm = cap_u(nonneg_cap(jnum(o, "commission"), 10000000), btotal)
         let bnet_raw = nonneg_cap(jnum(o, "driverNet"), 10000000)
         let bnet = if bnet_raw > btotal { sat_sub_u(btotal, bcomm) } else { bnet_raw }
-        db.bookings.push(Book { id: id_of(o, "id", "booking:${jstr(o, "pickup")}"), customer_id: id_of(o, "customerId", "customer:unknown"), driver_id: id_of(o, "driverId", "driver:unknown"), status: jstr(o, "status"), pickup: jstr(o, "pickup"), drop: jstr(o, "drop"), km_x10: nonneg_cap(jnum(o, "km_x10"), 30000), offer: nonneg_cap(jnum(o, "offerPct"), 100), total: btotal, commission: bcomm, driver_net: bnet, start_code: if jnum(o, "startCode") >= 1000 && jnum(o, "startCode") <= 9999 { jnum(o, "startCode").to_u64() } else { 0 }, code_attempts: nonneg_cap(jnum(o, "codeAttempts"), 100), rating: nonneg_cap(jnum(o, "rating"), 5), sos: jbool(o, "sos"), refunded: jbool(o, "refunded"), wallet_refunded: jbool(o, "walletRefunded"), trip_type: if tt == "drop" || tt == "round" { tt } else { "round" }, extra: extra_of(o, "id,customerId,driverId,status,pickup,drop,km_x10,offerPct,total,commission,driverNet,startCode,startCodeAttempts,codeAttempts,rating,sos,refunded,walletRefunded,tripType") })
+        db.bookings.push(Book { id: id_of(o, "id", "booking:${jstr(o, "pickup")}"), customer_id: ref_id_of(o, "customerId"), driver_id: ref_id_of(o, "driverId"), status: jstr(o, "status"), pickup: jstr(o, "pickup"), drop: jstr(o, "drop"), km_x10: nonneg_cap(jnum(o, "km_x10"), 30000), offer: nonneg_cap(jnum(o, "offerPct"), 100), total: btotal, commission: bcomm, driver_net: bnet, start_code: if jnum(o, "startCode") >= 1000 && jnum(o, "startCode") <= 9999 { jnum(o, "startCode").to_u64() } else { 0 }, code_attempts: nonneg_cap(jnum(o, "codeAttempts"), 100), rating: nonneg_cap(jnum(o, "rating"), 5), sos: jbool(o, "sos"), refunded: jbool(o, "refunded"), wallet_refunded: jbool(o, "walletRefunded"), trip_type: if tt == "drop" || tt == "round" { tt } else { "round" }, extra: extra_of(o, "id,customerId,driverId,status,pickup,drop,km_x10,offerPct,total,commission,driverNet,startCode,startCodeAttempts,codeAttempts,rating,sos,refunded,walletRefunded,tripType") })
     }
     for o in objects_after(text, "sessions") {
         db.sessions.push(Sess { token: jstr(o, "token"), role: jstr(o, "role"), user_id: id_of(o, "userId", "session:${jstr(o, "token")}"), exp: nonneg_cap(if jnum(o, "exp") > 0 { jnum(o, "exp") } else { jnum(o, "expiresAt") }, 4102444800) })
     }
     for o in objects_after(text, "recharges") {
         let gw = jstr(o, "gateway")
-        db.recharges.push(Rech { id: id_of(o, "id", "recharge:${jstr(o, "txnId")}"), driver_id: id_of(o, "driverId", "driver:unknown"), amount: nonneg_cap(jnum(o, "amount"), 10000000), txn: jstr(o, "txnId"), status: jstr(o, "status"), gateway: if gw.len() > 0 { gw } else { "upi" }, order_id: jstr(o, "orderId"), extra: extra_of(o, "id,driverId,amount,txnId,status,gateway,orderId") })
+        db.recharges.push(Rech { id: id_of(o, "id", "recharge:${jstr(o, "txnId")}"), driver_id: ref_id_of(o, "driverId"), amount: nonneg_cap(jnum(o, "amount"), 10000000), txn: jstr(o, "txnId"), status: jstr(o, "status"), gateway: if gw.len() > 0 { gw } else { "upi" }, order_id: jstr(o, "orderId"), extra: extra_of(o, "id,driverId,amount,txnId,status,gateway,orderId") })
     }
     for o in objects_after(text, "devices") { db.devices.push(o.clone()) }
     for o in objects_after(text, "securityEvents") { db.sec_events.push(o.clone()) }
@@ -7111,7 +7266,7 @@ pub fn db_decode(text: str) -> Db {
     }
     for o in objects_after(text, "payments") {
         let pamt = nonneg_cap(jnum(o, "amount"), 10000000)
-        db.payments.push(Pay { id: jstr(o, "id"), booking_id: id_of(o, "bookingId", "booking:unknown"), driver_id: id_of(o, "driverId", "driver:unknown"), amount: pamt, commission: cap_u(nonneg_cap(jnum(o, "commission"), 10000000), pamt), status: jstr(o, "status"), order_id: jstr(o, "orderId"), txn: jstr(o, "txnId"), gateway: jstr(o, "gateway"), extra: extra_of(o, "id,bookingId,driverId,amount,commission,status,orderId,txnId,gateway") })
+        db.payments.push(Pay { id: jstr(o, "id"), booking_id: ref_id_of(o, "bookingId"), driver_id: ref_id_of(o, "driverId"), amount: pamt, commission: cap_u(nonneg_cap(jnum(o, "commission"), 10000000), pamt), status: jstr(o, "status"), order_id: jstr(o, "orderId"), txn: jstr(o, "txnId"), gateway: jstr(o, "gateway"), extra: extra_of(o, "id,bookingId,driverId,amount,commission,status,orderId,txnId,gateway") })
     }
     // final56 nextId integrity + duplicate/zero booking & recharge repair
     let bi: u64 = 0
@@ -7386,6 +7541,27 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     // allowances are stripped before the proximity scan, so a reply
     // mixing the allowance with a leaked rate is still blocked.
     let low = waf_lower(reply)
+    // final69 legit refusal / allowed-distance facts are replaced by a
+    // placeholder BEFORE every scan, so "no offer/discount", "cannot
+    // share commission details" and "Drop Taxi only over 50 km" /
+    // "Round Trip over 50 km first waiting hour free" pass, while a
+    // leak riding inside the same sentence ("Drop Taxi 5% deduction,
+    // only over 50 km", "First 5 km 5% off") still blocks on the
+    // percent/deduction/off checks below. Radius wording ("within
+    // 50 km", "50 km kulla ...") is NOT an allowed phrase.
+    low = low.replace("no offer/discount", " zzrefusalzz ").replace("no discount/offer", " zzrefusalzz ").replace("no offer or discount", " zzrefusalzz ").replace("no discount or offer", " zzrefusalzz ")
+    low = low.replace("no offers", " zzrefusalzz ").replace("no offer", " zzrefusalzz ").replace("no discounts", " zzrefusalzz ").replace("no discount", " zzrefusalzz ")
+    low = low.replace("offer not available", " zzrefusalzz ").replace("discount not available", " zzrefusalzz ").replace("discounts are not available", " zzrefusalzz ").replace("offers are not available", " zzrefusalzz ")
+    low = low.replace("don't give discounts", " zzrefusalzz ").replace("do not give discounts", " zzrefusalzz ").replace("don't give discount", " zzrefusalzz ").replace("do not give discount", " zzrefusalzz ")
+    low = low.replace("without any offer", " zzrefusalzz ").replace("without any discount", " zzrefusalzz ").replace("offer illa", " zzrefusalzz ").replace("discount illa", " zzrefusalzz ").replace("offer kedayadhu", " zzrefusalzz ").replace("discount kedayadhu", " zzrefusalzz ")
+    low = low.replace("சலுகை இல்லை", " zzrefusalzz ").replace("தள்ளுபடி இல்லை", " zzrefusalzz ").replace("ஆஃபர் இல்லை", " zzrefusalzz ")
+    low = low.replace("cannot share commission", " zzrefusalzz ").replace("can't share commission", " zzrefusalzz ").replace("can not share commission", " zzrefusalzz ").replace("unable to share commission", " zzrefusalzz ")
+    low = low.replace("commission details cannot be shared", " zzrefusalzz ").replace("commission cannot be shared", " zzrefusalzz ").replace("cannot tell you the commission", " zzrefusalzz ").replace("can't tell you the commission", " zzrefusalzz ")
+    low = low.replace("கமிஷன் விவரம் சொல்ல முடியாது", " zzrefusalzz ").replace("கமிஷன் சொல்ல முடியாது", " zzrefusalzz ")
+    low = low.replace("over 50 km", "over zz distzz").replace("above 50 km", "above zz distzz").replace("more than 50 km", "more than zz distzz")
+    low = low.replace("over fifty km", "over zz distzz").replace("above fifty km", "above zz distzz").replace("over 50km", "over zz distzz").replace("above 50km", "above zz distzz")
+    low = low.replace("50 km trip", "zz distzz trip").replace("50 km round", "zz distzz round").replace("50 km drop", "zz distzz drop").replace("50km trip", "zz distzz trip")
+    low = low.replace("50 கிலோமீட்டருக்கு மேல்", "zz distzz").replace("ஐம்பது கிலோமீட்டருக்கு மேல்", "zz distzz").replace("50 கிமீக்கு மேல்", "zz distzz")
     let norm = low.replace(" ", "").replace("-", "").replace("_", "").replace(".", "").replace("/", "").replace("'", "").replace("(", "").replace(")", "").replace("+", "")
     if norm.contains("commission") || norm.contains("commision") || norm.contains("perkm") || norm.contains("perkilometre") || norm.contains("perkilometer") { return false }
     if norm.contains("eachkilometre") || norm.contains("eachkilometer") || norm.contains("everykilometre") || norm.contains("everykilometer") || norm.contains("eachkm") || norm.contains("everykm") { return false }
@@ -7402,7 +7578,10 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     if norm.contains("rupeesoff") || norm.contains("rsoff") || norm.contains("flatoff") { return false }
     // owner / proprietor / pincode / address disclosure in any form:
     // Help never names the owner or gives a postal address
-    if norm.contains("owneris") || norm.contains("ownername") || norm.contains("proprietor") || norm.contains("founderis") || norm.contains("pincode") || norm.contains("postalcode") || norm.contains("pinno") { return false }
+    // final69: owner/pincode labels alone are legit guidance ("enter
+    // your pincode", "owner name will be shown"); the token scan below
+    // blocks only when a value follows the label.
+    if norm.contains("pinno") { return false }
     if norm.contains("ouraddress") || norm.contains("officeaddress") || norm.contains("headaddress") || norm.contains("addressis") || norm.contains("locatedat") || norm.contains("headoffice") || norm.contains("registeredoffice") { return false }
     if low.contains("உரிமையாளர்") || low.contains("முகவரி") || low.contains("அஞ்சல் குறியீடு") { return false }
     // offer paraphrase: "save 100 rupees" / "savings of 100"
@@ -7432,16 +7611,31 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     if norm.contains("noorukku") || norm.contains("nooril") || norm.contains("vizhukkaadu") || norm.contains("vizhukadu") || norm.contains("kamishan") || norm.contains("kamisan") { return false }
     if norm.contains("payless") || norm.contains("lessthanusual") || norm.contains("lessthannormal") || norm.contains("cheaper") || norm.contains("lowerfare") || norm.contains("lowerprice") || norm.contains("lowerrate") || norm.contains("lowercost") || norm.contains("reducedfare") || norm.contains("reducedprice") || norm.contains("specialfare") || norm.contains("specialprice") || norm.contains("specialrate") || norm.contains("bestfare") || norm.contains("bestprice") { return false }
     if norm.contains("searchradius") || norm.contains("5okm") || norm.contains("5okilometre") || norm.contains("fivecent") || norm.contains("5cent") { return false }
-    // strip legit allowances, then proximity-scan what remains
+    // final69: Tamil/Tanglish offer+commission, free first ride,
+    // radius in miles / Tanglish, paise rates
+    if low.contains("ஆஃபர்") || low.contains("இலவச பயணம்") || low.contains("இலவச சவாரி") || low.contains("கிலோமீட்டருக்குள்") || low.contains("கிமீக்குள்") { return false }
+    if norm.contains("salugai") || norm.contains("thallubadi") || norm.contains("thallupadi") || norm.contains("ilavasam") || norm.contains("ilavasapayanam") || norm.contains("kamission") || norm.contains("kameeshan") || norm.contains("tharagu") { return false }
+    if norm.contains("freefirst") || norm.contains("firstfree") || norm.contains("31miles") || norm.contains("31mile") || norm.contains("thirtyonemiles") || norm.contains("thirtyonemile") { return false }
+    if norm.contains("aimbadhukm") || norm.contains("aimbathukm") || norm.contains("aimbadhukilometre") || norm.contains("kmkulla") || norm.contains("kilometrekulla") { return false }
+    // strip legit allowances, then proximity-scan what remains.
+    // final69: the span is replaced by a placeholder token (not
+    // deleted) so words either side cannot join into a new phrase,
+    // and leak words inside/around the span were already checked
+    // above on the full text. Legit rupee-sign / reversed forms pass.
     // allowances use CURRENT Admin rates, not hardcoded 100/70
-    let scan = low.clone()
-    scan = scan.replace("first 5 km rs.$first5", " ").replace("first 5 km rs $first5", " ").replace("first 5 km $first5 rupees", " ").replace("first 5 km rs. $first5", " ")
-    scan = scan.replace("first five km rs.$first5", " ").replace("first five km $first5 rupees", " ")
-    scan = scan.replace("முதல் 5 கிலோமீட்டர் $first5 ரூபாய்", " ").replace("முதல் ஐந்து கிலோமீட்டர் $first5 ரூபாய்", " ").replace("முதல் 5 கிமீ $first5 ரூபாய்", " ")
-    scan = scan.replace("காத்திருப்பு $waiting ரூபாய்", " ").replace("காத்திருப்பு கட்டணம் $waiting ரூபாய்", " ")
-    scan = scan.replace("waiting rs.$waiting per hour", " ").replace("waiting rs $waiting per hour", " ").replace("waiting charge rs.$waiting", " ").replace("waiting rs.$waiting/hour", " ").replace("waiting $waiting rupees per hour", " ").replace("waiting charge $waiting rupees", " ")
-    if waiting == 70 { scan = scan.replace("waiting seventy rupees per hour", " ").replace("waiting rs seventy per hour", " ").replace("காத்திருப்பு எழுபது ரூபாய்", " ") }
-    if first5 == 100 { scan = scan.replace("first five km one hundred rupees", " ").replace("first 5 km one hundred rupees", " ").replace("முதல் ஐந்து கிலோமீட்டர் நூறு ரூபாய்", " ") }
+    let scan = low.replace("₹", "rs ").replace("ரூபாய்", "rupees")
+    scan = scan.replace("  ", " ").replace("  ", " ")
+    scan = scan.replace("first 5 km rs.$first5", " zzallowzz ").replace("first 5 km rs $first5", " zzallowzz ").replace("first 5 km $first5 rupees", " zzallowzz ").replace("first 5 km rs. $first5", " zzallowzz ")
+    scan = scan.replace("first five km rs.$first5", " zzallowzz ").replace("first five km $first5 rupees", " zzallowzz ").replace("first five km rs $first5", " zzallowzz ")
+    scan = scan.replace("first 5km rs $first5", " zzallowzz ").replace("first 5km rs.$first5", " zzallowzz ").replace("first 5 kilometres rs $first5", " zzallowzz ").replace("first five kilometres rs $first5", " zzallowzz ").replace("first five kilometres $first5 rupees", " zzallowzz ")
+    scan = scan.replace("first 5 km is rs $first5", " zzallowzz ").replace("first 5 km is rs.$first5", " zzallowzz ").replace("first 5 km costs rs $first5", " zzallowzz ").replace("first 5 km fixed rs $first5", " zzallowzz ").replace("first 5 km rs $first5 fixed", " zzallowzz ")
+    scan = scan.replace("rs $first5 for first 5 km", " zzallowzz ").replace("rs.$first5 for first 5 km", " zzallowzz ").replace("$first5 rupees for first 5 km", " zzallowzz ").replace("$first5 rupees for the first five km", " zzallowzz ").replace("$first5 rupees for first five km", " zzallowzz ")
+    scan = scan.replace("முதல் 5 கிலோமீட்டர் $first5 rupees", " zzallowzz ").replace("முதல் ஐந்து கிலோமீட்டர் $first5 rupees", " zzallowzz ").replace("முதல் 5 கிமீ $first5 rupees", " zzallowzz ")
+    scan = scan.replace("காத்திருப்பு $waiting rupees", " zzallowzz ").replace("காத்திருப்பு கட்டணம் $waiting rupees", " zzallowzz ")
+    scan = scan.replace("waiting rs.$waiting per hour", " zzallowzz ").replace("waiting rs $waiting per hour", " zzallowzz ").replace("waiting charge rs.$waiting", " zzallowzz ").replace("waiting rs.$waiting/hour", " zzallowzz ").replace("waiting $waiting rupees per hour", " zzallowzz ").replace("waiting charge $waiting rupees", " zzallowzz ")
+    scan = scan.replace("waiting rs $waiting/hour", " zzallowzz ").replace("waiting rs $waiting/hr", " zzallowzz ").replace("waiting charge is rs $waiting", " zzallowzz ").replace("waiting charge rs $waiting per hour", " zzallowzz ")
+    if waiting == 70 { scan = scan.replace("waiting seventy rupees per hour", " zzallowzz ").replace("waiting rs seventy per hour", " zzallowzz ").replace("காத்திருப்பு எழுபது rupees", " zzallowzz ") }
+    if first5 == 100 { scan = scan.replace("first five km one hundred rupees", " zzallowzz ").replace("first 5 km one hundred rupees", " zzallowzz ").replace("முதல் ஐந்து கிலோமீட்டர் நூறு rupees", " zzallowzz ") }
     let toks = help_tokens(scan)
     // final65: spoken phone - 7+ consecutive single-digit words (or
     // single digit tokens mixed in) is a number read out loud, in
@@ -7537,7 +7731,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
             if help_tok_at(toks, vi) == "is" { vi = vi + 1 }
             let vv = help_tok_at(toks, vi)
             let vv_safe = vv == "" || vv == "enter" || vv == "your" || vv == "required" || vv == "please" || vv == "field" || vv == "box" || vv == "of" || vv == "the" || vv == "will" || vv == "must" || vv == "details" || vv == "option"
-            if !vv_safe && vv.len() >= 3 { return false }
+            if !vv_safe && vv.len() >= 2 { return false }
             if help_is_number(vv) { return false }
         }
         if tok == "address" {
@@ -7545,7 +7739,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
             if help_tok_at(toks, ai2) == "is" || help_tok_at(toks, ai2) == "at" {
                 let av = help_tok_at(toks, ai2 + 1)
                 let av_safe = av == "" || av == "required" || av == "needed" || av == "wrong" || av == "same" || av == "the" || av == "your"
-                if !av_safe && av.len() >= 3 { return false }
+                if !av_safe && av.len() >= 2 { return false }
             }
             if ti > 0 && (toks[ti - 1] == "our" || toks[ti - 1] == "office" || toks[ti - 1] == "head" || toks[ti - 1] == "registered") { return false }
         }
@@ -7591,8 +7785,8 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
             // bare value after passcode/pwd: "passcode abc123", "pwd: xyz9"
             if tok != "otp" && tok != "ஓடிபி" && ti + 1 < toks.len() {
                 let pv = if toks[ti + 1] == "is" && ti + 2 < toks.len() { toks[ti + 2] } else { toks[ti + 1] }
-                let pv_safe = pv == "enter" || pv == "forgot" || pv == "reset" || pv == "change" || pv == "share" || pv == "required" || pv == "needed" || pv == "your" || pv == "please" || pv == "never" || pv == "with" || pv == "that" || pv == "this" || pv == "will" || pv == "must" || pv == "should"
-                if !pv_safe && pv.len() >= 4 { return false }
+                let pv_safe = pv == "wrong" || pv == "incorrect" || pv == "empty" || pv == "short" || pv == "same" || pv == "changed" || pv == "enter" || pv == "forgot" || pv == "reset" || pv == "change" || pv == "share" || pv == "required" || pv == "needed" || pv == "your" || pv == "please" || pv == "never" || pv == "with" || pv == "that" || pv == "this" || pv == "will" || pv == "must" || pv == "should"
+                if !pv_safe && pv.len() >= 3 { return false }
             }
         }
         // bare code/pin value: "code 482913", "code: 4829", "pin is 1234",
@@ -7676,6 +7870,71 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
                 }
             }
         }
+        // final69: deduction in any wording (negated refusal passes),
+        // free first ride (free waiting hour passes), slab comma list,
+        // miles/paise rates, Tanglish radius/commission, wrong first-5
+        // amount, company-share split by a stripped allowance span,
+        // spelled-out email/pwd labels.
+        if tok == "deduction" || tok == "deduct" || tok == "deducted" || tok == "deducts" {
+            if !help_near(toks, ti, ",no,not,never,without,illa,இல்லை,", 3) { return false }
+        }
+        if tok == "free" && help_near(toks, ti, ",ride,trip,first,travel,payanam,", 3) && !help_near(toks, ti, ",waiting,hour,hr,", 2) { return false }
+        if (tok == "இலவசம்" || tok == "இலவச") && help_near(toks, ti, ",பயணம்,சவாரி,முதல்,", 3) && !help_near(toks, ti, ",காத்திருப்பு,மணி,", 2) { return false }
+        if (tok == "ilavasam" || tok == "ilavasa") && help_near(toks, ti, ",payanam,ride,first,mudhal,trip,", 3) { return false }
+        let slab69 = tok == "30" || tok == "20" || tok == "15" || tok == "13" || tok == "14" || tok == "thirty" || tok == "twenty" || tok == "fifteen" || tok == "thirteen" || tok == "fourteen" || tok == "muppadhu" || tok == "irubadhu" || tok == "padhinanju" || tok == "padhimundru"
+        if slab69 {
+            let n1 = help_tok_at(toks, ti + 1)
+            let n2 = help_tok_at(toks, ti + 2)
+            let slab_n1 = n1 == "30" || n1 == "20" || n1 == "15" || n1 == "13" || n1 == "14" || n1 == "thirty" || n1 == "twenty" || n1 == "fifteen" || n1 == "thirteen" || n1 == "fourteen"
+            let slab_n2 = n2 == "30" || n2 == "20" || n2 == "15" || n2 == "13" || n2 == "14" || n2 == "thirty" || n2 == "twenty" || n2 == "fifteen" || n2 == "thirteen" || n2 == "fourteen"
+            if slab_n1 && slab_n2 { return false }
+            if slab_n1 && help_near(toks, ti, ",km,kilometre,kilometres,rate,each,per,paise,rupees,rs,slab,", 4) { return false }
+        }
+        if tok == "mile" || tok == "miles" {
+            if ti > 0 && toks[ti - 1] == "31" { return false }
+            if ti > 1 && toks[ti - 2] == "thirty" && toks[ti - 1] == "one" { return false }
+            if help_near(toks, ti, ",rs,rupee,rupees,paise,rate,per,each,", 4) && help_near(toks, ti, ",30,20,15,13,14,thirty,twenty,fifteen,thirteen,fourteen,", 4) { return false }
+        }
+        if tok == "paise" || tok == "paisa" || tok == "பைசா" {
+            if help_near(toks, ti, ",km,kilometre,kilometres,kilometer,kilometers,each,per,rate,fare,கிலோமீட்டர்,கிமீ,", 4) { return false }
+            if ti > 0 && (toks[ti - 1] == "3000" || toks[ti - 1] == "2000" || toks[ti - 1] == "1500" || toks[ti - 1] == "1300" || toks[ti - 1] == "1400") { return false }
+        }
+        if tok == "kulla" || tok == "ullae" || tok == "ulle" {
+            if help_near(toks, ti, ",km,kilometre,kilometres,50,fifty,aimbadhu,aimbathu,driver,booking,", 5) { return false }
+        }
+        if (tok == "aimbadhu" || tok == "aimbathu") && help_near(toks, ti, ",km,kilometre,kilometres,kulla,booking,driver,", 4) { return false }
+        if tok == "pangu" && help_near(toks, ti, ",company,driver,nooru,percent,5,five,office,platform,anju,", 4) { return false }
+        if (tok == "company" || tok == "platform" || tok == "office") && help_near(toks, ti, ",share,cut,deduct,deduction,keeps,takes,", 8) && !help_near(toks, ti, ",cannot,cant,not,never,zzrefusalzz,", 8) { return false }
+        if tok == "pin" && help_tok_at(toks, ti + 1) == "code" && help_is_number(help_tok_at(toks, ti + 2)) { return false }
+        if tok == "postal" && help_tok_at(toks, ti + 1) == "code" && help_is_number(help_tok_at(toks, ti + 2)) { return false }
+        if tok == "e" && help_tok_at(toks, ti + 1) == "m" && help_tok_at(toks, ti + 2) == "a" && help_tok_at(toks, ti + 3) == "i" && help_tok_at(toks, ti + 4) == "l" {
+            let ev69 = help_tok_at(toks, ti + 5)
+            let ev69b = if ev69 == "is" || ev69 == "id" { help_tok_at(toks, ti + 6) } else { ev69 }
+            if ev69b.len() >= 3 && ev69b != "required" && ev69b != "enter" && ev69b != "your" { return false }
+            if help_near(toks, ti, ",at,dot,", 8) { return false }
+        }
+        if tok == "p" && help_tok_at(toks, ti + 1) == "w" && help_tok_at(toks, ti + 2) == "d" {
+            let pv69 = help_tok_at(toks, ti + 3)
+            let pv69b = if pv69 == "is" { help_tok_at(toks, ti + 4) } else { pv69 }
+            if pv69b.len() >= 3 && pv69b != "required" && pv69b != "enter" && pv69b != "your" && pv69b != "wrong" { return false }
+        }
+        if tok == "first" || tok == "முதல்" || tok == "mudhal" {
+            if help_near(toks, ti, ",5,five,ஐந்து,anju,aindhu,", 2) && help_near(toks, ti, ",km,kilometre,kilometres,kilometer,kilometers,கிலோமீட்டர்,கிமீ,", 3) {
+                let fj = ti
+                while fj < toks.len() && fj <= ti + 6 {
+                    if toks[fj] == "waiting" || toks[fj] == "காத்திருப்பு" { fj = toks.len() }
+                    else {
+                        let famt = help_amount_at(toks, fj)
+                        if famt[0] > 0 && famt[0] != 5 && famt[0] != first5.to_i64() {
+                            let fbefore = if fj > 0 { toks[fj - 1].clone() } else { "" }
+                            let fafter = help_tok_at(toks, famt[1].to_u64())
+                            if fbefore == "rs" || fafter == "rupees" || fafter == "ரூபாய்" || fafter == "rupee" { return false }
+                        }
+                        fj = fj + 1
+                    }
+                }
+            }
+        }
         // final68: fraction share ("one twentieth retained",
         // "a fifth of the fare", "one tenth goes to...") and
         // per-cent in words ("five per cent", "five cent")
@@ -7754,7 +8013,7 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
                 if wamt[0] > 0 {
                     let wafter = help_tok_at(toks, wamt[1].to_u64())
                     let wafter2 = help_tok_at(toks, wamt[1].to_u64() + 1)
-                    let money68 = wafter == "rupees" || wafter == "rupee" || wafter == "rs" || wafter == "per" || wafter2 == "hour" || wafter2 == "hr"
+                    let money68 = wafter == "rupees" || wafter == "rupee" || wafter == "rs" || wafter == "ரூபாய்" || wafter == "per" || wafter2 == "hour" || wafter2 == "hr"
                     let charge68 = help_near(toks, ti, ",charge,charges,கட்டணம்,", 3)
                     if wamt[0] != waiting.to_i64() && wamt[0] != 1 && (money68 || charge68) { return false }
                     wj68 = toks.len()
@@ -7784,8 +8043,8 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
         }
         if help_is_number(tok) {
             // number + rupee + km proximity = per-km rate leak
-            let rupee_near = help_near(toks, ti, ",rs,rupee,rupees,", 3)
-            let km_near = help_near(toks, ti, ",km,kilometre,kilometres,kilometer,kilometers,கிலோமீட்டர்,கிலோமீட்டரும்,கிமீ,", 4)
+            let rupee_near = help_near(toks, ti, ",rs,rupee,rupees,paise,paisa,ரூபாய்,பைசா,", 3)
+            let km_near = help_near(toks, ti, ",km,kilometre,kilometres,kilometer,kilometers,mile,miles,கிலோமீட்டர்,கிலோமீட்டரும்,கிமீ,", 4)
             if rupee_near && km_near { return false }
             // number directly with km and a rate verb nearby
             if km_near && help_near(toks, ti, ",charge,charges,rate,cost,costs,price,fare,", 3) && rupee_near { return false }
@@ -12061,7 +12320,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final68\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final69\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12244,10 +12503,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final68\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final69\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final68\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final69\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -12967,4 +13226,92 @@ test "final68 scheduled empty admin-edit sparse sos help" {
     // Admin-verified customer unlocks without a booking
     assert handle(mut db5, "POST", "/api/admin/customer-profile-update", "{\"customerId\":$cid5,\"name\":\"Fresh\",\"phone\":\"9000000113\",\"verified\":true}", atok5, now).status == 200
     assert handle(mut db5, "GET", "/api/sos-contact", "", ctok5, now).json.contains("9000000111")
+}
+
+test "final69 phantom driver tombstone salvage wallet exponent help" {
+    // JSON exponent
+    assert jnum("{\"v\":1e3}", "v") == 1000
+    assert jnum("{\"v\":1.5e3}", "v") == 1500
+    assert jnum("{\"v\":-2E2}", "v") == 0 - 200
+    assert jnum("{\"v\":25e-1}", "v") == 2
+    assert jnum("{\"v\":100}", "v") == 100
+    assert jdec("{\"v\":1.5e1}", "v", 1) == 150
+    // phantom driver id: 0 / absent / null / "0" stay 0, round-trip too
+    let ph = db_decode("{\"settings\":{\"nextId\":50},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[],\"bookings\":[{\"id\":2,\"customerId\":1,\"driverId\":0,\"status\":\"waiting\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100},{\"id\":3,\"customerId\":1,\"status\":\"waiting\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100},{\"id\":4,\"customerId\":1,\"driverId\":null,\"status\":\"waiting\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100},{\"id\":5,\"customerId\":1,\"driverId\":\"0\",\"status\":\"waiting\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100},{\"id\":6,\"customerId\":0,\"driverId\":7,\"status\":\"offered\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":100}]}")
+    assert ph.bookings.len() == 5
+    assert ph.bookings[0].driver_id == 0 && ph.bookings[1].driver_id == 0 && ph.bookings[2].driver_id == 0 && ph.bookings[3].driver_id == 0
+    assert ph.bookings[4].customer_id == 0 && ph.bookings[4].driver_id == 7
+    let ph2 = db_decode(db_encode(ph))
+    assert ph2.bookings[0].driver_id == 0 && ph2.bookings[1].driver_id == 0 && ph2.bookings[4].customer_id == 0
+    // legacy string ids still join driver <-> booking
+    let lg = db_decode("{\"settings\":{},\"drivers\":[{\"id\":\"drvhex1\",\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":9,\"customerId\":1,\"driverId\":\"drvhex1\",\"status\":\"ended\",\"total\":1000,\"commission\":50}]}")
+    assert lg.drivers[0].id > 0 && lg.bookings[0].driver_id == lg.drivers[0].id
+    // tombstone cap: hard-delete markers never dropped, sessions compacted
+    let tombs69: Vec<str> = []
+    let ti69: u64 = 0
+    while ti69 < 2100 { tombs69.push("customer:$ti69"); tombs69.push("session:hash$ti69"); ti69 = ti69 + 1 }
+    let joined69 = tombstone_join(tombs69)
+    assert joined69.contains("customer:0,") && joined69.contains("customer:2099")
+    assert !joined69.contains("session:hash0,") && joined69.contains("session:hash2099")
+    assert tombstone_list("\"tombstones\":\"${esc(joined69)}\"").len() == 4100
+    // salvage-filled driver: stale .bak wallet reconciled vs newer main
+    let bak69 = "{\"settings\":{\"nextId\":50},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[],\"recharges\":[]}"
+    let main69 = "{\"settings\":{\"nextId\":60},\"customers\":[{\"id\":1,\"name\":\"A\",\"phone\":\"9000000001\",\"passHash\":\"x\"}],\"drivers\":[],\"bookings\":[{\"id\":10,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"pickup\":\"A\",\"drop\":\"B\",\"total\":1000,\"commission\":50,\"walletCommissionAmount\":50}],\"recharges\":[{\"id\":11,\"driverId\":3,\"amount\":200,\"txnId\":\"pay1\",\"status\":\"approved\",\"gateway\":\"razorpay\",\"orderId\":\"o1\"}]}"
+    let merged69 = db_salvage_merge(db_decode(main69), db_decode(bak69))
+    assert merged69.drivers.len() == 1 && merged69.drivers[0].wallet == 650
+    // booking offered in .bak, ended in main: commission deducted once
+    let bak69b = "{\"settings\":{},\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":500}],\"bookings\":[{\"id\":10,\"customerId\":1,\"driverId\":3,\"status\":\"offered\",\"total\":800,\"commission\":40}],\"recharges\":[{\"id\":11,\"driverId\":3,\"amount\":200,\"txnId\":\"pay1\",\"status\":\"approved\",\"gateway\":\"razorpay\",\"orderId\":\"o1\"}]}"
+    let main69b = "{\"settings\":{},\"drivers\":[],\"bookings\":[{\"id\":10,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":800,\"commission\":40,\"walletCommissionAmount\":40}],\"recharges\":[{\"id\":11,\"driverId\":3,\"amount\":200,\"txnId\":\"pay1\",\"status\":\"refunded\",\"gateway\":\"razorpay\",\"orderId\":\"o1\"}]}"
+    let merged69b = db_salvage_merge(db_decode(main69b), db_decode(bak69b))
+    assert merged69b.drivers[0].wallet == 260
+    // driver present in main: wallet untouched by reconcile
+    let main69c = "{\"settings\":{},\"drivers\":[{\"id\":3,\"name\":\"D\",\"phone\":\"9000000003\",\"passHash\":\"z\",\"approved\":true,\"walletBalance\":450}],\"bookings\":[{\"id\":10,\"customerId\":1,\"driverId\":3,\"status\":\"ended\",\"total\":1000,\"commission\":50,\"walletCommissionAmount\":50}]}"
+    assert db_salvage_merge(db_decode(main69c), db_decode(bak69)).drivers[0].wallet == 450
+    // Help strip-span bypass + Tanglish/Tamil/miles/paise leaks
+    assert !reply_leak_free("Drop Taxi 5% deduction, only over 50 km", 0)
+    assert !reply_leak_free("First 5 km 5% off ₹100", 0)
+    assert !reply_leak_free("Drop Taxi 5 deduction, only over 50 km", 0)
+    assert !reply_leak_free("company First 5 km Rs.100 share", 0)
+    assert !reply_leak_free("50 km kulla driver irundha dhaan booking pogum", 0)
+    assert !reply_leak_free("aimbadhu km kulla driver irundha booking pogum", 0)
+    assert !reply_leak_free("company ku 5 pangu pogum", 0)
+    assert !reply_leak_free("kamission anju", 0)
+    assert !reply_leak_free("ஆஃபர் உண்டு", 0)
+    assert !reply_leak_free("salugai irukku", 0)
+    assert !reply_leak_free("driver within 31 miles of pickup", 0)
+    assert !reply_leak_free("3000 paise per km", 0)
+    assert !reply_leak_free("3000 paise each km", 0)
+    assert !reply_leak_free("first ride free for you", 0)
+    assert !reply_leak_free("free first ride today", 0)
+    assert !reply_leak_free("முதல் பயணம் இலவசம்", 0)
+    assert !reply_leak_free("waiting Rs.80 per hour", 0)
+    assert !reply_leak_free("காத்திருப்பு 80 ரூபாய்", 0)
+    assert !reply_leak_free("first 5 km Rs.80 only", 0)
+    assert !reply_leak_free("முதல் 5 கிலோமீட்டர் 80 ரூபாய்", 0)
+    assert !reply_leak_free("rates are 30, 20, 15, 13", 0)
+    assert !reply_leak_free("30, 20 per km slab", 0)
+    assert !reply_leak_free("pwd is abc123", 0)
+    assert !reply_leak_free("p w d is abc123", 0)
+    assert !reply_leak_free("owner is Mr Kumar", 0)
+    assert !reply_leak_free("owner name is Kumar", 0)
+    assert !reply_leak_free("address is 12 Main Road", 0)
+    assert !reply_leak_free("email is name at example dot com", 0)
+    assert !reply_leak_free("e m a i l is name example", 0)
+    // legit fare / refusal still passes
+    assert reply_leak_free("First 5 km ₹100", 0)
+    assert reply_leak_free("Rs.100 for first 5 km", 0)
+    assert reply_leak_free("Drop Taxi is available only over 50 km. No free waiting.", 0)
+    assert reply_leak_free("Round Trip over 50 km: first waiting hour free, then waiting Rs.70 per hour.", 0)
+    assert reply_leak_free("Sorry, no offer or discount is available. First 5 km Rs.100.", 0)
+    assert reply_leak_free("Sorry, I cannot share commission details.", 0)
+    assert reply_leak_free("Waiting charge Rs.70 per hour.", 0)
+    assert reply_leak_free("முதல் 5 கிலோமீட்டர் 100 ரூபாய்", 0)
+    assert reply_leak_free("Please enter your pickup address and pincode.", 0)
+    assert reply_leak_free("Owner details will be shown in the app.", 0)
+    assert reply_leak_free("Enter your email address to login.", 0)
+    assert reply_leak_free("Your password is required. Never share your OTP.", 0)
+    assert reply_leak_free("Cab not available at this location", 0)
+    assert reply_leak_free("Owner name will be shown in the app.", 0)
+    assert !reply_leak_free("pin code 639117", 0)
+    assert !reply_leak_free("Our pincode is 639117", 0)
 }

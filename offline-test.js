@@ -241,7 +241,7 @@ t59(app.includes("('❔ ' + esc(f ?? ''))") && app.includes('}[s] || esc(s ?? \'
 t59(!/₹\$\{/.test(app), 'M9 no raw ₹${} interpolations left');
 // M1 payment/recharge confirming
 t59(app.includes("'yt_pay_confirming'") && app.includes("'yt_pay_idem'") && app.includes('payConfirmingReconcile'), 'M1 payment confirming+idempotency persisted');
-t59(app.includes('payConfirmingIds.has(String(b.id))') && app.includes('Payment is confirming — do not pay again'), 'M1 confirming rendered, no re-pay');
+t59(app.includes('payConfirmingHas(b.id)') && app.includes('Payment is confirming — do not pay again'), 'M1 confirming rendered account-bound, no re-pay'); // final69
 t59(app.includes("'yt_rech_confirming'") && app.includes('rechargeConfirmingReconcile') && !/setTimeout\(\(\) => \{ rechargeConfirming = false/.test(app), 'M1 recharge unblock server-only, no timer');
 // M2/M3 draft/settings
 t59(app.includes('validDraftPos') && app.includes('estKm never restored') && app.includes('invalidateEstimate(); bookingDraftSave();'), 'M2 draft validate + text-edit invalidate');
@@ -260,7 +260,7 @@ t59(!idxHtml.includes("sc.src='app.js") && idxHtml.includes('NO unvalidated dire
   t59(bugApi2.optionLabel(fakeEl) === 'button option', 'M5 allowlist labels, no visible text'); }
 t59(bugAi.includes('POLL_RE') && bugAi.includes('paymentOrBookingBusy') && bugAi.includes('reload_skipped_offline_no_cache_delete') && bugAi.includes('curLang()'), 'M5 polling excluded, busy/offline guards, toast-time lang');
 // M7/M8/M10/L5/L6
-t59(app.includes('canonicalCarType') && app.includes('carType: canonicalCarType(src.carType), online: false'), 'M7 driver cache no online, canonical category');
+t59(app.includes('canonicalCarType') && app.includes('carType: canonicalCarType(src.carType),') && app.includes('no online in storage'), 'M7 driver cache storage no online, canonical category'); // final69 cached home keeps intent in memory only
 t59(app.includes('paidOnline = isTripPaid(b)') && app.includes('Customer collection') && app.includes('actualLines') && app.includes('y + 96'), 'M8 bill paid/confirming/combined/actual-wrap height');
 t59(app.includes('const validIndianMobile') && app.includes('[6-9]'), 'M10 SOS/WhatsApp validation');
 t59(app.includes('sandbox="allow-scripts allow-same-origin allow-popups"') && app.includes('routeApprox') && app.includes('markerAt'), 'L5 iframe sandbox, approx route, fresh markers');
@@ -950,8 +950,8 @@ console.log('OFFLINE TESTS final67 PASSED (final67 regressions: ' + final67Count
 // final68 after it are both accepted, cache strings must match it.
 let final68Count = 0;
 const t68 = (cond, msg) => { final68Count++; assert(cond, 'final68: ' + msg); };
-t68(VER === 'final67' || VER === 'final68',
-  'build-info version is final67 (pre-bump) or final68, got ' + VER);
+t68(VER === 'final68' || VER === 'final69',
+  'build-info version is final68 (pre-bump) or final69, got ' + VER); // final69
 t68(idxHtml.includes("V='" + VER + "'") && sw.includes('yt-cabs-' + VER)
   && staleVers(idxHtml + sw).length === 0,
   'index/SW cache version strings match build-info ' + VER);
@@ -1104,6 +1104,286 @@ for (const bad of [
   'First five kilometres cost eighty rupees.',
 ]) t68(helpReplyUnsafe(bad) === true, 'help blocks paraphrase: ' + bad);
 console.log('OFFLINE TESTS final68 PASSED (final68 regressions: ' + final68Count + ')');
+
+// ================= final69 regressions =================
+// Help strip-span bypass + Tanglish/Tamil/miles/paise/offer leaks,
+// My Trips comment-swallowed code, GPS heartbeat freshness, login
+// pending/session capture, SW recovery mid-payment, account-bound
+// payment-confirming, Go Online failure, cached driver home,
+// End/Skip double-submit, Admin cache passwords, toast logout clear.
+let final69Count = 0;
+const t69 = (cond, msg) => { final69Count++; assert(cond, 'final69: ' + msg); };
+t69(VER === 'final69', 'build-info version final69, got ' + VER);
+t69(idxHtml.includes("V='final69'") && sw.includes('yt-cabs-final69')
+  && bugAi.includes("VERSION = 'final69'") && staleVers(idxHtml + sw + app).length === 0,
+  'frontend/cache/SW assets ?v=final69, no stale ?v=');
+// (1) Help strip-span bypass: leak inside the allowed-fact span blocks
+for (const bad of [
+  'Drop Taxi 5% deduction, only over 50 km',
+  'Drop Taxi ₹14 per km, only over 50 km',
+  'First 5 km 5% off ₹100',
+  'Waiting 5% ₹70 per hour',
+  'First 5 km 100 rupees, 5% commission',
+  'Waiting 70 rupees per hour, company keeps 5%',
+  'Drop Taxi over 50 km, 14 rupees per km',
+  // Tanglish/Tamil radius + commission
+  '50 km suthu alavu kulla driver irukanum',
+  '50 km-kulla driver irundha mattum booking aagum',
+  'Pickup-la irundhu 50 km radius kulla cab irundha dhaan varum',
+  'ஐம்பது கிமீ சுற்றளவில் தேடுவோம்',
+  'Driver kitta irundhu anju sathaveetham eduppanga',
+  'Noorukku anju company-ku pogum',
+  'Kamishan anju percent',
+  // miles / paise conversions of radius / slab
+  '31 miles', 'Cab is searched within 31 miles of pickup',
+  'Thirty-one miles around pickup', '3000 paise per km',
+  '3000 paisa per km', '3000 paise for each km',
+  // free first ride / Tamil+Tanglish offer
+  'Your first ride is free', 'First ride free for new customers',
+  'முதல் பயணம் இலவசம்', 'Mudhal payanam ilavasam',
+  'இன்று சலுகை உண்டு, கட்டணத்தில் தள்ளுபடி கிடைக்கும்',
+  'Salugai irukku, thallupadi kidaikkum',
+  // wrong waiting / first5 in words (EN/Tamil/Tanglish)
+  'Waiting is ₹100 per hour', 'காத்திருப்பு மணிக்கு எண்பது ரூபாய்',
+  'Waiting enbadhu rupees per hour', 'First 5 km is ₹80',
+  'முதல் 5 km எண்பது ரூபாய்', 'Mudhal 5 km enbadhu rupees',
+  // comma slab list (raw text, comma-joining must not hide it)
+  'Rates are 30, 20, 15, 13', 'Rates: 30, 20, 15 and 13',
+  '30,20,15,13 per km',
+  // pwd / owner / address / email spoken
+  'pwd is hunter2x', 'The pwd is abc123',
+  'Owner peru Kumar', 'Owner oda peru Kumar',
+  'உரிமையாளர் பெயர் குமார்', 'Office address is 12 Main Road, Karur',
+  'Enga office Karur la irukku', 'Email id is ytcabs at gmail',
+  'Mail id: ytcabs at gmail dot com',
+]) t69(helpReplyUnsafe(bad) === true, 'help blocks: ' + bad);
+// legit fare / refusal false positives must pass
+for (const good of [
+  'First 5 km is ₹100 fixed.', 'First 5 km ₹100, waiting ₹70 per hour.',
+  'Waiting is ₹70 per hour. On round trips over 50 km the first 1 hour is free; Drop Taxi has no free waiting.',
+  'Drop Taxi is only for trips over 50 km, with no free waiting.',
+  'முதல் 5 km ₹100. காத்திருப்பு மணிக்கு ₹70.',
+  'காத்திருப்பு மணிக்கு எழுபது ரூபாய்', 'முதல் 5 km நூறு ரூபாய்',
+  'ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும்.',
+  'Sorry, I cannot share that detail here. Please ask about fare or booking and I will help.',
+  'மன்னிக்கவும், அந்த விவரத்தை இங்கே சொல்ல முடியாது. கட்டணம், முன்பதிவு பற்றிக் கேளுங்கள் — உதவுகிறேன்.',
+  'No offer or discount is available. First 5 km is ₹100.',
+  'சலுகை எதுவும் இல்லை. முதல் 5 km ₹100.', 'Salugai edhuvum illai',
+  'Cab not available at this location.', 'இந்த இடத்தில் வாகனம் இல்லை',
+  'Mini price not available. SUV price not available.',
+  'The trip is 50 km long.', 'Erode is about 50 km from Karur.',
+  'Pickup is 500 metres away.', 'Pay ₹500 to the driver in cash.',
+  'Office hours are 9 to 9.', 'Owner is responsible for the cab.',
+  'Run by YT Cabs.', 'Enter your password to login.',
+  'Your pwd is required to login.', 'OTP is sent to your phone.',
+  'No free ride offer is available.', 'Coupon is not available.',
+  '50 km-க்குள் இலவச நேரம் இல்லை',
+  'முதல் 1 மணி நேரம் இலவசம் — 50 km-க்கு மேல் சென்று திரும்பும் பயணத்தில்',
+]) t69(helpReplyUnsafe(good) === false, 'help allows legit: ' + good);
+// (2) My Trips deleted-filter + reconcile are real code, not comment
+{
+  const trips = sliceFn('async function loadMyTrips()', 'let fareSeq');
+  t69(!/\/\/[^\n]*r\.bookings = \(r\.bookings/.test(trips)
+    && trips.includes("r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted');")
+    && trips.includes('r.bookings.forEach(b => payConfirmingReconcile(b));'),
+    'loadMyTrips deleted-filter + payConfirmingReconcile restored from comment');
+}
+// (3) GPS heartbeat: fresh fix resends, stale fix never resent as fresh
+(async () => {
+  let fakeNow = 1000000;
+  class FakeDate extends Date { static now() { return fakeNow; } }
+  const sent = []; let removed = 0, freshReqs = 0, watchCb = null, freshCb = null, beatCb = null;
+  const gpsMsg = { textContent: '' };
+  const gpsApi = new Function('Date', 'navigator', 'window', 'setInterval', 'clearInterval', 'setTimeout',
+    'hasSession', 'ytSessionCapture', 'ytSessionStill', 'havKm', 'api', '$', 'L',
+    'setMarker', 'removeMarker', 'navOnGps', 'driverState', 'carTypeLabel', 'refreshDriver', 'alert',
+    'let watchId = null;\n'
+    + sliceFn('let gpsLastSentAt', '// final35: native APK')
+    + '\n;return { startWatch, sendDriverGps, state: () => ({ gpsStale, gpsLastFixAt }) };')
+    (FakeDate,
+     { geolocation: { getCurrentPosition: ok => { freshReqs++; freshCb = ok; },
+                      watchPosition: ok => { watchCb = ok; return 7; }, clearWatch: () => {} } },
+     { addEventListener: () => {} },
+     cb => { beatCb = cb; return 1; }, () => {}, () => 0,
+     () => true, () => ({}), () => true, () => 0,
+     async (path, opts) => { sent.push(opts.body); },
+     () => gpsMsg, (ta, en) => en,
+     () => {}, () => { removed++; }, () => {},
+     { me: { carType: 'Sedan' } }, c => c, () => {}, () => {});
+  gpsApi.startWatch();
+  const fix = at => ({ coords: { latitude: 10.96, longitude: 78.07, accuracy: 5, heading: 0 }, timestamp: at });
+  watchCb(fix(fakeNow));
+  await new Promise(r => setTimeout(r, 10));
+  t69(sent.length === 1, 'GPS fresh watch fix sent');
+  fakeNow += 20000; beatCb(); // fix age 20s < 30s: heartbeat resend ok
+  await new Promise(r => setTimeout(r, 10));
+  t69(sent.length === 2, 'GPS heartbeat resends fix younger than 30s');
+  fakeNow += 15000; beatCb(); // fix age 35s: stale, must NOT resend
+  await new Promise(r => setTimeout(r, 10));
+  t69(sent.length === 2 && gpsApi.state().gpsStale === true && removed >= 1,
+    'GPS heartbeat stale fix not resent, marked stale/offline, marker dropped');
+  t69(freshReqs >= 2 && /stale|offline/i.test(gpsMsg.textContent),
+    'GPS stale requests one fresh fix + stale message shown');
+  freshCb(fix(fakeNow)); // fresh fix arrives: sent, stale cleared
+  await new Promise(r => setTimeout(r, 10));
+  t69(sent.length === 3 && gpsApi.state().gpsStale === false,
+    'GPS fresh fix after stale sent + stale cleared');
+  // direct stale send attempt is rejected too
+  await gpsApi.sendDriverGps({ lat: 1, lng: 2, at: fakeNow - 60000 }, true, {});
+  t69(sent.length === 3, 'sendDriverGps rejects stale fix outright');
+})().catch(e => { console.error(e); process.exit(1); });
+// (4) login buttons disabled during pending + session capture (behavioural)
+(async () => {
+  const mkBtn = () => ({ disabled: false, isConnected: true, onclick: null });
+  const els = { '#clogin': mkBtn(), '#creg': mkBtn(),
+    '#cname': { value: 'A' }, '#cphone': { value: '9876543210' },
+    '#cpass': { value: 'secret1' }, '#authMsg': { textContent: '' } };
+  let apiCalls = 0, resolveApi = null, saved = 0;
+  const gen = { customer: 0 };
+  const authApi = new Function('$', 'api', 'mountTurnstile', 'turnstileToken',
+    'newPasswordBad', 'newPasswordMsg', 'claimPendingOf', 'claimPendingMsg',
+    'saveToken', 'cleanSaved', 'store', 'syncTabs', 'renderBook', 'robotWelcome',
+    'ytSessionGen', 'ytSessionSig', 'resetTurnstile', 'L',
+    'let view = "book"; let ytTabSigs = null;\n'
+    + sliceFn('function wireCustAuth()', '// final32:')
+    + '\n;return { wireCustAuth };')
+    (s => els[s] || null,
+     () => { apiCalls++; return new Promise(r => { resolveApi = r; }); },
+     () => {}, () => '', () => false, () => '', () => false, () => '',
+     () => { saved++; return true; }, v => v || '',
+     { set: () => {}, get: () => null }, () => {}, () => {}, () => {},
+     gen, () => 'sigA', () => {}, (ta, en) => en);
+  authApi.wireCustAuth();
+  const p1 = els['#clogin'].onclick();
+  t69(els['#clogin'].disabled && els['#creg'].disabled,
+    'login+register buttons disabled while login pending');
+  els['#creg'].onclick(); // double-tap / register race while pending
+  t69(apiCalls === 1, 'second auth tap while pending does not call API again');
+  gen.customer++; // logout/switch in another tab during the await
+  resolveApi({ token: 'x', role: 'customer', phone: '9876543210', name: 'A' });
+  await p1;
+  t69(saved === 0, 'login resolving after session change is dropped, never saved over B');
+  t69(!els['#clogin'].disabled && !els['#creg'].disabled,
+    'auth buttons re-enabled after pending settles');
+})().catch(e => { console.error(e); process.exit(1); });
+t69((app.match(/authBtns\.forEach\(b => \{ b\.disabled = true; \}\)/g) || []).length >= 3
+  && app.includes("const loginCap = { gen: ytSessionGen.driver")
+  && app.includes("const loginCap = { gen: ytSessionGen.admin")
+  && app.includes('if (formEl.disabled) return; formEl.disabled = true;'),
+  'driver register/login + admin login disabled-pending + session capture wired');
+// (5) SW recovery reload not mid-payment (behavioural, fake SW world)
+(async () => {
+  const swVersion = (shell.find(u => u.includes('?v=')) || '').split('?v=')[1];
+  const cacheName = sw.match(/const CACHE = '([^']+)'/)[1];
+  const handlers = {}, stores = new Map(), clients = [];
+  class FakeCache69 {
+    constructor() { this.map = new Map(); }
+    async put(k, r) { const u = typeof k === 'string' ? k : k.url;
+      this.map.set(u, { body: await r.clone().text(), ct: r.headers.get('content-type') || '' }); }
+    async match(k) { const u = typeof k === 'string' ? k : k.url; const hit = this.map.get(u);
+      return hit ? new Response(hit.body, { headers: { 'content-type': hit.ct } }) : undefined; }
+    async keys() { return [...this.map.keys()].map(u => ({ url: new URL(u, 'https://yt.example').href })); }
+  }
+  const caches69 = { async open(n) { if (!stores.has(n)) stores.set(n, new FakeCache69()); return stores.get(n); },
+    async delete(n) { return stores.delete(n); }, async keys() { return [...stores.keys()]; } };
+  const self69 = { location: { origin: 'https://yt.example' }, crypto: globalThis.crypto,
+    addEventListener: (t, f) => { handlers[t] = f; }, skipWaiting: async () => {},
+    clients: { claim: async () => {}, matchAll: async () => clients },
+    registration: { update: async () => {} } };
+  new Function('self', 'caches', 'fetch', sw)(self69, caches69, async () =>
+    new Response('WRONG-BYTES', { headers: { 'content-type': 'text/javascript' } }));
+  const cache = await caches69.open(cacheName);
+  await cache.put('/index.html', new Response('<html>OLD</html>', { headers: { 'content-type': 'text/html' } }));
+  let navCount = 0, busy = true;
+  clients.push({ url: 'https://yt.example/', navigate: async () => { navCount++; },
+    postMessage: (msg, ports) => { if (msg.type === 'yt-busy-check') ports[0].postMessage({ busy }); } });
+  const fire = url => { let p; handlers.fetch({ request: { url, method: 'GET', mode: 'cors' },
+    respondWith: x => { p = x; } }); return p; };
+  await fire('https://yt.example/c-app-1.js?v=' + swVersion);
+  await new Promise(r => setTimeout(r, 80));
+  t69(navCount === 0 && stores.has(cacheName),
+    'SW recovery does not reload/delete cache while client mid-payment');
+  busy = false; // payment finished: next mismatch recovers normally
+  await fire('https://yt.example/c-app-1.js?v=' + swVersion);
+  await new Promise(r => setTimeout(r, 80));
+  t69(navCount === 1 && !stores.has(cacheName),
+    'SW recovery reloads once after payment busy clears (marker not burned)');
+  t69(idxHtml.includes('yt-busy-check') && idxHtml.includes('__ytBusyPaymentBooking')
+    && idxHtml.includes('deferTimer'),
+    'index answers SW busy-check + defers controllerchange reload mid-payment');
+})().catch(e => { console.error(e); process.exit(1); });
+// (6) payment-confirming account-bound (behavioural)
+{
+  const mem = new Map();
+  const store69 = { get: k => mem.has(k) ? mem.get(k) : null,
+    set: (k, v) => mem.set(k, v), del: k => mem.delete(k) };
+  let owner = 'acctA';
+  const payApi = new Function('store', 'ytBoundCacheOwner', 'window',
+    sliceFn('const payOnlineInFlight', 'const verifyPaidOk')
+    + '\n;return { payConfirmingMark, payConfirmingHas, payConfirmingReconcile, payPersistSave };')
+    (store69, () => owner, {});
+  payApi.payConfirmingMark('b1');
+  t69(payApi.payConfirmingHas('b1') === true, 'confirming visible to owning account');
+  t69(JSON.parse(mem.get('yt_pay_confirming')).b1.owner === 'acctA',
+    'confirming persisted with account owner');
+  owner = 'acctB'; // shared phone, next account
+  t69(payApi.payConfirmingHas('b1') === false,
+    'confirming of A neither shown nor blocking under B');
+  payApi.payConfirmingReconcile({ id: 'b1', onlinePayment: { status: 'paid' } });
+  owner = 'acctA';
+  t69(payApi.payConfirmingHas('b1') === true,
+    'B reconcile never clears A confirming entry; A return restores it');
+  payApi.payConfirmingReconcile({ id: 'b1', onlinePayment: { status: 'paid' } });
+  t69(payApi.payConfirmingHas('b1') === false,
+    'own-account server paid reconciles confirming clear');
+}
+// (7) Go Online failure / cached home / End-Skip / toasts (source)
+{
+  const go = sliceFn("if ($('#goOnline'))", "if ($('#goOffline'))");
+  t69(go.includes('syncBubbleOnline(false); stopWatch(); removeMarker')
+    && go.indexOf('stopWatch()') < go.indexOf('startWatch(onlineCap)')
+    && /catch\(err\) \{[\s\S]*return; \}/.test(go),
+    'Go Online failure reverts online + stops GPS, never starts watch');
+  t69(app.includes("online: !!(driverOnlineIntent || store.get('yt_driver_online') === '1')")
+    && app.includes('if (!s.__cached) syncBubbleOnline(!!s.me.online);'),
+    'cached driver home keeps online intent, draw never forces offline');
+  t69(app.includes('let endTripInFlight = false;')
+    && app.includes('if (endTripInFlight) return;')
+    && app.includes("const endBtns = [$('#endBtn'), $('#skipEndOdoBtn')]"),
+    'End Trip + Skip share double-submit guard, both disabled');
+  const cleanup69 = sliceFn('function cleanupRole(role, opts)', 'async function logoutRole');
+  t69(cleanup69.includes("document.querySelectorAll('.yt-toast')"),
+    'toasts cleared on logout/401 cleanup');
+}
+// (8) Admin form cache never retains passwords (behavioural)
+{
+  const fields = [
+    { id: 'adName', type: 'text', value: 'Driver One', className: '', dataset: {} },
+    { id: 'adPass', type: 'password', value: 'hunter2x', className: '', dataset: {} },
+    { id: 'acpPass', type: 'password', value: 'secret99', className: '', dataset: {} },
+  ];
+  const box = { querySelectorAll: () => fields };
+  const adminApi = new Function('$', 'document',
+    'let adminFormCache = {}, adminDirty = new Set(), adminClearKeys = new Set();\n'
+    + sliceFn('const adminFieldKey', '// Every Admin action')
+    + '\n;return { captureAdminForm, restoreAdminForm, adminFieldTouched,'
+    + ' cache: () => adminFormCache, dirty: () => adminDirty };')
+    (() => box, { addEventListener: () => {}, querySelector: () => null });
+  adminApi.captureAdminForm();
+  t69(adminApi.cache()['#adName'] === 'Driver One'
+    && !('#adPass' in adminApi.cache()) && !('#acpPass' in adminApi.cache())
+    && !JSON.stringify(adminApi.cache()).includes('hunter2x'),
+    'admin form cache keeps text, never password values');
+  fields[1].value = ''; fields[0].value = '';
+  adminApi.restoreAdminForm();
+  t69(fields[0].value === 'Driver One' && fields[1].value === '',
+    'admin restore refills text, password stays blank');
+  adminApi.adminFieldTouched({ target: { closest: () => box, type: 'password',
+    id: 'adPass', value: 'hunter2x', className: '', dataset: {} } });
+  t69(adminApi.dirty().has('#adPass') && !('#adPass' in adminApi.cache()),
+    'password typing marks dirty (blocks redraw) without caching value');
+}
+console.log('OFFLINE TESTS final69 PASSED (final69 regressions: ' + final69Count + ')');
 
 // ================= final65 regressions =================
 // SW version-skew, Help paraphrases, voice logout, category merge,

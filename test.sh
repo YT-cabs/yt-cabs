@@ -1,11 +1,15 @@
 #!/bin/sh
-# YT Cabs Blood package test gate (final66).
+# YT Cabs Blood package test gate (final69).
 #
 # Runs, in order, all fatal on failure:
 #   1. blood check + blood test + blood lint (see lint note below)
-#   2. blood build to a temp file, health/demo on it, then move into
-#      place as ./ytcabs-blood (a failed build never clobbers the
-#      previous binary)
+#   2. blood build to a temp file OUTSIDE the package, health/demo
+#      on it, and its SHA-256 must equal the shipped ./ytcabs-blood
+#      (final69: the gate is NON-MUTATING -- it never moves a fresh
+#      build over the shipped binary or writes anywhere in the
+#      package, so a run can never stale SHA256SUMS by itself; a
+#      shipped binary that does not match a fresh build of the
+#      packaged source is stale and fails)
 #   3. node --check on app/bug-ai/sw/test scripts + concatenated chunks
 #   4. chunk manifest verification (make-chunks.py --check)
 #   5. offline-test.js + watchdog-test.js + nav-test.js
@@ -39,13 +43,19 @@
 #      fail unscannable/unexpected. Symlinks and any .git fail.
 #      Only the 3 known APKs may exist (pinned by SHA-256 in
 #      step 8); any extra .apk fails here instead of being skipped.
+#      final69: case variants are pinned by self-test fixtures
+#      (SECRET.txt, .ENV, MANIFEST.JSON ...; the name allowlist
+#      is exact-case only) and tar/zip member modes + special
+#      member types (device/fifo/link) fail by mode/type.
 #   7. serve-boot smoke: the freshly built binary must answer
 #      /api/health (version from build-info.txt, persistent:true)
 #      within 10 s, single attempt, no retries -- a boot hang
 #      (e.g. blocking on /dev/urandom entropy) fails here instead
 #      of at deploy
 #   8. APK verification: present, zip magic, pairwise-distinct,
-#      pinned SHA-256, zip-listing allowlist, and binary-manifest
+#      pinned SHA-256, pinned signer-certificate SHA-256 (final69:
+#      the current Android Debug signer, pinned as-is -- signing
+#      itself is unchanged), zip-listing allowlist, and binary-manifest
 #      package/versionName/versionCode matching in.ytcabs.<role>
 #      and build-info.txt app=/code= (aapt badging must agree when
 #      aapt is on PATH), served bytes == file hash
@@ -56,17 +66,17 @@
 # SHA256SUMS is MANDATORY, always (final66: absence is fatal with
 # or without PACKAGING=1; PACKAGING is still accepted for caller
 # compatibility but no longer gates anything). It is verified
-# BEFORE the rebuild, including the shipped ytcabs-blood entry:
+# BEFORE anything else, including the shipped ytcabs-blood entry:
 # the packaged binary must exist, be executable, be non-empty,
-# hash-match SHA256SUMS, and (when runnable) answer health; with
-# PACKAGING=1 its embedded version must also match build-info.
-# This script then rebuilds the binary, so at the END the whole
-# packaging completeness check runs again (every shipped file
-# listed, every entry present, no unlisted extras, exactly the
-# 3 known APKs, binary present/executable/non-empty with the
-# build-info version embedded; a post-rebuild binary hash that
-# differs from SHA256SUMS is fatal under PACKAGING=1 and a loud
-# regenerate-sums warning otherwise). Packaging completeness:
+# hash-match SHA256SUMS, embed the build-info version, and (when
+# runnable) answer health. final69: stale sums are FATAL always --
+# there is no warning path and no PACKAGING=1 distinction, because
+# the gate no longer mutates the package (the fresh build goes to
+# a temp file and must hash-match the shipped binary), so nothing
+# in a run can legitimately stale the sums. At the END the whole
+# packaging completeness check + full SHA256SUMS verification run
+# again, proving the run changed no packaged file. Packaging
+# completeness:
 # EVERY file in the package
 # must be listed in SHA256SUMS (allowlist: SHA256SUMS itself only;
 # .git is NOT allowlisted -- its presence fails, package from a
@@ -183,27 +193,28 @@ command -v curl >/dev/null 2>&1 || fail "curl not found on PATH"
 echo "blood: $BLOOD_BIN"
 echo "version under test: $VERSION"
 
-# --- 0. SHA256SUMS + shipped binary (pre-rebuild, see header) --------
+# --- 0. SHA256SUMS + shipped binary (see header; non-mutating) -------
 step "SHA256SUMS + packaging completeness/modes"
 [ -f SHA256SUMS ] || fail "SHA256SUMS is absent; it is mandatory always (not only PACKAGING=1): generate it before running this gate"
 if [ -f SHA256SUMS ]; then
   grep -v -E ' [ *]ytcabs-blood$' SHA256SUMS >"$TMP/logs/sha256sums.nonbinary"
   [ -s "$TMP/logs/sha256sums.nonbinary" ] \
     || fail "SHA256SUMS has no non-binary entries"
-  # final66: verify EVERY entry pre-rebuild, shipped binary
-  # included, so the packaged binary is hash-verified as shipped
-  # (the rebuild below replaces it; the end recheck then proves
-  # completeness again and reports the new binary hash).
+  # final69: verify EVERY entry, shipped binary included, and
+  # stale sums are fatal with or without PACKAGING=1. The gate
+  # never writes into the package, so no run can stale them.
   sha256sum -c SHA256SUMS \
     || fail "SHA256SUMS verification failed (stale sums? regenerate after any file change)"
   echo "SHA256SUMS ok (all entries incl. shipped ytcabs-blood)"
 fi
 packaging_check() {
-  # $1 = pre|end. Pre: shipped-binary hash/version as packaged.
-  # End: completeness recheck after the rebuild + packaging list.
-  python3 - "$1" "$VERSION" "${PACKAGING:-}" <<'PYEOF2'
+  # $1 = pre|end. Both phases are identical and fully fatal
+  # (final69: no warning path, PACKAGING no longer distinguishes):
+  # pre proves the package as shipped, end proves the gate run
+  # mutated nothing.
+  python3 - "$1" "$VERSION" <<'PYEOF2'
 import hashlib, os, pathlib, re, stat, subprocess, sys
-phase, version, packaging = sys.argv[1], sys.argv[2], sys.argv[3] == "1"
+phase, version = sys.argv[1], sys.argv[2]
 # final66 packaging completeness + file modes + shipped binary.
 # SHA256SUMS is
 # mandatory (absence is fatal in the shell step before this runs,
@@ -272,6 +283,8 @@ for root, dirs, files in os.walk(".", followlinks=True):
             mode = os.lstat(os.path.join(root, d)).st_mode
             if mode & stat.S_ISUID:
                 problems.append(f"setuid directory in package: {rel}")
+            if mode & stat.S_ISVTX:
+                problems.append(f"sticky directory in package: {rel}")
             if mode & stat.S_IWOTH:
                 problems.append(f"world-writable directory in package: {rel}")
             if rel not in listed_dirs:
@@ -361,12 +374,9 @@ if not re.fullmatch(r"[0-9]+\.[0-9]+", info.get("app", "")):
 if not re.fullmatch(r"[0-9]+", info.get("code", "")):
     problems.append(f"build-info.txt code= malformed: {info.get('code')!r}")
 if info_version and info_version != version:
-    msg = (f"build-info.txt version {info_version} != version under "
-           f"test {version} (transition run?)")
-    if packaging:
-        problems.append(msg)
-    else:
-        print("packaging WARNING: " + msg, file=sys.stderr)
+    # final69: fatal always (was a warning without PACKAGING=1).
+    problems.append(f"build-info.txt version {info_version} != "
+                    f"version under test {version}")
 # final66: exactly the 3 known APKs, no other .apk at any depth
 # or case, in both the pre check and the end recheck.
 KNOWN_APKS = {"public/downloads/yt-cabs-customer.apk",
@@ -381,15 +391,12 @@ if found_apks != KNOWN_APKS:
     problems.append(f"APKs are not exactly the 3 known names: "
                     f"extra={sorted(found_apks - KNOWN_APKS)} "
                     f"missing={sorted(KNOWN_APKS - found_apks)}")
-# final66: shipped/fresh binary itself -- exists, executable,
-# non-empty, listed in SHA256SUMS, hash and version verified.
-# Pre-rebuild the hash must match as shipped. At the end the
-# binary was rebuilt by this gate: its embedded version must
-# match build-info, and a hash differing from SHA256SUMS means
-# the sums must be regenerated after this build (fatal under
-# PACKAGING=1, loud warning otherwise, so a transition run that
-# produces the new binary is not blocked by its own rebuild).
-warnings = []
+# final69: shipped binary itself -- exists, executable, non-empty,
+# listed in SHA256SUMS, hash and embedded version verified, in
+# BOTH phases. A hash differing from SHA256SUMS is stale sums and
+# is fatal with or without PACKAGING=1 (the old warning path
+# existed only because the gate used to rebuild over the shipped
+# binary; it no longer mutates the package at all).
 bin_path = pathlib.Path("ytcabs-blood")
 if not bin_path.is_file() or bin_path.is_symlink():
     problems.append("ytcabs-blood missing or not a regular file")
@@ -404,51 +411,42 @@ else:
     if want is None:
         problems.append("SHA256SUMS has no ytcabs-blood hash")
     elif digest != want:
-        msg = (f"ytcabs-blood sha256 {digest} != SHA256SUMS {want} "
-               "(regenerate SHA256SUMS after the final build)")
-        if phase == "pre" or packaging:
-            problems.append(msg)
-        else:
-            warnings.append(msg)
+        problems.append(f"ytcabs-blood sha256 {digest} != SHA256SUMS "
+                        f"{want} (stale SHA256SUMS: regenerate after "
+                        "the final build)")
     embedded = set(re.findall(rb'"version":"(final[0-9]+[a-z]?)"', data))
     embedded = {x.decode() for x in embedded}
     if version.encode() not in data and not embedded:
-        msg = f"ytcabs-blood embeds no {version} version string"
-        if phase == "end" or packaging:
-            problems.append(msg)
-        else:
-            warnings.append(msg + " (stale shipped binary; rebuild replaces it)")
+        problems.append(f"ytcabs-blood embeds no {version} version "
+                        "string (stale shipped binary: rebuild, "
+                        "replace it deliberately, regenerate sums)")
     elif embedded and embedded != {version}:
-        msg = (f"ytcabs-blood embedded version {sorted(embedded)} "
-               f"!= build-info {version}")
-        if phase == "end" or packaging:
-            problems.append(msg)
-        else:
-            warnings.append(msg + " (stale shipped binary; rebuild replaces it)")
+        problems.append(f"ytcabs-blood embedded version "
+                        f"{sorted(embedded)} != build-info {version} "
+                        "(stale shipped binary: rebuild, replace it "
+                        "deliberately, regenerate sums)")
     # Runnable check: health must answer ok; a --version/health
-    # string naming a different finalNN fails. A binary that
-    # cannot exec here (wrong arch) is noted, not failed: the
-    # serve-boot smoke later is the runnable proof on this host.
+    # string naming a different finalNN fails, in both phases.
+    # A binary that cannot exec here (wrong arch) also fails:
+    # the serve-boot smoke could not pass on this host either.
     for argv in (["./ytcabs-blood", "health"],
                  ["./ytcabs-blood", "--version"]):
         try:
             out = subprocess.run(argv, capture_output=True, text=True,
                                  timeout=10)
         except OSError as exc:
-            warnings.append(f"{' '.join(argv)} not runnable here: {exc}")
+            problems.append(f"{' '.join(argv)} not runnable here: {exc}")
             break
         except subprocess.TimeoutExpired:
             problems.append(f"{' '.join(argv)} timed out")
             break
         text = out.stdout + out.stderr
         named = set(re.findall(r"final[0-9]+[a-z]?", text))
-        if named and named != {version} and phase == "end":
+        if named and named != {version}:
             problems.append(f"{' '.join(argv)} names {sorted(named)} "
                             f"!= build-info {version}")
         if argv[1] == "health" and '"ok":true' not in text:
             problems.append("ytcabs-blood health does not answer ok:true")
-for w in warnings:
-    print("packaging WARNING: " + w, file=sys.stderr)
 if problems:
     print("packaging completeness FAILED:", file=sys.stderr)
     for x in problems:
@@ -794,7 +792,7 @@ def glob_regex(pat):
     try:
         return re.compile("^" + out + "$")
     except re.error:
-        # final68: an invalid class (e.g. [z-a]) must reach the Go
+        # final69: an invalid class (e.g. [z-a]) must reach the Go
         # Match validator below as a clean failure, not crash the
         # simulation with a Python re traceback. Never matches.
         return re.compile(r"(?!x)x")
@@ -839,7 +837,7 @@ def is_ignored(rules, path, git):
             ignored = not neg
     return ignored
 
-# final68: Go filepath.Match pattern validation for .dockerignore.
+# final69: Go filepath.Match pattern validation for .dockerignore.
 # Railway/Docker parse ignore patterns with Go Match semantics, NOT
 # Python fnmatch: inside [...] a '-' must form a valid lo-hi range
 # (lo <= hi, '-' never first/last), '^' negates, '\' escapes, and an
@@ -919,14 +917,16 @@ for bad_pat in ("[-_]", "[z-a]", "[a-]", "[-a]", "[]", "[^]",
         fail(f"go_match_error validator accepted bad pattern "
              f"{bad_pat!r} (validator regression)")
 for good_pat in ("**", "public/**", "public/**/*.json", "[a-z]",
-                 "[^a-z]", "[abc]", "[a-cx-z]", "ytcabs-blood"):
+                 "[^a-z]", "[abc]", "[a-cx-z]", "ytcabs-blood",
+                 "public/**/*[A-Z]*", "public/**/.*"):
     if go_match_error(good_pat) is not None:
         fail(f"go_match_error validator rejected valid pattern "
              f"{good_pat!r}: {go_match_error(good_pat)}")
 
-# final68 whitelist shape: ignore everything first, then re-include
-# ONLY Dockerfile + ytcabs-blood + public/ (plus the manifest and
-# the three known APKs restored after the public/ data exclusions).
+# final69 whitelist shape: ignore everything first, then re-include
+# ONLY Dockerfile + ytcabs-blood + public/ (plus the manifest, the
+# three known APKs and vendor/leaflet/LICENSE restored after the
+# public/ data/case-variant exclusions).
 # Any other '!' re-inclusion, or a return to a huge blacklist,
 # fails here instead of silently widening the build context.
 if not docker_patterns or docker_patterns[0] not in ("**", "*"):
@@ -934,6 +934,7 @@ if not docker_patterns or docker_patterns[0] not in ("**", "*"):
          "(** or *) before the whitelist re-inclusions")
 allowed_neg = {"!Dockerfile", "!ytcabs-blood", "!public/",
                "!public/**", "!public/manifest.json",
+               "!public/vendor/leaflet/LICENSE",
                "!public/downloads/yt-cabs-customer.apk",
                "!public/downloads/yt-cabs-driver.apk",
                "!public/downloads/yt-cabs-admin.apk"}
@@ -947,13 +948,14 @@ for pat in neg_patterns:
         fail(f".dockerignore re-includes non-whitelisted path: {pat}")
 if len(docker_patterns) > 80:
     fail(f".dockerignore has {len(docker_patterns)} patterns; the "
-         "final68 whitelist must stay minimal (<= 80), "
+         "final69 whitelist must stay minimal (<= 80), "
          "not grow back into a blacklist")
 docker_rules = load_ignore(".dockerignore")
 for path in ("Dockerfile", "ytcabs-blood", "public/index.html",
              "public/app.js", "public/sw.js", "public/manifest.json",
              "public/icons/logo.png",
              "public/vendor/leaflet/leaflet.js",
+             "public/vendor/leaflet/LICENSE",
              "public/downloads/yt-cabs-customer.apk",
              "public/downloads/yt-cabs-driver.apk",
              "public/downloads/yt-cabs-admin.apk"):
@@ -966,6 +968,17 @@ for path in ("data.json", ".env", "ytcabs/api.blood",
              "public/app.db", "public/.env",
              "public/credentials.json", "public/session-secret",
              "public/users.json", "public/downloads/evil.apk",
+             # final69 case variants: Docker matching is
+             # case-sensitive, so every one of these leaked into
+             # the image under the final68 lowercase-only patterns.
+             "public/SECRET.txt", "public/Secret.JSON", "public/.ENV",
+             "public/DATA.JSON", "public/Users.JSON", "public/ID_RSA",
+             "public/key.PEM", "public/TOKEN.txt",
+             "public/Admin-Password", "public/SERVICE_ACCOUNT.JSON",
+             "public/dump.SQL", "public/signing.P12",
+             "public/downloads/EVIL.APK", "public/MANIFEST.JSON",
+             "public/SeCrEt.TXT", "public/.netrc", "public/.hidden",
+             "public/passwd", "public/apikey.js", "public/kubeconfig",
              ".git/config", "README.md", "build-info.txt"):
     if not is_ignored(docker_rules, path, git=False):
         fail(f".dockerignore whitelist leaks non-runtime "
@@ -985,7 +998,16 @@ SECRET_PATHS = ["data.json", "data.jsonl", "public/data.jsonl",
                 "prod-data.json", "public/session-secret",
                 "public/admin-password", "users.json", "export.csv",
                 "public/customers.json", "id_ed25519", "mykeystore",
-                "bundle.tar.gz", "public/token.txt"]
+                "bundle.tar.gz", "public/token.txt",
+                # final69 case variants (both ignore files).
+                "public/SECRET.txt", "public/Secret.JSON",
+                "public/.ENV", "public/DATA.JSON", "public/Users.JSON",
+                "public/ID_RSA", "public/key.PEM", "public/TOKEN.txt",
+                "public/Admin-Password",
+                "public/SERVICE_ACCOUNT.JSON", "public/dump.SQL",
+                "public/signing.P12", "public/downloads/EVIL.APK",
+                "public/.netrc", "public/passwd", "public/apikey.js",
+                "public/kubeconfig"]
 for path in SECRET_PATHS:
     if not is_ignored(git_rules, path, git=True):
         fail(f".gitignore does not ignore secret/data path: {path}")
@@ -996,7 +1018,8 @@ REQUIRED_PATHS = ["Dockerfile", "ytcabs-blood", "public/index.html",
                   "public/downloads/yt-cabs-customer.apk",
                   "public/downloads/yt-cabs-driver.apk",
                   "public/downloads/yt-cabs-admin.apk",
-                  "public/vendor/leaflet/leaflet.js"]
+                  "public/vendor/leaflet/leaflet.js",
+                  "public/vendor/leaflet/LICENSE"]
 for path in REQUIRED_PATHS:
     if is_ignored(docker_rules, path, git=False):
         fail(f".dockerignore ignores required runtime file: {path}")
@@ -1039,9 +1062,9 @@ print("Dockerfile/healthcheck/ignore consistency ok: one pinned FROM, "
       "runtime-only COPY, one parsed HEALTHCHECK (curl -f /api/health "
       "&& grep ok+persistent, no ||/;/comment needles, durations "
       "parsed), railway timeout covers budget, ignore files simulated "
-      "(secret paths ignored, required files kept), final68 "
-      ".dockerignore whitelist + Go filepath.Match pattern "
-      "validation ok (no [-_] classes)")
+      "(secret paths incl. case variants ignored, required files "
+      "kept), final69 .dockerignore whitelist + Go filepath.Match "
+      "pattern validation ok (no [-_] classes)")
 PYEOF2
 
 # --- 1+2. blood check/test/lint/build ---------------------------------
@@ -1078,13 +1101,27 @@ if [ "$lint_warnings" -gt "$LINT_BASELINE_WARNING" ] || [ "$lint_advice" -gt "$L
   fail "blood lint debt grew above baseline; fix the new findings (do not raise the baseline silently)"
 fi
 
-step "blood build (temp, then move)"
-BUILD_TMP=$(mktemp "$ROOT/.ytcabs-blood.XXXXXX")
+step "blood build (temp outside package, hash-match shipped)"
+# final69 NON-MUTATING gate: the fresh build goes to the mktemp
+# dir, never into the package (the old gate mv-ed it over
+# ./ytcabs-blood, staling SHA256SUMS on every run and hiding a
+# stale shipped binary). The Blood build is deterministic, so
+# the fresh binary must hash-match the shipped one exactly: a
+# mismatch means the shipped binary is stale for the packaged
+# source (or the toolchain drifted) -- rebuild, replace
+# ./ytcabs-blood deliberately OUTSIDE this gate, regenerate
+# SHA256SUMS, re-run. Nothing here writes into the package.
+BUILD_TMP=$(mktemp "$TMP/ytcabs-blood-fresh.XXXXXX")
 (cd ytcabs && "$BLOOD_BIN" build ytcabs.main -o "$BUILD_TMP")
 chmod +x "$BUILD_TMP"
 "$BUILD_TMP" health | grep -q '"ok":true' || fail "freshly built binary health check failed"
 "$BUILD_TMP" demo >/dev/null || fail "freshly built binary demo failed"
-mv "$BUILD_TMP" "$ROOT/ytcabs-blood"
+fresh_hash=$(sha256sum "$BUILD_TMP" | cut -d' ' -f1)
+shipped_hash=$(sha256sum ./ytcabs-blood | cut -d' ' -f1)
+[ "$fresh_hash" = "$shipped_hash" ] \
+  || fail "fresh build sha256 $fresh_hash != shipped ytcabs-blood $shipped_hash (stale shipped binary or toolchain drift: rebuild, replace ./ytcabs-blood deliberately outside the gate, regenerate SHA256SUMS)"
+echo "fresh build hash-matches shipped ytcabs-blood: $shipped_hash"
+rm -f "$BUILD_TMP"
 BUILD_TMP=""
 ./ytcabs-blood health
 ./ytcabs-blood demo >/dev/null
@@ -1452,9 +1489,16 @@ KNOWN_APKS = {"public/downloads/yt-cabs-customer.apk",
               "public/downloads/yt-cabs-admin.apk"}
 
 def name_label(filename):
+    # final69: the name allowlist is EXACT-CASE only. A case
+    # variant (MANIFEST.JSON, .ENV.EXAMPLE) is not the legitimate
+    # file -- it is a data/secret shape wearing its name, and the
+    # .dockerignore uppercase exclusion keeps it out of the image
+    # while this scan fails it in the package.
+    if filename in NAME_ALLOWLIST:
+        return None
     low = filename.lower()
     if low in NAME_ALLOWLIST:
-        return None
+        return "secret-file-name"  # case variant of an allowlisted name
     stem, dot, ext = low.rpartition(".")
     if not dot:
         stem, ext = low, ""
@@ -1532,6 +1576,38 @@ def name_label(filename):
         return "secret-file-name"
     return None
 
+# final69 case-variant self-test: name_label must catch every
+# case shape of a secret/data name (it lowercases before matching,
+# and the allowlist above is exact-case). A regression here fails
+# the gate even on a clean package, instead of silently reopening
+# the case-variant leak.
+for _bad_name in ("SECRET.txt", "Secret.JSON", ".ENV", "DATA.JSON",
+                  "Users.XLSX", "ID_RSA", "key.PEM", "MANIFEST.JSON",
+                  ".ENV.EXAMPLE", "Admin-Password", "TOKEN.txt",
+                  "SERVICE_ACCOUNT.JSON", "dump.SQL", "signing.P12",
+                  "SeCrEt.TXT", "CREDENTIALS.json", "session-SECRET"):
+    if name_label(_bad_name) is None:
+        print(f"secret scan self-test FAILED: name_label({_bad_name!r})"
+              " is None (case-variant leak)", file=sys.stderr)
+        sys.exit(1)
+for _ok_name in ("manifest.json", "package.blood", ".env.example",
+                 "app.js", "index.html", "LICENSE", "leaflet.js",
+                 "yt-cabs-customer.apk"):
+    if name_label(_ok_name) is not None:
+        print(f"secret scan self-test FAILED: name_label({_ok_name!r})"
+              f" = {name_label(_ok_name)!r} (false positive)",
+              file=sys.stderr)
+        sys.exit(1)
+# Assignment scan is case-insensitive on the NAME too (built by
+# concatenation so this fixture is not itself a literal secret
+# assignment in the shipped script).
+_probe = "SESSION" + "_SECRET" + ' = "' + "Ab3dEf6hIjKlMnOp" + '"'
+if not assignment_labels(_probe):
+    print("secret scan self-test FAILED: uppercase secret "
+          "assignment not caught", file=sys.stderr)
+    sys.exit(1)
+print("secret scan case-variant self-test ok")
+
 def archive_kind(data):
     if data[:4] in (b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"):
         return "zip"
@@ -1599,12 +1675,24 @@ def scan_archive(rel, data, hits, depth=0):
                     hits.append(f"{rel}: archive-too-large-to-scan")
                     return
                 for info in infos:
+                    # final69 tar/zip member modes: setuid/setgid/
+                    # sticky, world-writable, or an executable bit
+                    # on anything but a known executable name all
+                    # fail (a mode-0 zip entry carries no unix
+                    # mode and is fine). Directory members are
+                    # mode-checked too, not skipped.
+                    zmode = (info.external_attr >> 16) & 0o7777
+                    if zmode & 0o7000 or zmode & 0o002 or (
+                            zmode & 0o111 and not info.is_dir()
+                            and pathlib.PurePosixPath(
+                                info.filename).name not in
+                            ("test.sh", "watch.sh", "watch-http.sh",
+                             "make-chunks.py", "ytcabs-blood")):
+                        hits.append(f"{rel}!{info.filename}: "
+                                    "archive-member-dangerous-mode "
+                                    f"({oct(zmode)})")
                     if info.is_dir():
                         continue
-                    zmode = (info.external_attr >> 16) & 0o7777
-                    if zmode & 0o7000 or zmode & 0o002:
-                        hits.append(f"{rel}!{info.filename}: "
-                                    "archive-member-dangerous-mode")
                     if info.flag_bits & 0x1:
                         members.append((info.filename, None))
                     else:
@@ -1620,12 +1708,25 @@ def scan_archive(rel, data, hits, depth=0):
                     hits.append(f"{rel}: archive-too-large-to-scan")
                     return
                 for info in infos:
-                    if info.mode & 0o7000 or info.mode & 0o002:
+                    # final69: same member-mode rule as zip above,
+                    # for files AND directories; special members
+                    # (device/fifo/symlink/hardlink) are
+                    # unscannable and fail by type, never skipped.
+                    if info.mode & 0o7000 or info.mode & 0o002 or (
+                            info.mode & 0o111 and not info.isdir()
+                            and pathlib.PurePosixPath(info.name).name
+                            not in ("test.sh", "watch.sh",
+                                    "watch-http.sh", "make-chunks.py",
+                                    "ytcabs-blood")):
                         hits.append(f"{rel}!{info.name}: "
-                                    "archive-member-dangerous-mode")
+                                    "archive-member-dangerous-mode "
+                                    f"({oct(info.mode & 0o7777)})")
+                    if info.isdir():
+                        continue
                     if not info.isfile():
-                        if info.issym() or info.islnk():
-                            members.append((info.name, None))
+                        hits.append(f"{rel}!{info.name}: "
+                                    "archive-member-special-type")
+                        members.append((info.name, None))
                         continue
                     f = t.extractfile(info)
                     members.append((info.name,
@@ -1819,15 +1920,47 @@ for pattern, src, out in (("public/c-app-*.js", "public/app.js", "chunks-app.js"
     print(f"chunk concat ok: {len(parts)} chunks == {src}")
 PYEOF
 node --check "$TMP/chunks-app.js" || fail "node --check concatenated app chunks"
-# Loader template script body must at least parse (__S__/__A__/__CH__
-# placeholders are plain identifiers).
-python3 - "$TMP" <<'PYEOF'
-import pathlib, re, sys
-text = pathlib.Path("loader-template.js").read_text(encoding="utf-8")
-m = re.search(r"<script>\n(.*)\n</script>", text, re.S)
-assert m, "loader-template.js: no <script> body"
-pathlib.Path(sys.argv[1], "loader-template-body.js").write_text(m.group(1), encoding="utf-8")
-print("loader-template.js script body extracted")
+# Loader template script body must parse (__S__/__A__/__CH__
+# placeholders are plain identifiers) AND must not drift from the
+# live loader inline in public/index.html (final69: the template
+# still carried the removed unvalidated <script src=app.js>
+# fallback). Comparison is byte-for-byte after normalising only
+# the V/S/A/CH manifest line and finalNN version tokens; the
+# template's own V= and bug-ai ?v= must equal $VERSION.
+python3 - "$TMP" "$VERSION" <<'PYEOF'
+import difflib, pathlib, re, sys
+tmp, version = sys.argv[1], sys.argv[2]
+tpl = pathlib.Path("loader-template.js").read_text(encoding="utf-8")
+idx = pathlib.Path("public/index.html").read_text(encoding="utf-8")
+def loader_body(text, where):
+    bodies = [b for b in re.findall(r"<script>(.*?)</script>", text, re.S)
+              if "chunk loader" in b]
+    assert len(bodies) == 1, f"{where}: expected exactly one chunk-loader <script> body, found {len(bodies)}"
+    return bodies[0]
+def normalize(body):
+    body = re.sub(r"var V='[^']*',S=(?:\d+|__S__),A=(?:\d+|__A__),"
+                  r"CH=(?:\{[^;]*\}|__CH__);",
+                  "var V='finalNN',S=__S__,A=__A__,CH=__CH__;", body)
+    body = re.sub(r"final[0-9]+[a-z]?", "finalNN", body)
+    return "\n".join(line.rstrip() for line in body.strip().splitlines())
+tpl_body = loader_body(tpl, "loader-template.js")
+idx_body = loader_body(idx, "public/index.html")
+assert f"var V='{version}'" in tpl_body, \
+    f"loader-template.js V= is not {version} (bump it with build-info)"
+assert f"bug-ai.js?v={version}" in tpl, \
+    f"loader-template.js header bug-ai ?v= is not {version}"
+if normalize(tpl_body) != normalize(idx_body):
+    print("loader-template.js DRIFT vs public/index.html live loader "
+          "(normalised V/S/A/CH + finalNN only):", file=sys.stderr)
+    for line in list(difflib.unified_diff(
+            normalize(tpl_body).splitlines(),
+            normalize(idx_body).splitlines(),
+            "loader-template.js", "public/index.html", lineterm=""))[:40]:
+        print(line, file=sys.stderr)
+    sys.exit(1)
+pathlib.Path(tmp, "loader-template-body.js").write_text(tpl_body, encoding="utf-8")
+print("loader-template.js in sync with live loader (no drift), "
+      f"V={version}")
 PYEOF
 node --check "$TMP/loader-template-body.js" || fail "node --check loader-template.js body"
 
@@ -1845,7 +1978,7 @@ step "nav-test.js"
 node nav-test.js
 
 # --- 8. APK verification (file side; served side below) -----------------
-step "APK verify (hash pin + zip listing + manifest package/version)"
+step "APK verify (hash pin + signer cert pin + zip listing + manifest)"
 python3 - <<'PYEOF'
 import hashlib, pathlib, re, shutil, struct, subprocess, sys, zipfile
 # final66 APK verification: hash pin + zip listing + manifest.
@@ -1863,6 +1996,61 @@ PINNED = {
     "driver": "27106b2d711981bbdb22f4d35e24de9221008c87ac0ff4d11ac1d9b86ecaed4c",
     "admin": "427d304cbb02c681a4b5133dbc81077e0af0458ce84a09a9d7b0a95b80b91686",
 }
+# final69: signer certificate pinned as-is (SHA-256 fingerprint of
+# the DER cert in META-INF/*.RSA; subject CN=Android Debug). The
+# APK hash pin alone would let a re-signed APK ship if the pin were
+# updated carelessly; the cert pin means the signer identity can
+# only change deliberately, in the same commit as a new pin here.
+# Signing itself is unchanged by this gate.
+PINNED_SIGNER_CERT_SHA256 = (
+    "9831554cee8d2260d4251e5b99e8deea8fe7e5aefb1eeddd0d4c817ea9cff60c")
+
+def _der_children(data, start, end):
+    # Yield (tag, tlv_start, content_start, content_end) per DER TLV.
+    pos = start
+    while pos < end:
+        tlv_start = pos
+        if pos + 2 > end:
+            raise ValueError("truncated DER")
+        tag = data[pos]; pos += 1
+        if tag & 0x1F == 0x1F:
+            raise ValueError("multi-byte DER tag unsupported")
+        first_len = data[pos]; pos += 1
+        if first_len & 0x80:
+            nbytes = first_len & 0x7F
+            if nbytes == 0 or nbytes > 4 or pos + nbytes > end:
+                raise ValueError("bad DER length")
+            length = int.from_bytes(data[pos:pos + nbytes], "big")
+            pos += nbytes
+        else:
+            length = first_len
+        if pos + length > end:
+            raise ValueError("DER length overruns buffer")
+        yield tag, tlv_start, pos, pos + length
+        pos += length
+
+def signer_certs(pkcs7_der):
+    # PKCS#7 ContentInfo -> [0] -> SignedData -> certs [0] IMPLICIT.
+    # Returns the DER bytes of each embedded certificate.
+    top = list(_der_children(pkcs7_der, 0, len(pkcs7_der)))
+    if len(top) != 1 or top[0][0] != 0x30:
+        raise ValueError("signature block is not PKCS#7 ContentInfo")
+    outer = list(_der_children(pkcs7_der, top[0][2], top[0][3]))
+    explicit = [c for c in outer if c[0] == 0xA0]
+    if len(explicit) != 1:
+        raise ValueError("PKCS#7 has no [0] SignedData")
+    signed = list(_der_children(pkcs7_der, explicit[0][2], explicit[0][3]))
+    if len(signed) != 1 or signed[0][0] != 0x30:
+        raise ValueError("PKCS#7 SignedData malformed")
+    certs = []
+    for tag, _ts, cs, ce in _der_children(pkcs7_der, signed[0][2], signed[0][3]):
+        if tag == 0xA0:  # certificates [0] IMPLICIT SET OF cert
+            for ctag, cts, _ccs, cce in _der_children(pkcs7_der, cs, ce):
+                if ctag != 0x30:
+                    raise ValueError("non-certificate in certs [0]")
+                certs.append(pkcs7_der[cts:cce])
+    return certs
+
 ENTRY_OK = re.compile(
     r"^(AndroidManifest\.xml|resources\.arsc|classes\d*\.dex|"
     r"res/.+|META-INF/[^/]+\.(SF|RSA|DSA|EC|MF))$")
@@ -1981,10 +2169,29 @@ for role, pin in PINNED.items():
                              "resources.arsc"):
                 if required not in names:
                     problems.append(f"{p}: missing {required}")
-            if not any(n.startswith("META-INF/")
-                       and n.endswith((".SF", ".RSA", ".DSA", ".EC"))
-                       for n in names):
+            sig_blocks = [n for n in names if n.startswith("META-INF/")
+                          and n.endswith((".RSA", ".DSA", ".EC"))]
+            if not sig_blocks:
                 problems.append(f"{p}: no META-INF signature entry")
+            elif len(sig_blocks) != 1:
+                problems.append(f"{p}: {len(sig_blocks)} signature "
+                                f"blocks {sig_blocks}, expected exactly 1")
+            else:
+                # final69 signer cert pin (see PINNED_SIGNER_CERT_SHA256).
+                certs = signer_certs(z.read(sig_blocks[0]))
+                if len(certs) != 1:
+                    problems.append(f"{p}: {len(certs)} signer certs, "
+                                    "expected exactly 1")
+                else:
+                    cert_hash = hashlib.sha256(certs[0]).hexdigest()
+                    print(f"apk {role}: signer cert sha256={cert_hash}")
+                    if cert_hash != PINNED_SIGNER_CERT_SHA256:
+                        problems.append(
+                            f"APK SIGNER CERT PIN MISMATCH {role}: got "
+                            f"{cert_hash} pinned "
+                            f"{PINNED_SIGNER_CERT_SHA256} (signer "
+                            "identity changed: update the pin "
+                            "deliberately, never silently)")
             dex = z.read("classes.dex") if "classes.dex" in names else b""
             if not dex.startswith(b"dex\n"):
                 problems.append(f"{p}: classes.dex has no dex magic")
@@ -2024,20 +2231,21 @@ if problems:
     for x in problems:
         print("  " + x, file=sys.stderr)
     sys.exit(1)
-print(f"APK verification ok: pinned hashes + distinct + zip listing "
+print(f"APK verification ok: pinned hashes + pinned signer cert + "
+      f"distinct + zip listing "
       f"allowlist + manifest package/version (app={want_name} "
       f"code={want_code} from build-info.txt"
       + (f", aapt badging agrees" if aapt else
          ", no aapt on PATH: AXML parsed directly") + ")")
 PYEOF
-# SHA256SUMS was verified pre-rebuild in step 0 (binary included);
-# re-verify the non-binary entries now to prove the test run
-# changed no packaged file. The rebuilt binary and the full
-# packaging completeness are rechecked at the end (step 10).
+# SHA256SUMS was verified in step 0 (binary included); re-verify
+# EVERY entry now to prove the test run changed no packaged file
+# (final69 non-mutating gate: binary included, no exceptions).
+# Full packaging completeness is rechecked at the end (step 10).
 if [ -f SHA256SUMS ]; then
-  sha256sum -c "$TMP/logs/sha256sums.nonbinary" >/dev/null \
-    || fail "SHA256SUMS non-binary entries changed during test run"
-  echo "SHA256SUMS re-verify ok (non-binary)"
+  sha256sum -c SHA256SUMS >/dev/null \
+    || fail "SHA256SUMS entries changed during test run (gate mutated the package?)"
+  echo "SHA256SUMS re-verify ok (all entries incl. ytcabs-blood)"
 else
   fail "SHA256SUMS is absent; it is mandatory always"
 fi
@@ -2149,12 +2357,11 @@ wait "$SERVER_PID" 2>/dev/null || true
 SERVER_PID=""
 
 # --- 10. end packaging recheck ---------------------------------------
-# final66: after the rebuild and the whole packaging list, prove
-# completeness again: every shipped file listed in SHA256SUMS,
-# every entry present, no extra unlisted files, exactly the 3
-# known APKs, binary present/executable/non-empty/listed with
-# the build-info version embedded (hash vs SHA256SUMS fatal
-# under PACKAGING=1, regenerate-sums warning otherwise).
+# final69: prove completeness again and that the gate mutated
+# nothing: every shipped file listed in SHA256SUMS, every entry
+# present, no extra unlisted files, exactly the 3 known APKs,
+# binary present/executable/non-empty/listed with the build-info
+# version embedded, hash vs SHA256SUMS fatal always.
 step "end packaging completeness recheck"
 packaging_check end
 echo "ALL BLOOD CHECKS PASSED"

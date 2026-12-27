@@ -1,4 +1,48 @@
-{ timeoutMs: 6000 }, 'driver');
+div'); el.id = 'offerOverlay'; document.body.appendChild(el); }
+  el.className = 'offer-modal'; el.setAttribute('role', 'alertdialog'); el.dataset.offerId = String(offer.id || ''); if (ytOfferBackHiddenId !== String(offer.id || '')) el.style.display = ''; // final66 new offer unhides after Back
+  const exp = Number(offer.offerExpiresAt || 0);
+  el.innerHTML = `<div class="offer-card"><h2>🔔 ${L('புதிய பயணம்!', 'New order!')}</h2>
+    <p><span class="pill">${tripLabel(offer)}</span> <b>${esc(offer.pickup || '')} → ${esc(offer.drop || '')}</b></p>
+    <p>${esc(offer.name || '')}${offer.phone ? ' · ' + esc(offer.phone) : ''}${offer.km ? ' · ' + num(offer.km) + ' km' : ''}${offer.offerDistKm != null ? ' · ' + L('ஏறும் இடம்', 'pickup') + ' ' + num(offer.offerDistKm) + ' km' : ''}${offer.etaMin ? ' · ' + L('வரும் நேரம் சுமார்', 'ETA ~') + num(offer.etaMin) + ' ' + L('நிமிடம்', 'min') : ''}${offer.estFare ? ' · ~' + money(offer.estFare) : ''}</p>
+    ${offerEmpty(offer) ? `<p>${L('ஏறும் இடத்திற்கு வரும் தூரம்', 'Pickup empty')} ${offerEmpty(offer).km.toFixed(1)} km · ${money(offerEmpty(offer).charge)}</p>` : ''}
+    ${exp ? `<p class="offer-countdown">⏳ <b id="offerCountdown"></b> ${L('வினாடிகளில் ஏற்றுக்கொள்ளுங்கள்', 'seconds to accept')}</p>` : ''}
+    <div class="row"><button class="green big" id="acceptBtn2" style="min-height:64px;font-size:20px">✅ ${L('ஏற்றுக்கொள்', 'Accept')}</button><button class="danger big" id="rejectBtn2" style="min-height:64px;font-size:20px">❌ ${L('வேண்டாம்', 'Reject')}</button></div>
+    ${offer.pickupLat != null ? `<a href="https://www.google.com/maps/dir/?api=1&destination=${num(offer.pickupLat)},${num(offer.pickupLng)}&travelmode=driving" target="_blank" rel="noopener"><button class="ghost big">🧭 ${L('ஏறும் இடத்திற்கு வழி', 'Navigate to pickup')}</button></a>` : ''}
+    </div>`;
+  const doAccept = () => acceptOffer(offer);
+  const doReject = async () => { const cap = ytSessionCapture('driver'); stopAllAlert(); renderOfferOverlay(null);
+    try { await api('/api/driver/reject', { body: { bookingId: offer.id } }, 'driver'); }
+    catch (e) { if (ytSessionStill('driver', cap)) alert(e.message); } if (ytSessionStill('driver', cap)) refreshDriver(); };
+  el.querySelector('#acceptBtn2').onclick = doAccept;
+  el.querySelector('#rejectBtn2').onclick = doReject;
+  if (offerCountdownTimer) clearInterval(offerCountdownTimer);
+  if (exp) { const tick = () => { const n = document.getElementById('offerCountdown');
+      if (n) n.textContent = Math.max(0, Math.ceil((exp - Date.now()) / 1000)); };
+    tick(); offerCountdownTimer = setInterval(tick, 500); }
+}
+window.ytOpenOffer = function (id) { // final38: notification tap deep-link
+  if (ytLockedView && ytLockedView !== 'driver') return;
+  view = 'driver'; try { syncTabs(); } catch {}
+  if (driverState && driverState.offer && (!id || String(driverState.offer.id) === String(id))) renderOfferOverlay(driverState.offer);
+  refreshDriver(); driverPollNow();
+};
+
+
+// final38 driver notifications (server-persisted, own only)
+function notifUnread() { return num(driverNotifs ? driverNotifs.unread : driverState?.notifUnread); } // server count coerced
+function notifListHtml() {
+  if (!driverNotifs) return `<p class="muted">${L('வருகிறது…','Loading…')}</p>`;
+  const list = driverNotifs.notifications || [];
+  if (!list.length) return `<p class="muted">${L('அறிவிப்புகள் இல்லை','No notifications yet')}</p>`;
+  return list.map(n => `<button type="button" class="notif-item${n.read ? '' : ' unread'}" data-notif-id="${idAttr(n.id)}" data-booking-id="${idAttr(n.bookingId)}" style="display:block;width:100%;text-align:left;margin:8px 0;padding:12px;border-radius:16px;${n.read ? 'opacity:.65' : 'border:2px solid var(--yellow,#f5c518);font-weight:700'}">
+    <div>${esc(n.title || '')}${n.read ? '' : ' 🔴'}</div>
+    <div class="muted">${esc(n.body || '')}</div>
+    <div class="muted">${fmtDate(n.at)} IST</div></button>`).join('');
+}
+async function loadDriverNotifs() {
+  if (!token('driver')) return;
+  const cap = ytSessionCapture('driver');
+  try { const fresh = await api('/api/driver/notifications', { timeoutMs: 6000 }, 'driver');
     if (!ytSessionStill('driver', cap)) return;
     driverNotifs = fresh;
     const el = document.getElementById('notifList'); if (el) { el.innerHTML = notifListHtml(); wireNotifItems(); }
@@ -40,7 +84,7 @@ function drawDriver() {
   const prevDrawer = document.querySelector('#drvDrawer .drawer');
   const drawerScroll = prevDrawer ? prevDrawer.scrollTop : 0;
   const s = driverState; if (!s) return;
-  syncBubbleOnline(!!s.me.online);
+  if (!s.__cached) syncBubbleOnline(!!s.me.online); // final69 cached draw never forces native service offline
   const box = $('#driverBox'); if (!box) return;
   const offer = s.offer, active = s.active;
   if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
@@ -126,26 +170,4 @@ function drawDriver() {
       ${photoField('pvehPhoto')}
       <label>${t('name')}</label><input id="pName" value="${esc(s.me.name)}">
       <label>${t('phone')}</label><input id="pPhone" inputmode="tel" value="${esc(s.me.phone||'')}">
-      <label>${L('இப்போதைய கடவுச்சொல் (phone/vehicle/document/password மாற்ற)','Current password (to change phone/vehicle/documents/password)')}</label><input id="pCurPass" type="password" autocomplete="current-password"><label>${L('புதிய கடவுச்சொல் (மாற்ற வேண்டுமெனில் மட்டும்)','New password (only to change)')}</label><input id="pPass" type="password" autocomplete="new-password">
-      <label>${L('வாகன எண்','Vehicle number')}</label><input id="pVeh" value="${esc(s.me.vehicleNo||'')}">
-      <label>${L('வாகன மாதிரி','Car model')}</label><input id="pModel" value="${esc(s.me.carModel||'')}">
-      <label>${L('வாகன வகை','Car type')}</label><select id="pType">${['Mini','Sedan','SUV'].map(v=>`<option value="${v}"${v===s.me.carType?' selected':''}>${carTypeLabel(v)}</option>`).join('')}</select>
-      ${['licence','rc','permit','insurance','pollution'].map(k=>{const doc=(s.me.docs||{})[k]||{};const v=s.me.aiDocs?.docs?.[k]?.verdict;return `<label>${docLabel(k)} ${doc.hasImg?'✅':''}${v?' · '+(v==='correct'?'✅':v==='wrong'?'❌':'⚠️'):''}</label>${photoField('pdoc_'+k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="pexp_${k}" type="date" value="${esc(doc.expiry||'')}">`;}).join('')}
-      <button class="big" id="profileSaveBtn">💾 ${L('சேமி','Save profile')}</button>
-      ${s.customerOnlinePayEnabled ? `<hr><h3>🏦 ${L('வங்கிக் கணக்கு — ஆன்லைன் கட்டணம் உங்கள் கணக்கிற்கு வர','Bank account — online trip payment to your account')}</h3>
-      ${s.payout?.linked ? `<p><b>${L('✅ வங்கிக் கணக்கு இணைக்கப்பட்டது','✅ Bank account linked')}</b> · ****${esc(s.payout.bankLast4 || '')} · ${esc(s.payout.ifsc || '')}</p><p class="muted">${L('மாற்ற வேண்டுமெனில் புது விவரம் போட்டுச் சேமியுங்கள்.','To change it, enter new details and save.')}</p>` : `<p class="muted">${L('வாடிக்கையாளர் ஆன்லைனில் செலுத்தினால் தொகை நேரடியாக உங்கள் வங்கிக் கணக்கிற்கு வரும். பணப் பயணத்திற்குப் பணப்பை அப்படியே.','When a customer pays online, the amount goes straight to your bank account. Cash trips still use the wallet.')}</p>`}
-      <label>${L('வங்கிக் கணக்கில் உள்ள பெயர்','Name on bank account')}</label><input id="payName" autocomplete="name" value="${esc(s.payout?.beneficiaryName || s.me.name || '')}">
-      <label>${L('வங்கிக் கணக்கு எண்','Bank account number')}</label><input id="payAcct" inputmode="numeric" autocomplete="off">
-      <label>${L('வங்கிக் கணக்கு எண்ணை மீண்டும் போடுங்கள்','Re-enter bank account number')}</label><input id="payAcct2" inputmode="numeric" autocomplete="off">
-      <label>IFSC</label><input id="payIfsc" autocomplete="off" style="text-transform:uppercase" value="${esc(s.payout?.ifsc || '')}">
-      <label>${L('மின்னஞ்சல் (வேண்டுமெனில் மட்டும்)','Email (optional)')}</label><input id="payEmail" type="email" autocomplete="email">
-      <label class="row" style="align-items:flex-start;gap:8px"><input type="checkbox" id="payTnc" style="width:auto;margin-top:4px"><span>${L('என் வங்கி விவரத்தைக் கட்டண நிறுவனத்திடம் கொடுக்கவும் விதிகளையும் ஏற்கிறேன்.','I agree to share my bank details with the payment company and accept its terms.')}</span></label>
-      <label>${L('இப்போதைய கடவுச்சொல்','Current password')}</label><input id="payCurPass" type="password" autocomplete="current-password"><button class="big" id="payoutSaveBtn">🏦 ${L('வங்கிக் கணக்கைச் சேமி','Save bank account')}</button>
-      <p class="muted" id="payoutMsg">${L('கணக்கு எண் இங்கே சேமிக்கப்படாது; கட்டண நிறுவனத்திற்கு மட்டும் அனுப்பப்படும். யாரிடமும் அரட்டையில் சொல்லாதீர்கள்.','Account number is not stored here; it is sent only to the payment company. Never share it in chat.')}</p>` : ''}
-      <p class="muted" id="profileMsg">${L('ஆவணம் மாறினால் மீண்டும் சரிபார்க்கப்படும்; நிர்வாகிக்கும் தெரியும்.','Changed documents are re-checked; Admin sees the update.')}</p></div>
-    </section>
-    <div class="driver-section" data-menu-panel="wallet"${driverMenuSection==='wallet'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>${walletHtml(s)}</div>
-    <section class="driver-section" data-menu-panel="trips"${driverMenuSection==='trips'?'':' hidden'}><button type="button" class="ghost drv-back">← ${L('பின்','Back')}</button>
-    <h3>🚖 ${L('பயண வரலாறு','Trip History')}</h3>
-    ${tripDetail ? `<div class="card">
-      <button type="button" class="ghost" id="
+      <label>${L('இப்போதைய கடவுச்சொல் (phone/vehicle/document/password மாற்ற)','Current password (to change phone/vehicle/d

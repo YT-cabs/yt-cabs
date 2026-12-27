@@ -1,4 +1,30 @@
- அழுத்துங்கள்.',
+focus(); return; } }
+    if (tripType === 'drop' && !(estKm > (settings.dropMinKm || 50))) { showModal(`<h3>${t('dropTaxi')}</h3><p>${L('ஒரு வழிப் பயணம் 50 km-க்கு மேல் செல்லும் பயணத்திற்கு மட்டும். 50 km-க்குள் சென்று திரும்பும் பயணத்தைத் தேர்ந்தெடுங்கள்.', 'Drop Taxi is only for trips over 50 km. Within 50 km, choose Round Trip.')}</p>`); return; }
+    // Priced-category guard: non-Sedan books only on a fresh server
+    // word (estimate/availability) saying enabled+priced; stale
+    // settings/cache or a restored draft can never book an unpriced
+    // category that shows "Price not available".
+    if (vehicleCategory !== 'sedan') {
+      const src = catEstimates || catAvailability;
+      const cc = src ? sanitizeCategories(src).find(c => c.id === vehicleCategory) : null;
+      if (!cc || !cc.enabled || (cc.fare == null && cc.first5Fare == null)) {
+        vehicleCategory = 'sedan'; renderCatCards(); bookingDraftSave();
+        $('#bookMsg').textContent = L('விலை இல்லை — Sedan தேர்ந்தெடுக்கப்பட்டது. மீண்டும் முன்பதிவு அழுத்துங்கள்.', 'Price not available — Sedan selected. Tap Book again.');
+        refreshEstimate(); return;
+      }
+    }
+    try {
+      const r = await api('/api/book', { body: { pickup: pickupText, drop: dropText, name: $('#name').value, phone: $('#phone').value, when: $('#when').value, tripType, vehicleCategory, pickupLat: num(pickupPos.lat), pickupLng: num(pickupPos.lng), dropLat: num(dropPos.lat), dropLng: num(dropPos.lng), estKm: tripKm() } }, 'customer');
+      if (!ytSessionStill('customer', bookCap)) return; // no cache/track UI under a new session
+      store.del('yt_booking_draft'); // booked for real now — draft gone
+      ytBoundCacheSet('yt_track', 'customer', JSON.stringify({ phone: $('#phone').value, code: r.booking.code }));
+      $('#bookMsg').innerHTML = `✅ ${L('முன்பதிவு முடிந்தது! குறியீடு', 'Booked! Code')}: <b>${esc(r.booking.code)}</b> — ${L('மேலே உங்கள் வாகனம் நேரடியாகத் தெரியும்.', 'Your cab is shown live above.')}`;
+      await showTrackedBooking($('#phone').value, r.booking.code, true);
+      if (ytSessionStill('customer', bookCap)) loadMyTrips(); // final68
+    } catch (e) {
+      if (!ytSessionStill('customer', bookCap)) return;
+      if (e.status === 0) { invalidateEstimate(); bookingDraftSave(); // offline: keep draft, say plainly it is NOT booked
+        $('#bookMsg').innerHTML = L('📴 இணையம் இல்லை — விவரம் இந்தக் கைபேசியில் சேமிக்கப்பட்டது. இது முன்பதிவு அல்ல. இணையம் வந்ததும் மீண்டும் முன்பதிவு அழுத்துங்கள்.',
           '📴 No internet — details saved on this phone. This is NOT a booking. Tap Book again when online.'); }
       else if (e.status === 401) { cleanupRole('customer'); renderBook(); }
       else if (e.code === 'driver_not_available') {
@@ -112,13 +138,15 @@ async function loadMyTrips() {
   const cap = ytSessionCapture('customer');
   try {
     const r = await api('/api/my-bookings', {}, 'customer');
-    if (!ytSessionStill('customer', cap)) return; // no redraw/cache/thanks after logout/switch r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); r.bookings.forEach(b => payConfirmingReconcile(b)); // final59 server resolves confirming
+    if (!ytSessionStill('customer', cap)) return; // no redraw/cache/thanks after logout/switch
+    r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); // final69 was comment-swallowed
+    r.bookings.forEach(b => payConfirmingReconcile(b)); // final59 server resolves confirming
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); ytBoundCacheDel('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
       <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ' + num(b.bill.km) + ' km · <b>' + money(b.bill.total) + '</b>' : ''}${b.rating ? ' · ⭐' + num(b.rating) : ''}${b.driver?.name && !ACTIVE.includes(b.status) ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
       <div class="row">${ACTIVE.includes(b.status) ? `<button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">🚕 ${t('track')}</button>` : `<button class="ghost myDetail" data-id="${idAttr(b.id)}">👁 ${L('விவரம் பார்', 'View detail')}</button>`}
-      ${isTripPaid(b) ? `<span class="pill">${L('✅ ஆன்லைனில் செலுத்தியாச்சு','✅ Paid online')}</span>` : payConfirmingIds.has(String(b.id)) ? `<span class="pill">${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்','⏳ Payment confirming — do not pay again')}</span>` : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b)) ? `<button class="big myPay" data-id="${idAttr(b.id)}">⚡ ${L('ஆன்லைனில் UPI செலுத்து','Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted myPayMsg" data-id="${idAttr(b.id)}"></p>` : ''}
+      ${isTripPaid(b) ? `<span class="pill">${L('✅ ஆன்லைனில் செலுத்தியாச்சு','✅ Paid online')}</span>` : payConfirmingHas(b.id) ? `<span class="pill">${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்','⏳ Payment confirming — do not pay again')}</span>` : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b)) ? `<button class="big myPay" data-id="${idAttr(b.id)}">⚡ ${L('ஆன்லைனில் UPI செலுத்து','Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted myPayMsg" data-id="${idAttr(b.id)}"></p>` : ''}
       ${b.bill ? `<button class="ghost myBill" data-id="${idAttr(b.id)}">⬇️ ${t('bill')}</button>` : ''}
       ${!ACTIVE.includes(b.status) ? `<button class="ghost myRebook" data-id="${idAttr(b.id)}">🔁 ${L('மீண்டும் முன்பதிவு', 'Rebook')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${idAttr(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
@@ -185,51 +213,4 @@ async function updateFare() {
   await refreshEstimate();
 }
 let catEstimates = null;
-let catAvailability = null; // final66 last server category word (enabled/priced) survives fare invalidation
-let estimateSeq = 0; // only the latest estimate may render
-// INVALIDATE-ESTIMATE-START (extracted by offline tests)
-// final59 central stale-fare invalidation: typing / place change /
-// rebook / failure / offline all go through here. Clears fare box,
-// category fares and lastEstimate, bumps estimateSeq so any in-flight
-// response for the old trip can never repaint.
-function invalidateEstimate(message) {
-  estimateSeq++;
-  lastEstimate = null;
-  catEstimates = null; // fares stale; catAvailability kept so a server-disabled/unpriced Mini/SUV never resurrects priced from stale settings
-  const box = $('#fareBox');
-  if (box) box.textContent = message || '';
-  renderCatCards();
-}
-// INVALIDATE-ESTIMATE-END
-function renderCatCards() {
-  const box = $('#catSeg'); if (!box) return;
-  // final62: before any estimate, settings categories show a priced
-  // Mini/SUV first5Fare/enabled. final65: once a server estimate has
-  // arrived it is AUTHORITATIVE — a category the server disabled or
-  // left unpriced must stay "Price not available" + disabled, never
-  // resurrected priced/selectable from stale settings/cache by an
-  // OR-merge. (Settings arrival invalidates the estimate and
-  // re-estimates, so the latest server word is what renders.)
-  const merged = sanitizeCategories(settings.categories);
-  const catSource = catEstimates || (typeof catAvailability !== 'undefined' ? catAvailability : null);
-  if (catSource) {
-    for (const ec of sanitizeCategories(catSource)) {
-      const m = merged.find(c => c.id === ec.id);
-      if (ec.id === 'sedan') { m.enabled = true; m.fare = catEstimates ? ec.fare : null; m.first5Fare = 100; }
-      else {
-        m.enabled = ec.enabled;
-        // final66 availability-only (fare invalidated): no stale trip
-        // fare, disabled/unpriced stays Price not available.
-        m.fare = catEstimates && ec.enabled ? ec.fare : null;
-        m.first5Fare = ec.enabled ? ec.first5Fare : null;
-      }
-    }
-  }
-  const cats = merged;
-  if (!cats.some(c => c.id === vehicleCategory && c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan'))) vehicleCategory = 'sedan';
-  box.innerHTML = cats.map(c => {
-    // final59: Sedan shows its first-5km price before any estimate;
-    // Mini/SUV stay "Price not available" + disabled until priced.
-    const priced = c.enabled && (c.fare != null || c.first5Fare != null || c.id === 'sedan');
-    const fare = c.fare != null && c.enabled ? money(c.fare)
-      : c.enabled && (c.first5Fare != null 
+let catAvailability = null; // final66 last server category word (enabled/priced) survives fare invalidati

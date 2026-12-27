@@ -1,4 +1,6 @@
-eturn leafletLoading;
+ map box shows its own message meanwhile.
+  if (Leaf() && leafletCssApplied()) return Promise.resolve(true);
+  if (leafletLoading) return leafletLoading;
   // final66: same-origin vendored Leaflet FIRST (public/vendor/leaflet/,
   // precached by SW) — map must not depend on a CDN being reachable.
   // CDNs remain only as fallback if the vendored copy fails.
@@ -251,6 +253,4 @@ function initMap(center) {
       if (gen !== mapGen || map !== thisMap || $('#map') !== el) return;
       try { thisMap.remove(); } catch {}
       map = null; markers = {}; mapTileFailedAt = Date.now();
-      googleEmbed(el, center); // markerPos/route kept: embed shows pickup->drop
-    };
-    const switchToStreet = () => { // in place: markers/route/nav s
+      googleEmbed(el, c

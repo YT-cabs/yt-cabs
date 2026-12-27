@@ -1,4 +1,6 @@
-urvive
+enter); // markerPos/route kept: embed shows pickup->drop
+    };
+    const switchToStreet = () => { // in place: markers/route/nav survive
       if (fellBack || gen !== mapGen || map !== thisMap) return;
       fellBack = true; baseIsStreet = true;
       try { thisMap.removeLayer(tiles); labels.forEach(l => thisMap.removeLayer(l)); } catch {}
@@ -214,43 +216,39 @@ const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
 const paidBookingIds = new Set(); // global paid set: every surface agrees
 const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
 const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
+const payConfirmingOwner = {}; // final69 booking id -> account owner hash (shared phone)
+const payIdemOwner = {}; // final69 booking id -> account owner hash for idempotency key
+const payOwnerNow = () => { try { return ytBoundCacheOwner('customer'); } catch { return ''; } };
+const payOwnerMine = owner => !owner || owner === payOwnerNow(); // legacy unbound = adopt
+const payConfirmingHas = id => payConfirmingIds.has(String(id)) && payOwnerMine(payConfirmingOwner[String(id)]);
 const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
 const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
 // Confirming ids + idempotency keys persist across reloads until the
 // server resolves them (paid / terminal / stale). A reload can never
 // turn a confirming payment back into a fresh Pay button.
 function payPersistSave() { try {
-  const map = {}; payConfirmingIds.forEach(id => { map[id] = payConfirmingAt[id] || Date.now(); });
+  // final69 entries carry their account owner: account B on a shared
+  // phone neither sees nor is blocked by account A's confirming trip,
+  // and A's entry is preserved (never deleted on logout) for A's return.
+  const map = {}; payConfirmingIds.forEach(id => { map[id] = { at: payConfirmingAt[id] || Date.now(), owner: payConfirmingOwner[id] || payOwnerNow() }; });
   store.set('yt_pay_confirming', JSON.stringify(map));
-  store.set('yt_pay_idem', JSON.stringify(payOnlineIdemKeys));
+  const idem = {}; for (const id of Object.keys(payOnlineIdemKeys)) idem[id] = { key: payOnlineIdemKeys[id], owner: payIdemOwner[id] || payOwnerNow() };
+  store.set('yt_pay_idem', JSON.stringify(idem));
 } catch {} }
 function payPersistLoad() { try {
   const raw = JSON.parse(store.get('yt_pay_confirming') || '[]') || [];
-  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now()]) // legacy list: age from upgrade
-    : Object.entries(raw).map(([id, at]) => [String(id), Number(at) || Date.now()]);
-  for (const [id, at] of entries) {
+  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now(), '']) // legacy list: age from upgrade
+    : Object.entries(raw).map(([id, v]) => [String(id),
+        Number(v && typeof v === 'object' ? v.at : v) || Date.now(),
+        String((v && typeof v === 'object' && v.owner) || '')]);
+  for (const [id, at, owner] of entries) {
     if (Date.now() - at > PAY_CONFIRMING_STALE_MS) continue; // stale: drop
-    payConfirmingIds.add(id); payConfirmingAt[id] = at;
+    payConfirmingIds.add(id); payConfirmingAt[id] = at; payConfirmingOwner[id] = owner;
   }
-  Object.assign(payOnlineIdemKeys, JSON.parse(store.get('yt_pay_idem') || '{}') || {});
+  const idemRaw = JSON.parse(store.get('yt_pay_idem') || '{}') || {};
+  for (const [id, v] of Object.entries(idemRaw)) {
+    if (v && typeof v === 'object') { payOnlineIdemKeys[id] = v.key; payIdemOwner[id] = String(v.owner || ''); }
+    else { payOnlineIdemKeys[id] = v; payIdemOwner[id] = ''; } // legacy plain key
+  }
   // Idempotency keys for stale-dropped confirming ids go too; keys for
-  // live confirming ids are always kept.
-  for (const id of Object.keys(payOnlineIdemKeys))
-    if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
-} catch {} }
-payPersistLoad();
-function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payPersistSave(); }
-function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payOnlineIdemKeys[String(id)]; payPersistSave(); }
-// Reconcile against server truth: paid, terminal (failed/cancelled/
-// refunded/expired/stale/…) or a stale confirming mark resolves;
-// anything else keeps the confirming block.
-function payConfirmingReconcile(b) {
-  if (!b || b.id == null) return;
-  const st = String(b.onlinePayment?.status || '').toLowerCase();
-  if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
-  else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
-  else if (payConfirmingIds.has(String(b.id)) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
-}
-// A verify response that says paid/credited === false (or a non-paid
-// status) is NOT a success: caller treats it as confirming, never paid.
-const verifyPaidOk = 
+  // live confirmin

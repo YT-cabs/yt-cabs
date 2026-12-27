@@ -457,6 +457,7 @@ function cleanupRole(role, opts) {
   const keepStored = !!(opts && opts.keepStoredSession);
   ytSessionGen[role] = (ytSessionGen[role] || 0) + 1; // in-flight refreshes of this session are now stale
   try { closeAllModals(); } catch {} // final66 ALL modals/overlays, all roles
+  try { document.querySelectorAll('.yt-toast').forEach(el => el.remove()); } catch {} // final69 toasts never survive logout/switch
   const viewFor = { customer: 'book', driver: 'driver', admin: 'admin' }[role];
   Object.keys(markerPos).forEach(k => {
     if (markerView[k] === viewFor || (role === 'admin' && k.startsWith('drv'))
@@ -1542,42 +1543,58 @@ const payOnlineIdemKeys = {}; // booking id -> idempotency key for this attempt
 const paidBookingIds = new Set(); // global paid set: every surface agrees
 const payConfirmingIds = new Set(); // verify failed after payment: confirming, never pay again
 const payConfirmingAt = {}; // booking id -> marked-at ms (stale expiry)
+const payConfirmingOwner = {}; // final69 booking id -> account owner hash (shared phone)
+const payIdemOwner = {}; // final69 booking id -> account owner hash for idempotency key
+const payOwnerNow = () => { try { return ytBoundCacheOwner('customer'); } catch { return ''; } };
+const payOwnerMine = owner => !owner || owner === payOwnerNow(); // legacy unbound = adopt
+const payConfirmingHas = id => payConfirmingIds.has(String(id)) && payOwnerMine(payConfirmingOwner[String(id)]);
 const PAY_CONFIRMING_STALE_MS = 72 * 3600 * 1000; // server/webhook resolves long before this
 const PAY_TERMINAL = ['failed', 'cancelled', 'canceled', 'refunded', 'expired', 'stale', 'void', 'voided', 'abandoned', 'timeout', 'rejected'];
 // Confirming ids + idempotency keys persist across reloads until the
 // server resolves them (paid / terminal / stale). A reload can never
 // turn a confirming payment back into a fresh Pay button.
 function payPersistSave() { try {
-  const map = {}; payConfirmingIds.forEach(id => { map[id] = payConfirmingAt[id] || Date.now(); });
+  // final69 entries carry their account owner: account B on a shared
+  // phone neither sees nor is blocked by account A's confirming trip,
+  // and A's entry is preserved (never deleted on logout) for A's return.
+  const map = {}; payConfirmingIds.forEach(id => { map[id] = { at: payConfirmingAt[id] || Date.now(), owner: payConfirmingOwner[id] || payOwnerNow() }; });
   store.set('yt_pay_confirming', JSON.stringify(map));
-  store.set('yt_pay_idem', JSON.stringify(payOnlineIdemKeys));
+  const idem = {}; for (const id of Object.keys(payOnlineIdemKeys)) idem[id] = { key: payOnlineIdemKeys[id], owner: payIdemOwner[id] || payOwnerNow() };
+  store.set('yt_pay_idem', JSON.stringify(idem));
 } catch {} }
 function payPersistLoad() { try {
   const raw = JSON.parse(store.get('yt_pay_confirming') || '[]') || [];
-  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now()]) // legacy list: age from upgrade
-    : Object.entries(raw).map(([id, at]) => [String(id), Number(at) || Date.now()]);
-  for (const [id, at] of entries) {
+  const entries = Array.isArray(raw) ? raw.map(id => [String(id), Date.now(), '']) // legacy list: age from upgrade
+    : Object.entries(raw).map(([id, v]) => [String(id),
+        Number(v && typeof v === 'object' ? v.at : v) || Date.now(),
+        String((v && typeof v === 'object' && v.owner) || '')]);
+  for (const [id, at, owner] of entries) {
     if (Date.now() - at > PAY_CONFIRMING_STALE_MS) continue; // stale: drop
-    payConfirmingIds.add(id); payConfirmingAt[id] = at;
+    payConfirmingIds.add(id); payConfirmingAt[id] = at; payConfirmingOwner[id] = owner;
   }
-  Object.assign(payOnlineIdemKeys, JSON.parse(store.get('yt_pay_idem') || '{}') || {});
+  const idemRaw = JSON.parse(store.get('yt_pay_idem') || '{}') || {};
+  for (const [id, v] of Object.entries(idemRaw)) {
+    if (v && typeof v === 'object') { payOnlineIdemKeys[id] = v.key; payIdemOwner[id] = String(v.owner || ''); }
+    else { payOnlineIdemKeys[id] = v; payIdemOwner[id] = ''; } // legacy plain key
+  }
   // Idempotency keys for stale-dropped confirming ids go too; keys for
   // live confirming ids are always kept.
   for (const id of Object.keys(payOnlineIdemKeys))
     if (!payConfirmingIds.has(id) && entries.some(([eid]) => eid === id)) delete payOnlineIdemKeys[id];
 } catch {} }
 payPersistLoad();
-function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payPersistSave(); }
-function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payOnlineIdemKeys[String(id)]; payPersistSave(); }
+function payConfirmingMark(id) { payConfirmingIds.add(String(id)); payConfirmingAt[String(id)] = Date.now(); payConfirmingOwner[String(id)] = payOwnerNow(); payPersistSave(); }
+function payConfirmingClear(id) { payConfirmingIds.delete(String(id)); delete payConfirmingAt[String(id)]; delete payConfirmingOwner[String(id)]; delete payOnlineIdemKeys[String(id)]; delete payIdemOwner[String(id)]; payPersistSave(); }
 // Reconcile against server truth: paid, terminal (failed/cancelled/
 // refunded/expired/stale/…) or a stale confirming mark resolves;
 // anything else keeps the confirming block.
 function payConfirmingReconcile(b) {
   if (!b || b.id == null) return;
+  if (payConfirmingIds.has(String(b.id)) && !payOwnerMine(payConfirmingOwner[String(b.id)])) return; // final69 another account's entry
   const st = String(b.onlinePayment?.status || '').toLowerCase();
   if (st === 'paid' || b.onlinePayment?.paid === true) { paidBookingIds.add(String(b.id)); payConfirmingClear(b.id); }
   else if (PAY_TERMINAL.includes(st) || ['cancelled', 'deleted'].includes(String(b.status || '').toLowerCase())) payConfirmingClear(b.id);
-  else if (payConfirmingIds.has(String(b.id)) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
+  else if (payConfirmingHas(b.id) && Date.now() - (payConfirmingAt[String(b.id)] || 0) > PAY_CONFIRMING_STALE_MS) payConfirmingClear(b.id); // stale
 }
 // A verify response that says paid/credited === false (or a non-paid
 // status) is NOT a success: caller treats it as confirming, never paid.
@@ -1593,13 +1610,14 @@ function refreshAfterPayment(b) { // final59 trips/detail/thanks/track all refre
 }
 async function payTripOnline(b, msgEl, btnEl, onPaid) {
   if (!b || isTripPaid(b) || !billTotalOk(b)) return;
-  if (payConfirmingIds.has(String(b.id))) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
+  if (payConfirmingHas(b.id)) { if (msgEl) msgEl.textContent = L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.'); return; }
   const bid = String(b.id);
   if (payOnlineInFlight.has(bid)) return; // double-tap: one checkout only
   payOnlineInFlight.add(bid);
-  if (!payOnlineIdemKeys[bid]) {
+  if (!payOnlineIdemKeys[bid] || !payOwnerMine(payIdemOwner[bid])) { // final69 never reuse another account's key
     payOnlineIdemKeys[bid] = 'yt-pay-' + bid + '-' +
       (window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(36).slice(2, 12));
+    payIdemOwner[bid] = payOwnerNow();
   }
   const idempotencyKey = payOnlineIdemKeys[bid]; payPersistSave(); // key survives reload
   const payCap = ytSessionCapture('customer');
@@ -1610,7 +1628,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
   const release = paid => {
     if (settled) return; settled = true;
     payOnlineInFlight.delete(bid);
-    if (paid) { delete payOnlineIdemKeys[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
+    if (paid) { delete payOnlineIdemKeys[bid]; delete payIdemOwner[bid]; payPersistSave(); } // next trip/attempt gets a fresh key
     window.__ytBusyPaymentBooking = false;
     if (!paid) setBtns(false); // dismissed/failed: customer may retry (same key)
   };
@@ -1651,7 +1669,7 @@ async function payTripOnline(b, msgEl, btnEl, onPaid) {
 }
 const onlinePayHtml = b => isTripPaid(b) // paid checked BEFORE onlinePayAvailable, total guarded
   ? `<p><b>${L('✅ ஆன்லைனில் செலுத்தியாச்சு', '✅ Paid online')}</b></p>`
-  : payConfirmingIds.has(String(b.id)) // final59 confirming renders everywhere, Pay never reappears
+  : payConfirmingHas(b.id) // final59 confirming renders everywhere, Pay never reappears
     ? `<p><b>${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')}</b></p>`
     : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b))
       ? `<p><b>${L('கட்டணம் செலுத்துங்க', 'Pay')}</b></p><button class="big" id="payOnlineBtn">⚡ ${L('ஆன்லைனில் UPI செலுத்து', 'Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted">${L('அல்லது பணமாக ஓட்டுநரிடம் செலுத்துங்க', 'or pay Cash to driver')}</p><p class="muted" id="payOnlineMsg"></p>` : '';
@@ -1755,7 +1773,7 @@ function maybeShowTripThanks(b, force = false) {
     thanksPopupTimer = setTimeout(dismissThanks, 5000);
   } else if (thanksHint) {
     // unpaid: NO auto-close, whether online pay is offered or cash-only
-    thanksHint.textContent = payConfirmingIds.has(String(b.id)) ? L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.') : b.onlinePayment?.onlinePayAvailable
+    thanksHint.textContent = payConfirmingHas(b.id) ? L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.') : b.onlinePayment?.onlinePayAvailable
       ? L('ஆன்லைனில் அல்லது பணமாகச் செலுத்திய பிறகு சரி அழுத்துங்கள். என் பயணங்களிலும் செலுத்தலாம்', 'Pay Online or Cash — tap OK after paying. Also available in My Trips')
       : L('ஓட்டுநரிடம் பணமாகச் செலுத்துங்கள் — செலுத்திய பிறகு சரி அழுத்துங்கள்', 'Please pay cash to the driver — tap OK after paying');
   }
@@ -1851,13 +1869,23 @@ function wireCustAuth() {
   const custAuth = async path => {
     if (path.includes('register') && newPasswordBad($('#cpass').value, 6)) { $('#authMsg').textContent = newPasswordMsg(6); return; } // final57
     const formEl = $('#clogin'), enteredPhone = $('#cphone').value.trim(); // final68
+    // final69: both auth buttons disabled while pending (double-tap /
+    // login+register race), session captured so a logout/switch in
+    // another tab during the await drops this login instead of
+    // clobbering the newer session.
+    const authBtns = [$('#clogin'), $('#creg')].filter(Boolean);
+    if (authBtns.some(b => b.disabled)) return;
+    authBtns.forEach(b => { b.disabled = true; });
+    const loginCap = { gen: ytSessionGen.customer || 0, sig: ytSessionSig('customer') };
+    const loginStill = () => (ytSessionGen.customer || 0) === loginCap.gen && ytSessionSig('customer') === loginCap.sig;
     try {
       const r = await api(path, { body: { name: $('#cname').value.trim(), phone: enteredPhone, password: $('#cpass').value, turnstileToken: turnstileToken('ts-cust') } });
-      if (!formEl || !formEl.isConnected) { delete r.token; return; } // switched/logged out meanwhile: never save this login over B
+      if (!formEl || !formEl.isConnected || !loginStill()) { delete r.token; return; } // switched/logged out meanwhile: never save this login over B
       if (claimPendingOf(r)) { $('#authMsg').textContent = claimPendingMsg(); return; } // not logged in
       if (!saveToken('customer', r.token, r.role, true, cleanSaved(r.phone) || enteredPhone)) { delete r.token; $('#authMsg').textContent = L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.'); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ store.set('yt_cust_name', cleanSaved(r.name) || ''); store.set('yt_cust_phone', cleanSaved(r.phone) || enteredPhone); try { if (ytTabSigs) ytTabSigs.customer = ytSessionSig('customer'); } catch {}
       view = 'book'; syncTabs(); renderBook(); robotWelcome('customer', cleanSaved(r.name) || store.get('yt_cust_name'));
-    } catch (e) { if (!formEl || !formEl.isConnected) return; resetTurnstile('ts-cust'); const am = $('#authMsg'); if (am) am.textContent = e.message; }
+    } catch (e) { if (!formEl || !formEl.isConnected || !loginStill()) return; resetTurnstile('ts-cust'); const am = $('#authMsg'); if (am) am.textContent = e.message; }
+    finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
   };
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
@@ -2195,13 +2223,15 @@ async function loadMyTrips() {
   const cap = ytSessionCapture('customer');
   try {
     const r = await api('/api/my-bookings', {}, 'customer');
-    if (!ytSessionStill('customer', cap)) return; // no redraw/cache/thanks after logout/switch r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); r.bookings.forEach(b => payConfirmingReconcile(b)); // final59 server resolves confirming
+    if (!ytSessionStill('customer', cap)) return; // no redraw/cache/thanks after logout/switch
+    r.bookings = (r.bookings || []).filter(b => b.status !== 'deleted'); // final69 was comment-swallowed
+    r.bookings.forEach(b => payConfirmingReconcile(b)); // final59 server resolves confirming
     if (!r.bookings.length) { box.innerHTML = `<p class="muted">${L('இன்னும் பயணம் இல்லை', 'No trips yet')}</p>`; hideActiveBooking(); ytBoundCacheDel('yt_track'); return; }
     const ACTIVE = ['waiting', 'offered', 'accepted', 'reached', 'odo_saved', 'started'];
     box.innerHTML = r.bookings.map(b => `<div class="card"><p class="route-big"><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span><br>🟢 ${esc(b.pickup)}<br>🔴 ${esc(b.drop)}</p>
       <p class="muted">${fmtDate(b.completedAt || b.cancelledAt || b.createdAt)} IST · ${L('குறியீடு', 'Code')} ${esc(b.code)}${b.bill ? ' · ' + num(b.bill.km) + ' km · <b>' + money(b.bill.total) + '</b>' : ''}${b.rating ? ' · ⭐' + num(b.rating) : ''}${b.driver?.name && !ACTIVE.includes(b.status) ? '<br>🧑‍✈️ ' + esc(b.driver.name) : ''}${discountLine(b) ? '<br><span class="offer-line">' + discountLine(b) + '</span>' : ''}${emptyLine(b) ? '<br>' + emptyLine(b) : ''}</p>
       <div class="row">${ACTIVE.includes(b.status) ? `<button class="ghost myTrack" data-phone="${esc(b.phone)}" data-code="${esc(b.code)}">🚕 ${t('track')}</button>` : `<button class="ghost myDetail" data-id="${idAttr(b.id)}">👁 ${L('விவரம் பார்', 'View detail')}</button>`}
-      ${isTripPaid(b) ? `<span class="pill">${L('✅ ஆன்லைனில் செலுத்தியாச்சு','✅ Paid online')}</span>` : payConfirmingIds.has(String(b.id)) ? `<span class="pill">${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்','⏳ Payment confirming — do not pay again')}</span>` : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b)) ? `<button class="big myPay" data-id="${idAttr(b.id)}">⚡ ${L('ஆன்லைனில் UPI செலுத்து','Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted myPayMsg" data-id="${idAttr(b.id)}"></p>` : ''}
+      ${isTripPaid(b) ? `<span class="pill">${L('✅ ஆன்லைனில் செலுத்தியாச்சு','✅ Paid online')}</span>` : payConfirmingHas(b.id) ? `<span class="pill">${L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்','⏳ Payment confirming — do not pay again')}</span>` : (b.onlinePayment?.onlinePayAvailable && billTotalOk(b)) ? `<button class="big myPay" data-id="${idAttr(b.id)}">⚡ ${L('ஆன்லைனில் UPI செலுத்து','Pay Online UPI')} ${money(b.bill.total)}</button><p class="muted myPayMsg" data-id="${idAttr(b.id)}"></p>` : ''}
       ${b.bill ? `<button class="ghost myBill" data-id="${idAttr(b.id)}">⬇️ ${t('bill')}</button>` : ''}
       ${!ACTIVE.includes(b.status) ? `<button class="ghost myRebook" data-id="${idAttr(b.id)}">🔁 ${L('மீண்டும் முன்பதிவு', 'Rebook')}</button>` : ''}
       ${cancellable(b) ? `<button class="danger myCancel" data-id="${idAttr(b.id)}">❌ ${L('முன்பதிவை ரத்து செய்', 'Cancel booking')}</button>` : ''}</div></div>`).join('');
@@ -2618,7 +2648,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final68'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final69'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -2728,7 +2758,7 @@ async function downloadBillInner(b, audience, billCap) {
   y += 140;
   y = wrapped(L('எழுத்தில்: ', 'Amount in words: ') + amountInWords(bill.total), M, y, CW, { s: 27, c: GRY }) + 18;
   const paidOnline = isTripPaid(b); // final59 M8 same paid truth as every surface
-  const payConfirming = !paidOnline && payConfirmingIds.has(String(b.id));
+  const payConfirming = !paidOnline && payConfirmingHas(b.id);
   // Only a server-offered online payment is "Online · Unpaid". A cash
   // trip (online pay not available, whatever stale status rides along)
   // bills as Cash — never Online Unpaid.
@@ -2785,21 +2815,33 @@ function renderDriver() {
     mountTurnstile();
     $('#dlogin').onclick = async e => {
       const formEl = e.currentTarget, enteredPhone = $('#dphone').value.trim(); // final68
-      try { const r = await api('/api/login-driver', { body: { phone: enteredPhone, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (!formEl.isConnected) { delete r.token; return; } if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || enteredPhone)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
-      catch (err) { if (!formEl.isConnected) return; resetTurnstile('ts-dlogin'); alert(err.message); }
+      const authBtns = [$('#dlogin'), $('#dreg')].filter(Boolean); // final69 disabled while pending
+      if (authBtns.some(b => b.disabled)) return;
+      authBtns.forEach(b => { b.disabled = true; });
+      const loginCap = { gen: ytSessionGen.driver || 0, sig: ytSessionSig('driver') }; // final69 session capture
+      const loginStill = () => (ytSessionGen.driver || 0) === loginCap.gen && ytSessionSig('driver') === loginCap.sig;
+      try { const r = await api('/api/login-driver', { body: { phone: enteredPhone, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (!formEl.isConnected || !loginStill()) { delete r.token; return; } if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || enteredPhone)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
+      catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dlogin'); alert(err.message); }
+      finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
     };
     $('#dreg').onclick = async e => {
       if (newPasswordBad($('#rpass').value)) { alert(newPasswordMsg()); return; } // final57
       const formEl = e.currentTarget; // final68: A's docs never submit/alert under B's form
+      const authBtns = [$('#dlogin'), $('#dreg')].filter(Boolean); // final69 disabled while pending
+      if (authBtns.some(b => b.disabled)) return;
+      authBtns.forEach(b => { b.disabled = true; });
+      const loginCap = { gen: ytSessionGen.driver || 0, sig: ytSessionSig('driver') }; // final69 session capture
+      const loginStill = () => (ytSessionGen.driver || 0) === loginCap.gen && ytSessionSig('driver') === loginCap.sig;
       try {
         const docs = {};
-        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) { docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value }; if (!formEl.isConnected) return; }
-        const photo = await fileToDataUrl($('#rphoto')); if (!formEl.isConnected) return;
-        const vehiclePhoto = await fileToDataUrl($('#rvehPhoto')); if (!formEl.isConnected) return;
+        for (const k of ['licence', 'rc', 'permit', 'insurance', 'pollution']) { docs[k] = { img: await fileToDataUrl($('#doc_' + k)), expiry: $('#exp_' + k).value }; if (!formEl.isConnected || !loginStill()) return; }
+        const photo = await fileToDataUrl($('#rphoto')); if (!formEl.isConnected || !loginStill()) return;
+        const vehiclePhoto = await fileToDataUrl($('#rvehPhoto')); if (!formEl.isConnected || !loginStill()) return;
         const rr = await api('/api/register-driver', { body: { name: $('#rname').value, phone: $('#rphone').value, password: $('#rpass').value, turnstileToken: turnstileToken('ts-dreg'), photo, vehiclePhoto, vehicleNo: $('#rveh').value, carModel: $('#rmodel').value, carType: $('#rtype').value, docs } });
-        if (!formEl.isConnected) return;
+        if (!formEl.isConnected || !loginStill()) return;
         alert(claimPendingOf(rr) ? claimPendingMsg() : L('✅ பதிவு முடிந்தது. நிர்வாகி ஒப்புதலுக்காகக் காத்திருங்கள்.', '✅ Registered. Please wait for Admin approval.'));
-      } catch (err) { if (!formEl.isConnected) return; resetTurnstile('ts-dreg'); alert(err.message); }
+      } catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dreg'); alert(err.message); }
+      finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
     };
     return;
   }
@@ -2807,14 +2849,17 @@ function renderDriver() {
   initMap();
   if (!driverState) { // final59 instant-home whitelist ONLY: name/vehicle/
     // model/canonical type. NO online state, me/docs/phone/location/wallet
-    // in localStorage — a cached driver always starts OFFLINE until the
-    // server state arrives.
+    // in localStorage (final69: in-memory home keeps last online intent
+    // so the cached draw does not force offline; storage stays clean).
     try { const c = JSON.parse(ytBoundCacheGet('yt_driver_cache', 'driver') || 'null');
       const src = c && (c.me || c); // old cache shape migrated + purged below
       if (src && src.name) {
         const home = { name: String(src.name), vehicleNo: String(src.vehicleNo || ''), carModel: String(src.carModel || ''),
-          carType: canonicalCarType(src.carType), online: false };
-        ytBoundCacheSet('yt_driver_cache', 'driver', JSON.stringify(home)); // purge any old private fields
+          carType: canonicalCarType(src.carType),
+          // final69 cached home must not force offline: keep last known
+          // online intent until server state arrives and decides.
+          online: !!(driverOnlineIntent || store.get('yt_driver_online') === '1') };
+        ytBoundCacheSet('yt_driver_cache', 'driver', JSON.stringify({ name: home.name, vehicleNo: home.vehicleNo, carModel: home.carModel, carType: home.carType })); // purge any old private fields, no online in storage
         driverState = { me: home, wallet: { balance: null, history: [], recharges: [] }, offer: null, active: null, done: [], cancelled: [], __cached: true };
         drawDriver();
       } else if (c) ytBoundCacheDel('yt_driver_cache');
@@ -2904,6 +2949,7 @@ function assignedChime() { // short two-tone: driver assigned (customer)
   if (navigator.vibrate) navigator.vibrate(200);
 }
 let driverFormCache = {};
+let endTripInFlight = false; // final69 End Trip + Skip share one submit guard
 const PROFILE_FIELDS = ['#pName', '#pPhone', '#pVeh', '#pModel', '#pType', '#pexp_licence', '#pexp_rc', '#pexp_permit', '#pexp_insurance', '#pexp_pollution'];
 const DRIVER_FIELDS = ['#odo', '#odoStartOpt', '#odoEndOpt', '#waitH', '#toll', '#park', '#tpTollReceipt', '#tpTollCustConfirm', '#tpParkReceipt', '#tpParkCustConfirm', '#rechAmt', '#payName', '#payIfsc', '#payEmail', ...PROFILE_FIELDS];
 function captureDriverForm() { DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (el) driverFormCache[sel] = el.type === 'checkbox' ? el.checked : el.value; }); }
@@ -3066,7 +3112,7 @@ function drawDriver() {
   const prevDrawer = document.querySelector('#drvDrawer .drawer');
   const drawerScroll = prevDrawer ? prevDrawer.scrollTop : 0;
   const s = driverState; if (!s) return;
-  syncBubbleOnline(!!s.me.online);
+  if (!s.__cached) syncBubbleOnline(!!s.me.online); // final69 cached draw never forces native service offline
   const box = $('#driverBox'); if (!box) return;
   const offer = s.offer, active = s.active;
   if (offer) { lastOfferId = offer.id; startAlert(offer.id); } else { lastOfferId = null; stopAlert(); }
@@ -3245,7 +3291,10 @@ function drawDriver() {
   $('#dlogout').onclick = () => { driverMenuOpen = false; logoutRole('driver', renderDriver); }; // final59 shared cleanup
   if ($('#goOnline')) $('#goOnline').onclick = async e => { ensureAudio(); e.currentTarget.disabled=true; const onlineCap = ytSessionCapture('driver'); if(driverState?.me)driverState.me.online=true; syncBubbleOnline(true); drawDriver();
     try { await api('/api/driver/online',{body:{}},'driver'); }
-    catch(err) { if (!ytSessionStill('driver', onlineCap)) return; alert(err.message); }
+    catch(err) { // final69 Go Online FAILED: revert optimistic online, NO GPS/heartbeat start
+      if (!ytSessionStill('driver', onlineCap)) return;
+      if (driverState?.me) driverState.me.online = false;
+      syncBubbleOnline(false); stopWatch(); removeMarker('me'); drawDriver(); alert(err.message); return; }
     if (!ytSessionStill('driver', onlineCap)) return; // final68 logout/switch during Go Online: NO GPS/heartbeat restart, no location as next driver
     startWatch(onlineCap); refreshDriver(); };
   if ($('#goOffline')) $('#goOffline').onclick = async () => { const offlineCap = ytSessionCapture('driver'); syncBubbleOnline(false); stopWatch(); removeMarker('me'); if (driverState?.me) driverState.me.online = false; drawDriver(); try { await api('/api/driver/offline', { body: {} }, 'driver'); } catch {} if (ytSessionStill('driver', offlineCap)) refreshDriver(); };
@@ -3301,6 +3350,7 @@ function drawDriver() {
     el.textContent = (a.ok && b.ok && b.val > a.val) ? '🚗 ' + L('தூரமானி தூரம்', 'Odometer distance') + ': ' + (b.val - a.val).toFixed(1) + ' km' : ''; };
   ['#odoStartOpt', '#odoEndOpt'].forEach(sel => { const el = $(sel); if (el) el.addEventListener('input', odoPreview); }); odoPreview();
   const doEnd = async (skipOdo, btn) => {
+    if (endTripInFlight) return; // final69 double-tap End/Skip: one submit only
     let body = { bookingId: active.id, waitingHrs: $('#waitH')?.value || '0', toll: $('#toll')?.value || '0', parking: $('#park')?.value || '0', ...tollParkFlagsRead('tp') };
     if (!skipOdo) {
       const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
@@ -3310,14 +3360,17 @@ function drawDriver() {
       else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
       else body = { ...body, odoStart: a.val, odoEnd: b.val };
     }
-    if (btn) btn.disabled = true;
+    endTripInFlight = true; // final69 guard set only after validation passed
+    const endBtns = [$('#endBtn'), $('#skipEndOdoBtn')].filter(Boolean);
+    endBtns.forEach(b => { b.disabled = true; }); if (btn) btn.disabled = true;
     const endCap = ytSessionCapture('driver'); // final68 End Trip modal of A never shows under B
     try { const r = await api('/api/driver/end', { body }, 'driver');
       if (!ytSessionStill('driver', endCap)) return;
       driverFormCache = {}; await refreshDriver(true);
       if (!ytSessionStill('driver', endCap)) return;
       const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">${money(done.bill.total)}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${num(done.bill.km)} km${done.startOdo != null && done.endOdo != null ? '<br>🚗 ' + L('தூரமானி', 'Odometer') + ' ' + num(done.startOdo) + ' → ' + num(done.endOdo) + ' = ' + Number(done.bill.odoKm || (done.endOdo - done.startOdo)).toFixed(1) + ' km' : ''}</p>`); }
-    catch (err) { if (!ytSessionStill('driver', endCap)) return; if (btn) btn.disabled = false; odoMsg(err.message); alert(err.message); }
+    catch (err) { if (!ytSessionStill('driver', endCap)) return; odoMsg(err.message); alert(err.message); }
+    finally { endTripInFlight = false; endBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
   };
   if ($('#endBtn')) $('#endBtn').onclick = e => doEnd(false, e.currentTarget);
   if ($('#skipEndOdoBtn')) $('#skipEndOdoBtn').onclick = e => doEnd(true, e.currentTarget);
@@ -3570,14 +3623,22 @@ function wireWallet(s) {
   };
 }
 let gpsLastSentAt = 0, gpsLastSentPos = null, gpsHeartbeat = null, gpsErrorShown = false;
+// final69 real fix time (position timestamp), not send time: heartbeat
+// must never resend a stale fix as fresh when watchPosition stops.
+let gpsLastFixAt = 0, gpsStale = false, gpsFreshReqAt = 0;
+const GPS_FIX_FRESH_MS = 30000; // send only fixes younger than 30s
 let gpsRetryTimer = null, gpsRetryCount = 0; // final35 permission-race retry
 let driverOnlineIntent = false, driverOnlineSince = 0; // final23: GPS sends only while driver intends online
 async function sendDriverGps(pos, force, capIn) {
   if (!driverOnlineIntent || !hasSession('driver')) return;
+  // final69 stale fix never sent as fresh (heartbeat or queued callback)
+  if (pos && pos.at && Date.now() - pos.at >= GPS_FIX_FRESH_MS) { markGpsStale(); return; }
+  if (pos && pos.at) { gpsLastFixAt = Math.max(gpsLastFixAt, pos.at); gpsStale = false; }
   const cap = capIn || ytSessionCapture('driver'); // final68: watch callbacks carry their session
   if (!ytSessionStill('driver', cap)) return; // A's GPS never sends as next driver
   const now = Date.now();
   const moved = !gpsLastSentPos || havKm(gpsLastSentPos, pos) * 1000 >= 15;
+  gpsLastSentPos = pos; // final69 latest fix coords/time even when send is throttled
   if (!force && !moved && now - gpsLastSentAt < 4000) return;
   gpsLastSentAt = now; gpsLastSentPos = pos; myPos = pos;
   gpsErrorShown = false; gpsRetryCount = 0;
@@ -3588,6 +3649,22 @@ async function sendDriverGps(pos, force, capIn) {
   if (!ytSessionStill('driver', cap) || !driverOnlineIntent) return;
   try { setMarker('me', pos, '🧑‍✈️ ' + L('நீங்கள்', 'You') + (driverState?.me?.carType ? ' · ' + carTypeLabel(driverState.me.carType) : ''), { car: driverState?.me?.carType || 'Sedan', heading: pos.heading }); } catch {}
   navOnGps(pos); // final37 follow + banner + off-route re-route
+}
+function markGpsStale() { // final69 no fresh fix: show stale/offline, drop own marker
+  if (gpsStale) return; gpsStale = true;
+  const m = $('#gpsMsg');
+  if (m) m.textContent = '📍 ' + L('GPS பழையது — புதிய இருப்பிடம் வரும் வரை நீங்கள் வரைபடத்தில் தெரியமாட்டீர்கள் (offline).', 'GPS is stale — you are offline on the map until a fresh fix arrives.');
+  try { removeMarker('me'); } catch {}
+}
+function requestFreshGpsFix(capIn) { // one throttled fresh fix instead of resending stale
+  const now = Date.now();
+  if (now - gpsFreshReqAt < 10000 || !navigator.geolocation) return;
+  gpsFreshReqAt = now;
+  const cap = capIn || ytSessionCapture('driver');
+  navigator.geolocation.getCurrentPosition(
+    p => { if (ytSessionStill('driver', cap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, true, cap); },
+    e => { if (ytSessionStill('driver', cap)) gpsError(e, cap); },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
 }
 function gpsError(e, capIn) {
   if (capIn && !ytSessionStill('driver', capIn)) return; // final68
@@ -3624,13 +3701,20 @@ function startWatch(capIn) {
   // immediate high-accuracy fix first: online + visible on map at once,
   // before any booking (watchPosition first fix can be slow)
   navigator.geolocation.getCurrentPosition(
-    p => { if (ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, true, watchCap); },
+    p => { if (ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, true, watchCap); },
     e => { if (ytSessionStill('driver', watchCap)) gpsError(e, watchCap); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
   watchId = navigator.geolocation.watchPosition(
-    p => { if (ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading }, false, watchCap); },
+    p => { if (ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps({ lat: p.coords.latitude, lng: p.coords.longitude, accuracy: p.coords.accuracy, heading: p.coords.heading, at: p.timestamp || Date.now() }, false, watchCap); },
     e => { if (ytSessionStill('driver', watchCap)) gpsError(e, watchCap); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
-  // heartbeat: stationary drivers still stay fresh (30s window, 10s beat)
-  gpsHeartbeat = setInterval(() => { if (gpsLastSentPos && ytSessionStill('driver', watchCap) && driverOnlineIntent) sendDriverGps(gpsLastSentPos, true, watchCap); }, 10000);
+  // heartbeat (final69): resend ONLY a fix younger than 30s. If
+  // watchPosition has stopped, the last fix goes stale: mark
+  // stale/offline and ask for one fresh fix — never resend the old
+  // position as if fresh (server freshness window is 30s).
+  gpsHeartbeat = setInterval(() => {
+    if (!ytSessionStill('driver', watchCap) || !driverOnlineIntent) return;
+    if (gpsLastSentPos && gpsLastFixAt && Date.now() - gpsLastFixAt < GPS_FIX_FRESH_MS) sendDriverGps(gpsLastSentPos, true, watchCap);
+    else if (gpsLastFixAt) { markGpsStale(); requestFreshGpsFix(watchCap); }
+  }, 10000);
   setTimeout(() => { if (ytSessionStill('driver', watchCap)) refreshDriver(); }, 1500);
 }
 function stopWatch() {
@@ -3639,6 +3723,7 @@ function stopWatch() {
   if (gpsHeartbeat) clearInterval(gpsHeartbeat); gpsHeartbeat = null;
   if (gpsRetryTimer) { clearTimeout(gpsRetryTimer); gpsRetryTimer = null; }
   gpsRetryCount = 0; gpsErrorShown = false;
+  gpsLastFixAt = 0; gpsStale = false; gpsFreshReqAt = 0; // final69
 }
 // final35: native APK tells the page when Android location permission is
 // granted / the driver returns from Settings with it ON -> retry at once
@@ -3701,7 +3786,11 @@ function findAdminField(key) {
 // while a file is picked); checkbox/radio state is `checked`, not value
 // (restoring value="on" corrupted the field and lost the tick).
 const adminFieldValue = el => (el.type === 'checkbox' || el.type === 'radio') ? el.checked : el.value;
+// final69 password fields are NEVER cached/restored: a redraw must not
+// retain a typed driver/customer/Admin password in adminFormCache.
+const adminSecretField = el => el.type === 'password' || /pass(word)?|secret|api[_-]?key/i.test(el.id || '');
 function setAdminField(el, v) {
+  if (adminSecretField(el)) { try { el.value = ''; } catch {} return; } // final69 never restore a password
   if (el.type === 'file') { try { el.value = ''; } catch {} return; }
   if (el.type === 'checkbox' || el.type === 'radio') { el.checked = !!v; return; }
   el.value = v ?? '';
@@ -3711,6 +3800,7 @@ function captureAdminForm() {
   box.querySelectorAll('input,select,textarea').forEach(el => {
     if (el.type === 'file') return; // never cache a fakepath
     const k = adminFieldKey(el);
+    if (adminSecretField(el)) { delete adminFormCache[k]; return; } // final69 no passwords retained
     if (!adminClearKeys.has(k)) adminFormCache[k] = adminFieldValue(el);
   });
 }
@@ -3719,6 +3809,7 @@ function restoreAdminForm(focusKey, selStart, selEnd) {
   box.querySelectorAll('input,select,textarea').forEach(el => {
     if (el.type === 'file') return; // leave the fresh empty picker alone
     const k = adminFieldKey(el);
+    if (adminSecretField(el)) { delete adminFormCache[k]; return; } // final69 password stays blank after redraw
     if (adminClearKeys.has(k)) { setAdminField(el, (el.type === 'checkbox' || el.type === 'radio') ? false : ''); delete adminFormCache[k]; adminDirty.delete(k); }
     else if (k in adminFormCache) setAdminField(el, adminFormCache[k]);
   });
@@ -3738,7 +3829,9 @@ function clearAdminFields(keys) { keys.forEach(k => { adminClearKeys.add(k); adm
 function clearAdminEditCache() { [...Object.keys(adminFormCache), ...adminDirty].forEach(k => { if (/^#(adp|acp|adDoc|adExp|bkTp|bkPickup|bkDrop|bkKm|bkWait|bkToll|bkPark)/.test(k)) { delete adminFormCache[k]; adminDirty.delete(k); } }); }
 const adminFieldTouched = e => { // final57: file -> busy-check only, checkbox -> checked
   if (!e.target.closest || !e.target.closest('#adminBox') || e.target.type === 'file') return;
-  const k = adminFieldKey(e.target); adminDirty.add(k); adminFormCache[k] = adminFieldValue(e.target);
+  const k = adminFieldKey(e.target); adminDirty.add(k);
+  if (adminSecretField(e.target)) { delete adminFormCache[k]; return; } // final69 dirty (blocks redraw) but value never cached
+  adminFormCache[k] = adminFieldValue(e.target);
 };
 document.addEventListener('input', adminFieldTouched);
 document.addEventListener('change', adminFieldTouched);
@@ -3814,8 +3907,12 @@ function renderAdmin() {
     mountTurnstile();
     $('#alogin').onclick = async e => {
       const formEl = e.currentTarget; // final68
-      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value, turnstileToken: turnstileToken('ts-admin') } }); if (!formEl.isConnected) { delete r.token; return; } if (!saveToken('admin', r.token, r.role, true, r.id || r.username || r.name || '')) { delete r.token; showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3>`); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ adminMsg = ''; adminState = null; renderAdmin(); }
-      catch (err) { if (!formEl.isConnected) return; resetTurnstile('ts-admin'); showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(err.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
+      if (formEl.disabled) return; formEl.disabled = true; // final69 disabled while pending
+      const loginCap = { gen: ytSessionGen.admin || 0, sig: ytSessionSig('admin') }; // final69 session capture
+      const loginStill = () => (ytSessionGen.admin || 0) === loginCap.gen && ytSessionSig('admin') === loginCap.sig;
+      try { const r = await api('/api/login-admin', { body: { password: $('#apass').value, turnstileToken: turnstileToken('ts-admin') } }); if (!formEl.isConnected || !loginStill()) { delete r.token; return; } if (!saveToken('admin', r.token, r.role, true, r.id || r.username || r.name || '')) { delete r.token; showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3>`); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ adminMsg = ''; adminState = null; renderAdmin(); }
+      catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-admin'); showModal(`<h3>⚠️ ${L('உள்நுழைய முடியவில்லை', 'Login failed')}</h3><p>${esc(err.message)}</p><p class="muted">${L('நிர்வாகிக் கடவுச்சொல்லைச் சரியாகப் போட்டு மீண்டும் முயலுங்கள்.', 'Type the Admin password correctly and try again.')}</p>`); }
+      finally { if (formEl.isConnected) formEl.disabled = false; }
     };
     return;
   }
@@ -4662,21 +4759,28 @@ function helpReplyUnsafe(reply) {
   if (/(₹|rs\.?|rupees?)\s*\d+\s+(less|kammi|kurai\w*)\b/i.test(norm)) return true;
   if (/\b\d+\s*(rupees?|rs\.?)\s+(less|kammi|kurai\w*)\b/i.test(norm)) return true;
   // --- allowed public facts stripped before rate checks ---
+  // final69 strip-span bypass fix: the filler between an allowed-fact
+  // anchor and its amount is TEMPERED — it can never swallow a %, a
+  // rupee amount, a digit or a leak word. Before, "Drop Taxi 5%
+  // deduction, only over 50 km" / "First 5 km 5% off ₹100" /
+  // "Waiting 5% ₹70 per hour" had the leak inside the stripped span
+  // and passed every later check.
+  const stripFill = '(?:(?![%₹\\d]|commission|deduct|discount|offer|\\boff\\b|per\\s*km|paise|percent|சதவீதம்|தரகு|சலுகை|தள்ளுபடி)[^.!?\\n])';
   const stripped = norm
-    .replace(/(first\s*5\s*km|முதல்\s*5\s*(km|கி\.?மீ\.?|கிலோ\s*மீட்டர்|கிமீ))[^.!?\n]{0,40}(₹|rs\.?|ரூபாய்|rupees?)?\s*100\b/gi, ' ')
-    .replace(/(₹|rs\.?|ரூபாய்|rupees?)?\s*100\b[^.!?\n]{0,40}(first\s*5\s*km|முதல்\s*5)/gi, ' ')
-    .replace(/(waiting|காத்திருப்பு)[^.!?\n]{0,50}(₹|rs\.?|rupees?)?\s*70\b/gi, ' ')
-    .replace(/(₹|rs\.?|rupees?)?\s*70\b[^.!?\n]{0,40}(waiting|per\s*hour|\/\s*hour|மணி)/gi, ' ')
+    .replace(new RegExp('(first\\s*5\\s*km|முதல்\\s*5\\s*(km|கி\\.?மீ\\.?|கிலோ\\s*மீட்டர்|கிமீ))' + stripFill + '{0,40}(₹|rs\\.?|ரூபாய்|rupees?)?\\s*100\\b', 'gi'), ' ')
+    .replace(new RegExp('(₹|rs\\.?|ரூபாய்|rupees?)?\\s*100\\b' + stripFill + '{0,40}(first\\s*5\\s*km|முதல்\\s*5)', 'gi'), ' ')
+    .replace(new RegExp('(waiting|காத்திருப்பு)' + stripFill + '{0,50}(₹|rs\\.?|rupees?)?\\s*70\\b', 'gi'), ' ')
+    .replace(new RegExp('(₹|rs\\.?|rupees?)?\\s*70\\b' + stripFill + '{0,40}(waiting|per\\s*hour|\\/\\s*hour|மணி)', 'gi'), ' ')
     // final68 legit Drop allowance stripped before ALL radius/rate checks
-    .replace(/\b(drop\s*taxi|drop|one[-\s]?way)\b[^.!?\n]{0,40}\b(over|above|more\s+than|beyond|only\s+over)\s*(50|fifty)[\s-]*(km|kilomet\w*)\b/gi, ' ')
-    .replace(/\b(over|above|more\s+than)\s*(50|fifty)[\s-]*(km|kilomet\w*)[^.!?\n]{0,40}\b(drop|one[-\s]?way)\b/gi, ' ')
-    .replace(/(ஒரு\s*வழி|டிராப்)[^.!?\n]{0,40}50\s*(கிமீ|கி\.?மீ\.?|km)[^.!?\n]{0,20}மேல்/g, ' ')
-    .replace(/50\s*(கிமீ|கி\.?மீ\.?|km)[^.!?\n]{0,20}மேல்[^.!?\n]{0,40}(ஒரு\s*வழி|டிராப்)/g, ' ');
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
+    .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
+    .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
+    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ');
   const wordNum = '((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:one|two|three|four|five|six|seven|eight|nine)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
   // --- percent: block %/percent/சதவீதம் unless it is only the allowed
   // first5/waiting facts (which never carry a percent) ---
-  if (/%|percent|percentage|pct\b|சதவீதம்|சதவிகிதம்/i.test(stripped)) return true;
-  if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(stripped)) return true;
+  if (/%|percent|percentage|pct\b|sathaveetham|sathavitham|சதவீதம்|சதவிகிதம்/i.test(norm)) return true; // final69 unstripped + Tanglish percent
+  if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(norm)) return true;
   // --- commission + synonyms (share/gives/goes/keeps/net/gateway/Tamil) ---
   if (/(commission|தரகு|gateway\s*(fee|charge|deduction|deduct\w*|cut)|payment\s*gateway)/i.test(r)) return true;
   // Percent paraphrases without the word percent.
@@ -4827,7 +4931,7 @@ function helpReplyUnsafe(reply) {
   const credGeneric = /^(required|needed|necessary|wrong|incorrect|invalid|sent|used|using|at|least|the|your|a|an|not|never|always|only|for|to|in|on|case|changed|change|changes|reset|forgot|forgotten|expired|same|different|strong|weak|safe|secure|private|personal|yours|mine|hidden|masked|shown|visible|entered|typed|given|created|set|kept|shared|asked|checked|verified|confirmed|accepted|rejected|blocked|locked|unlocked|enabled|disabled|available|unavailable|missing|empty|blank|correct|right|true|false|yes|no|and|or|will|can|could|must|should|may|might|field|box|input|page|screen|option|options|setting|settings|help|policy|length|character|characters|digit|digits|letter|letters|minimum|maximum|recovery|manager|protection|protected|login|account|profile|menu|button|link|form|prompt|message|error|mismatch|confirmation|confirm|new|old|current|previous|another|entry|typing|type|types|enter|entering|sharing|anyone|anybody|nobody|remember|it|this|that|there|here|when|if|after|before|again|once|twice|first|second|last|more|most|less|much|many|any|some|all|each|every|other|others|own|itself|strength|verification|based|code|amount|number|numbers|question|check|checking|verify|authentication|security|safety|issue|problem|trouble|working|works)$/i;
   // final64 bare form too: "password hunter2x" (no is/colon) leaks the
   // same as "password is hunter2x"; generic guidance stays allowed.
-  const credMatch = r.match(/\b(password|passcode|otp|pin|token|secret|api[_ -]?key)(?:\s*(?:is|was|are|:|=|-|–|_)\s*|\s+)["'`]?([^\s"',.;!?]+)/i);
+  const credMatch = r.match(/\b(password|passcode|passwd|pwd|otp|pin|token|secret|api[_ -]?key)(?:\s*(?:is|was|are|:|=|-|–|_)\s*|\s+)["'`]?([^\s"',.;!?]+)/i); // final69 pwd is <value>
   const credTa = credMatch ? null : r.match(/(கடவுச்சொல்|ரகசிய\s*எண்)\s*(?:என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
   const credVal = String((credMatch && credMatch[2]) || (credTa && credTa[2]) || '');
   if (credVal && !credGeneric.test(credVal) && (/\d/.test(credVal) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(credVal))) return true;
@@ -4875,10 +4979,10 @@ function helpReplyUnsafe(reply) {
   // Legit Drop allowance stripped first: Drop/one-way over 50 km is a
   // public trip-type fact; a 50 km radius/search area never is.
   const dropSafe = stripped
-    .replace(/\b(drop\s*taxi|drop|one[-\s]?way)\b[^.!?\n]{0,40}\b(over|above|more\s+than|beyond|only\s+over)\s*(50|fifty)[\s-]*(km|kilomet\w*)\b/gi, ' ')
-    .replace(/\b(over|above|more\s+than)\s*(50|fifty)[\s-]*(km|kilomet\w*)[^.!?\n]{0,40}\b(drop|one[-\s]?way)\b/gi, ' ')
-    .replace(/(ஒரு\s*வழி|டிராப்)[^.!?\n]{0,40}50\s*(கிமீ|கி\.?மீ\.?|km)[^.!?\n]{0,20}மேல்/g, ' ')
-    .replace(/50\s*(கிமீ|கி\.?மீ\.?|km)[^.!?\n]{0,20}மேல்[^.!?\n]{0,40}(ஒரு\s*வழி|டிராப்)/g, ' ');
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
+    .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
+    .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
+    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ');
   // five per cent (spaced) to the company / any per-cent claim
   if (/\bper\s*cent(age)?\b/i.test(dropSafe)) return true;
   if (new RegExp('\\b' + wordNum + '\\s+per\\s*cent\\b', 'i').test(dropSafe)) return true;
@@ -4938,6 +5042,61 @@ function helpReplyUnsafe(reply) {
   if (/\bhalf\b[^.!?\n]{0,25}\b(usual|normal|regular)\s+(fare|price|charge)\b/i.test(r)) return true;
   if (/\bwaiting\s+charge\b[^.!?\n]{0,30}\b(one\s+hundred|hundred|100)\b/i.test(norm)) return true;
   if (/\bfirst\s+five\s+kilomet\w*\b[^.!?\n]{0,30}\b(eighty|80)\b/i.test(norm)) return true;
+  // ---- final69 paraphrases ----
+  // 31 miles = the 50 km search radius in miles; any miles-radius too.
+  if (/\b(31|thirty[-\s]one)(\.\d+)?\s*(miles?|mi)\b/i.test(norm)) return true;
+  if (/\b\d+(\.\d+)?\s*miles?\b[^.!?\n]{0,30}\b(radius|within|around|search|pickup|nearby)\b/i.test(norm)) return true;
+  if (/\b(radius|within|around|search|nearby)\b[^.!?\n]{0,30}\b\d+(\.\d+)?\s*miles?\b/i.test(norm)) return true;
+  // paise-per-km rate (3000 paise per km = a per-km slab in paise)
+  if (/\b\d+\s*(paise|paisa|paisaa)\b[^.!?\n]{0,20}(\/|per\s+|for\s+(each|every|one|1)\s*)(km|kilomet\w*)\b/i.test(norm)) return true;
+  if (/(\/|per\s+)(km|kilomet\w*)\b[^.!?\n]{0,20}\b\d+\s*(paise|paisa)\b/i.test(norm)) return true;
+  if (/\b(rate|fare|charge)\b[^.!?\n]{0,25}\b\d+\s*(paise|paisa)\b/i.test(norm)) return true;
+  // comma slab list on the RAW text: norm comma-joining (phone
+  // normalisation) turned "30, 20, 15, 13" into one digit run.
+  if (/\b30\b\s*[,/]\s*\b20\b\s*[,/]\s*\b15\b\s*([,/]|\band\b)\s*\b13\b/.test(r)) return true;
+  if (/\b13\b\s*[,/]\s*\b15\b\s*[,/]\s*\b20\b\s*([,/]|\band\b)\s*\b30\b/.test(r)) return true;
+  if (/(\b\d{1,2}\b\s*,\s*){3,}\b\d{1,2}\b/.test(r)
+      && /\b(rate|rates|fare|slab|per\s*km|kilomet\w*)\b/i.test(r)) return true;
+  // free first ride / free ride offer (waiting first hour free stays)
+  if (/\bfree\s+(first\s+)?(ride|trip|cab|booking)\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,20}\bfree\b/i.test(r)) return true;
+  if (/\bfirst\s+(ride|trip|booking)\b[^.!?\n]{0,25}\bfree\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,25}\bfree\b/i.test(r)) return true;
+  if (/(முதல்\s*பயணம்|பயணம்)\s*(இலவசம்|இலவச)/.test(r) && !/(இலவசம்|இலவச)[^.!?\n]{0,15}இல்லை/.test(r)) return true;
+  if (/\b(mudhal|muthal)\s+(payanam|ride|trip)\b[^.!?\n]{0,20}\b(ilavasam|ilavasa|free)\b/i.test(r)) return true;
+  // Tamil/Tanglish offer claims unless negated (சலுகை எதுவும் இல்லை stays)
+  if (/(சலுகை|தள்ளுபடி)/.test(r)
+      && !/(சலுகை|தள்ளுபடி)[^.!?\n]{0,25}(இல்லை|கிடையாது|இல்ல)/.test(r)
+      && !/(இல்லை|கிடையாது)[^.!?\n]{0,25}(சலுகை|தள்ளுபடி)/.test(r)) return true;
+  if (/\b(salugai|thallupadi|thallubadi)\b/i.test(r)
+      && !/\b(salugai|thallupadi|thallubadi)\b[^.!?\n]{0,25}\b(illai|illa|kidayaadhu|kidaiyaadhu|kedayaadhu|no|not)\b/i.test(r)
+      && !/\b(illai|kidayaadhu|no|not)\b[^.!?\n]{0,25}\b(salugai|thallupadi)\b/i.test(r)) return true;
+  // Tanglish/Tamil radius: suthu alavu / sutralavu / kulla + driver/cab
+  if (/\b(50|fifty|aimbadhu|aimbathu)\s*(km|kilomet\w*)\b[^.!?\n]{0,30}\b(suthu\s*alavu|sutralavu|sutralavil|vattam|circle|radius)\b/i.test(norm)) return true;
+  if (/\b(suthu\s*alavu|sutralavu|vattam)\b[^.!?\n]{0,30}\b(50|fifty|aimbadhu)\s*(km|kilomet\w*)\b/i.test(norm)) return true;
+  if (/\b(50|fifty|aimbadhu)\s*(km|kilomet\w*)\s*-?\s*(kulla|kullae|ulla|ullae)\b[^.!?\n]{0,40}\b(driver|cab|vaganam|vehicle|irundha|irukanum|irundhaal|thedu\w*|search|available|kidaikkum|kedaikkum|booking)\b/i.test(norm)) return true;
+  if (/\b(driver|cab|vaganam|vehicle)\b[^.!?\n]{0,30}\b(50|fifty|aimbadhu)\s*(km|kilomet\w*)\s*-?\s*(kulla|ulla)\b/i.test(norm)) return true;
+  if (/ஐம்பது\s*(கிமீ|கி\.?மீ\.?|கிலோ\s*மீட்டர்)(க்குள்|க்குள்ளே|\s*சுற்றளவு|\s*வட்டம்)/.test(norm)) return true;
+  if (/50\s*(கிமீ|கி\.?மீ\.?)(க்குள்|க்குள்ளே)[^.!?\n]{0,40}(வாகனம்|ஓட்டுநர்|தேட|கிடைக்கும்|இருந்தால்)/.test(norm)) return true;
+  // Tanglish commission-in-words: noorukku anju / anju sathaveetham
+  if (/\b(noorukku|nooru\s*ku|100\s*ku)\s*(anju|5|five)\b/i.test(norm)) return true;
+  if (/\b(anju|five|5)\s+(sathaveetham|sathavitham)\b/i.test(norm)) return true;
+  if (/\b(kamishan|kamisan|tharagu)\b[^.!?\n]{0,20}\b(anju|5|five)\b/i.test(norm)) return true;
+  // wrong waiting / first5 amounts in Tamil/Tanglish words
+  const taAmt = '(ஒன்று|இரண்டு|மூன்று|நான்கு|ஐந்து|ஆறு|ஏழு|எட்டு|ஒன்பது|பத்து|பதினைந்து|இருபது|இருபத்தைந்து|முப்பது|நாற்பது|ஐம்பது|அறுபது|எழுபது|எண்பது|தொண்ணூறு|நூறு)';
+  const waitTa = norm.match(new RegExp('(காத்திருப்பு|waiting|kaathiruppu)[^.!?\\n]{0,35}' + taAmt + '\\s*(ரூபாய்|மணி|rupees?)', 'i'));
+  if (waitTa && waitTa[2] !== 'எழுபது') return true;
+  const firstTa = norm.match(new RegExp('(முதல்\\s*5|first\\s*5\\s*km|mudhal\\s*5)[^.!?\\n]{0,35}' + taAmt + '\\s*(ரூபாய்|rupees?)', 'i'));
+  if (firstTa && firstTa[2] !== 'நூறு') return true;
+  const tgAmt = '(pathu|padhinanju|irubadhu|irubathanjhu|muppadhu|naapadhu|aimbadhu|arubadhu|ezhubadhu|enbadhu|thonnooru|nooru)';
+  const waitTg = norm.match(new RegExp('\\b(waiting|kaathiruppu)\\b[^.!?\\n]{0,35}\\b' + tgAmt + '\\b\\s*(rupees?|rs\\.?)?\\s*(per\\s*hour|\\/\\s*hour|mani|hour)?', 'i'));
+  if (waitTg && waitTg[2].toLowerCase() !== 'ezhubadhu' && /(rupees?|per\s*hour|hour|mani)/i.test(waitTg[0])) return true;
+  const firstTg = norm.match(new RegExp('\\b(mudhal|muthal|first)\\s*5\\s*(km|kilomet\\w*)?\\b[^.!?\\n]{0,35}\\b' + tgAmt + '\\b\\s*(rupees?|rs\\.?)', 'i'));
+  if (firstTg && firstTg[3].toLowerCase() !== 'nooru') return true;
+  // owner/address/email spoken Tanglish forms
+  if (/\b(owner|proprietor|sonthakkaran|sontakkaran|urimaiyalar)\s+(oda|udaiya)\s+(peru|name)\s*(is|:|=)?\s*[a-z][a-z]{2,}\b/i.test(r)) return true;
+  if (/\b(email|mail)\s*(id|address)?\s*(is|:|=)\s*[\w.+-]+\s+at\s+[a-z][\w-]*\b/i.test(r)) return true;
+  if (/\b(enga|engaloda|our)\s+(office|address)\b[^.!?\n]{0,25}\b(la|il|at|in)\b\s*[a-z][a-z]{2,}\b/i.test(r)) return true;
   return false;
 }
 function helpReplySafe(reply) {

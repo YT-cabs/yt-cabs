@@ -1,4 +1,6 @@
-s = (results, recent) => {
+e; list.innerHTML = ''; };
+  const anchorFor = () => kind === 'drop' ? (pickupPos || myPos) : (myPos || dropPos);
+  const showResults = (results, recent) => {
     list.hidden = false;
     list.innerHTML = (recent ? `<div class="place-note">🕘 ${L('சமீபத்திய இடங்கள்', 'Recent places')}</div>` : '')
       + results.map((r, i) => `<button type="button" class="place-item" data-i="${num(i)}">📍 <b>${esc(r.name)}</b><span>${esc(r.sub || r.label)}${r.distKm != null ? ' · ' + (num(r.distKm) < 1 ? Math.round(num(r.distKm) * 1000) + ' m' : num(r.distKm).toFixed(num(r.distKm) < 10 ? 1 : 0) + ' km') : ''}</span></button>`).join('');
@@ -279,6 +281,4 @@ const leafletCssApplied = () => { // Leaflet JS without its CSS is a broken map
 };
 function ensureLeaflet() { // Leaflet is LAZY (never in the render path):
   // app renders instantly even if every map CDN is slow/blocked. Try CDNs in
-  // turn with a short timeout each; map box shows its own message meanwhile.
-  if (Leaf() && leafletCssApplied()) return Promise.resolve(true);
-  if (leafletLoading) r
+  // turn with a short timeout each;

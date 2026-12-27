@@ -1,4 +1,50 @@
-ண்ணும் ஒன்றாக இல்லை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
+n; // final69 double-tap End/Skip: one submit only
+    let body = { bookingId: active.id, waitingHrs: $('#waitH')?.value || '0', toll: $('#toll')?.value || '0', parking: $('#park')?.value || '0', ...tollParkFlagsRead('tp') };
+    if (!skipOdo) {
+      const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
+      if (a.empty && b.empty) { /* GPS alone */ }
+      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே Skip அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
+      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
+      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
+      else body = { ...body, odoStart: a.val, odoEnd: b.val };
+    }
+    endTripInFlight = true; // final69 guard set only after validation passed
+    const endBtns = [$('#endBtn'), $('#skipEndOdoBtn')].filter(Boolean);
+    endBtns.forEach(b => { b.disabled = true; }); if (btn) btn.disabled = true;
+    const endCap = ytSessionCapture('driver'); // final68 End Trip modal of A never shows under B
+    try { const r = await api('/api/driver/end', { body }, 'driver');
+      if (!ytSessionStill('driver', endCap)) return;
+      driverFormCache = {}; await refreshDriver(true);
+      if (!ytSessionStill('driver', endCap)) return;
+      const done = r.booking; showModal(`<h3>✅ ${L('பயணம் முடிந்தது', 'Trip completed')}</h3><p class="bill-total">${money(done.bill.total)}</p><p>${esc(done.pickup)} → ${esc(done.drop)} · ${num(done.bill.km)} km${done.startOdo != null && done.endOdo != null ? '<br>🚗 ' + L('தூரமானி', 'Odometer') + ' ' + num(done.startOdo) + ' → ' + num(done.endOdo) + ' = ' + Number(done.bill.odoKm || (done.endOdo - done.startOdo)).toFixed(1) + ' km' : ''}</p>`); }
+    catch (err) { if (!ytSessionStill('driver', endCap)) return; odoMsg(err.message); alert(err.message); }
+    finally { endTripInFlight = false; endBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
+  };
+  if ($('#endBtn')) $('#endBtn').onclick = e => doEnd(false, e.currentTarget);
+  if ($('#skipEndOdoBtn')) $('#skipEndOdoBtn').onclick = e => doEnd(true, e.currentTarget);
+  if ($('#dSos')) $('#dSos').onclick = () => sosTap(active, 'driver'); // final31 immediate, no password
+  wireWallet(s);
+  wireHistFilter('hist-date-input', v => { histFilterDate = v; }, drawDriver);
+  if ($('#profileSaveBtn')) $('#profileSaveBtn').onclick = async e => {
+    const msg = $('#profileMsg');
+    if ($('#pPass').value && newPasswordBad($('#pPass').value)) { if (msg) msg.textContent = newPasswordMsg(); alert(newPasswordMsg()); return; } // final57
+    e.currentTarget.disabled = true;
+    const profileCap = ytSessionCapture('driver'); // final68 A's docs/profile never submit or alert under B
+    try {
+      const docs = {};
+      for (const k of ['licence','rc','permit','insurance','pollution']) { docs[k] = { img: await fileToDataUrl($('#pdoc_' + k)), expiry: $('#pexp_' + k).value }; if (!ytSessionStill('driver', profileCap)) return; }
+      const photo = await fileToDataUrl($('#pphoto')); if (!ytSessionStill('driver', profileCap)) return;
+      const vehiclePhoto = await fileToDataUrl($('#pvehPhoto')); if (!ytSessionStill('driver', profileCap)) return;
+      const r = await api('/api/driver/profile-update', { body: { name: $('#pName').value.trim(), phone: $('#pPhone').value.trim(), password: $('#pPass').value, currentPassword: $('#pCurPass')?.value || '', photo, vehiclePhoto, vehicleNo: $('#pVeh').value.trim(), carModel: $('#pModel').value.trim(), carType: $('#pType').value, docs } }, 'driver');
+      if (!ytSessionStill('driver', profileCap)) return;
+      PROFILE_FIELDS.forEach(sel => delete driverFormCache[sel]);
+      alert(r.reverified ? L('✅ சுயவிவரம் சேமிக்கப்பட்டது. ஆவணங்கள் மீண்டும் சரிபார்க்கப்பட்டது.', '✅ Profile saved. Documents re-checked.') : L('✅ சுயவிவரம் சேமிக்கப்பட்டது.', '✅ Profile saved.'));
+      if (ytSessionStill('driver', profileCap)) await refreshDriver();
+    } catch (err) { if (!ytSessionStill('driver', profileCap)) return; e.currentTarget.disabled = false; if (msg) msg.textContent = err.message; alert(err.message); }
+  };
+  if ($('#payoutSaveBtn')) $('#payoutSaveBtn').onclick = async e => {
+    const msg = $('#payoutMsg');
+    if ($('#payAcct').value.trim() !== $('#payAcct2').value.trim()) { if (msg) msg.textContent = L('இரண்டு கணக்கு எண்ணும் ஒன்றாக இல்லை — சரிபாருங்கள்.', 'Account numbers do not match — please check.'); return; }
     e.currentTarget.disabled = true;
     const payoutCap = ytSessionCapture('driver'); // final68 payout alert/last4 of A never shows under B
     try {
@@ -152,47 +198,4 @@ function walletHtml(s, only) {
   <div class="rech-step"><span class="rech-step-no">1</span><div class="rech-step-body">
     <label for="rechAmt">${L('நிரப்பும் தொகை', 'Recharge amount')} <span class="muted">(${L('எவ்வளவு வேண்டுமானாலும்', 'any amount')})</span></label>
     <div class="rech-chips">${chips}</div>
-    <div class="rech-amt-wrap"><span>₹</span><input id="rechAmt" type="number" inputmode="numeric" min="1" step="1" placeholder="500" value="${esc(draft)}"></div>
-  </div></div>
-  <div class="rech-step"><span class="rech-step-no">2</span><div class="rech-step-body">
-    <p class="rech-step-title">${L('செலுத்துங்கள்', 'Pay')}</p>
-    ${rechargeConfirming ? `<p class="rech-msg" role="status">⏳ ${L('கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள். இருப்பு தானாக ஏறும்.', 'Payment is confirming — do not pay again. Balance will update automatically.')}</p>` : ''}
-    ${s.razorpayEnabled ? `<button type="button" class="big rech-primary" id="rzpBtn"${(rechargeInFlight || rechargeConfirming) ? ' disabled' : ''}>${L('ஆன்லைனில் செலுத்தி உடனே நிரப்பு', 'Pay online & credit instantly')}</button>
-    <p class="muted rech-note">${L('UPI / அட்டை · செலுத்தியதும் தானாகச் சேரும்.', 'UPI / card · credits automatically.')}</p>`
-    : `<p class="muted rech-note">${L('ஆன்லைன் கட்டணம் இப்போது கிடைக்கவில்லை. சிறிது நேரம் கழித்து முயலுங்கள்.', 'Online payment is not available right now. Please try again shortly.')}</p>`}
-    <p class="rech-msg" id="rechMsg" role="status" aria-live="polite"></p>
-  </div></div>
-  ${rechF.length ? `<h4>${L('நிரப்பல் நிலை', 'Recharge status')}</h4>` + rechF.map(r => `<div class="rech-status-row"><b>${money(r.amount)}</b><span class="pill">${esc(stateLabel(r.status))}</span><span class="muted">${histDate('தேதி', 'Date', r.createdAt)}</span></div>`).join('') : ''}`)
-  + sec('history', `<h3>${L('பணப்பை வரலாறு', 'Wallet Transaction History')}</h3>
-  ${histFilterHtml(histFilterDate, 'hist-date-input')}
-  ${histFilterDate ? `<p><b>${L('அன்றைய மொத்தம்', "That day's total")}:</b> ${L('தரகு குறைந்தது', 'commission deducted')} <b>${money(commDay)}</b> · ${L('சேர்ந்தது', 'credited')} <b>${money(credDay)}</b> · ${histF.length} ${L('பதிவுகள்', 'entries')}</p>` : ''}
-  ${histF.length ? walletHistoryHtml(histF) : `<p class="muted">${histFilterDate ? L('அந்தத் தேதியில் பணப்பைப் பதிவு இல்லை.', 'No wallet entries on that date.') : L('இன்னும் பணப்பை வரலாறு இல்லை.', 'No wallet transactions yet.')}</p>`}`);
-}
-function wireWallet(s) {
-  const msg = t => { const m = $('#rechMsg'); if (m) m.textContent = t || ''; };
-  const amt = () => Math.round(Number($('#rechAmt')?.value) || 0);
-  const syncChips = () => document.querySelectorAll('.rechQuick').forEach(b => { const on = String(amt()) === b.dataset.amt; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  syncChips();
-  document.querySelectorAll('.rechQuick').forEach(b => b.onclick = () => { $('#rechAmt').value = b.dataset.amt; window.__rechAmtDraft = b.dataset.amt; msg(''); syncChips(); });
-  if ($('#rechAmt')) $('#rechAmt').oninput = () => { window.__rechAmtDraft = $('#rechAmt').value; msg(''); syncChips(); };
-  const needAmt = () => { if (amt() > 0) return true; msg(L('முதலில் நிரப்பும் தொகையைப் போடுங்கள்.', 'Enter the recharge amount first.')); $('#rechAmt')?.focus(); return false; };
-  if ($('#rzpBtn')) $('#rzpBtn').onclick = async ev => {
-    if (rechargeConfirming) { msg(L('⏳ கட்டணம் உறுதியாகிறது — மீண்டும் செலுத்தாதீர்கள்.', '⏳ Payment is confirming — do not pay again.')); return; }
-    if (rechargeInFlight) return; // double-tap / re-rendered button
-    if (!needAmt()) return;
-    rechargeInFlight = true; window.__ytBusyPaymentBooking = true;
-    const rechCap = ytSessionCapture('driver');
-    const rechAmt = amt(); // captured: later edits/re-renders cannot change it
-    const btn = ev.currentTarget; btn.disabled = true; msg(L('கட்டணப் பக்கம் திறக்கிறது…', 'Opening payment…'));
-    let released = false;
-    const releaseRecharge = () => { if (released) return; released = true; rechargeInFlight = false; window.__ytBusyPaymentBooking = false; const b2 = $('#rzpBtn'); if (b2) b2.disabled = false; };
-    try {
-      const idempotencyKey = rechargeIdemKey(rechAmt);
-      const o = await api('/api/driver/razorpay-order', { body: { amount: rechAmt, idempotencyKey } }, 'driver');
-      if (!ytSessionStill('driver', rechCap)) { releaseRecharge(); return; }
-      if (!window.Razorpay) await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.crossOrigin = 'anonymous'; sc.referrerPolicy = 'strict-origin-when-cross-origin'; sc.onload = res; sc.onerror = rej; /* Razorpay serves a rolling checkout.js: SRI would break payments, CSP pins the origin */ document.head.appendChild(sc); });
-      if (!ytSessionStill('driver', rechCap)) { releaseRecharge(); return; } // final68
-      const rz = new window.Razorpay({
-        key: o.keyId, amount: o.amountPaise || o.amount, currency: o.currency || 'INR', name: 'YT Cabs', description: o.description, order_id: o.orderId,
-        prefill: { contact: s.me?.phone || '' }, theme: { color: '#111111' },
-        method: { upi: true, card: true, net
+    <div class="rech-amt-wrap"><span>₹</span><input id="rechAmt" type="number" inputmode="numeric" min="1" step="1" placeholde

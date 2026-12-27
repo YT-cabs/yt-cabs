@@ -1,4 +1,4 @@
-# final68: whitelist build context (runtime only).
+# final69: whitelist build context (runtime only).
 # The old 1000+ line blacklist used character classes such as [-_],
 # which are invalid under Go filepath.Match semantics (a '-' inside
 # a class must form a lo-hi range) and broke the Railway build.
@@ -6,7 +6,8 @@
 #   1. ignore everything,
 #   2. re-include only Dockerfile + ytcabs-blood + public/,
 #   3. re-exclude data/secret shapes that could hide under public/,
-#   4. restore the two legitimate exceptions (manifest + known APKs).
+#   4. restore the legitimate exceptions (manifest, known APKs,
+#      and the one uppercase runtime file, vendor/leaflet/LICENSE).
 # test.sh validates every pattern below with Go Match semantics and
 # simulates this file: required runtime files in, everything else out.
 **
@@ -68,7 +69,23 @@ public/**/*.tar
 public/**/*.gz
 public/**/*.apk
 
-# Legitimate exceptions to the data/APK exclusions above.
+# final69: case variants + hidden/bare secret shapes under public/.
+# Docker matching is case-sensitive, and every legitimate runtime
+# file under public/ is lowercase except vendor/leaflet/LICENSE
+# (restored below), so any uppercase letter in a public/ path is
+# excluded: SECRET.txt, .ENV, Data.JSON, ID_RSA, Evil.APK and
+# MANIFEST.JSON can never leak by case alone. [A-Z] is a valid Go
+# filepath.Match range class (no [-_] shapes). Dotfiles and bare
+# passwd/apikey/kubeconfig shapes have no extension for the
+# patterns above to catch, so they are excluded by name shape.
+public/**/*[A-Z]*
+public/**/.*
+public/**/*passwd*
+public/**/*api*key*
+public/**/*kubeconfig*
+
+# Legitimate exceptions to the exclusions above.
+!public/vendor/leaflet/LICENSE
 !public/manifest.json
 !public/downloads/yt-cabs-customer.apk
 !public/downloads/yt-cabs-driver.apk
