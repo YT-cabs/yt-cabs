@@ -1,0 +1,34 @@
+name: Deploy final78 unpack
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack final78 to repo root
+        run: |
+          set -euo pipefail
+          ARCHIVE=yt-cabs-live-blood-final78.tar.gz
+          test -f "$ARCHIVE"
+          SIZE=$(stat -c%s "$ARCHIVE")
+          echo "size=$SIZE"
+          test "$SIZE" = "2090469"
+          echo "c03f386a688c64b2435b1422acb895884878026dcaed60d353b697d48bcc4481  $ARCHIVE" | sha256sum -c -
+          mkdir -p /tmp/pkg
+          tar -xzf "$ARCHIVE" -C /tmp/pkg
+          ls -la /tmp/pkg
+          SRC=/tmp/pkg
+          TOP=$(find /tmp/pkg -mindepth 1 -maxdepth 1 -type d | head -n1 || true)
+          if [ ! -f /tmp/pkg/server.js ] && [ -n "$TOP" ] && [ -f "$TOP/server.js" ]; then SRC="$TOP"; fi
+          echo "SRC=$SRC"
+          ls -la "$SRC"
+          rsync -a --exclude 'data/' --exclude '.github/' "$SRC"/ ./
+          rm -f "$ARCHIVE" .github/workflows/deploy-final78.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy final78 bugfix"
+          git push
