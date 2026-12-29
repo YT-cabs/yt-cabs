@@ -1,0 +1,26 @@
+name: Deploy final76
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  unpack:
+    if: contains(github.event.head_commit.message, 'Add final76 deploy workflow')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack final76 (preserve data)
+        run: |
+          set -e
+          test "$(stat -c%s yt-cabs-live-blood-final76.tar.gz)" = "2088995"
+          echo "d410154300def8fa2cc4fafa431e90ea48af34b3f203b447ce2f662e1924e28f  yt-cabs-live-blood-final76.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/pkg
+          tar -xzf yt-cabs-live-blood-final76.tar.gz -C /tmp/pkg
+          rsync -a --exclude 'data/' --exclude '.github/' /tmp/pkg/ ./
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f yt-cabs-live-blood-final76.tar.gz .github/workflows/deploy-final76.yml
+          git add -A
+          git commit -m "Deploy final76 (preserve /data)"
+          git push
