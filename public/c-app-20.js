@@ -1,4 +1,25 @@
- => b.onclick = () => { adminCommPeriod = b.dataset.period; drawAdmin(); });
+te-ico">📍</span></button>`;
+    box.innerHTML = `<div class="card"><h3>🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')} (${online.length})</h3>
+    <p class="muted">${L('ஓட்டுநரைத் தட்டினால் வரைபடம் நேராக அவர் இருக்கும் இடத்திற்குப் போய்க் காட்டும்.','Tap a driver and the map goes straight to where they are.')}</p>
+    ${adminFocusDriverId ? `<button type="button" class="ghost" id="adminShowAll">🗺 ${L('எல்லா ஓட்டுநர்களையும் காட்டு','Show all drivers')}</button>` : ''}
+    ${online.map(mapRow).join('') || `<p class="muted">${L('இப்போது யாரும் இயங்கவில்லை.','Nobody is online now.')}</p>`}
+    ${offline.length ? `<h4>${L('நிறுத்தப்பட்டவர்கள்', 'Offline')} (${offline.length})</h4>${offline.map(d => `<p class="muted">${esc(d.name)} <span class="pill off">${L('நிறுத்தப்பட்டுள்ளது', 'OFFLINE')}</span> ${d.locAt ? fmtTime(d.locAt) : ''}${onlineDurLine(d)}</p>`).join('')}` : ''}</div>`;
+  }
+  if (['map', 'drivers'].includes(adminTab) && !adminEditDriverId) {
+    const pts = s.drivers.filter(driverFreshOnMap); // online + fresh GPS (≤30 s) only
+    pts.forEach(d => setMarker('drv' + d.id, { lat: d.lat, lng: d.lng }, adminDriverPopup(d), { car: d.carType || 'Sedan' }));
+    s.drivers.filter(d => !driverFreshOnMap(d)).forEach(d => removeMarker('drv' + d.id)); // offline/stale: marker gone immediately on refresh
+    const foc = adminFocusDriverId ? pts.find(d => String(d.id) === String(adminFocusDriverId)) : null;
+    if (adminFocusDriverId && !foc) adminFocusDriverId = ''; // went offline / location lost
+    if (foc && map) { mapMove(() => map.setView([+foc.lat, +foc.lng], Math.max(map.getZoom() || 16, 15), { animate: false })); } // final68 follow clicked driver only until Admin zooms/pans
+    else if (pts.length && map) { mapMove(() => map.fitBounds(pts.map(d => [d.lat, d.lng]), { padding: [40, 40], maxZoom: 15 })); }
+    setTimeout(() => { try { map && map.invalidateSize(); } catch {} }, 300);
+  }
+  if (!['map', 'drivers'].includes(adminTab)) (s.drivers || []).forEach(d => removeMarker('drv' + d.id));
+  wireHistFilter('admin-hist-input', v => { adminHistDate = v; }, drawAdmin);
+  const acs = $('#adminCommSearch');
+  if (acs) acs.oninput = () => { adminCommSearch = acs.value; const pos = acs.selectionStart; drawAdmin(); const n = $('#adminCommSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
+  document.querySelectorAll('.commPeriodBtn').forEach(b => b.onclick = () => { adminCommPeriod = b.dataset.period; drawAdmin(); });
   document.querySelectorAll('.commTypeBtn').forEach(b => b.onclick = () => { adminCommType = b.dataset.type; drawAdmin(); });
   document.querySelectorAll('[data-comm-driver]').forEach(b => b.onclick = () => { adminCommSearch = b.dataset.commDriver; drawAdmin(); });
   const cpi = $('#commPctInput');
@@ -141,31 +162,4 @@
     const body = { name: $('#adName').value.trim(), phone: $('#adPhone').value.trim(), password: $('#adPass').value,
       vehicleNo, carType, carModel, vehicle: { vehicleNo, carType, carModel } };
     const bad = !body.name ? L('ஓட்டுநர் பெயரைக் கொடுங்கள்.', 'Enter the driver name.') : body.phone.replace(/\D/g, '').length < 10 ? L('சரியான கைபேசி எண்ணைக் கொடுங்கள் (10 இலக்கம்).', 'Enter a valid mobile number (10 digits).') : newPasswordBad(body.password) ? newPasswordMsg() : !vehicleNo ? L('வாகன எண்ணைக் கொடுங்கள்.', 'Enter the vehicle number.') : '';
-    if (bad) { showModal(`<h3>⚠️ ${L('முடியவில்லை', 'Could not do it')}</h3><p>${bad}</p><p class="muted">${L('படிவம் அப்படியே உள்ளது — சரி செய்து மீண்டும் சேருங்கள்.', 'The form is kept as-is — fix it and add again.')}</p>`); return; }
-    const addCap = ytSessionCapture('admin'); // final68
-    try {
-      body.docs = {};
-      for (const k of ['licence','rc','permit','insurance','pollution']) {
-        body.docs[k] = { img: await fileToDataUrl($('#adNewDoc_' + k)), expiry: $('#adNewExp_' + k)?.value || '' };
-        if (!ytSessionStill('admin', addCap)) return;
-      }
-    } catch (e) { if (ytSessionStill('admin', addCap)) alert(e.message); return; }
-    adminAction(add, () => api('/api/admin/add-driver', { body }, 'admin'),
-      L('✅ ஓட்டுநர் சேர்க்கப்பட்டார் — ஆவணங்கள் சரிபார்த்து ஒப்புதல் கொடுங்கள்', '✅ Driver added — check documents, then approve'),
-      ['#adName', '#adPhone', '#adPass', '#adVeh', '#adModel',
-       ...['licence','rc','permit','insurance','pollution'].flatMap(k => ['#adNewDoc_' + k, '#adNewExp_' + k])]);
-  };
-  const lo = $('#alogout'); if (lo) lo.onclick = () => logoutRole('admin', renderAdmin); // final59
-}
-
-
-// ---------- festival greetings (auto, IST date; banner only, never blocks booking) ----------
-// Fixed dates repeat yearly. Movable festivals (Ramzan/Bakrid/Deepavali/…)
-// use the Tamil Nadu dates table below — refresh it each year (moon-sighting
-// can shift Eid by a day). Greeting only: no fare/offer/commission change.
-const FESTIVAL_FIXED = [ // [month, dayFrom, dayTo, emoji, taTitle, enTitle, taText, enText]
-  [1, 1, 1, '🎆', 'புத்தாண்டு வாழ்த்துகள்!', 'Happy New Year!', 'புது வருடம் உங்கள் வாழ்வில் மகிழ்ச்சியும் வெற்றியும் தரட்டும் — YT Cabs', 'Wishing you happiness and success this New Year — YT Cabs'],
-  [1, 14, 17, '🌾', 'பொங்கல் வாழ்த்துகள்!', 'Happy Pongal!', 'இனிய பொங்கல் நல்வாழ்த்துகள்! உங்கள் இல்லம் செழிப்பால் நிறையட்டும் — YT Cabs', 'Warm Pongal wishes! May your home be filled with prosperity — YT Cabs'],
-  [1, 26, 26, '🇮🇳', 'குடியரசு தின வாழ்த்துகள்!', 'Happy Republic Day!', 'இனிய குடியரசு தின நல்வாழ்த்துகள் — YT Cabs', 'Happy Republic Day wishes — YT Cabs'],
-  [2, 14, 14, '💛', 'காதலர் தின வாழ்த்துகள்!', "Happy Lovers' Day!", 'அன்பானவர்களோடு இனிய பயணம் அமைய வாழ்த்துகள் — YT Cabs', 'Wishing you a lovely journey with your loved one — YT Cabs'],
-  [3, 8, 8, '🌸', 'மகளிர் தின வாழ்த்துகள்!', "Happy Women's Day!", 'அனைத்து மகளிருக்கும்
+    if (b

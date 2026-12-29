@@ -1,4 +1,21 @@
-driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
+:900) covered the profile at the top.
+  document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove());
+  const drvDrawerEl = $('#drvDrawer'); if (drvDrawerEl) document.body.appendChild(drvDrawerEl);
+  wireNotifItems(); if (driverMenuSection === 'notifications' && !driverNotifs) loadDriverNotifs();
+  // Separate view: options list OR one section (with Back), never both.
+  DRIVER_FIELDS.forEach(sel => { const el = $(sel); if (!el || driverFormCache[sel] == null || driverFormCache[sel] === '') return; if (el.type === 'checkbox') el.checked = !!driverFormCache[sel]; else el.value = driverFormCache[sel]; });
+  const newDrawer = document.querySelector('#drvDrawer .drawer');
+  if (newDrawer && drawerScroll) newDrawer.scrollTop = drawerScroll;
+  const setDrvMenu = open => { driverMenuOpen = open; const d = $('#drvDrawer'); if (d) d.classList.toggle('open', open); };
+  const setWalletTab = () => { driverWalletTab = 'wallet'; setMenuSection('wallet'); };
+  const setMenuSection = sec => {
+    driverMenuSection = sec; if (sec === 'notifications') loadDriverNotifs();
+    if (sec === 'wallet') driverWalletTab = 'wallet';
+    const list = $('#drvMenuList'); if (list) list.hidden = !!sec;
+    document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
+    const dr = document.querySelector('#drvDrawer .drawer'); if (dr) dr.scrollTop = 0;
+  };
+  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
   document.querySelectorAll('.drv-back').forEach(b => b.onclick = () => setMenuSection(''));
   $('#drvBurger').onclick = () => { setMenuSection(''); setDrvMenu(true); };
   $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
@@ -176,24 +193,4 @@ driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuS
   if (focus && focus.pickupLat != null) setMarker('pickup', { lat: focus.pickupLat, lng: focus.pickupLng }, '🟢 ' + L('ஏறும் இடம்', 'Pickup point') + ': ' + focus.pickup);
   if (focus && focus.dropLat != null) setMarker('drop', { lat: focus.dropLat, lng: focus.dropLng }, '🔴 ' + L('இறங்கும் இடம்', 'Drop / end point') + ': ' + focus.drop);
   if (!focus) { removeMarker('pickup'); removeMarker('drop'); }
-  if (focus) refreshMapSize(true);
-  const etaEl = $('#drvEta');
-  if (etaEl && active && s.me.lat != null && active.pickupLat != null) {
-    const rad = x => x * Math.PI / 180;
-    const h = Math.sin(rad(active.pickupLat - s.me.lat) / 2) ** 2 + Math.cos(rad(s.me.lat)) * Math.cos(rad(active.pickupLat)) * Math.sin(rad(active.pickupLng - s.me.lng) / 2) ** 2;
-    const km = 2 * 6371 * Math.asin(Math.sqrt(h));
-    etaEl.textContent = `📍 ${L('ஏறும் இடம்', 'Pickup')} ${km.toFixed(1)} km · ${L('வரும் நேரம் சுமார்', 'ETA ~')}${Math.max(1, Math.round(km / 30 * 60))} ${L('நிமிடம்', 'min')}`;
-  } else if (etaEl) etaEl.textContent = L('இயக்கு பொத்தானை அழுத்தினால் உங்கள் இருப்பிடமும் ஏறும் இடமும் வரைபடத்தில் தெரியும்', 'Tap ONLINE to see your location and the pickup on the map');
-  updateNav(active, s.me); // final37 turn-by-turn to pickup/drop
-  const scrollMap = () => { const m = $('#map'); mapUserInteracted = false; hideMapRecenterBtn(); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true, true); } }; // final68 explicit map tap recenters
-  if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
-  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
-}
-
-function walletHistoryHtml(history) {
-  return (history || []).map(h => {
-    const sign = h.amount >= 0 ? '+' : '−';
-    const amt = Math.abs(h.amount);
-    let detail = '';
-    if (h.type === 'commission') {
-      detail = `<br><span class="muted">${esc(h.p
+  if (focus) refreshMapSize(tru

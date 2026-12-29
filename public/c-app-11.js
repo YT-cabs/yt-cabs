@@ -1,4 +1,12 @@
-#e5c84f');
+Path(); x.arc(px + wx * u, bodyY + bodyH, 11 * u, 0, Math.PI * 2); x.fillStyle = '#e8e8e8'; x.fill(); x.beginPath(); x.arc(px + wx * u, bodyY + bodyH, 4 * u, 0, Math.PI * 2); x.fillStyle = BLK; x.fill(); };
+    wheel(cat === 'mini' ? 84 : 72); wheel(cat === 'mini' ? 222 : 232);
+    x.restore();
+  };
+  const vehCatLabel = d.carType || (b.vehicleCategory ? b.vehicleCategory[0].toUpperCase() + b.vehicleCategory.slice(1) : 'Sedan');
+  font(900, 40); const vehNoLines = wrap(d.vehicleNo || '-', CW - 190).length;
+  font(600, 29); const vehModelLines = wrap([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), CW - 190).length;
+  const vehStripH = Math.max(100, 30 + vehNoLines * 50 + vehModelLines * 40);
+  rr(M, y, CW, vehStripH, 18, LGY, '#e5c84f');
   drawCar(M + 22, y + 24, 110);
   let vy = wrapped(d.vehicleNo || '-', M + 156, y + 46, CW - 190, { w: 900, s: 40, lh: 50 });
   wrapped([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), M + 158, vy + 4, CW - 190, { w: 600, s: 29, c: GRY, lh: 40 });
@@ -86,7 +94,8 @@ function renderDriver() {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
     <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
     ${turnstileSlot('ts-dlogin')}
-    <button class="big" id="dlogin">${t('login')}</button></div>
+    <button class="big" id="dlogin">${t('login')}</button>
+    <button class="big ghost" id="dforgot">${L('Password மறந்துட்டீங்களா?', 'Forgot password?')}</button></div>
     <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
     <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
     <label>${t('password')}</label><input id="rpass" type="password">
@@ -108,6 +117,12 @@ function renderDriver() {
       try { const r = await api('/api/login-driver', { body: { phone: enteredPhone, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (!formEl.isConnected || !loginStill()) { delete r.token; return; } if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || enteredPhone)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
       catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dlogin'); alert(err.message); }
       finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
+    };
+    if ($('#dforgot')) $('#dforgot').onclick = async () => { // final81
+      const phone = $('#dphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி ஒப்புதலுக்கு பிறகு வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin approval.'));
+      if (!np) return;
+      try { const r = await api('/api/password-reset-request', { body: { role: 'driver', phone, newPassword: np } }); alert(r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.')); }
+      catch (err) { alert(err.message); }
     };
     $('#dreg').onclick = async e => {
       if (newPasswordBad($('#rpass').value)) { alert(newPasswordMsg()); return; } // final57
@@ -193,24 +208,4 @@ async function refreshDriver(force) {
 let audioCtx = null, alertTimer = null, alertOfferId = null;
 function ensureAudio() {
   try {
-    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
-    if (audioCtx.state === 'suspended') audioCtx.resume();
-    // silent buffer inside a user gesture fully unlocks iOS/WebView audio
-    const buf = audioCtx.createBuffer(1, 1, 22050), src = audioCtx.createBufferSource();
-    src.buffer = buf; src.connect(audioCtx.destination); src.start(0);
-  } catch {}
-  return audioCtx;
-}
-document.addEventListener('pointerdown', () => { if (token('driver') || token('customer') || token('admin')) ensureAudio(); }, { passive: true });
-function ringOnce() { // loud multi-tone ring (layered, compressor) — not a single low beep
-  if (!alertSoundOn) { if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
-  const ctx = ensureAudio(); if (!ctx) return;
-  if (ctx.state === 'suspended') { ctx.resume().then(() => ringOnce()).catch(() => {}); if (navigator.vibrate) navigator.vibrate([400, 150, 400, 150, 600]); return; }
-  try {
-    const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
-    [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
-      const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
-      o.type = 'square'; o.frequency.value = f;
-      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
-      o.connect(g); g.connect(comp); o.start(t0); o.s
+    audioCtx = audioCtx || new (w

@@ -1,4 +1,45 @@
-L('கரூர்', 'Karur')}
+ || gen !== supportSpeechGen) return;
+        advanced = true; clearTimeout(watchdog);
+        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
+        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
+      };
+      u.onend = () => advance(false);
+      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
+      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
+      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
+      try { speechSynthesis.speak(u); } catch { advance(true); }
+    };
+    // cancel() + immediate speak() cuts the first words on Chrome: delay.
+    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
+  } catch { done(); }
+}
+if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
+function stopSupportVoice() { // user stop / panel close / logout / 401: end the continuous conversation
+  supportVoiceMode = false; supportPendingVoice = null;
+  supportVoiceSession++; // final65 invalidate every in-flight recognition callback
+  clearTimeout(supportRestartTimer);
+  // final65: detach handlers BEFORE abort/stop — web SpeechRecognition
+  // still delivers final onresult/onend after stop(), and those
+  // callbacks used to resurrect the draft / push messages / restart
+  // listening after logout, even into the next account's session.
+  try {
+    if (supportRecog) {
+      supportRecog.onresult = null; supportRecog.onerror = null; supportRecog.onend = null;
+      if (supportRecog.abort) supportRecog.abort(); else supportRecog.stop();
+    }
+  } catch {}
+  try { window.__ytVoiceResult = () => {}; } catch {} // native result after stop/logout goes nowhere
+  try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
+  supportListening = false; supportRecog = null;
+  stopSupportSpeech();
+}
+function restartSupportListening(delay = 350) {
+  clearTimeout(supportRestartTimer);
+  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
+  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
+}
+function waShareLink() {
+  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}
 ${L('முதல் 5 km ₹100', 'First 5 km Rs.100')}
 ${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs.islive.here`;
   return 'https://wa.me/?text=' + encodeURIComponent(text);
@@ -246,32 +287,4 @@ function drawSupport() {
 // City-limits banner + today's-offer ad: customer booking view only.
 // Hidden on Driver/Admin (incl. their login/register screens), back on Book.
 function syncPromoVisibility() {
-  const show = view === 'book';
-  const banner = $('#banner'); if (banner) banner.hidden = !show;
-  if (show) drawDailyAd();
-  else { const ad = $('#dailyAd'); if (ad) ad.hidden = true; }
-}
-
-function syncTabs() { ytApplyAppTabs(); document.querySelectorAll('#tabs button').forEach(b => { const on = b.dataset.view === view; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }); syncPromoVisibility(); }
-function render() {
-  if (ytLockedView) view = ytLockedView; // app: never leave own view
-  if (!['book', 'driver', 'admin'].includes(view)) view = 'book';
-  if (view !== 'driver') { driverMenuOpen = false; document.querySelectorAll('body > #drvDrawer').forEach(el => el.remove()); }
-  syncTabs(); try { clearStaleMapOwnership(); } catch {}
-  try { ({ book: renderBook, driver: renderDriver, admin: renderAdmin })[view](); }
-  catch (e) { // visible error + retry, never a silent loading screen
-    app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">⚠️ YT Cabs</h3>
-      <p>${L('பக்கத்தில் பிரச்சினை — மீண்டும் முயலுங்கள்.', 'Something went wrong on this page — please try again.')}</p>
-      <p class="muted">${esc(e && e.message || e)}</p>
-      <button class="big" onclick="location.replace(location.pathname+(function(){var q=new URLSearchParams(location.search),p=new URLSearchParams();['app','mode'].forEach(function(k){if(q.get(k))p.set(k,q.get(k));});p.set('r',Date.now());return '?'+p.toString();})())">${L('மீண்டும் முயல்', 'Retry')}</button></div>`;
-  }
-  window.__ytRendered = true; // boot watchdog + APK overlay: real render done
-}
-document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => { if (ytLockedView && b.dataset.view !== ytLockedView) return; view = b.dataset.view; render(); });
-$('#langBtn').onclick = () => { lang = lang === 'ta' ? 'en' : 'ta'; store.set('yt_lang', lang); applyLang(); render(); loadDailyAd(); drawSupport(); };
-function applyLang() {
-  document.documentElement.lang = lang;
-  document.title = L('YT Cabs — கரூர் கேப் புக்கிங், முதல் 5 km ₹100', 'YT Cabs — Cab Booking in Karur | First 5 km ₹100'); // final57 keep descriptive title, not bare brand
-  $('#langBtn').textContent = lang === 'ta' ? 'English' : 'தமிழ்';
-  $('#banner').textContent = T[lang].banner(settings.first5Fare); // one language only
-  const tag = $('#tagline'); if (tag) tag.textContent = L('நம்பகமான பயண
+  const show =

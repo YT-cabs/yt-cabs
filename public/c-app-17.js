@@ -1,4 +1,17 @@
-</div>`;
+📱 Devices'), security: L('🛡️ AI பாதுகாப்பு', '🛡️ AI Security'), settings: L('அமைப்புகள்', 'Settings'), map: L('வரைபடம்', 'Map') };
+  app.innerHTML = `<div class="row admin-tabs">${Object.keys(tabLabels).map(k =>
+    `<button class="${adminTab === k ? '' : 'ghost'}" data-tab="${k}">${tabLabels[k]}</button>`).join('')}</div><div id="map" style="display:${['map','drivers'].includes(adminTab) || adminBookingDetailId ? 'block' : 'none'};margin-bottom:12px"></div><div id="adminBox">${adminState ? '' : `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`}</div>` + adminApkCard();
+  document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { adminTab = b.dataset.tab; if (!['map','drivers'].includes(adminTab)) adminFocusDriverId = ''; renderAdmin(); });
+  if (adminState) { try { drawAdmin(); } catch {} } // show last known data instantly, never blank/Loading
+  initMap(); refreshAdmin();
+}
+function adminErrorBox(e) {
+  const box = $('#adminBox'); if (!box) return;
+  box.innerHTML = `<div class="card"><h3>⚠️ ${L('நிர்வாகிப் பக்கம் வரவில்லை', 'Admin could not load')}</h3>
+    <p>${esc(e.message || e)}</p>
+    <p class="muted">${L('இணையப் பிரச்சினையாக இருக்கலாம். மீண்டும் முயலுங்கள்.', 'It may be a connection problem. Please try again.')}</p>
+    <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
+    <button class="ghost" id="alogout">${t('logout')}</button></div></div>`;
   const rt = $('#adminRetry'); if (rt) rt.onclick = () => { box.innerHTML = `<div class="card">${L('வருகிறது…', 'Loading…')}</div>`; refreshAdmin(); };
   const lo = $('#alogout'); if (lo) lo.onclick = () => logoutRole('admin', renderAdmin); // final59
 }
@@ -56,7 +69,7 @@ function drawAdmin() {
   // Defensive defaults: render even if server returns empty/partial/old-shape data
   const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
   s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final57
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.payments = s.payments || [];
+  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.passwordResets = s.passwordResets || []; s.payments = s.payments || [];
   s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
   captureAdminForm();
   const a = document.activeElement;
@@ -64,6 +77,7 @@ function drawAdmin() {
   const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
   try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
   box.querySelectorAll('.claimDecide').forEach(b => b.onclick = async () => { b.disabled = true; const claimCap = ytSessionCapture('admin'); try { await api('/api/admin/claim-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); if (!ytSessionStill('admin', claimCap)) return; adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { if (!ytSessionStill('admin', claimCap)) return; alert(e.message || e); b.disabled = false; } });
+  box.querySelectorAll('.resetDecide').forEach(b => b.onclick = async () => { b.disabled = true; const rc = ytSessionCapture('admin'); try { await api('/api/admin/password-reset-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); if (!ytSessionStill('admin', rc)) return; adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { if (!ytSessionStill('admin', rc)) return; alert(e.message || e); b.disabled = false; } });
   if (adminNotice) {
     box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
     const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
@@ -83,6 +97,7 @@ function drawAdminInner(s, box) {
       <div class="stat"><b>${money(dayStats.commission ?? 0)}</b><span>${L('தரகு', 'Commission')}</span></div></div>
     <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
     ${(s.claims||[]).map(c => `<p>🔐 ${L('கணக்கு மீட்பு ஒப்புதல்','Account claim approval')}: ${esc(c.role)} · ${esc(c.name)} · ${esc(c.phone)} <button class="green claimDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="1">${L('ஒப்புதல்','Approve')}</button> <button class="danger claimDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="0">${L('நிராகரி','Reject')}</button></p>`).join('')}
+    ${(s.passwordResets||[]).map(c => `<p>🔑 ${L('Password reset ஒப்புதல்','Password reset approval')}: ${esc(c.role)} · ${esc(c.name)} · ${esc(c.phone)} <button class="green resetDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="1">${L('ஒப்புதல்','Approve')}</button> <button class="danger resetDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="0">${L('நிராகரி','Reject')}</button></p>`).join('')}
     ${(s.payments||[]).filter(x=>x.refundNeeded||x.adminAlert).map(x => `<p>⚠️ ${L('பணம் திருப்ப வேண்டும்','Refund needed')}: ${L('பயணம்','Trip')} ${idAttr(x.bookingId)} · ${money(x.amount)} · ${esc(x.txnId||x.orderId||'')} · ${esc(x.adminAlert||'')}</p>`).join('')}
     ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${num(x.lat)},${num(x.lng)}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
     <button class="ghost" id="alogout">${t('logout')}</button></div>`; }
@@ -157,26 +172,4 @@ function drawAdminInner(s, box) {
         <button type="button" class="admin-driver-main" data-edit-driver="${idAttr(d.id)}">
         ${safeImgSrc(d.photo) ? `<img class="avatar" src="${imgSrcAttr(d.photo)}">` : `<span class="avatar avatar-initial">${esc((d.name||'Y').trim().charAt(0).toUpperCase())}</span>`}
         <span class="grow"><b>${esc(d.name)}</b><span class="muted">${esc(d.phone)} · ${esc(d.vehicleNo || '')}${d.carModel ? ' · ' + esc(d.carModel) : ''} (${esc(carTypeLabel(d.carType))})</span>
-        <span><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + num(d.rating) : ''} · 👛 ${money(d.walletBalance ?? 0)}${d.blocked ? ' · ' + L('பணப்பை 0 — பயணம் வராது','wallet 0 — no orders') : ''}</span>${onlineDurLine(d)}</span>
-        <span class="admin-edit-ico">✏️<i>›</i></span></button>
-        ${d.online ? `<button type="button" class="admin-locate" data-locate-driver="${idAttr(d.id)}" title="${L('வரைபடத்தில் காட்டு','Show on map')}">📍</button>` : ''}</div>`).join('') || '<p class="muted">—</p>'}</div>` +
-      `<div class="card"><h3>${L('ஓட்டுநரைச் சேர்','Add driver')}</h3><label>${t('name')}</label><input id="adName"><label>${t('phone')}</label><input id="adPhone">
-       <label>${t('password')}</label><input id="adPass" type="password" autocomplete="new-password">
-       <label>${L('வாகன எண்','Vehicle number')}</label><input id="adVeh">
-       <label>${L('வாகன மாதிரி','Car model')}</label><input id="adModel">
-       <label>${L('வாகன வகை','Car type')}</label><select id="adType">${['Mini','Sedan','SUV'].map(v => `<option value="${v}"${v === 'Sedan' ? ' selected' : ''}>${carTypeLabel(v)}</option>`).join('')}</select>
-       <p class="muted">${L('ஆவணங்கள்: உரிமம், RC, permit, insurance, pollution படம் + காலாவதி கொடுத்தால் சரிபார்க்கப்படும். ஆவணம் இல்லாமல் சேர்த்தால் ஒப்புதலுக்கு முன் ஓட்டுநர் சுயவிவரத்தில் சேர்க்க வேண்டும்.','Documents: licence, RC, permit, insurance and pollution photo + expiry are checked. If added without documents, add them in the driver profile before approval.')}</p>
-       ${['licence','rc','permit','insurance','pollution'].map(k => `<label>${docLabel(k)} ${L('படம்','photo')}</label>${photoField('adNewDoc_' + k)}<label>${docLabel(k)} ${L('காலாவதி','expiry')}</label><input id="adNewExp_${k}" type="date">`).join('')}
-       <button class="big" id="adAdd">${L('சேர்','Add')}</button></div>`;
-    }
-  }
-  if (adminTab === 'bookings' && adminBookingDetailId) {
-    const b = s.bookings.find(x => String(x.id) === String(adminBookingDetailId));
-    if (!b) adminBookingDetailId = '';
-    else {
-      const kv = (k, v) => `<div class="kv"><span>${k}</span><b>${v}</b></div>`;
-      box.innerHTML = `<button class="ghost drv-back" id="bkBack">← ${L('முன்பதிவுகள்', 'Bookings')}</button>
-      <div class="card"><p><span class="pill dark">${statusLabel(b.status)}</span> <span class="pill">${tripLabel(b)}</span> <span class="pill">${esc(b.code)}</span></p>
-      <p class="route-big">${esc(b.pickup)} → ${esc(b.drop)}</p>
-      ${kv(L('வாடிக்கையாளர்', 'Customer'), esc(b.name) + ' · ' + esc(b.phone))}
-    
+        <span><span class="pill ${d.online ? 'on' : 'off'}">${d.online ? L('இயங்குகிறது','ONLINE') : L('நிறுத்தப்பட்டுள்ளது','OFFLINE')}</span> <span class="pill">${esc(stateLabel(d.status))}</span>${d.rating ? ' ⭐' + num(d.rating) : ''} · 👛 ${money(d.walletBalance ?? 0)}${d.blocked ? ' · ' + L('பணப்ப

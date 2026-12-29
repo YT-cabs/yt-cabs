@@ -8,7 +8,7 @@
 # must be recorded here deliberately when next pulled.
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl ca-certificates \
+ && apt-get install -y --no-install-recommends curl ca-certificates util-linux \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system --gid 10001 ytcabs \
  && useradd --system --uid 10001 --gid ytcabs --home-dir /app \
@@ -23,10 +23,10 @@ ENV PUBLIC_DIR=/app/public \
     DATA_FILE=/data/data.json \
     YT_REQUIRE_VOLUME=1
 EXPOSE 8080
-# final60: run as root. final59's non-root uid 10001 could not open the
-# existing root-owned Railway /data volume (502, data untouched), so the
-# USER directive is reverted to root until /data ownership is migrated
-# with a verified backup. Do not re-add USER ytcabs without that migration.
+# final81: entry starts root ONLY to migrate /data ownership, then drops
+# to uid 10001 (ytcabs) via setpriv before exec'ing the server, so the
+# server process itself never runs as root. final59 failed because the
+# volume was root-owned and nothing chowned it first.
 USER root
 # Healthy means more than HTTP 200: ok + data writable
 # ("persistent":true). final62 version-agnostic: a release bump must
@@ -47,4 +47,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # the shell so the server is PID 1 and receives SIGTERM directly.
 # If the backend learns to read PORT/DATA_FILE, simplify to:
 #   CMD ["/app/ytcabs-blood", "serve"]
-CMD ["/bin/sh", "-c", "exec /app/ytcabs-blood serve \"${PORT:-8080}\" \"${DATA_FILE:-/data/data.json}\""]
+CMD ["/bin/sh", "-c", "mkdir -p /data && chown -R ytcabs:ytcabs /data && exec setpriv --reuid=10001 --regid=10001 --clear-groups /app/ytcabs-blood serve \"${PORT:-8080}\" \"${DATA_FILE:-/data/data.json}\""]

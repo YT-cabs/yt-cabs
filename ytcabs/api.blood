@@ -2314,7 +2314,7 @@ fn waf_auth_account(path: str, body: str) -> str {
 }
 
 fn waf_is_auth(path: str) -> bool {
-    path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin"
+    path == "/api/login-customer" || path == "/api/login-driver" || path == "/api/login-admin" || path == "/api/password-reset-request"
 }
 
 fn waf_is_image_route(path: str) -> bool {
@@ -2850,6 +2850,7 @@ fn is_restored(extra: str) -> bool {
     extra.contains("\"restored\":true") || extra_str(extra, "restored") == "1" || extra_num(extra, "restored") > 0
 }
 fn claim_pending(extra: str) -> bool { extra_num(extra, "claimPending") > 0 }
+fn reset_pending(extra: str) -> bool { extra_num(extra, "resetPending") > 0 }
 fn expire_claims(mut db: Db, now_epoch: u64) -> u64 {
     // final57: shell claims auto-clear after 7 days (proof/hash wiped,
     // restored shell itself kept so the person can claim again)
@@ -2857,6 +2858,11 @@ fn expire_claims(mut db: Db, now_epoch: u64) -> u64 {
     let i: u64 = 0
     while i < db.customers.len() {
         let c = db.customers[i].clone()
+        if reset_pending(c.extra) && extra_num(c.extra, "resetAt") > 0 && now_epoch.to_i64() - extra_num(c.extra, "resetAt") > 7 * 86400 {
+            c.extra = extra_of("{${c.extra}}", "resetPending,resetPassHash,resetAt")
+            db.customers[i] = c.clone()
+            cleared = cleared + 1
+        }
         if claim_pending(c.extra) && extra_num(c.extra, "claimAt") > 0 && now_epoch.to_i64() - extra_num(c.extra, "claimAt") > 7 * 86400 {
             c.extra = extra_of("{${c.extra}}", "claimPending,claimPassHash,claimName,claimAt")
             db.customers[i] = c
@@ -2867,6 +2873,11 @@ fn expire_claims(mut db: Db, now_epoch: u64) -> u64 {
     i = 0
     while i < db.drivers.len() {
         let d = db.drivers[i].clone()
+        if reset_pending(d.extra) && extra_num(d.extra, "resetAt") > 0 && now_epoch.to_i64() - extra_num(d.extra, "resetAt") > 7 * 86400 {
+            d.extra = extra_of("{${d.extra}}", "resetPending,resetPassHash,resetAt")
+            db.drivers[i] = d.clone()
+            cleared = cleared + 1
+        }
         if claim_pending(d.extra) && extra_num(d.extra, "claimAt") > 0 && now_epoch.to_i64() - extra_num(d.extra, "claimAt") > 7 * 86400 {
             d.extra = extra_of("{${d.extra}}", "claimPending,claimPassHash,claimName,claimAt,claimVehicle,claimCarModel,claimCarType,claimPhoto,claimVehiclePhoto,claimDocs")
             // final59 M8: claim expiry restores pre-claim state; a live
@@ -3850,7 +3861,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final80\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final81\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -4124,6 +4135,46 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         }
         let t = make_token(mut db, "admin", 1, "Admin", "", now_epoch)
         return ok_json("{\"ok\":true,\"role\":\"admin\",\"token\":\"$t\"}")
+    }
+    if route == "/api/password-reset-request" {
+        // final81 password reset (Admin-assisted, no SMS/email infra):
+        // user sets a NEW password here; it is stored only as a scrypt
+        // hash pending Admin verification out-of-band. Uniform response
+        // whether or not the account exists (no enumeration), dummy
+        // hash for timing, no session, no OTP, nothing sent anywhere.
+        // A second request cannot overwrite a pending one. Expires 7d.
+        let role = jstr(body, "role")
+        let phone = jstr(body, "phone")
+        let pass = jstr(body, "newPassword")
+        if (role != "customer" && role != "driver") || phone10(phone).len() != 10 || pass.len() < 6 || pass.trim().len() < 6 { return err(400, "valid phone and new password (at least 6 characters) required") }
+        expire_claims(mut db, now_epoch)
+        let uniform = "{\"ok\":true,\"resetPending\":true,\"message\":\"If this account exists, Admin will verify and approve the new password / கணக்கு இருந்தால் நிர்வாகி சரிபார்த்து ஒப்புதல் கொடுப்பார்\"}"
+        if role == "customer" {
+            let i = cust_idx(db, phone)
+            if i == 0 || db.customers[i - 1].pass.len() == 0 || reset_pending(db.customers[i - 1].extra) {
+                let _ = new_pass_hash_db(db, phone, pass, now_epoch)
+                return ok_json(uniform)
+            }
+            let c = db.customers[i - 1].clone()
+            c.extra = extra_set_str(c.extra, "resetPassHash", new_pass_hash_db(db, phone, pass, now_epoch + c.id))
+            c.extra = extra_set(c.extra, "resetPending", "1")
+            c.extra = extra_set(c.extra, "resetAt", "$now_epoch")
+            db.customers[i - 1] = c.clone()
+            waf_event(mut db, "password_reset_request", "high", "customer reset pending id=${c.id}", now_epoch)
+            return ok_json(uniform)
+        }
+        let i = drv_idx(db, phone)
+        if i == 0 || db.drivers[i - 1].pass.len() == 0 || reset_pending(db.drivers[i - 1].extra) {
+            let _ = new_pass_hash_db(db, phone, pass, now_epoch)
+            return ok_json(uniform)
+        }
+        let d = db.drivers[i - 1].clone()
+        d.extra = extra_set_str(d.extra, "resetPassHash", new_pass_hash_db(db, phone, pass, now_epoch + d.id))
+        d.extra = extra_set(d.extra, "resetPending", "1")
+        d.extra = extra_set(d.extra, "resetAt", "$now_epoch")
+        db.drivers[i - 1] = d.clone()
+        waf_event(mut db, "password_reset_request", "high", "driver reset pending id=${d.id}", now_epoch)
+        return ok_json(uniform)
     }
     if route == "/api/logout" {
         let lo_role = jstr(body, "role")
@@ -5743,6 +5794,28 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 i = i + 1
             }
             claims.push("]")
+            // final81 pending password resets (Admin only)
+            let resets = "["
+            let resets_shown: u64 = 0
+            i = 0
+            while i < db.customers.len() && resets_shown < 100 {
+                if reset_pending(db.customers[i].extra) {
+                    if resets.len() > 1 { resets.push(",") }
+                    resets_shown = resets_shown + 1
+                    resets.push("{\"role\":\"customer\",\"id\":${db.customers[i].id},\"name\":\"${esc(db.customers[i].name)}\",\"phone\":\"${esc(db.customers[i].phone)}\",\"resetAt\":${extra_num(db.customers[i].extra, "resetAt")}}")
+                }
+                i = i + 1
+            }
+            i = 0
+            while i < db.drivers.len() && resets_shown < 100 {
+                if reset_pending(db.drivers[i].extra) {
+                    if resets.len() > 1 { resets.push(",") }
+                    resets_shown = resets_shown + 1
+                    resets.push("{\"role\":\"driver\",\"id\":${db.drivers[i].id},\"name\":\"${esc(db.drivers[i].name)}\",\"phone\":\"${esc(db.drivers[i].phone)}\",\"resetAt\":${extra_num(db.drivers[i].extra, "resetAt")}}")
+                }
+                i = i + 1
+            }
+            resets.push("]")
             let pays = "["
             i = 0
             while i < db.payments.len() {
@@ -5759,7 +5832,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
             let sc = security_json(db)
             let trips_done = today_trips
             let persist_err = esc(trunc_str(extra_str(db.settings_extra, "persistError"), 300))
-            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":0,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"counts\":{\"customers\":${db.customers.len()},\"drivers\":${db.drivers.len()},\"bookings\":$books_total,\"recharges\":${db.recharges.len()},\"payments\":${db.payments.len()},\"limit\":$limit,\"offset\":$offset},\"persistError\":\"$persist_err\",\"today\":{\"trips\":$today_trips,\"revenue\":$today_revenue,\"commission\":$today_commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"payments\":$pays,\"claims\":$claims,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)},\"museAi\":${muse_ai_check_json(db, now_epoch)}}")
+            return ok_json("{\"ok\":true,\"settings\":$sj,\"todayOffer\":{\"pct\":0,\"date\":\"\"},\"customers\":$custs,\"drivers\":$drvs,\"driversOnline\":$online,\"bookings\":$books,\"counts\":{\"customers\":${db.customers.len()},\"drivers\":${db.drivers.len()},\"bookings\":$books_total,\"recharges\":${db.recharges.len()},\"payments\":${db.payments.len()},\"limit\":$limit,\"offset\":$offset},\"persistError\":\"$persist_err\",\"today\":{\"trips\":$today_trips,\"revenue\":$today_revenue,\"commission\":$today_commission},\"revenue\":$revenue,\"commission\":$commission,\"commissionDue\":[],\"recharges\":$rechs,\"payments\":$pays,\"claims\":$claims,\"passwordResets\":$resets,\"sos\":$sos_list,\"devices\":$dv,\"security\":$sc,\"rateCards\":${rate_cards_admin_json(db)},\"commissionHistory\":${commission_history_json(db)},\"billCheck\":${bill_check_admin_json(db)},\"bugCheck\":${bug_check_admin_json(db)},\"museAi\":${muse_ai_check_json(db, now_epoch)}}")
         }
         if route == "/api/admin/start-code-reset" {
             // final59: Admin can rotate a start code (customer-only
@@ -5922,6 +5995,39 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
                 d = docs_cache_refresh(d, now_epoch)
                 db.drivers[i - 1] = d.clone()
                 return ok_json("{\"ok\":true,\"approved\":$approve,\"driver\":${drv_json(d)}}")
+            }
+            return err(400, "role customer or driver required")
+        }
+        if route == "/api/admin/password-reset-decide" {
+            // final81: Admin verifies the person out-of-band, then
+            // approves (new hash activates, tokVer bumped, old sessions
+            // dead) or rejects (hash wiped, old password unchanged).
+            let role = jstr(body, "role")
+            let approve = jbool(body, "approve") || jstr(body, "decision") == "approved" || jstr(body, "decision") == "approve"
+            expire_claims(mut db, now_epoch)
+            let rid_in = jid(body, "id").to_i64()
+            if rid_in <= 0 { return err(400, "id required") }
+            if role == "customer" {
+                let i = cust_by_id(db, rid_in.to_u64())
+                if i == 0 || !reset_pending(db.customers[i - 1].extra) { return err(404, "reset not found") }
+                let c = db.customers[i - 1].clone()
+                if approve && extra_str(c.extra, "resetPassHash").len() == 0 { return err(409, "reset hash missing") }
+                if approve { c.pass = extra_str(c.extra, "resetPassHash") }
+                c.extra = extra_of("{${c.extra}}", "resetPending,resetPassHash,resetAt")
+                if approve { c.extra = extra_set(c.extra, "tokVer", "${cust_tok_ver(c) + 1}") }
+                db.customers[i - 1] = c.clone()
+                return ok_json("{\"ok\":true,\"approved\":$approve}")
+            }
+            if role == "driver" {
+                let i = drv_by_id(db, rid_in.to_u64())
+                if i == 0 || !reset_pending(db.drivers[i - 1].extra) { return err(404, "reset not found") }
+                let d = db.drivers[i - 1].clone()
+                if approve && extra_str(d.extra, "resetPassHash").len() == 0 { return err(409, "reset hash missing") }
+                if approve { d.pass = extra_str(d.extra, "resetPassHash") }
+                d.extra = extra_of("{${d.extra}}", "resetPending,resetPassHash,resetAt")
+                if approve { d.extra = extra_set(d.extra, "tokVer", "${drv_tok_ver(d) + 1}") }
+                db.drivers[i - 1] = d.clone()
+                return ok_json("{\"ok\":true,\"approved\":$approve}")
             }
             return err(400, "role customer or driver required")
         }
@@ -12748,7 +12854,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final80\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final81\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12931,10 +13037,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final80\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final81\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final80\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final81\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -14000,4 +14106,35 @@ test "final80 pipeline order stage-ai chain" {
         assert sc == 0
         stage = stage + 1
     }
+}
+
+test "final81 password reset admin assisted" {
+    let now: u64 = 2000000000
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    db.session_secret = "example-strong-session-secret-0123456789"
+    let reg = handle(mut db, "POST", "/api/register-customer", "{\"name\":\"Reset User\",\"phone\":\"9876543210\",\"password\":\"oldpass1\"}", "", now)
+    assert reg.status == 200
+    // unknown account: uniform ok, no enumeration
+    let ghost = handle(mut db, "POST", "/api/password-reset-request", "{\"role\":\"customer\",\"phone\":\"9000000001\",\"newPassword\":\"newpass1\"}", "", now)
+    assert ghost.status == 200 && ghost.json.contains("\"resetPending\":true")
+    // real request pending; old password still works, new does not yet
+    let req = handle(mut db, "POST", "/api/password-reset-request", "{\"role\":\"customer\",\"phone\":\"9876543210\",\"newPassword\":\"newpass1\"}", "", now)
+    assert req.status == 200 && req.json == ghost.json
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9876543210\",\"password\":\"oldpass1\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9876543210\",\"password\":\"newpass1\"}", "", now).status == 401
+    // second request cannot overwrite pending
+    assert handle(mut db, "POST", "/api/password-reset-request", "{\"role\":\"customer\",\"phone\":\"9876543210\",\"newPassword\":\"otherpass1\"}", "", now).status == 200
+    // admin approve: new works, old dead
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    let cid = db.customers[0].id
+    assert handle(mut db, "POST", "/api/admin/password-reset-decide", "{\"role\":\"customer\",\"id\":$cid,\"approve\":true}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9876543210\",\"password\":\"newpass1\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9876543210\",\"password\":\"oldpass1\"}", "", now).status == 401
+    // reject path keeps password
+    assert handle(mut db, "POST", "/api/password-reset-request", "{\"role\":\"customer\",\"phone\":\"9876543210\",\"newPassword\":\"thirdpass1\"}", "", now).status == 200
+    assert handle(mut db, "POST", "/api/admin/password-reset-decide", "{\"role\":\"customer\",\"id\":$cid,\"approve\":false}", atok, now).status == 200
+    assert handle(mut db, "POST", "/api/login-customer", "{\"phone\":\"9876543210\",\"password\":\"newpass1\"}", "", now).status == 200
+    // unauthenticated decide blocked
+    assert handle(mut db, "POST", "/api/admin/password-reset-decide", "{\"role\":\"customer\",\"id\":$cid,\"approve\":true}", "", now).status != 200
 }

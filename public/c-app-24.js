@@ -1,4 +1,26 @@
-r) || /(கட்டணம்|விலை)\s*பாதி/.test(r)) return true;
+incl. th-variants (anpathu/muppathu/
+  // ezhupathu/aimpathu) the earlier lists missed.
+  const tgAmt2 = '(pathu|padhinanju|padhinaindhu|irubadhu|irupathu|irubathanjhu|irupathanjhu|muppadhu|muppathu|naapadhu|naappathu|anpathu|anbathu|aimbadhu|aimbathu|aimpathu|arubadhu|arupathu|ezhubadhu|ezhupathu|ezhupathanjhu|ezhubathanjhu|ezhupathanju|enbadhu|enpathu|thonnooru|nooru)';
+  const offerNeg = /\b(no|not|never|illa|illai|kidayaadhu|kedayaadhu|kidaiyaadhu)\b[^.!?\n]{0,25}\b(offer|discount|cashback)\b|\b(offer|discount|cashback)\b[^.!?\n]{0,25}\b(not|illa|illai|kidayaadhu|kedayaadhu|unavailable)\b|சலுகை[^.!?\n]{0,25}இல்லை|இல்லை[^.!?\n]{0,25}சலுகை/i;
+  // Flat/amount discount in any order, rupees between amount and word:
+  // "50 rupees discount", "anpathu discount", "discount anpathu".
+  if (/\b\d+\s*(rupees?|rs\.?|₹)\s*(discount|offer|cashback|thallupadi|salugai)\b/i.test(r) && !offerNeg.test(r)) return true;
+  if (new RegExp('\\b' + tgAmt2 + '\\s*(rupees?|rs\\.?)?\\s*(discount|offer|cashback|thallupadi|salugai)\\b', 'i').test(r) && !offerNeg.test(r)) return true;
+  if (new RegExp('\\b(discount|offer|cashback|flat)\\b[^.!?\\n]{0,20}\\b' + tgAmt2 + '\\b', 'i').test(r) && !offerNeg.test(r)) return true;
+  if (/\bflat\b[^.!?\n]{0,15}\b\d+\b/i.test(r) && /\b(discount|offer|off)\b/i.test(r) && !offerNeg.test(r)) return true;
+  // Bare offer claim with no amount: "offer irukku", "discount available"
+  // (negated "offer illa / no offer" stays allowed).
+  if (/\b(offer|discount|cashback)\b[^.!?\n]{0,25}\b(irukku|iruku|available|kidaikkum|kedaikkum|undu|today|now)\b/i.test(r) && !offerNeg.test(r)) return true;
+  if (/\b(irukku|iruku|available)\b[^.!?\n]{0,25}\b(offer|discount|cashback)\b/i.test(r) && !offerNeg.test(r)) return true;
+  if (/^\s*(discount|offer|cashback)[.!]?\s*$/i.test(r)) return true;
+  // Half fare family (half hour / half an hour stays allowed).
+  if (/\bhalf\s+(fare|rate|charge|price|cost|amount|kattanam|vilai)\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,20}\bhalf\b/i.test(r)) return true;
+  if (/\b(fare|rate|charge|price|kattanam)\b[^.!?\n]{0,20}\bhalf\b/i.test(r)
+      && !/\b(no|not|never)\b[^.!?\n]{0,25}\bhalf\b/i.test(r)) return true;
+  if (/\b(paathi|pathi|paadhi|padhi)\s+(kattanam|vilai|fare|rate|charge|price)\b/i.test(r)) return true;
+  if (/\b(kattanam|vilai)\s+(paathi|pathi|paadhi)\b/i.test(r)) return true;
+  if (/(பாதி)\s*(கட்டணம்|விலை)/.test(r) || /(கட்டணம்|விலை)\s*பாதி/.test(r)) return true;
   // Waiting bare amount, attached or spaced, rupees after the amount:
   // "Waiting75", "Waiting:75", "waiting 75 rupees", "kaathiruppu 75".
   // Minutes/km after the number is a duration/distance, not a charge.
@@ -182,37 +204,4 @@ function drawOfflineBar() {
   const bar = $('#offlineBar'); if (!bar) return;
   const off = !navigator.onLine;
   bar.hidden = !off;
-  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமித்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
-                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
-}
-window.addEventListener('offline', () => { drawOfflineBar(); try { invalidateEstimate(L('📴 இணையம் இல்லை — கட்டணம் மீண்டும் சரிபார்க்கப்படும்', '📴 No internet — fare will be rechecked')); } catch {} }); // final59
-window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); try { if (mapEmbedOffline && $('#map')) initMap(); } catch {} });
-// Booking draft (this phone only, never auto-sent).
-// BOOKING-DRAFT-START (extracted by offline tests; keep self-contained)
-let draftRestored = false;
-// final65 draft is bound to the logged-in customer account (hashed
-// phone, no second plain copy): on a shared phone the next account
-// must never inherit the previous account's pickup/drop. Logout/401
-// already deletes the draft; this covers account switch without
-// logout and legacy unbound drafts.
-const draftAccountKey = () => {
-  const digits = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
-  if (digits.length !== 10) return ''; // account identity not known yet
-  let h = 5381;
-  for (const ch of digits) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
-  return 'a' + h.toString(36);
-};
-function bookingDraftSave() {
-  try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return; // final66 never save old-tab draft under new account
-    const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
-    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
-    const acct = draftAccountKey();
-    if (!acct) return; // never save an unbound draft / overwrite a bound one
-    const boundPos = (pos, posText, text) => (text.trim() && posText === text.trim() && validDraftPos(pos))
-      ? { lat: Number(pos.lat), lng: Number(pos.lng) } : null; // coords never saved for empty/mismatched text
-    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
-      when: $('#when')?.value || '', tripType, vehicleCategory, acct,
-      pickupPos: boundPos(pickupPos, pickupPosText, p.value),
-      dropPos: boundPos(dropPos, dropPosText, d.value), at: Date.now() })); } catch {} // final59 no stale estKm in draft; estKm never restored
-}
-const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFinit
+  if (off) bar.textContent = L('📴 இணையம் இல்லை — சேமி

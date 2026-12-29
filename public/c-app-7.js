@@ -114,6 +114,7 @@ function custAuthForm() {
     ${turnstileSlot('ts-cust')}
     <button class="big" id="clogin">${t('login')} →</button>
     <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
+    <button class="big ghost" id="cforgot">${L('Password மறந்துட்டீங்களா?', 'Forgot password?')}</button>
     <p class="muted msg" id="authMsg"></p></div>`;
 }
 function wireCustAuth() {
@@ -140,6 +141,12 @@ function wireCustAuth() {
   };
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
+  if ($('#cforgot')) $('#cforgot').onclick = async () => { // final81 Admin-assisted reset
+    const phone = $('#cphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி சரிபார்த்து ஒப்புதல் கொடுத்த பிறகு இது வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin verifies and approves.'));
+    if (!np) return;
+    try { const r = await api('/api/password-reset-request', { body: { role: 'customer', phone, newPassword: np } }); $('#authMsg').textContent = r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.'); }
+    catch (e) { $('#authMsg').textContent = e.message; }
+  };
 }
 
 // final32: Customer APK download card — WEBSITE Book page only, clearly
@@ -256,12 +263,4 @@ function renderBook() {
       if (draft.pickup) $('#pickup').value = draft.pickup;
       if (draft.drop) $('#drop').value = draft.drop;
       if (draft.when) $('#when').value = draft.when;
-      if (draft.pickup || draft.drop) $('#bookMsg').textContent = L('📝 சேமித்த விவரம் வந்தது — இது இன்னும் முன்பதிவு ஆகவில்லை. இணையம் இருந்தால் முன்பதிவு அழுத்துங்கள்.',
-        '📝 Saved draft restored — this is not booked yet. Tap Book when online.');
-      if (draft.pickup && draft.drop) setTimeout(() => { try { updateFare(); } catch {} }, 0); // refresh estimate
-    }
-    syncTripTypeBtns(); // toggle class + aria-pressed match restored tripType
-    { const whenEl = $('#when'); // final64 past date-times not selectable
-      if (whenEl) { const n = new Date(); whenEl.min = new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-        whenEl.addEventListener('change', () => { const code = bookingInputError({ when: whenEl.value });
-          if (code) $('#bookMsg').textContent = bookingInput
+      if (draft.pickup || draft.drop) $('#bookMsg').textContent = L('📝 ச

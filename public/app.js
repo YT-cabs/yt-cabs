@@ -1964,6 +1964,7 @@ function custAuthForm() {
     ${turnstileSlot('ts-cust')}
     <button class="big" id="clogin">${t('login')} →</button>
     <button class="big ghost" id="creg">${L('புதிய கணக்கு உருவாக்கு', 'Create new account')}</button>
+    <button class="big ghost" id="cforgot">${L('Password மறந்துட்டீங்களா?', 'Forgot password?')}</button>
     <p class="muted msg" id="authMsg"></p></div>`;
 }
 function wireCustAuth() {
@@ -1990,6 +1991,12 @@ function wireCustAuth() {
   };
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
+  if ($('#cforgot')) $('#cforgot').onclick = async () => { // final81 Admin-assisted reset
+    const phone = $('#cphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி சரிபார்த்து ஒப்புதல் கொடுத்த பிறகு இது வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin verifies and approves.'));
+    if (!np) return;
+    try { const r = await api('/api/password-reset-request', { body: { role: 'customer', phone, newPassword: np } }); $('#authMsg').textContent = r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.'); }
+    catch (e) { $('#authMsg').textContent = e.message; }
+  };
 }
 
 // final32: Customer APK download card — WEBSITE Book page only, clearly
@@ -2750,7 +2757,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final80'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final81'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -2903,7 +2910,8 @@ function renderDriver() {
     app.innerHTML = `<div class="card sheet-static"><h3 class="card-title">🧑‍✈️ ${L('ஓட்டுநர்', 'Driver')} ${t('login')}</h3>
     <label>${t('phone')}</label><input id="dphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"><label>${t('password')}</label><input id="dpass" type="password" autocomplete="current-password">
     ${turnstileSlot('ts-dlogin')}
-    <button class="big" id="dlogin">${t('login')}</button></div>
+    <button class="big" id="dlogin">${t('login')}</button>
+    <button class="big ghost" id="dforgot">${L('Password மறந்துட்டீங்களா?', 'Forgot password?')}</button></div>
     <div class="card sheet-static"><h3 class="card-title">✨ ${L('புதிய ஓட்டுநர்', 'New Driver')} ${t('register')}</h3>
     <label>${t('name')}</label><input id="rname"><label>${t('phone')}</label><input id="rphone">
     <label>${t('password')}</label><input id="rpass" type="password">
@@ -2925,6 +2933,12 @@ function renderDriver() {
       try { const r = await api('/api/login-driver', { body: { phone: enteredPhone, password: $('#dpass').value, turnstileToken: turnstileToken('ts-dlogin') } }); if (!formEl.isConnected || !loginStill()) { delete r.token; return; } if (claimPendingOf(r)) { alert(claimPendingMsg()); return; } if (!saveToken('driver', r.token, r.role, true, r.phone || enteredPhone)) { delete r.token; alert(L('உள்நுழைய முடியவில்லை — மீண்டும் முயலுங்கள்.', 'Login failed — please try again.')); return; } delete r.token; /* final59 web discards bearer (cookie-only) */ renderDriver(); robotWelcome('driver', r.name || ''); }
       catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dlogin'); alert(err.message); }
       finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
+    };
+    if ($('#dforgot')) $('#dforgot').onclick = async () => { // final81
+      const phone = $('#dphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி ஒப்புதலுக்கு பிறகு வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin approval.'));
+      if (!np) return;
+      try { const r = await api('/api/password-reset-request', { body: { role: 'driver', phone, newPassword: np } }); alert(r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.')); }
+      catch (err) { alert(err.message); }
     };
     $('#dreg').onclick = async e => {
       if (newPasswordBad($('#rpass').value)) { alert(newPasswordMsg()); return; } // final57
@@ -4152,7 +4166,7 @@ function drawAdmin() {
   // Defensive defaults: render even if server returns empty/partial/old-shape data
   const s = { settings: {}, customers: [], drivers: [], bookings: [], today: { trips: 0, revenue: 0, commission: 0 }, commissionDue: [], recharges: [], sos: [], ...(adminState || {}) };
   s.customers = s.customers || []; s.drivers = s.drivers || []; s.bookings = (s.bookings || []).filter(b => b.status !== 'deleted'); s.sos = (s.sos || []).filter(b => b.status !== 'deleted'); // final57
-  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.payments = s.payments || [];
+  s.commissionDue = s.commissionDue || []; s.recharges = s.recharges || []; s.sos = s.sos || []; s.claims = s.claims || []; s.passwordResets = s.passwordResets || []; s.payments = s.payments || [];
   s.today = s.today || { trips: 0, revenue: 0, commission: 0 }; s.settings = s.settings || {};
   captureAdminForm();
   const a = document.activeElement;
@@ -4160,6 +4174,7 @@ function drawAdmin() {
   const selStart = a && a.selectionStart, selEnd = a && a.selectionEnd, scrollY = window.scrollY;
   try { drawAdminInner(s, box); } catch (e) { adminErrorBox(e); return; }
   box.querySelectorAll('.claimDecide').forEach(b => b.onclick = async () => { b.disabled = true; const claimCap = ytSessionCapture('admin'); try { await api('/api/admin/claim-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); if (!ytSessionStill('admin', claimCap)) return; adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { if (!ytSessionStill('admin', claimCap)) return; alert(e.message || e); b.disabled = false; } });
+  box.querySelectorAll('.resetDecide').forEach(b => b.onclick = async () => { b.disabled = true; const rc = ytSessionCapture('admin'); try { await api('/api/admin/password-reset-decide', { body: { role: b.dataset.role, id: Number(b.dataset.id), approve: b.dataset.ok === '1' } }, 'admin'); if (!ytSessionStill('admin', rc)) return; adminNotice = L('முடிந்தது','Done'); refreshAdmin(true); } catch (e) { if (!ytSessionStill('admin', rc)) return; alert(e.message || e); b.disabled = false; } });
   if (adminNotice) {
     box.insertAdjacentHTML('afterbegin', `<div class="card"><p><b>${esc(adminNotice)}</b> <button class="ghost" id="adminNoticeOk">${L('சரி', 'OK')}</button></p></div>`);
     const ok = $('#adminNoticeOk'); if (ok) ok.onclick = () => { adminNotice = ''; ok.closest('.card').remove(); };
@@ -4179,6 +4194,7 @@ function drawAdminInner(s, box) {
       <div class="stat"><b>${money(dayStats.commission ?? 0)}</b><span>${L('தரகு', 'Commission')}</span></div></div>
     <p><span class="pill on">🟢 ${L('இயங்கும் ஓட்டுநர்கள்', 'Online drivers')}: ${s.drivers.filter(d => d.online).length} / ${s.drivers.length}</span></p>
     ${(s.claims||[]).map(c => `<p>🔐 ${L('கணக்கு மீட்பு ஒப்புதல்','Account claim approval')}: ${esc(c.role)} · ${esc(c.name)} · ${esc(c.phone)} <button class="green claimDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="1">${L('ஒப்புதல்','Approve')}</button> <button class="danger claimDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="0">${L('நிராகரி','Reject')}</button></p>`).join('')}
+    ${(s.passwordResets||[]).map(c => `<p>🔑 ${L('Password reset ஒப்புதல்','Password reset approval')}: ${esc(c.role)} · ${esc(c.name)} · ${esc(c.phone)} <button class="green resetDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="1">${L('ஒப்புதல்','Approve')}</button> <button class="danger resetDecide" data-role="${esc(c.role)}" data-id="${idAttr(c.id)}" data-ok="0">${L('நிராகரி','Reject')}</button></p>`).join('')}
     ${(s.payments||[]).filter(x=>x.refundNeeded||x.adminAlert).map(x => `<p>⚠️ ${L('பணம் திருப்ப வேண்டும்','Refund needed')}: ${L('பயணம்','Trip')} ${idAttr(x.bookingId)} · ${money(x.amount)} · ${esc(x.txnId||x.orderId||'')} · ${esc(x.adminAlert||'')}</p>`).join('')}
     ${s.sos.map(x => `<p>🆘 ${esc(x.by === 'driver' ? L('ஓட்டுநர்', 'Driver') : L('வாடிக்கையாளர்', 'Customer'))} · ${esc(x.phone)} · ${esc(x.pickup)} · ${fmtTime(x.at)} ${x.lat ? `<a target="_blank" href="https://maps.google.com/?q=${num(x.lat)},${num(x.lng)}">${L('வரைபடம்', 'map')}</a>` : ''}</p>`).join('')}
     <button class="ghost" id="alogout">${t('logout')}</button></div>`; }

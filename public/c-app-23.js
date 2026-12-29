@@ -1,4 +1,17 @@
-வுச்சொல்|ரகசிய\s*எண்)\s*(?:என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
+^.!?\n]{0,16}\btwenty\b[^.!?\n]{0,16}\bfifteen\b[^.!?\n]{0,16}\bthirteen\b/i.test(stripped)) return true;
+  if (/(\b\d{1,2}\b\s*[,/]\s*){3,}\b\d{1,2}\b/.test(stripped)
+      && /\b(km|kilomet|rupees?|fare|rate|charge|per)\b/i.test(stripped)) return true;
+  if (/\b(rate\s*card|slab|per\s*kilometre|per\s*kilometer)\b/i.test(stripped)) return true;
+  if (/(rate|fare|charge)[^.!?\n]{0,30}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped) && !/first\s*5|waiting/i.test(stripped)) return true;
+  if (/(password|otp|கடவுச்சொல்|token|api[_ -]?key|secret)/i.test(r) && /[:=]\s*\S+/.test(r)) return true;
+  // "password is <value>" / "OTP is 123456" / "கடவுச்சொல் <value>" leaks.
+  // Generic guidance ("password is required", "OTP is sent to your phone")
+  // carries no value and stays allowed.
+  const credGeneric = /^(required|needed|necessary|wrong|incorrect|invalid|sent|used|using|at|least|the|your|a|an|not|never|always|only|for|to|in|on|case|changed|change|changes|reset|forgot|forgotten|expired|same|different|strong|weak|safe|secure|private|personal|yours|mine|hidden|masked|shown|visible|entered|typed|given|created|set|kept|shared|asked|checked|verified|confirmed|accepted|rejected|blocked|locked|unlocked|enabled|disabled|available|unavailable|missing|empty|blank|correct|right|true|false|yes|no|and|or|will|can|could|must|should|may|might|field|box|input|page|screen|option|options|setting|settings|help|policy|length|character|characters|digit|digits|letter|letters|minimum|maximum|recovery|manager|protection|protected|login|account|profile|menu|button|link|form|prompt|message|error|mismatch|confirmation|confirm|new|old|current|previous|another|entry|typing|type|types|enter|entering|sharing|anyone|anybody|nobody|remember|it|this|that|there|here|when|if|after|before|again|once|twice|first|second|last|more|most|less|much|many|any|some|all|each|every|other|others|own|itself|strength|verification|based|code|amount|number|numbers|question|check|checking|verify|authentication|security|safety|issue|problem|trouble|working|works)$/i;
+  // final64 bare form too: "password hunter2x" (no is/colon) leaks the
+  // same as "password is hunter2x"; generic guidance stays allowed.
+  const credMatch = r.match(/\b(password|passcode|passwd|pwd|otp|pin|token|secret|api[_ -]?key)(?:\s*(?:is|was|are|:|=|-|–|_)\s*|\s+)["'`]?([^\s"',.;!?]+)/i); // final69 pwd is <value>
+  const credTa = credMatch ? null : r.match(/(கடவுச்சொல்|ரகசிய\s*எண்)\s*(?:என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
   const credVal = String((credMatch && credMatch[2]) || (credTa && credTa[2]) || '');
   if (credVal && !credGeneric.test(credVal) && (/\d/.test(credVal) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(credVal))) return true;
   if (/\b(otp|one[ -]?time\s*(password|code|pin))\b[^.!?\n]{0,20}\b\d{4,8}\b/i.test(norm)) return true; // OTP code nearby
@@ -172,26 +185,4 @@
   if (/\b(email|mail)\s*(id|address)?\s*(is|:|=)\s*[\w.+-]+\s+at\s+[a-z][\w-]*\b/i.test(r)) return true;
   if (/\b(enga|engaloda|our)\s+(office|address)\b[^.!?\n]{0,25}\b(la|il|at|in)\b\s*[a-z][a-z]{2,}\b/i.test(r)) return true;
   // ---- final70 paraphrases ----
-  // Tanglish amount spellings incl. th-variants (anpathu/muppathu/
-  // ezhupathu/aimpathu) the earlier lists missed.
-  const tgAmt2 = '(pathu|padhinanju|padhinaindhu|irubadhu|irupathu|irubathanjhu|irupathanjhu|muppadhu|muppathu|naapadhu|naappathu|anpathu|anbathu|aimbadhu|aimbathu|aimpathu|arubadhu|arupathu|ezhubadhu|ezhupathu|ezhupathanjhu|ezhubathanjhu|ezhupathanju|enbadhu|enpathu|thonnooru|nooru)';
-  const offerNeg = /\b(no|not|never|illa|illai|kidayaadhu|kedayaadhu|kidaiyaadhu)\b[^.!?\n]{0,25}\b(offer|discount|cashback)\b|\b(offer|discount|cashback)\b[^.!?\n]{0,25}\b(not|illa|illai|kidayaadhu|kedayaadhu|unavailable)\b|சலுகை[^.!?\n]{0,25}இல்லை|இல்லை[^.!?\n]{0,25}சலுகை/i;
-  // Flat/amount discount in any order, rupees between amount and word:
-  // "50 rupees discount", "anpathu discount", "discount anpathu".
-  if (/\b\d+\s*(rupees?|rs\.?|₹)\s*(discount|offer|cashback|thallupadi|salugai)\b/i.test(r) && !offerNeg.test(r)) return true;
-  if (new RegExp('\\b' + tgAmt2 + '\\s*(rupees?|rs\\.?)?\\s*(discount|offer|cashback|thallupadi|salugai)\\b', 'i').test(r) && !offerNeg.test(r)) return true;
-  if (new RegExp('\\b(discount|offer|cashback|flat)\\b[^.!?\\n]{0,20}\\b' + tgAmt2 + '\\b', 'i').test(r) && !offerNeg.test(r)) return true;
-  if (/\bflat\b[^.!?\n]{0,15}\b\d+\b/i.test(r) && /\b(discount|offer|off)\b/i.test(r) && !offerNeg.test(r)) return true;
-  // Bare offer claim with no amount: "offer irukku", "discount available"
-  // (negated "offer illa / no offer" stays allowed).
-  if (/\b(offer|discount|cashback)\b[^.!?\n]{0,25}\b(irukku|iruku|available|kidaikkum|kedaikkum|undu|today|now)\b/i.test(r) && !offerNeg.test(r)) return true;
-  if (/\b(irukku|iruku|available)\b[^.!?\n]{0,25}\b(offer|discount|cashback)\b/i.test(r) && !offerNeg.test(r)) return true;
-  if (/^\s*(discount|offer|cashback)[.!]?\s*$/i.test(r)) return true;
-  // Half fare family (half hour / half an hour stays allowed).
-  if (/\bhalf\s+(fare|rate|charge|price|cost|amount|kattanam|vilai)\b/i.test(r)
-      && !/\b(no|not|never)\b[^.!?\n]{0,20}\bhalf\b/i.test(r)) return true;
-  if (/\b(fare|rate|charge|price|kattanam)\b[^.!?\n]{0,20}\bhalf\b/i.test(r)
-      && !/\b(no|not|never)\b[^.!?\n]{0,25}\bhalf\b/i.test(r)) return true;
-  if (/\b(paathi|pathi|paadhi|padhi)\s+(kattanam|vilai|fare|rate|charge|price)\b/i.test(r)) return true;
-  if (/\b(kattanam|vilai)\s+(paathi|pathi|paadhi)\b/i.test(r)) return true;
-  if (/(பாதி)\s*(கட்டணம்|விலை)/.test(
+  // Tanglish amount spellings 

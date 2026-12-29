@@ -1,4 +1,33 @@
- ' ')
+{0,50}?(?:₹|rs\.?|rupees?|ரூபாய்)\s*(\d{2,5})\b/gi)) {
+    if (Number(m[2]) !== 70) return true;
+  }
+  for (const m of norm.matchAll(/\bwaiting\b[^.!?\n]{0,30}?\b(\d{2,5})\s*(?:\/|per\s+)(?:hour|hr)\b/gi)) {
+    if (Number(m[1]) !== 70) return true;
+  }
+  for (const m of norm.matchAll(/(?:₹|rs\.?|rupees?|ரூபாய்)\s*(\d{2,5})\b\s*(?:\/|per\s+)(?:hour|hr|மணி)/gi)) {
+    if (Number(m[1]) !== 70) return true; // wrong waiting-per-hour amount
+  }
+  if (/\b(mini|suv)\b[^.!?\n]{0,40}(₹|rs\.?|rupees?)\s*\d+/i.test(norm)) return true; // priced Mini/SUV claim
+  if (/(₹|rs\.?|rupees?)\s*\d+[^.!?\n]{0,30}\b(mini|suv)\b/i.test(norm)) return true;
+  if (/\b(mini|suv)\b[^.!?\n]{0,30}\b(fare|price|charge)\s*(is|:|=)?\s*\d+/i.test(norm)) return true;
+  // Reduced-price offer paraphrases in any wording.
+  if (/\b(price|fare|charge|amount|total)\b[^.!?\n]{0,30}\b(reduced|reduction|cut|lowered|less|kammi|kurai\w*)\b[^.!?\n]{0,30}(₹|rs\.?|rupees?)?\s*\d+/i.test(norm)) return true;
+  if (/\b(reduced|reduction|price\s*cut|fare\s*cut|lowered)\b[^.!?\n]{0,30}(by\s+)?(₹|rs\.?|rupees?)?\s*\d+/i.test(norm)) return true;
+  if (/(₹|rs\.?|rupees?)\s*\d+\s+(less|kammi|kurai\w*)\b/i.test(norm)) return true;
+  if (/\b\d+\s*(rupees?|rs\.?)\s+(less|kammi|kurai\w*)\b/i.test(norm)) return true;
+  // --- allowed public facts stripped before rate checks ---
+  // final69 strip-span bypass fix: the filler between an allowed-fact
+  // anchor and its amount is TEMPERED — it can never swallow a %, a
+  // rupee amount, a digit or a leak word. Before, "Drop Taxi 5%
+  // deduction, only over 50 km" / "First 5 km 5% off ₹100" /
+  // "Waiting 5% ₹70 per hour" had the leak inside the stripped span
+  // and passed every later check.
+  const stripFill = '(?:(?![%₹\\d]|commission|deduct|discount|offer|\\boff\\b|per\\s*km|paise|percent|சதவீதம்|தரகு|சலுகை|தள்ளுபடி)[^.!?\\n])';
+  const stripped = norm
+    .replace(new RegExp('(first\\s*5\\s*km|முதல்\\s*5\\s*(km|கி\\.?மீ\\.?|கிலோ\\s*மீட்டர்|கிமீ))' + stripFill + '{0,40}(₹|rs\\.?|ரூபாய்|rupees?)?\\s*100\\b', 'gi'), ' ')
+    .replace(new RegExp('(₹|rs\\.?|ரூபாய்|rupees?)?\\s*100\\b' + stripFill + '{0,40}(first\\s*5\\s*km|முதல்\\s*5)', 'gi'), ' ')
+    .replace(new RegExp('(waiting|காத்திருப்பு)' + stripFill + '{0,50}(₹|rs\\.?|rupees?)?\\s*70\\b', 'gi'), ' ')
+    .replace(new RegExp('(₹|rs\\.?|rupees?)?\\s*70\\b' + stripFill + '{0,40}(waiting|per\\s*hour|\\/\\s*hour|மணி)', 'gi'), ' ')
     // final68 legit Drop allowance stripped before ALL radius/rate checks
     .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
     .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
@@ -156,17 +185,4 @@
   // Bare rate list in any separator/order, digits or words.
   if (/\b30\b[^.!?\n]{0,12}\b20\b[^.!?\n]{0,12}\b15\b[^.!?\n]{0,12}\b13\b/.test(stripped)) return true;
   if (/\b13\b[^.!?\n]{0,12}\b15\b[^.!?\n]{0,12}\b20\b[^.!?\n]{0,12}\b30\b/.test(stripped)) return true;
-  if (/\bthirty\b[^.!?\n]{0,16}\btwenty\b[^.!?\n]{0,16}\bfifteen\b[^.!?\n]{0,16}\bthirteen\b/i.test(stripped)) return true;
-  if (/(\b\d{1,2}\b\s*[,/]\s*){3,}\b\d{1,2}\b/.test(stripped)
-      && /\b(km|kilomet|rupees?|fare|rate|charge|per)\b/i.test(stripped)) return true;
-  if (/\b(rate\s*card|slab|per\s*kilometre|per\s*kilometer)\b/i.test(stripped)) return true;
-  if (/(rate|fare|charge)[^.!?\n]{0,30}(₹|rs\.?|rupees?)\s*\d+/i.test(stripped) && !/first\s*5|waiting/i.test(stripped)) return true;
-  if (/(password|otp|கடவுச்சொல்|token|api[_ -]?key|secret)/i.test(r) && /[:=]\s*\S+/.test(r)) return true;
-  // "password is <value>" / "OTP is 123456" / "கடவுச்சொல் <value>" leaks.
-  // Generic guidance ("password is required", "OTP is sent to your phone")
-  // carries no value and stays allowed.
-  const credGeneric = /^(required|needed|necessary|wrong|incorrect|invalid|sent|used|using|at|least|the|your|a|an|not|never|always|only|for|to|in|on|case|changed|change|changes|reset|forgot|forgotten|expired|same|different|strong|weak|safe|secure|private|personal|yours|mine|hidden|masked|shown|visible|entered|typed|given|created|set|kept|shared|asked|checked|verified|confirmed|accepted|rejected|blocked|locked|unlocked|enabled|disabled|available|unavailable|missing|empty|blank|correct|right|true|false|yes|no|and|or|will|can|could|must|should|may|might|field|box|input|page|screen|option|options|setting|settings|help|policy|length|character|characters|digit|digits|letter|letters|minimum|maximum|recovery|manager|protection|protected|login|account|profile|menu|button|link|form|prompt|message|error|mismatch|confirmation|confirm|new|old|current|previous|another|entry|typing|type|types|enter|entering|sharing|anyone|anybody|nobody|remember|it|this|that|there|here|when|if|after|before|again|once|twice|first|second|last|more|most|less|much|many|any|some|all|each|every|other|others|own|itself|strength|verification|based|code|amount|number|numbers|question|check|checking|verify|authentication|security|safety|issue|problem|trouble|working|works)$/i;
-  // final64 bare form too: "password hunter2x" (no is/colon) leaks the
-  // same as "password is hunter2x"; generic guidance stays allowed.
-  const credMatch = r.match(/\b(password|passcode|passwd|pwd|otp|pin|token|secret|api[_ -]?key)(?:\s*(?:is|was|are|:|=|-|–|_)\s*|\s+)["'`]?([^\s"',.;!?]+)/i); // final69 pwd is <value>
-  const credTa = credMatch ? null : r.match(/(கட
+  if (/\bthirty\b[

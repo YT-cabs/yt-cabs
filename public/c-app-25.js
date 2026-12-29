@@ -1,4 +1,37 @@
-e(Number(p.lng))
+த்த பக்கம் தெரிகிறது. முன்பதிவு/AI உதவிக்கு இணையம் வேணும்.',
+                                '📴 No internet — showing the saved page. Booking/AI help need internet.');
+}
+window.addEventListener('offline', () => { drawOfflineBar(); try { invalidateEstimate(L('📴 இணையம் இல்லை — கட்டணம் மீண்டும் சரிபார்க்கப்படும்', '📴 No internet — fare will be rechecked')); } catch {} }); // final59
+window.addEventListener('online', () => { drawOfflineBar(); loadSettings(); loadDailyAd(); try { if (mapEmbedOffline && $('#map')) initMap(); } catch {} });
+// Booking draft (this phone only, never auto-sent).
+// BOOKING-DRAFT-START (extracted by offline tests; keep self-contained)
+let draftRestored = false;
+// final65 draft is bound to the logged-in customer account (hashed
+// phone, no second plain copy): on a shared phone the next account
+// must never inherit the previous account's pickup/drop. Logout/401
+// already deletes the draft; this covers account switch without
+// logout and legacy unbound drafts.
+const draftAccountKey = () => {
+  const digits = String(store.get('yt_cust_phone') || '').replace(/\D/g, '').slice(-10);
+  if (digits.length !== 10) return ''; // account identity not known yet
+  let h = 5381;
+  for (const ch of digits) h = ((h << 5) + h + ch.charCodeAt(0)) >>> 0;
+  return 'a' + h.toString(36);
+};
+function bookingDraftSave() {
+  try { if (typeof ytAccountChanged === 'function' && ytAccountChanged()) return; // final66 never save old-tab draft under new account
+    const p = $('#pickup'), d = $('#drop'); if (!p || !d) return;
+    if (!p.value.trim() && !d.value.trim()) { store.del('yt_booking_draft'); return; }
+    const acct = draftAccountKey();
+    if (!acct) return; // never save an unbound draft / overwrite a bound one
+    const boundPos = (pos, posText, text) => (text.trim() && posText === text.trim() && validDraftPos(pos))
+      ? { lat: Number(pos.lat), lng: Number(pos.lng) } : null; // coords never saved for empty/mismatched text
+    store.set('yt_booking_draft', JSON.stringify({ pickup: p.value, drop: d.value,
+      when: $('#when')?.value || '', tripType, vehicleCategory, acct,
+      pickupPos: boundPos(pickupPos, pickupPosText, p.value),
+      dropPos: boundPos(dropPos, dropPosText, d.value), at: Date.now() })); } catch {} // final59 no stale estKm in draft; estKm never restored
+}
+const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
   && Number(p.lat) >= 6 && Number(p.lat) <= 38 && Number(p.lng) >= 68 && Number(p.lng) <= 98;
 function bookingDraftLoad() {
   try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
@@ -196,45 +229,4 @@ function speakSupport(text, onDone, force, langOverride, slow) {
       const v = pickVoice(); if (v) u.voice = v;
       let advanced = false;
       const advance = retry => {
-        if (advanced || gen !== supportSpeechGen) return;
-        advanced = true; clearTimeout(watchdog);
-        if (retry && !retried) { retried = true; setTimeout(speakNext, 250); return; }
-        retried = false; idx++; setTimeout(speakNext, 220); // pause between sentences
-      };
-      u.onend = () => advance(false);
-      u.onerror = e => advance(e && e.error !== 'canceled' && e.error !== 'interrupted');
-      // Watchdog only if onend never fires (generous: ~5 chars/sec + buffer).
-      const watchdog = setTimeout(() => advance(false), 8000 + chunk.length * 380);
-      try { speechSynthesis.speak(u); } catch { advance(true); }
-    };
-    // cancel() + immediate speak() cuts the first words on Chrome: delay.
-    setTimeout(() => { if (gen === supportSpeechGen) speakNext(); }, wasSpeaking ? 180 : 30);
-  } catch { done(); }
-}
-if (window.speechSynthesis) { try { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => speechSynthesis.getVoices(); } catch {} }
-function stopSupportVoice() { // user stop / panel close / logout / 401: end the continuous conversation
-  supportVoiceMode = false; supportPendingVoice = null;
-  supportVoiceSession++; // final65 invalidate every in-flight recognition callback
-  clearTimeout(supportRestartTimer);
-  // final65: detach handlers BEFORE abort/stop — web SpeechRecognition
-  // still delivers final onresult/onend after stop(), and those
-  // callbacks used to resurrect the draft / push messages / restart
-  // listening after logout, even into the next account's session.
-  try {
-    if (supportRecog) {
-      supportRecog.onresult = null; supportRecog.onerror = null; supportRecog.onend = null;
-      if (supportRecog.abort) supportRecog.abort(); else supportRecog.stop();
-    }
-  } catch {}
-  try { window.__ytVoiceResult = () => {}; } catch {} // native result after stop/logout goes nowhere
-  try { const n = ytNative(); if (n && n.stopVoiceInput) n.stopVoiceInput(); } catch {}
-  supportListening = false; supportRecog = null;
-  stopSupportSpeech();
-}
-function restartSupportListening(delay = 350) {
-  clearTimeout(supportRestartTimer);
-  if (!supportVoiceMode || !supportOpen || supportBusy || supportSpeaking) return;
-  supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
-}
-function waShareLink() {
-  const text = `🚕 YT Cabs · ${
+        if (advanced
