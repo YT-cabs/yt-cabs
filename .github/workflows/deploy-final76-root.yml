@@ -13,7 +13,7 @@ jobs:
       - name: Move final76 contents to repo root (preserve data)
         run: |
           set -e
-          test -f yt-cabs-live-blood-final76/FINAL76-HYBRID-LOGO1.md
+          test -f yt-cabs-live-blood-final76/FINAL76-FUTURISTIC-DESIGN.md
           test -f yt-cabs-live-blood-final76/Dockerfile
           rsync -a --exclude 'data/' --exclude '.github/' yt-cabs-live-blood-final76/ ./
           rm -rf yt-cabs-live-blood-final76
