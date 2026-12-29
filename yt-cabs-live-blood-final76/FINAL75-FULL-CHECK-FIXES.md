@@ -1,0 +1,4 @@
+# YT Cabs final75
+Deep check final74 (website/APK/interface/UI) fixes: refund processed/failed after manual payout no longer resurrects payoutPending (manual_paid terminal, admin alert refund_after_manual_payout_review); Help blocks fare=km x slab, fleet-size count, every-100 split (backend+frontend); driver sees no customer name pre-accept (phone already masked); light mode clean white/yellow override over black design (dark keeps owner black/yellow); page pinch-zoom touch-action; bill prints no customer name; Tamil Skip wording.
+Preserved: public/home.html, booking-new.css, theme.css, design-new.css, zoom viewport, /data. APK v5.0/code54 unchanged in website; v5.1 fixes batch 9am (update verification API<28 crash + silent failure found, rebuild before ship).
+Rules unchanged: no offer, first5 Rs.100, waiting Rs.70, commission Admin%, gateway 2.5% fare+waiting.
