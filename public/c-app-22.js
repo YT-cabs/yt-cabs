@@ -1,4 +1,11 @@
- + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
+ ' ')
+    // final68 legit Drop allowance stripped before ALL radius/rate checks
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|one[-\\s]?way)\\b' + stripFill + '{0,40}\\b(over|above|more\\s+than|beyond|only\\s+over)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)\\b', 'gi'), ' ')
+    .replace(new RegExp('\\b(over|above|more\\s+than)\\s*(50|fifty)[\\s-]*(km|kilomet\\w*)' + stripFill + '{0,40}\\b(drop|one[-\\s]?way)\\b', 'gi'), ' ')
+    .replace(new RegExp('(ஒரு\\s*வழி|டிராப்)' + stripFill + '{0,40}50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்', 'g'), ' ')
+    .replace(new RegExp('50\\s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ')
+    // final74 Tanglish legit public facts (drop/round over 50, waiting)
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|round\\s*trip)\\b' + stripFill + '{0,40}\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
     .replace(new RegExp('\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}\\b(drop|round\\s*trip)\\b' + stripFill + '{0,30}(waiting\\s*free|free)?', 'gi'), ' ')
     .replace(new RegExp('\\b(round\\s*trip|drop)\\b' + stripFill + '{0,30}\\bfirst\\s*1\\s*hour\\b' + stripFill + '{0,20}\\bwaiting\\s*free\\b', 'gi'), ' ');
   const wordNum = '((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:one|two|three|four|five|six|seven|eight|nine)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
@@ -162,12 +169,4 @@
   // final64 bare form too: "password hunter2x" (no is/colon) leaks the
   // same as "password is hunter2x"; generic guidance stays allowed.
   const credMatch = r.match(/\b(password|passcode|passwd|pwd|otp|pin|token|secret|api[_ -]?key)(?:\s*(?:is|was|are|:|=|-|–|_)\s*|\s+)["'`]?([^\s"',.;!?]+)/i); // final69 pwd is <value>
-  const credTa = credMatch ? null : r.match(/(கடவுச்சொல்|ரகசிய\s*எண்)\s*(?:என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
-  const credVal = String((credMatch && credMatch[2]) || (credTa && credTa[2]) || '');
-  if (credVal && !credGeneric.test(credVal) && (/\d/.test(credVal) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(credVal))) return true;
-  if (/\b(otp|one[ -]?time\s*(password|code|pin))\b[^.!?\n]{0,20}\b\d{4,8}\b/i.test(norm)) return true; // OTP code nearby
-  // final64 "code is 483920" / "code 483920" / "483920 is your code":
-  // a numeric code value leaks; "code is shown/sent" guidance does not.
-  if (/\b(verification\s+code|booking\s+code|code|otp|pin)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?\d{4,8}\b/i.test(norm)) return true;
-  if (/\b\d{4,8}\b[^.!?\n]{0,25}\b(verification\s+code|booking\s+code|code|otp|pin)\b/i.test(norm)) return true;
-  const codeMatch = r.match(/\b(verification\s+code|booking\s+code|code)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?([^
+  const credTa = credMatch ? null : r.match(/(கட

@@ -54,7 +54,7 @@
 </script>
 <link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="/icons/icon-192.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" media="(prefers-color-scheme: light)" content="#ffffff"><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0e0e10">
 <script>/* final59 system theme: follow phone dark/light, live on change */(function(){var mq=window.matchMedia("(prefers-color-scheme: dark)");function apply(){document.documentElement.dataset.theme=mq.matches?"dark":"light";}apply();if(mq.addEventListener)mq.addEventListener("change",apply);else if(mq.addListener)mq.addListener(apply);})();</script></head><body>
-<header><div class="logo"><img src="/icons/logo.png?v=final79" alt="YT Cabs" width="44" height="44"></div><div class="brand"><h1>YT Cabs</h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
+<header><div class="logo"><img src="/icons/logo.png?v=final80" alt="YT Cabs" width="44" height="44"></div><div class="brand"><h1>YT Cabs</h1><div class="sub" id="tagline">நம்பகமான பயணம்</div></div>
 <button id="langBtn" class="ghost lang-btn">English</button></header>
 <div id="offlineBar" hidden role="status"></div><div id="banner"></div>
 <section id="festivalGreeting" hidden></section>
@@ -107,13 +107,13 @@ if((q.get('app')||ua)&&['driver','customer','admin'].indexOf(mode)>=0){
 // PWA: cache the app shell so YT Cabs opens offline (booking/AI still need internet).
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   var hadController = !!navigator.serviceWorker.controller;
-  // final79 busy = app busy count OR a Razorpay checkout frame on screen
+  // final80 busy = app busy count OR a Razorpay checkout frame on screen
   // (frame check covers a checkout opened before app.js set the count).
   var ytSwBusy = function(){
     if (window.__ytBusyPaymentBooking) return true;
     try { return !!document.querySelector('.razorpay-checkout-frame, iframe[src*="razorpay"]'); } catch (e) { return false; }
   };
-  // final79 SW recovery asks before reloading: answer busy mid-payment
+  // final80 SW recovery asks before reloading: answer busy mid-payment
   navigator.serviceWorker.addEventListener('message', function(e){
     if (e.data && e.data.type === 'yt-busy-check' && e.ports && e.ports[0]) {
       try { e.ports[0].postMessage({ busy: ytSwBusy() }); } catch (err) {}
@@ -121,14 +121,14 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
   });
   var ytSwReloadPending = false;
   var ytSwTryReload = function(){
-    // final79 one path for immediate + deferred reload: busy check,
+    // final80 one path for immediate + deferred reload: busy check,
     // then the once-per-version/hour marker, then reload. The deferred
     // path used to bypass the marker and could reload a second time.
     if (ytSwBusy()) return false;
     var rec=null; try{rec=JSON.parse(sessionStorage.getItem('yt_sw_reloaded')||'null');}catch(e){}
     var now=Date.now();
-    if(rec&&rec.v==='final79'&&now-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1)return true; // already reloaded: done, no loop
-    try{sessionStorage.setItem('yt_sw_reloaded',JSON.stringify({v:'final79',at:now,count:1}));}catch(e){return true;}
+    if(rec&&rec.v==='final80'&&now-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1)return true; // already reloaded: done, no loop
+    try{sessionStorage.setItem('yt_sw_reloaded',JSON.stringify({v:'final80',at:now,count:1}));}catch(e){return true;}
     window.__ytSwReloading = true; // app.js refuses to start pay/book/recharge into the reload
     location.reload();
     return true;
@@ -137,7 +137,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
     // a newer version took over: reload ONCE so phone never stays on old cache
     if (!hadController || ytSwReloadPending) return;
     if (ytSwTryReload()) return;
-    // final79 never reload mid-payment/booking; defer until it
+    // final80 never reload mid-payment/booking; defer until it
     // finishes, then reload once (max ~5 min wait, then give up —
     // the stale page keeps working and the next open is fresh).
     ytSwReloadPending = true;
@@ -165,13 +165,13 @@ setTimeout(function(){ if(!window.__ytRendered){ var a=document.getElementById('
   +'<p>பக்கம் வரவில்லை — இணையம் slow-ஆ இருக்கலாம்.<br>Page could not load — connection may be slow.</p>'
   +'<button class="big" onclick="location.replace(window.__ytRetryUrl())">மீண்டும் முயல் / Retry</button></div>'; } }, 20000);
 </script>
-<script src="bug-ai.js?v=final79"></script>
+<script src="bug-ai.js?v=final80"></script>
 <script>
 // chunk loader (iface4): retry each chunk, cap parallelism (17 parallel
 // fetches on a phone could stall/fail one chunk and the whole app never
 // opened), fall back to the single app.js, and always show a real error.
 (function(){
-var V='final79',S=8,A=28,CH={"s":[[20004,"874b17183951b4d7f292231e81ad624a1a2054415e3edfd6d6efd80d846c271e"],[20002,"fdaa3f3a753fdc800e4785d3f62f009c8a6df2e2f3e7b2b1fdc2e2bc472babeb"],[20006,"d7d5b355a5fb04c7add80361cd850030d545a8f27075ffb91de023aae54c9bad"],[20006,"410669e2838b7f1597d132f02f3a2a2cdf71a61109921aa6f00329f35a7f9be4"],[20002,"399f73d548a8890885a28cf1b79ff7788e7ffd402e98496338de6171e00fcb40"],[20000,"ba2280276e94808e738f9b24f94e4c2e386a38775359e0324217b9eaf86cc316"],[20000,"21d70c5e995c6d1416f6b31906b0fe07f182cace043d7a9bfbe359dc1b74e701"],[1696,"ce5c0d3c97816352df6aee8b701a34ff255c9037ad430f291c00545d6cb8325a"]],"a":[[21542,"ccfaedd597b0f0e1bed56ed17bc00919d58be36252f7091816f7ec247fea69b4"],[21225,"5f5da9c48df979c4ae0248f36133cd21a13b4246742b8f8580c0a71cc642655b"],[21000,"8eb65f56ccd01d0fde55b80fbba788017097a555a88e91bd5f723b8c4b520b05"],[21016,"8e90fb575deb569db15cfc3b575dd6b629b984a6ea9a9b8cebb9cee86b620690"],[20322,"b65d5a71ca13afdff768801f2e5aee39e85a9c8377c8503fd3063e7c860de3e3"],[21590,"71c61ab3d9b8f311c246caae5472c03854db24fc0af1f2a8aa6632763a3643e2"],[21138,"c6c18bfb65b7fab84f5e6b5d5de7535eee1ee25097f10fa75f0114d77cedf9b8"],[22510,"726139e3883167a6b847a02de6c74c7fb6baf4ca18bc3781b70da35993ad88c2"],[22643,"5f33185324bcfcc3a9a37dfc8af52f72b48ab940f17cf77cfad2df7e9a231d1c"],[21430,"828515190c727dc90b290343856c40ba5584c1e97f08fe330de74d4243f5e499"],[22078,"9a86ecda37f7530e908f6e08d7305205b6e9c3d90bda3555a4d875fcd37943a9"],[21912,"6af0678fb08bd58919fb04056ae433712b2eab5fe67d8ea274a0eafbdbd41736"],[21685,"92fbfc92f293dd59e0af1f21630d66486c8a4ddcc144ff3c3dbb35fd7e02dbb8"],[24406,"8ad43f292bd3faf4b6f91c83f83175951ff05afe167d08ce6eca223f57ed313e"],[22004,"8a16e096989cc9f2c3495aa7a4cbfdf2036b165fdd5b38ae68d1f3dc4ce21bc5"],[22359,"b5497d2bf8d301b09cf64ff9ec487fee20106fc00b2568f10343f67d061f13e9"],[21529,"c015aa0d59a9a63ab6155bb3be20ef96861ab5644b0cb304f1e5d9e1fd5c4d01"],[23519,"1da2e2a18d0cd640cbd424ac324f1e8e62294c537b1aec2d2c55f2653047f8e9"],[24323,"abb25a142c8e75acf2e6ab7823a354e62631a49867c534d39a8628c2558aa6ba"],[24724,"1c74dd9dc73f0a3048cf88b40a0edfd76740caa420e2ae93dd3c71c734780316"],[24810,"38979c1c4a81461694af6c54bed50cc7e6fa54465bf6c6c57607dc1156fa8351"],[23514,"3e3e03a2048c74845d70f20007416e6f28dce7e3ad90f9eacda6c1543c042c57"],[21752,"9eb7619bd1c2d92f3a2e70605c128c6ff1731dcdc4daa04a216a7e80506e1843"],[22126,"373c559444a231c89d9952d881907e51f2ca9d20c77fdd1cd32f00d60c5511c8"],[23519,"b6298d360830ac12f7e7042d3f422403785a872a537c578ed3cf91e81a520c91"],[27561,"fea2d0764815d4dd2e748e6d459887c4b9e594c02e26260bb30a505716ed4fcf"],[22256,"37d12a13100d3fb615533095944244f1f1186527a685e528feb9803cb1814bb3"],[7971,"73ce4347b1ef77f04cc95cf10c57a6fe08d1c04cdcdfa5443616dd14a97a83f9"]],"f":{"/app.js":[616464,"5499263ff380204cea33a04746de19cc12c04e9d4135ec381496281464d0e487"],"/style.css":[141716,"def8e2fdbdc47398b412eaf8b4f2afc4878d50e3f8d1e006a00893daf4cbfd15"],"/bug-ai.js":[18443,"bb501d24b4c8c2cf79b2b7991878cb0266aed0e5bc7c4815591b21a63b08fac9"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"ca37bedf7b178e7a8d1fd5c879577cbc3b49783c9db3da288e10830c36a6945b"],"/contact.html":[2962,"c7fbf76ec582a461d3d536131982f7cd357484e42ab1256b09566fdd821854f4"],"/privacy.html":[5240,"bc87fc400e5c51b275cb8c6b8584ce53266cb1ddaf26d24a02f14f80f7de43f8"],"/terms.html":[5036,"474efe958ce54c869b7dae9e2d1dcb2070f93545df6f20c03c14e65fbbca0567"],"/refund.html":[4497,"d9968253b7b903bc18d13ec3f2dc0a7cb2a96c1e88673fa698e6e2e2dc5d9d7d"],"/icons/icon-192.png":[11765,"93c3d3ec170ac2897f70486b1534553af1778e9d5094b481d286a13c18b79a6d"],"/icons/icon-512.png":[49787,"19fcd34696aa47efeb949836bfd452a5d8dbdd1e158fe71efeaa5521c1a10036"],"/icons/logo.png":[50539,"208faa3e52116e566d4c587759f2c8ebae4d6b9b5e633f9167d4165908fc527e"],"/vendor/leaflet/leaflet.js":[147552,"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"],"/vendor/leaflet/leaflet.css":[14806,"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"],"/vendor/leaflet/images/layers.png":[696,"1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6"],"/vendor/leaflet/images/layers-2x.png":[1259,"066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf"],"/vendor/leaflet/images/marker-icon.png":[1466,"574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437"],"/vendor/leaflet/images/marker-icon-2x.png":[2464,"00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528"],"/vendor/leaflet/images/marker-shadow.png":[618,"264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da"],"/home.html":[5740,"b042d324ab9cb50fa8446a58d0bfdeb6598d0897afbf0cd20629c8e0bee210b2"],"/booking-new.css":[2226,"f8b345e084b9f0326743bd64b92ad99131767210449ffd31d85aff7ab3f4b01e"],"/theme.css":[1150,"63a6cef21535170408ffef3b3306313fb3616c86aadfea3cde848c42bd726cc2"],"/design-new.css":[15827,"0d28714ef86a8d916ed15fb3c43e5ca230978634ee6e5e5c7e8d6d344108d809"]}}; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
+var V='final80',S=8,A=28,CH={"s":[[20004,"874b17183951b4d7f292231e81ad624a1a2054415e3edfd6d6efd80d846c271e"],[20002,"fdaa3f3a753fdc800e4785d3f62f009c8a6df2e2f3e7b2b1fdc2e2bc472babeb"],[20006,"d7d5b355a5fb04c7add80361cd850030d545a8f27075ffb91de023aae54c9bad"],[20006,"410669e2838b7f1597d132f02f3a2a2cdf71a61109921aa6f00329f35a7f9be4"],[20002,"399f73d548a8890885a28cf1b79ff7788e7ffd402e98496338de6171e00fcb40"],[20000,"ba2280276e94808e738f9b24f94e4c2e386a38775359e0324217b9eaf86cc316"],[20000,"21d70c5e995c6d1416f6b31906b0fe07f182cace043d7a9bfbe359dc1b74e701"],[1696,"ce5c0d3c97816352df6aee8b701a34ff255c9037ad430f291c00545d6cb8325a"]],"a":[[21542,"ccfaedd597b0f0e1bed56ed17bc00919d58be36252f7091816f7ec247fea69b4"],[21225,"5f5da9c48df979c4ae0248f36133cd21a13b4246742b8f8580c0a71cc642655b"],[21000,"8eb65f56ccd01d0fde55b80fbba788017097a555a88e91bd5f723b8c4b520b05"],[21016,"8e90fb575deb569db15cfc3b575dd6b629b984a6ea9a9b8cebb9cee86b620690"],[20322,"b65d5a71ca13afdff768801f2e5aee39e85a9c8377c8503fd3063e7c860de3e3"],[21590,"71c61ab3d9b8f311c246caae5472c03854db24fc0af1f2a8aa6632763a3643e2"],[21138,"c6c18bfb65b7fab84f5e6b5d5de7535eee1ee25097f10fa75f0114d77cedf9b8"],[22510,"726139e3883167a6b847a02de6c74c7fb6baf4ca18bc3781b70da35993ad88c2"],[22643,"5f33185324bcfcc3a9a37dfc8af52f72b48ab940f17cf77cfad2df7e9a231d1c"],[21430,"828515190c727dc90b290343856c40ba5584c1e97f08fe330de74d4243f5e499"],[22078,"3293fd20f8c9bf2d80251cea57165e208b6c788eed06b2af0c1dff8a4c4496cc"],[21912,"6af0678fb08bd58919fb04056ae433712b2eab5fe67d8ea274a0eafbdbd41736"],[21685,"92fbfc92f293dd59e0af1f21630d66486c8a4ddcc144ff3c3dbb35fd7e02dbb8"],[24406,"8ad43f292bd3faf4b6f91c83f83175951ff05afe167d08ce6eca223f57ed313e"],[22004,"8a16e096989cc9f2c3495aa7a4cbfdf2036b165fdd5b38ae68d1f3dc4ce21bc5"],[22359,"b5497d2bf8d301b09cf64ff9ec487fee20106fc00b2568f10343f67d061f13e9"],[21529,"c015aa0d59a9a63ab6155bb3be20ef96861ab5644b0cb304f1e5d9e1fd5c4d01"],[23519,"1da2e2a18d0cd640cbd424ac324f1e8e62294c537b1aec2d2c55f2653047f8e9"],[24323,"abb25a142c8e75acf2e6ab7823a354e62631a49867c534d39a8628c2558aa6ba"],[24865,"0f3bb958ae8f360cd2b57a38f158fe5f3e933837bc5b73065eb596faa942e49c"],[24198,"7612915ea7bf6d7463e9148ed024d718bcc5149c861c0351974c7c720bd8edec"],[24102,"56c03d5d206b4ba025644fc4bcb1388998a5d65782dd01ad0b454a30e23f8071"],[21798,"74f5bc93c98951c530023ed0a9d6b1329c7d24ba6d9dab0624e4bd1ba8947a86"],[22104,"1509af5acbd0e7273a676fb8b48c6a4376a051874793aa6838cc3fcb6041f3eb"],[23591,"143ed14654ef952fdfa1a073f58faa8c92205f2f53bb70c792ff199412b7e1b0"],[27293,"c4011aad377ceaeaba100c550c3c59ee4bb3b3a51852b4a94c542529baaa9072"],[22440,"5faec11a33c8ca2d9624a23f2a57709ad60a5d42e19c77635c2e7acd6a189060"],[8958,"2b8ca11ef2bd032492a28b0a9af2b000adbe88a45423f183d7d73857235883a9"]],"f":{"/app.js":[617580,"4c9f51890eb8ea2f64e64ec563beeeea9c5e2d3670d02904a8aac60f3861e4ee"],"/style.css":[141716,"def8e2fdbdc47398b412eaf8b4f2afc4878d50e3f8d1e006a00893daf4cbfd15"],"/bug-ai.js":[18443,"c0aa7921c36dc35dd7d51f2383f31471357fbda3c114904d53bb3131cb9b83dc"],"/offline.html":[1639,"6eace073066ce86fcc9f39cfb0ac6b81a5f7809578c11de59adea072b817b4f5"],"/manifest.json":[461,"ca37bedf7b178e7a8d1fd5c879577cbc3b49783c9db3da288e10830c36a6945b"],"/contact.html":[2962,"5c73cec3e6064a5d1600d4d65e018424f1f4442dbd59955d5c41a24b74254a95"],"/privacy.html":[5240,"2a3f99e8f1a51bff3fe27e79ad96986cea2604db894e743c0e1e4d826811eb0f"],"/terms.html":[5036,"941324b50f71b1b2a8d3bbaa3ff270a4cf211378fd630ff3607c120d35eaf92e"],"/refund.html":[4497,"53823356e3dc80f2df5f88d83efaf82c27823783bb1e6c1de05a9c590f5a8e9e"],"/icons/icon-192.png":[11765,"93c3d3ec170ac2897f70486b1534553af1778e9d5094b481d286a13c18b79a6d"],"/icons/icon-512.png":[49787,"19fcd34696aa47efeb949836bfd452a5d8dbdd1e158fe71efeaa5521c1a10036"],"/icons/logo.png":[50539,"208faa3e52116e566d4c587759f2c8ebae4d6b9b5e633f9167d4165908fc527e"],"/vendor/leaflet/leaflet.js":[147552,"db49d009c841f5ca34a888c96511ae936fd9f5533e90d8b2c4d57596f4e5641a"],"/vendor/leaflet/leaflet.css":[14806,"a7837102824184820dfa198d1ebcd109ff6d0ff9a2672a074b9a1b4d147d04c6"],"/vendor/leaflet/images/layers.png":[696,"1dbbe9d028e292f36fcba8f8b3a28d5e8932754fc2215b9ac69e4cdecf5107c6"],"/vendor/leaflet/images/layers-2x.png":[1259,"066daca850d8ffbef007af00b06eac0015728dee279c51f3cb6c716df7c42edf"],"/vendor/leaflet/images/marker-icon.png":[1466,"574c3a5cca85f4114085b6841596d62f00d7c892c7b03f28cbfa301deb1dc437"],"/vendor/leaflet/images/marker-icon-2x.png":[2464,"00179c4c1ee830d3a108412ae0d294f55776cfeb085c60129a39aa6fc4ae2528"],"/vendor/leaflet/images/marker-shadow.png":[618,"264f5c640339f042dd729062cfc04c17f8ea0f29882b538e3848ed8f10edb4da"],"/home.html":[5740,"b042d324ab9cb50fa8446a58d0bfdeb6598d0897afbf0cd20629c8e0bee210b2"],"/booking-new.css":[2226,"f8b345e084b9f0326743bd64b92ad99131767210449ffd31d85aff7ab3f4b01e"],"/theme.css":[1150,"63a6cef21535170408ffef3b3306313fb3616c86aadfea3cde848c42bd726cc2"],"/design-new.css":[15827,"0d28714ef86a8d916ed15fb3c43e5ca230978634ee6e5e5c7e8d6d344108d809"]}}; /* final59 chunk lengths+sha256, emitted by make-chunks.py */
 function sha256Hex(buf){
   if(!(window.crypto&&crypto.subtle&&crypto.subtle.digest))return Promise.resolve(null); // length-only fallback
   return crypto.subtle.digest('SHA-256',buf).then(function(h){
@@ -249,7 +249,7 @@ function reloadForDirectAppJs(){
   // flag so the loader goes straight to app.js; app/mode are preserved.
   try{
     var rec=null;try{rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');}catch(e){}
-    if(rec&&rec.v===V&&Date.now()-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1){fail();return;} /* final79 max 1 fallback reload/version/hour */
+    if(rec&&rec.v===V&&Date.now()-Number(rec.at||0)<3600000&&Number(rec.count||0)>=1){fail();return;} /* final80 max 1 fallback reload/version/hour */
     sessionStorage.setItem('yt_chunk_fallback',JSON.stringify({v:V,at:Date.now(),count:1}));
   }catch(e){fail();return;}
   var q=new URLSearchParams(location.search),p=new URLSearchParams();
@@ -258,7 +258,7 @@ function reloadForDirectAppJs(){
   location.replace(location.pathname+'?'+p.toString());
 }
 var useDirect=false;
-try{var _rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');useDirect=!!(_rec&&_rec.v===V&&Date.now()-Number(_rec.at||0)<3600000);}catch(e){} /* final79 marker kept: count persists, no reload loop */
+try{var _rec=JSON.parse(sessionStorage.getItem('yt_chunk_fallback')||'null');useDirect=!!(_rec&&_rec.v===V&&Date.now()-Number(_rec.at||0)<3600000);}catch(e){} /* final80 marker kept: count persists, no reload loop */
 // final59: style chunk failure must be VISIBLE, never a silent unstyled
 // page. Fall back to the single style.css and show a banner (inline
 // styles, so it is readable even with no stylesheet at all) until the
@@ -302,9 +302,9 @@ else all('c-app-',A,'js').then(function(js){
 });
 })();
 </script><!-- booking-new.css: new booking screen design, loaded after all existing styles; booking code unchanged -->
-<link rel="stylesheet" href="/booking-new.css?v=final79">
+<link rel="stylesheet" href="/booking-new.css?v=final80">
 <!-- theme.css: one design for booking/driver/admin/policy, loaded after all existing styles; code unchanged -->
-<link rel="stylesheet" href="/theme.css?v=final79">
+<link rel="stylesheet" href="/theme.css?v=final80">
 <!-- design-new.css: owner black/yellow design, loaded last; code unchanged -->
-<link rel="stylesheet" href="/design-new.css?v=final79">
+<link rel="stylesheet" href="/design-new.css?v=final80">
 </body></html>

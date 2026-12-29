@@ -17,10 +17,10 @@
     const typeLabel = ty => ({ tamper_signature: L('மாற்றப்பட்ட செயலி', 'Tampered APK'), rooted_debug: L('ரூட் செய்யப்பட்ட சாதனம்', 'Rooted/debug device'),
       fake_gps: L('போலி இருப்பிடம்', 'Fake GPS'), duplicate_device: L('ஒரே சாதனம் பலர் / பல சாதனம்', 'Duplicate device'),
       brute_login: L('கடவுச்சொல் ஊக முயற்சி', 'Brute-force login'), auto_block: L('தானியங்கித் தடை', 'Auto block'),
-      admin_unblock: L('நிர்வாகி தடை நீக்கம்', 'Admin unblock'), bill_check_corrected: L('Bill Check AI திருத்தம்', 'Bill Check AI correction'), bill_check_issue: L('Bill Check AI குறிப்பு', 'Bill Check AI note'), bug_ai: L('Bug Check AI', 'Bug Check AI') }[ty] || esc(ty ?? '')); // final59 escaped fallback
+      admin_unblock: L('நிர்வாகி தடை நீக்கம்', 'Admin unblock'), bill_check_corrected: L('Bill Check AI திருத்தம்', 'Bill Check AI correction'), bill_check_issue: L('Bill Check AI குறிப்பு', 'Bill Check AI note'), bug_ai: L('Bug Check AI', 'Bug Check AI'), waf_probe: L('Firewall: probe தடை', 'Firewall: probe blocked'), waf_scanner: L('Firewall: scanner தடை', 'Firewall: scanner blocked'), waf_injection: L('Firewall: injection தடை', 'Firewall: injection blocked'), waf_login_bruteforce: L('Firewall: password ஊக தடை', 'Firewall: brute-force blocked'), waf_api_flood: L('Firewall: flood தடை', 'Firewall: flood blocked'), waf_auth_flood: L('Firewall: login flood தடை', 'Firewall: login flood blocked') }[ty] || esc(ty ?? '')); // final59 escaped fallback
     const sevPill = sv => sv === 'high' ? `<span class="pill off">🔴 ${L('அபாயம்', 'High')}</span>`
       : sv === 'medium' ? `<span class="pill">🟠 ${L('கவனம்', 'Medium')}</span>` : `<span class="pill on">🟢 ${L('சாதாரணம்', 'Low')}</span>`;
-    box.innerHTML = `<div class="card"><h3>🛡️ ${L('AI பாதுகாப்புக் காவல்', 'AI Security Guard')}</h3>
+    box.innerHTML = `${(num(sc.highToday) > 0 || num(sc.activeBlocks) > 0) ? `<div class="card" role="alert"><h3>🚨 ${L('Attack Alert — தாக்குதல் எச்சரிக்கை', 'Attack Alert')}</h3><p>${L('இன்று', 'Today')} <b>${num(sc.highToday)}</b> ${L('அபாய முயற்சிகள் firewall-ல தடுக்கப்பட்டது,', 'high-risk attempts were blocked by the firewall,')} <b>${num(sc.activeBlocks)}</b> ${L('தடைகள் active-ல இருக்கு. கீழே விவரம் பாருங்க.', 'blocks are active. See details below.')}</p></div>` : ''}<div class="card"><h3>🛡️ ${L('AI பாதுகாப்புக் காவல்', 'AI Security Guard')}</h3>
     <p class="muted">${L('மாற்றப்பட்ட செயலி, ரூட் சாதனம், போலி இருப்பிடம், ஒரே சாதனம் பலர், கடவுச்சொல் ஊக முயற்சி — எல்லாம் தானாகக் கண்டறிந்து, அபாயமானதைத் தானாகத் தடுக்கும்.',
       'Automatically detects tampered APK, root/debug, fake GPS, duplicate devices and brute-force login — and auto-blocks the dangerous ones.')}</p>
     <div class="stat-grid">
@@ -133,13 +133,4 @@
   wireHistFilter('admin-hist-input', v => { adminHistDate = v; }, drawAdmin);
   const acs = $('#adminCommSearch');
   if (acs) acs.oninput = () => { adminCommSearch = acs.value; const pos = acs.selectionStart; drawAdmin(); const n = $('#adminCommSearch'); if (n) { n.focus(); try { n.setSelectionRange(pos, pos); } catch {} } };
-  document.querySelectorAll('.commPeriodBtn').forEach(b => b.onclick = () => { adminCommPeriod = b.dataset.period; drawAdmin(); });
-  document.querySelectorAll('.commTypeBtn').forEach(b => b.onclick = () => { adminCommType = b.dataset.type; drawAdmin(); });
-  document.querySelectorAll('[data-comm-driver]').forEach(b => b.onclick = () => { adminCommSearch = b.dataset.commDriver; drawAdmin(); });
-  const cpi = $('#commPctInput');
-  if (cpi) cpi.oninput = () => { const v = Number(cpi.value); const ex = $('#commPctExAmt'), xp = $('#commPctExPct');
-    if (ex && isFinite(v)) ex.textContent = '₹' + Math.round(570 * v / 100); if (xp) xp.textContent = cpi.value + '%'; };
-  const cps = $('#commPctSave');
-  if (cps) cps.onclick = () => { const v = Number($('#commPctInput').value);
-    if (!isFinite(v) || v < 0 || v > 50) return alert(L('0 முதல் 50 வரை சரியான % போடுங்கள்', 'Enter a valid % between 0 and 50'));
-    if (!confirm(L('தரகு ' + v + '% ஆக சேமிக்
+  document.querySelectorAll('.commPeriodBtn').forEach(b

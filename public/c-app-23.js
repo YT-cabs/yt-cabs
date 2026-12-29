@@ -1,4 +1,12 @@
-\s"',.;!?]+)/i);
+வுச்சொல்|ரகசிய\s*எண்)\s*(?:என்பது|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/);
+  const credVal = String((credMatch && credMatch[2]) || (credTa && credTa[2]) || '');
+  if (credVal && !credGeneric.test(credVal) && (/\d/.test(credVal) || /^[A-Za-z0-9@#$%^&*!._-]{3,}$/.test(credVal))) return true;
+  if (/\b(otp|one[ -]?time\s*(password|code|pin))\b[^.!?\n]{0,20}\b\d{4,8}\b/i.test(norm)) return true; // OTP code nearby
+  // final64 "code is 483920" / "code 483920" / "483920 is your code":
+  // a numeric code value leaks; "code is shown/sent" guidance does not.
+  if (/\b(verification\s+code|booking\s+code|code|otp|pin)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?\d{4,8}\b/i.test(norm)) return true;
+  if (/\b\d{4,8}\b[^.!?\n]{0,25}\b(verification\s+code|booking\s+code|code|otp|pin)\b/i.test(norm)) return true;
+  const codeMatch = r.match(/\b(verification\s+code|booking\s+code|code)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/i);
   if (codeMatch && /\d/.test(codeMatch[2]) && codeMatch[2].length >= 4 && !credGeneric.test(codeMatch[2])) return true;
   // discount/offer claims (no offer)
   if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
@@ -186,16 +194,4 @@
       && !/\b(no|not|never)\b[^.!?\n]{0,25}\bhalf\b/i.test(r)) return true;
   if (/\b(paathi|pathi|paadhi|padhi)\s+(kattanam|vilai|fare|rate|charge|price)\b/i.test(r)) return true;
   if (/\b(kattanam|vilai)\s+(paathi|pathi|paadhi)\b/i.test(r)) return true;
-  if (/(பாதி)\s*(கட்டணம்|விலை)/.test(r) || /(கட்டணம்|விலை)\s*பாதி/.test(r)) return true;
-  // Waiting bare amount, attached or spaced, rupees after the amount:
-  // "Waiting75", "Waiting:75", "waiting 75 rupees", "kaathiruppu 75".
-  // Minutes/km after the number is a duration/distance, not a charge.
-  for (const m of norm.matchAll(/(waiting|kaathiruppu|kathiruppu|காத்திருப்பு)(?:\s*(?:charge|kattanam|கட்டணம்|is|for|:|=|-))*\s*(?:₹|rs\.?|rupees?)?\s*(\d{1,4})(?!\d)(?!\s*(?:min|mins|minutes?|seconds?|secs|km|kilomet))/gi)) {
-    if (Number(m[2]) !== 70) return true;
-  }
-  for (const m of norm.matchAll(/\b(\d{1,4})\s*(?:rupees?|rs\.?|₹)?\s*(?:waiting|kaathiruppu|kathiruppu)\b/gi)) {
-    if (Number(m[1]) !== 70) return true;
-  }
-  // Tanglish waiting word-amounts (ezhubadhu/ezhupathu = 70 stays;
-  // "ezhupathu anju" = 75 blocks; minutes suffix stays allowed).
-  for (const m of norm.matchAll(new RegExp('\\b(waiting|kaathiruppu|ka
+  if (/(பாதி)\s*(கட்டணம்|விலை)/.test(

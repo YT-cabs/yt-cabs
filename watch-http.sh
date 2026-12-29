@@ -7,7 +7,7 @@ while :; do
   i=$((i+1)); ts=$(date '+%Y-%m-%d %H:%M:%S %Z')
   h=$(curl -s -m 2 "localhost:$PORT/api/health") || { echo "BUG $ts health unreachable"; exit 1; }
   case "$h" in *'"engine":"blood"'*) ;; *) echo "BUG $ts health: $h"; exit 1;; esac
-  e=$(curl -s -m 2 -X POST "localhost:$PORT/api/estimate" -d '{"km_x10":1000}')
+  e=$(curl -s -m 2 -X POST -H 'Content-Type: application/json' "localhost:$PORT/api/estimate" -d '{"km_x10":1000}')
   case "$e" in *'"total":1500'*'"discount":0'*'"offerPct":0'*) ;; *) echo "BUG $ts estimate: $e"; exit 1;; esac
   echo "OK $ts check=$i http health+estimate"
   [ "$ITER" != "0" ] && [ "$i" -ge "$ITER" ] && { echo "watch-http: $i checks passed, 0 bugs"; exit 0; }

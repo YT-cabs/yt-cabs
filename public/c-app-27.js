@@ -1,4 +1,12 @@
-ssionGen[r] || 0).join(','); // final68
+ம்', 'Reliable travel');
+  const foot = $('#footer'); if (foot) { foot.hidden = false; foot.innerHTML = '<nav class="footer-links" aria-label="' + L('தொடர்பு','Contact') + '"><a href="/contact.html">' + L('தொடர்பு','Contact') + '</a></nav>'; }
+  const tabLabels = { book: L('முன்பதிவு', 'Book'), driver: L('ஓட்டுநர்', 'Driver'), admin: L('நிர்வாகி', 'Admin') };
+  document.querySelectorAll('#tabs button').forEach(b => { const el = b.querySelector('.tab-label'); if (el) el.textContent = tabLabels[b.dataset.view] || el.textContent; b.setAttribute('aria-label', tabLabels[b.dataset.view] || 'YT Cabs'); });
+  const tabsNav = $('#tabs'); if (tabsNav) tabsNav.setAttribute('aria-label', 'YT Cabs');
+  drawFestivalGreeting(); // festival banner follows interface language
+}
+async function loadSettings() { // background only — first render never waits for this
+  const settingsGens = YT_ROLES.map(r => ytSessionGen[r] || 0).join(','); // final68
   try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); settingsFresh = true; safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
   if (YT_ROLES.map(r => ytSessionGen[r] || 0).join(',') !== settingsGens) return; // switched meanwhile: settings kept, no redraw/fare touch under B
   applyLang(); drawDailyAd(); mountTurnstile();

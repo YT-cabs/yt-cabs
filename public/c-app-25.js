@@ -1,4 +1,15 @@
-pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
+e(Number(p.lng))
+  && Number(p.lat) >= 6 && Number(p.lat) <= 38 && Number(p.lng) >= 68 && Number(p.lng) <= 98;
+function bookingDraftLoad() {
+  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
+    if (!d || typeof d !== 'object' || !Number.isFinite(Number(d.at)) || Date.now() - Number(d.at) > 86400000) return null;
+    const acct = draftAccountKey();
+    if (!acct) return null; // identity not known yet (probe/login fills it): ignore for now, keep stored
+    if (d.acct !== acct) { store.del('yt_booking_draft'); return null; } // other account / legacy unbound: clear, never restore
+    const out = { pickup: String(d.pickup || '').slice(0, 200), drop: String(d.drop || '').slice(0, 200),
+      when: '', tripType: d.tripType === 'drop' ? 'drop' : 'round',
+      vehicleCategory: catId(d.vehicleCategory) || 'sedan',
+      pickupPos: validDraftPos(d.pickupPos) ? { lat: Number(d.pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
       dropPos: validDraftPos(d.dropPos) ? { lat: Number(d.dropPos.lat), lng: Number(d.dropPos.lng) } : null, at: Number(d.at) };
     const whenMs = d.when ? new Date(d.when).getTime() : NaN;
     if (Number.isFinite(whenMs) && whenMs > Date.now() - 3600000 && whenMs < Date.now() + 30 * 86400000) out.when = String(d.when);
@@ -226,18 +237,4 @@ function restartSupportListening(delay = 350) {
   supportRestartTimer = setTimeout(() => { if (supportVoiceMode && supportOpen && !supportBusy && !supportSpeaking && !supportListening) startSupportListening(); }, delay);
 }
 function waShareLink() {
-  const text = `🚕 YT Cabs · ${L('கரூர்', 'Karur')}
-${L('முதல் 5 km ₹100', 'First 5 km Rs.100')}
-${L('முன்பதிவு செய்ய', 'Book here')}: https://yt-cabs.islive.here`;
-  return 'https://wa.me/?text=' + encodeURIComponent(text);
-}
-function drawDailyAd() { const box = $('#dailyAd'); if (box) { box.hidden = true; box.innerHTML = ''; } } // final49: offer/ad banner removed
-async function loadDailyAd() { drawDailyAd(); }
-
-
-// Repeat-confirm (all Indian languages): robot repeats what it heard, user
-// says yes/no (voice or button) before the question is sent. Prevents
-// misheard Tamil/Hindi/etc. questions going to the AI wrong.
-const SUPPORT_CONFIRM = {
-  ta:{heard:q=>`நீங்கள் கேட்டது: ${q}. சரியா? ஆமாம், இல்லை என்று சொல்லுங்கள்.`,yes:'ஆமாம், சரி',no:'இல்லை, மறுபடி',again:'சரி, மறுபடி சொல்லுங்கள்.',yesWords:['ஆமாம்','ஆமா','சரி','yes','ok'],noWords:['இல்லை','இல்ல','தப்பு','no']},
-  en:{heard:q=>`You asked: ${q}. Is that right? Sa
+  const text = `🚕 YT Cabs · ${

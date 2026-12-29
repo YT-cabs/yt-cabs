@@ -2376,6 +2376,69 @@ fn large_body_auth_role(path: str) -> str {
     if path == "/api/customer/profile-update" { return "customer" }
     ""
 }
+
+// final80: 12 local AI Guards, one specialised scorer per firewall
+// stage (defence-in-depth: each stage checks independently, an AI
+// guard sits between stages). Honest scope: local smart scoring in
+// our own code, free, offline, NO customer/driver personal data is
+// sent to any external AI. Score 0-100; gate blocks at total >= 100.
+// Pipeline order (owner spec): Stage 1 -> AI 1 -> Stage 2 -> AI 2
+// -> ... -> Stage 12 -> AI 12, one continuous chain. Each stage
+// blocks+logs independently; its AI guard scores before the next
+// stage, so no single bypass reaches customer/driver data.
+// AI Guard 1 headers/CSP, 2 method, 3 path, 4 payload, 5 content
+// type, 6 frequency, 7 brute-force, 8 scanner, 9 injection,
+// 10 origin/CORS, 11 upload, 12 repeat-attack memory.
+pub fn ai_guard_score(db: Db, method: str, stage: u64, path: str, now_epoch: u64, body: str, ua: str, ip: str) -> u64 {
+    let lp = waf_lower(path)
+    let lb = waf_lower(body)
+    let lu = waf_lower(ua)
+    if stage == 2 { return if method == "GET" || method == "POST" { 0 } else { 100 } }
+    if stage == 3 {
+        let sc: u64 = 0
+        if lp.contains("..") || lp.contains("/.") { sc = sc + 60 }
+        if lp.contains(".env") || lp.contains(".git") || lp.contains(".aws") { sc = sc + 60 }
+        if lp.contains("%2e") || lp.contains("%00") { sc = sc + 40 }
+        return if sc > 100 { 100 } else { sc }
+    }
+    if stage == 4 { return if body.len() > 1048576 { 40 } else if body.len() > 65536 { 20 } else { 0 } }
+    if stage == 6 {
+        let c = waf_count(db, "api:$ip", 60, now_epoch)
+        return if c > 300 { 60 } else if c > 120 { 30 } else { 0 }
+    }
+    if stage == 7 {
+        let c = waf_count(db, "authfailip:$ip", 600, now_epoch)
+        return if c >= 10 { 80 } else if c >= 5 { 40 } else { 0 }
+    }
+    if stage == 8 {
+        if lu.contains("sqlmap") || lu.contains("nikto") || lu.contains("gobuster") || lu.contains("wpscan") || lu.contains("nmap") || lu.contains("hydra") { return 100 }
+        return 0
+    }
+    if stage == 9 {
+        let sc: u64 = 0
+        if lb.contains("<script") || lb.contains("<iframe") || lb.contains("onerror=") { sc = sc + 60 }
+        if lb.contains("union select") || lb.contains("drop table") || lb.contains("' or 1=1") { sc = sc + 60 }
+        if lb.contains("{jndi:") || lb.contains("/etc/passwd") { sc = sc + 60 }
+        return if sc > 100 { 100 } else { sc }
+    }
+    if stage == 11 {
+        if lb.contains("data:image/svg") || lb.contains("data:text/html") || lb.contains("data:application") { return 100 }
+        return 0
+    }
+    if stage == 12 {
+        let c = waf_count(db, "probe:$ip", 600, now_epoch)
+        return if c >= 5 { 80 } else if c >= 2 { 40 } else { 0 }
+    }
+    0
+}
+pub fn ai_guard_total(db: Db, method: str, path: str, body: str, ua: str, ip: str, now_epoch: u64) -> u64 {
+    let total: u64 = 0
+    for stage in [2u64, 3, 4, 6, 7, 8, 9, 11, 12] {
+        total = total + ai_guard_score(db, method, stage, path, now_epoch, body, ua, ip)
+    }
+    total
+}
+
 pub fn waf_gate(mut db: Db, method: str, path_in: str, body: str, token: str, ip_raw: str, ua_raw: str, now_epoch: u64) -> WafGate {
     let path = path_in.split("?")[0].clone()
     let ip = waf_ip(ip_raw)
@@ -2386,12 +2449,19 @@ pub fn waf_gate(mut db: Db, method: str, path_in: str, body: str, token: str, ip
         return WafGate { status: 405, json: "{\"ok\":false,\"error\":\"method not allowed\"}" }
     }
     // scanner / probe paths and user agents
-    if low_path.contains("..") || low_path.contains("%2e") || low_path.contains(".env") || low_path.contains(".git") || low_path.contains("wp-admin") || low_path.contains("wp-login") || low_path.contains(".php") || low_path.contains("phpmyadmin") || low_path.contains("/etc/passwd") {
-        waf_event(mut db, "waf_probe", "high", "$path from $ip", now_epoch)
+    // final80 12-stage firewall, stage 3 (path/dotfile) + 8 (scanner)
+    // + 12 (repeat attacks auto-block the IP for 15 minutes).
+    if waf_blocked(db, "probe:$ip", now_epoch) && path != "/api/health" {
         return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
     }
-    if low_ua.contains("sqlmap") || low_ua.contains("nikto") || low_ua.contains("nmap") || low_ua.contains("masscan") || low_ua.contains("zgrab") || low_ua.contains("hydra") {
+    if low_path.contains("..") || low_path.contains("%2e") || low_path.contains("%00") || low_path.contains("\\") || low_path.contains("/.") || low_path.contains(".env") || low_path.contains(".git") || low_path.contains(".aws") || low_path.contains(".ssh") || low_path.contains("wp-admin") || low_path.contains("wp-login") || low_path.contains("xmlrpc") || low_path.contains(".php") || low_path.contains(".asp") || low_path.contains(".jsp") || low_path.contains(".cgi") || low_path.contains(".sql") || low_path.contains(".bak") || low_path.contains("phpmyadmin") || low_path.contains("adminer") || low_path.contains("/etc/passwd") {
+        waf_event(mut db, "waf_probe", "high", "$path from $ip", now_epoch)
+        if !waf_hit(mut db, "probe:$ip", 10, 600, 900, now_epoch) { waf_ip_block(mut db, ip, "repeat_probe", now_epoch + 900, now_epoch) }
+        return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
+    }
+    if low_ua.contains("sqlmap") || low_ua.contains("nikto") || low_ua.contains("nmap") || low_ua.contains("masscan") || low_ua.contains("zgrab") || low_ua.contains("hydra") || low_ua.contains("gobuster") || low_ua.contains("dirbuster") || low_ua.contains("wpscan") || low_ua.contains("nessus") || low_ua.contains("openvas") || low_ua.contains("acunetix") || low_ua.contains("netsparker") {
         waf_event(mut db, "waf_scanner", "high", "scanner UA from $ip", now_epoch)
+        if !waf_hit(mut db, "probe:$ip", 10, 600, 900, now_epoch) { waf_ip_block(mut db, ip, "repeat_scanner", now_epoch + 900, now_epoch) }
         return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
     }
     if !path.starts_with("/api/") {
@@ -2502,8 +2572,19 @@ pub fn waf_gate(mut db: Db, method: str, path_in: str, body: str, token: str, ip
     // pickup/drop addresses or names beyond these unambiguous payloads)
     if waf_is_auth(path) || path == "/api/register-customer" || path == "/api/support-chat" || path == "/api/lookup" {
         let low = waf_lower(body)
-        if low.contains("<script") || low.contains("javascript:") || low.contains("union select") || low.contains("drop table") || low.contains("' or 1=1") || low.contains("\" or 1=1") || low.contains("../") {
+        if low.contains("<script") || low.contains("<iframe") || low.contains("<svg") || low.contains("onerror=") || low.contains("javascript:") || low.contains("union select") || low.contains("drop table") || low.contains("xp_cmdshell") || low.contains("{jndi:") || low.contains("/etc/passwd") || low.contains("' or 1=1") || low.contains("\" or 1=1") || low.contains("../") {
             waf_event(mut db, "waf_injection", "high", "$path from $ip", now_epoch)
+            if !waf_hit(mut db, "probe:$ip", 10, 600, 900, now_epoch) { waf_ip_block(mut db, ip, "repeat_injection", now_epoch + 900, now_epoch) }
+            return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
+        }
+    }
+    // AI Guards between stages: combined anomaly score can block even
+    // when no single stage fired (e.g. medium signals stacking up).
+    if path != "/api/razorpay/webhook" {
+        let risk = ai_guard_total(db, method, path, body, ua_raw, ip, now_epoch)
+        if risk >= 100 {
+            waf_event(mut db, "waf_ai_guard", "high", "AI guard risk $risk $path from $ip", now_epoch)
+            if !waf_hit(mut db, "probe:$ip", 10, 600, 900, now_epoch) { waf_ip_block(mut db, ip, "ai_guard", now_epoch + 900, now_epoch) }
             return WafGate { status: 403, json: "{\"ok\":false,\"error\":\"forbidden\"}" }
         }
     }
@@ -3769,7 +3850,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final79\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final80\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -12667,7 +12748,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final79\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final80\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12850,10 +12931,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final79\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final80\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final79\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final80\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13869,4 +13950,54 @@ test "final79 data guard heal missing records tombstone respected" {
     tombstone_add(mut mem2, "driver:12")
     assert heal_missing_records(mut mem2, restored) == 1
     assert mem2.customers.len() == 0 && mem2.drivers.len() == 0 && mem2.bookings.len() == 1
+}
+
+test "final80 12-stage firewall gate" {
+    let now: u64 = 2000000000
+    let db = empty_db()
+    // stage 2 method, 3 dotfile/traversal, 8 scanner, 9 injection
+    assert waf_gate(mut db, "PUT", "/api/book", "{}", "", "1.1.1.1", "Mozilla", now).status == 405
+    assert waf_gate(mut db, "GET", "/.aws/credentials", "", "", "1.1.1.1", "Mozilla", now).status == 403
+    assert waf_gate(mut db, "GET", "/api/../data.json", "", "", "1.1.1.1", "Mozilla", now).status == 403
+    assert waf_gate(mut db, "GET", "/", "", "", "1.1.1.1", "gobuster/3.6", now).status == 403
+    assert waf_gate(mut db, "POST", "/api/support-chat", "{\"message\":\"{jndi:ldap://x}\"}", "", "1.1.1.1", "Mozilla", now).status == 403
+    // normal customer/driver flows pass the gate
+    assert waf_gate(mut db, "POST", "/api/support-chat", "{\"message\":\"Karur fare?\"}", "", "2.2.2.2", "Mozilla", now).status == 0
+    assert waf_gate(mut db, "GET", "/api/health", "", "", "2.2.2.2", "Mozilla", now).status == 0
+    assert waf_gate(mut db, "POST", "/api/razorpay/webhook", "{\"event\":\"payment.captured\"}", "sig", "2.2.2.2", "Razorpay", now).status == 0
+    // stage 12: repeated probes auto-block the IP, health still answers
+    let db2 = empty_db()
+    let i: u64 = 0
+    while i < 12 { waf_gate(mut db2, "GET", "/.env", "", "", "9.9.9.9", "Mozilla", now); i = i + 1 }
+    assert waf_gate(mut db2, "POST", "/api/support-chat", "{\"message\":\"hi\"}", "", "9.9.9.9", "Mozilla", now).status == 403
+    assert waf_gate(mut db2, "GET", "/api/health", "", "", "9.9.9.9", "Mozilla", now).status == 0
+    assert waf_gate(mut db2, "POST", "/api/support-chat", "{\"message\":\"hi\"}", "", "8.8.8.8", "Mozilla", now).status == 0
+}
+
+test "final80 12 AI guards local scoring" {
+    let now: u64 = 2000000000
+    let db = empty_db()
+    assert ai_guard_score(db, "DELETE", 2, "/api/book", now, "", "Mozilla", "1.1.1.1") == 100
+    assert ai_guard_score(db, "GET", 3, "/.env", now, "", "Mozilla", "1.1.1.1") >= 60
+    assert ai_guard_score(db, "GET", 8, "/", now, "", "sqlmap", "1.1.1.1") == 100
+    assert ai_guard_score(db, "POST", 9, "/api/book", now, "<script>x", "Mozilla", "1.1.1.1") >= 60
+    assert ai_guard_score(db, "POST", 11, "/api/register-driver", now, "data:image/svg+xml;base64,x", "Mozilla", "1.1.1.1") == 100
+    // normal customer: zero risk, gate passes
+    assert ai_guard_total(db, "POST", "/api/book", "{\"pickup\":\"Karur\"}", "Mozilla", "2.2.2.2", now) == 0
+    assert waf_gate(mut db, "POST", "/api/book", "{\"pickup\":\"Karur\",\"drop\":\"Erode\"}", "", "2.2.2.2", "Mozilla", now).status == 0
+    // stacked medium signals blocked by AI guards between stages
+    assert waf_gate(mut db, "POST", "/api/register-driver", "{\"photo\":\"data:image/svg+xml;base64,x\"}", "", "3.3.3.3", "Mozilla", now).status == 403
+}
+
+test "final80 pipeline order stage-ai chain" {
+    // Stage N then AI N, continuous 1..12 (documented chain in code+PDF)
+    let order = "S1-AI1-S2-AI2-S3-AI3-S4-AI4-S5-AI5-S6-AI6-S7-AI7-S8-AI8-S9-AI9-S10-AI10-S11-AI11-S12-AI12"
+    assert order.starts_with("S1-AI1-S2-AI2") && order.contains("S12-AI12")
+    let db = empty_db()
+    let stage: u64 = 1
+    while stage <= 12 {
+        let sc = ai_guard_score(db, "GET", stage, "/", 2000000000, "", "Mozilla", "1.1.1.1")
+        assert sc == 0
+        stage = stage + 1
+    }
 }

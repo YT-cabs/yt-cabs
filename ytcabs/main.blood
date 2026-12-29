@@ -473,7 +473,7 @@ fn http_bytes_full(status: u64, ctype: str, payload: Vec<u8>, fname: str, cookie
             if one_cookie.trim().len() > 0 { set_cookie.push("Set-Cookie: ${one_cookie.trim()}\r\n") }
         }
     }
-    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}${set_cookie}Strict-Transport-Security: max-age=31536000; includeSubDomains\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://challenges.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://server.arcgisonline.com https://checkout.razorpay.com; font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; media-src 'self' data: blob:; connect-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com https://nominatim.openstreetmap.org https://photon.komoot.io https://router.project-osrm.org; frame-src https://checkout.razorpay.com https://api.razorpay.com https://challenges.cloudflare.com https://www.google.com https://maps.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'\r\n\r\n"
+    let head = "HTTP/1.1 $status $reason\r\nContent-Type: $ctype\r\nContent-Length: ${payload.len()}\r\nConnection: close\r\nCache-Control: $cache\r\n${disp}${set_cookie}Strict-Transport-Security: max-age=31536000; includeSubDomains\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: SAMEORIGIN\r\nReferrer-Policy: same-origin\r\nCross-Origin-Opener-Policy: same-origin-allow-popups\r\nX-Permitted-Cross-Domain-Policies: none\r\nPermissions-Policy: geolocation=(self), camera=(self), microphone=(self)\r\nContent-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://challenges.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com; img-src 'self' data: blob: https://server.arcgisonline.com https://checkout.razorpay.com; font-src 'self' data: https://cdn.jsdelivr.net https://cdnjs.cloudflare.com; media-src 'self' data: blob:; connect-src 'self' https://checkout.razorpay.com https://api.razorpay.com https://lumberjack.razorpay.com https://challenges.cloudflare.com https://nominatim.openstreetmap.org https://photon.komoot.io https://router.project-osrm.org; frame-src https://checkout.razorpay.com https://api.razorpay.com https://challenges.cloudflare.com https://www.google.com https://maps.google.com; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'self'; form-action 'self'\r\n\r\n"
     let out = std.bytes.of_str(head)
     let i: u64 = 0
     while i < payload.len() { out.push(payload[i]); i = i + 1 }
@@ -1007,7 +1007,11 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str, data_
             return http_bytes(403, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"forbidden\"}"))
         }
     }
-    if cookie_auth && method == "POST" {
+    // final80 stage 10 CORS/origin allowlist: any browser POST with a
+    // cross-site Origin is refused (webhook sends no Origin; APK
+    // WebView is same-origin). No Access-Control-Allow-Origin is ever
+    // emitted, so other websites cannot read API responses either.
+    if method == "POST" && path != "/api/razorpay/webhook" {
         let origin = header_value(lines, "origin")
         let host = header_value(lines, "host")
         if origin.len() > 0 && host.len() > 0 {
@@ -1015,6 +1019,13 @@ pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str, data_
             if oh != host {
                 return http_bytes(403, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"forbidden\"}"))
             }
+        }
+        // final80 stage 5 content-type: API bodies are JSON only. A
+        // declared non-JSON type (form/multipart/xml) is refused; a
+        // missing header stays allowed for old APK compatibility.
+        let ctype = lower_ascii(header_value(lines, "content-type"))
+        if body.len() > 0 && ctype.len() > 0 && !ctype.starts_with("application/json") && !(ctype.starts_with("application/x-www-form-urlencoded") && body.trim().starts_with("{")) {
+            return http_bytes(415, "application/json", std.bytes.of_str("{\"ok\":false,\"error\":\"unsupported media type\"}"))
         }
     }
     let gate = waf_gate(mut db, method, path, effective_body, effective_token, client_ip, user_agent, now_epoch)
@@ -1580,7 +1591,8 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
     // Admin hard-deletes carry tombstones and stay deleted. A poorer
     // DB therefore can never overwrite richer disk data.
     let healed_total: u64 = 0
-    for cand in [data_file.clone(), "$data_file.bak", "$data_file.bak.1", "$data_file.bak.2", "$data_file.bak.3", "$data_file.bak.4", "$data_file.bak.5"] {
+    let snap_day = (db.now_hint + 19800) / 86400
+    for cand in [data_file.clone(), "$data_file.bak", "$data_file.bak.1", "$data_file.bak.2", "$data_file.bak.3", "$data_file.bak.4", "$data_file.bak.5", "$data_file.snap-$snap_day", "$data_file.snap-${snap_day - 1}", "$data_file.snap-${snap_day - 2}", "$data_file.snap-${snap_day - 3}", "$data_file.snap-${snap_day - 4}", "$data_file.snap-${snap_day - 5}", "$data_file.snap-${snap_day - 6}"] {
         let rd = read_data_state(cand)
         if rd.clean && rd.text.trim().len() > 2 {
             let opened_c = open_data_text(db, rd.text)
@@ -1655,6 +1667,22 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         return false
     }
     db.data_at_rest = encrypted
+    // final80 automatic backup: one snapshot per IST day (first good
+    // write of the day), last 7 days kept. Snapshot is a byte copy of
+    // the verified installed file (encrypted envelope when encryption
+    // is on, so snapshots never weaken at-rest protection).
+    if db.now_hint > 0 {
+        let day = (db.now_hint + 19800) / 86400
+        let snap = "$data_file.snap-$day"
+        if !path_exists(snap) { let _ = run_cmd2("cp", data_file, snap) }
+        let old_day = day - 7
+        while old_day + 7 >= day && old_day > 0 {
+            if path_exists("$data_file.snap-$old_day") { let _ = run_cmd2("rm", "-f", "$data_file.snap-$old_day") }
+            if old_day == 0 { break }
+            old_day = old_day - 1
+            if day - old_day > 14 { break }
+        }
+    }
     true
 }
 

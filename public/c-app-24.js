@@ -1,4 +1,16 @@
-thiruppu)\\b[^.!?\\n]{0,25}\\b' + tgAmt2 + '\\b(\\s+(anju|aindhu|5))?(\\s*(nimisham|minutes?|mins))?', 'gi'))) {
+r) || /(கட்டணம்|விலை)\s*பாதி/.test(r)) return true;
+  // Waiting bare amount, attached or spaced, rupees after the amount:
+  // "Waiting75", "Waiting:75", "waiting 75 rupees", "kaathiruppu 75".
+  // Minutes/km after the number is a duration/distance, not a charge.
+  for (const m of norm.matchAll(/(waiting|kaathiruppu|kathiruppu|காத்திருப்பு)(?:\s*(?:charge|kattanam|கட்டணம்|is|for|:|=|-))*\s*(?:₹|rs\.?|rupees?)?\s*(\d{1,4})(?!\d)(?!\s*(?:min|mins|minutes?|seconds?|secs|km|kilomet))/gi)) {
+    if (Number(m[2]) !== 70) return true;
+  }
+  for (const m of norm.matchAll(/\b(\d{1,4})\s*(?:rupees?|rs\.?|₹)?\s*(?:waiting|kaathiruppu|kathiruppu)\b/gi)) {
+    if (Number(m[1]) !== 70) return true;
+  }
+  // Tanglish waiting word-amounts (ezhubadhu/ezhupathu = 70 stays;
+  // "ezhupathu anju" = 75 blocks; minutes suffix stays allowed).
+  for (const m of norm.matchAll(new RegExp('\\b(waiting|kaathiruppu|kathiruppu)\\b[^.!?\\n]{0,25}\\b' + tgAmt2 + '\\b(\\s+(anju|aindhu|5))?(\\s*(nimisham|minutes?|mins))?', 'gi'))) {
     if (m[5]) continue; // duration in minutes (group5 = suffix)
     const w = m[2].toLowerCase();
     if (m[3] && (w === 'ezhubadhu' || w === 'ezhupathu')) return true; // seventy-five
@@ -203,15 +215,4 @@ function bookingDraftSave() {
       pickupPos: boundPos(pickupPos, pickupPosText, p.value),
       dropPos: boundPos(dropPos, dropPosText, d.value), at: Date.now() })); } catch {} // final59 no stale estKm in draft; estKm never restored
 }
-const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lng))
-  && Number(p.lat) >= 6 && Number(p.lat) <= 38 && Number(p.lng) >= 68 && Number(p.lng) <= 98;
-function bookingDraftLoad() {
-  try { const d = JSON.parse(store.get('yt_booking_draft') || 'null');
-    if (!d || typeof d !== 'object' || !Number.isFinite(Number(d.at)) || Date.now() - Number(d.at) > 86400000) return null;
-    const acct = draftAccountKey();
-    if (!acct) return null; // identity not known yet (probe/login fills it): ignore for now, keep stored
-    if (d.acct !== acct) { store.del('yt_booking_draft'); return null; } // other account / legacy unbound: clear, never restore
-    const out = { pickup: String(d.pickup || '').slice(0, 200), drop: String(d.drop || '').slice(0, 200),
-      when: '', tripType: d.tripType === 'drop' ? 'drop' : 'round',
-      vehicleCategory: catId(d.vehicleCategory) || 'sedan',
-      pickupPos: validDraftPos(d.pickupPos) ? { lat: Number(d.
+const validDraftPos = p => !!p && Number.isFinite(Number(p.lat)) && Number.isFinit
