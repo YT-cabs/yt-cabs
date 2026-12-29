@@ -1,0 +1,24 @@
+name: Deploy final79 to root
+on: workflow_dispatch
+permissions:
+  contents: write
+jobs:
+  root:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move final79 contents to repo root
+        run: |
+          set -euo pipefail
+          test -d yt-cabs-live-blood-final79
+          ls -la yt-cabs-live-blood-final79
+          grep -R "final79" yt-cabs-live-blood-final79/build-info.txt yt-cabs-live-blood-final79/public 2>/dev/null | head -n 5 || true
+          rsync -a --exclude 'data/' --exclude '.github/' yt-cabs-live-blood-final79/ ./
+          rm -rf yt-cabs-live-blood-final79
+          rm -f .github/workflows/deploy-final79-root.yml yt-cabs-live-blood-final78.tar.gz yt-cabs-live-blood-final79.tar.gz .github/workflows/deploy-final78.yml .github/workflows/deploy-final79.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy final79 data-guard to root"
+          git push
