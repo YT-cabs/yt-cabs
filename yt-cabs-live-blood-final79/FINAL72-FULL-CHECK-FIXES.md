@@ -1,0 +1,2 @@
+# YT Cabs final72
+Recovery-guard false positive fix: zero-record FATAL only when no valid authoritative copy (refuse both-corrupt, or bak-salvage with corrupt newest main + zero salvaged). Valid main (plaintext or decrypted envelope) / valid .bak serves even when legitimately empty and rescue/corrupt/.tmp/pre-encryption files remain; final71 nextId text probe removed. BOOT diagnostic counts logged (no personal data). APK v5.0/code54 unchanged. Rules: no offer, first5 Rs.100, waiting Rs.70, commission Admin%, gateway 2.5% fare+waiting.

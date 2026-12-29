@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ta">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YT Cabs — Cab Booking in Karur | கரூர் கேப் புக்கிங்</title>
+<meta name="description" content="Book a cab in Karur with YT Cabs. First 5 km ₹100 within city limits. Toll and parking extra.">
+<link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#151515;--mute:#55534c;--yellow:#ffc812;--road:#24262b;--stone:#f4f4f0}
+@media(prefers-color-scheme:dark){:root{--bg:#121316;--ink:#f3f1ea;--mute:#b6b3a9;--road:#000}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Mukta Malar",system-ui,sans-serif}
+html[lang=ta] [lang=en],html[lang=en] [lang=ta]{display:none}
+.wrap{max-width:960px;margin:auto;padding:0 20px}
+header{display:flex;justify-content:space-between;align-items:center;padding-top:14px;padding-bottom:14px}
+.plate{background:var(--yellow);color:#151515;border:3px solid #151515;border-radius:8px;padding:0 12px;font-weight:800;font-size:22px}
+button{font:inherit;background:none;color:inherit;border:2px solid currentColor;border-radius:8px;padding:2px 14px;cursor:pointer}
+.hero{display:grid;gap:32px;padding-top:24px}
+h1{font-size:clamp(32px,7vw,56px);line-height:1.25;margin:0 0 12px;font-weight:800}
+p{margin:0 0 16px}
+.mute{color:var(--mute)}
+.book{display:inline-block;background:var(--yellow);color:#151515;font-weight:800;font-size:20px;text-decoration:none;padding:12px 32px;border-radius:10px}
+a:focus-visible,button:focus-visible{outline:3px solid #2f7cf6;outline-offset:3px}
+.stone{justify-self:center;width:220px;text-align:center;color:#151515;background:var(--stone);border-radius:110px 110px 0 0;overflow:hidden;align-self:end}
+.stone .top{background:var(--yellow);padding:44px 0 14px;font-weight:800;font-size:28px}
+.stone .fare{font-size:76px;font-weight:800;line-height:1.2}
+.stone div:last-child{padding:0 12px 24px}
+.road{height:44px;background:var(--road) linear-gradient(90deg,#fff 55%,transparent 0) 0 50%/56px 4px repeat-x}
+h2{font-size:28px;margin:40px 0 8px}
+dl{margin:0}
+dl div{padding:14px 0;border-bottom:1px solid #8886}
+dt{font-weight:800;font-size:20px}
+dd{margin:0;color:var(--mute)}
+footer{padding-top:32px;padding-bottom:32px}
+footer a{color:inherit;margin-right:16px;display:inline-block}
+@media(min-width:720px){.hero{grid-template-columns:1fr 240px}.stone{width:240px}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <span class="plate"><img src="/icons/logo.png" alt="" width="34" height="34" style="vertical-align:middle;border-radius:8px"> YT Cabs</span>
+  <button id="lang" type="button">English</button>
+</header>
+<main>
+  <section class="wrap hero">
+    <div>
+      <h1><span lang="ta">நம்ம கரூர், நம்ம கேப்.</span><span lang="en">Our Karur, our cab.</span></h1>
+      <p class="mute"><span lang="ta">ஊருக்குள், விமான நிலையம், வெளியூர் – ஆன்லைனில் புக் செய்து, கேப் வருவதை நேரடியாகப் பாருங்கள்.</span><span lang="en">Local, airport and outstation trips. Book online and track your cab live.</span></p>
+      <p><a class="book" href="/"><span lang="ta">கேப் புக் செய்</span><span lang="en">Book a cab</span></a></p>
+    </div>
+    <div class="stone">
+      <div class="top"><span lang="ta">5 கி.மீ</span><span lang="en">5 km</span></div>
+      <div class="fare">₹100</div>
+      <div><span lang="ta">நகர எல்லைக்குள் முதல் 5 கி.மீ</span><span lang="en">First 5 km within city limits</span></div>
+    </div>
+  </section>
+  <div class="road" aria-hidden="true"></div>
+  <section class="wrap">
+    <h2><span lang="ta">எங்கே போகணும்?</span><span lang="en">Where are you going?</span></h2>
+    <dl>
+      <div><dt><span lang="ta">ஊருக்குள்</span><span lang="en">Around town</span></dt><dd><span lang="ta">கரூருக்குள் தினசரிப் பயணங்கள்.</span><span lang="en">Everyday rides within Karur.</span></dd></div>
+      <div><dt><span lang="ta">விமான நிலையம்</span><span lang="en">Airport</span></dt><dd><span lang="ta">விமான நிலையத்துக்குச் செல்லும் பயணங்கள்.</span><span lang="en">Trips to the airport.</span></dd></div>
+      <div><dt><span lang="ta">வெளியூர்</span><span lang="en">Outstation</span></dt><dd><span lang="ta">ஊருக்கு வெளியே நீண்ட பயணங்கள்.</span><span lang="en">Longer journeys out of town.</span></dd></div>
+    </dl>
+    <p class="mute" style="margin-top:16px"><span lang="ta">சுங்கம் (toll), பார்க்கிங் கட்டணம் தனி. அவசரத்துக்கு <a href="tel:112" style="color:inherit">112</a> அழையுங்கள்.</span><span lang="en">Toll and parking are extra. In an emergency, call <a href="tel:112" style="color:inherit">112</a>.</span></p>
+  </section>
+</main>
+<footer class="wrap">
+  <a href="/contact.html">Contact</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a><a href="/refund.html">Refunds</a>
+</footer>
+<script>
+const b=document.getElementById('lang'),r=document.documentElement;
+b.onclick=()=>{r.lang=r.lang==='ta'?'en':'ta';b.textContent=r.lang==='ta'?'English':'தமிழ்'};
+</script>
+</body>
+</html>

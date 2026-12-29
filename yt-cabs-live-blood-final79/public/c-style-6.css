@@ -1,0 +1,206 @@
+ne-hero.is-online .state-ico{background:#e9f7ee;border:0;box-shadow:0 0 0 8px rgba(10,138,92,.10)}
+.online-pill{background:#e9f7ee;color:#0a7a4c;border:0;border-radius:999px;font-weight:900}
+.trip-card,.active-trip,.offer-modal .card{background:#f6f6f6;border:0;border-radius:18px;box-shadow:none}
+.offer-modal{background:rgba(0,0,0,.45)}
+/* wallet: black card, black selected chip, grey amount, black CTA */
+.wallet-hero{background:#111;color:#fff;border:0;border-radius:22px;box-shadow:none;padding:20px}
+.wallet-hero h3{color:var(--yellow);letter-spacing:.06em;text-transform:uppercase;font-size:13px}
+.wallet-hero .wallet-balance{color:#fff;font-size:42px;font-weight:900;letter-spacing:-.03em}
+.wallet-hero-note{color:#c9c9c9}
+.wallet-status{background:#0a9d5c;color:#fff;border:0;border-radius:999px;font-weight:900}
+.wallet-hero.low .wallet-status{background:#b00020}
+.rech-chips{display:flex;gap:8px;flex-wrap:wrap}
+.rechQuick{background:#f6f6f6;color:#111;border:0;border-radius:999px;min-height:48px;padding:10px 18px;font-weight:800;box-shadow:none}
+.rechQuick.on{background:#111;color:#fff}
+.rech-amt-wrap{background:#f6f6f6;border:0;border-radius:16px}
+.rech-amt-wrap input{background:transparent;font-size:20px;font-weight:900}
+.rech-primary,.rech-submit{background:#111;color:#fff;border-radius:14px;min-height:58px;font-weight:900;width:100%}
+.txn,.rech-status-row{background:#fff;border-bottom:1px solid var(--line);border-radius:0;box-shadow:none}
+/* admin: title + LIVE pill, grey stat tiles, plain live rows */
+.admin-tabs{background:#f6f6f6;border:0;border-radius:999px;padding:4px;box-shadow:none}
+.admin-tabs button{border-radius:999px;background:transparent;color:#555;box-shadow:none}
+.admin-tabs button:not(.ghost){background:#111;color:#fff}
+.stat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.stat,.stat:nth-child(n){background:#f6f6f6;color:#111;border:0;border-radius:18px;box-shadow:none;padding:16px;text-align:left}
+.stat b,.stat .big{font-size:26px;font-weight:900}
+.stat span,.stat:nth-child(n) span{color:var(--muted);font-weight:700}
+.list-row,.admin-driver-row,.driver-row{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:none}
+.comm-hero{background:#111;color:#fff;border:0;border-radius:22px;box-shadow:none}
+.comm-hero *{color:#fff}
+/* menu drawer: white, plain rows */
+.drawer,.driver-drawer{background:#fff;border-radius:0 24px 24px 0;box-shadow:var(--shadow);backdrop-filter:none}
+.drawer-head{background:#111;color:#fff;border-radius:18px;border:0}
+.driver-menu-item,.cust-menu-item,.menu-actions button{background:#fff!important;border:0!important;border-bottom:1px solid var(--line)!important;
+  border-radius:0;min-height:58px;font-weight:800;box-shadow:none}
+.driver-menu-item .menu-ico,.cust-menu-item .menu-ico,.menu-actions .menu-ico{background:#fff3c4;border-radius:12px}
+.driver-menu-item.on{background:#fff8dc}
+.burger{background:#fff;color:#111;border:1px solid var(--line);border-radius:999px;box-shadow:none;width:44px;height:44px}
+.support-fab{background:#111;color:var(--yellow);border:0;box-shadow:0 10px 26px rgba(0,0,0,.22)}
+.support-panel{background:#fff;border:0;border-radius:24px;box-shadow:var(--shadow)}
+.support-head{background:#111}
+.place-suggest{background:#fff;border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow)}
+.place-item{border-bottom:1px solid var(--line)}
+.modal,.thanks-popup{border-radius:24px}
+#banner{background:#111;color:#fff;border:0;border-radius:14px;margin:10px 16px 0}
+@media(prefers-color-scheme:dark){
+  :root{--bg:#0e0e10;--card:#17171a;--field:#1f1f23;--line:#2a2a2f;--ink:#f5f5f2;--muted:#a7a7ad}
+  body,main{background:#0e0e10}.card,.sheet,.cat-card,.drawer,.driver-drawer,.support-panel,.place-suggest{background:#17171a;color:#f5f5f2}
+  header{background:rgba(14,14,16,.97)}nav{background:rgba(23,23,26,.98)}
+  .route-box,input,select,textarea,.segmented,.admin-tabs,.stat,.stat:nth-child(n),.trip-card,.active-trip,.rechQuick,.rech-amt-wrap,.fare-bar{background:#1f1f23;color:#f5f5f2}
+  button.big,.big,button.yellow,button.green,.rech-primary,.rech-submit{background:var(--yellow);color:#111}
+  nav button.on{background:rgba(245,197,24,.18);color:#fff}
+  .cat-card.on{background:rgba(245,197,24,.14);border-color:var(--yellow)}
+  .online-hero{background:transparent;color:#f5f5f2}.online-hero h2{color:#fff}
+  .driver-menu-item,.cust-menu-item,.menu-actions button{background:#17171a!important;color:#f5f5f2}
+  .hero-title,.sheet h1,.sheet h2{color:#fff}
+}
+
+/* ---------- final57 authoritative system theme (auto dark/light) ----------
+   Earlier layered rules conflicted (white cards/buttons leaking into dark,
+   dark text on dark). This block is last and wins. Theme follows the
+   phone: inline script sets data-theme from prefers-color-scheme and
+   updates it live on system change (no reload); CSS media query is the
+   no-JS fallback. Uber white/black/yellow kept. */
+:root[data-theme="light"]{color-scheme:light;--bg:#f4f4f2;--card:#ffffff;--ink:#0b0b0c;--ink2:#2b2b2e;--muted:#55575e;--faint:#6f7178;--field:#f1f1ee;--line:#dcdcd4;--yellow:#f5c518;--yellow-soft:#fff6d6;--green:#067a4f;--green-soft:#e3f5ec;--red:#c0271a;--red-soft:#fdecea;--glass:#ffffff;--glass-line:rgba(11,11,12,.1)}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0b0b0c;--card:#1c1c1e;--ink:#ffffff;--ink2:#e8e8ea;--muted:#c7c7cc;--faint:#aeaeb2;--field:#242426;--line:rgba(255,255,255,.16);--yellow:#f5c518;--yellow-soft:#2a250f;--green:#5ee0b3;--green-soft:#0f2f23;--red:#ff9d92;--red-soft:#3a1713;--glass:#1c1c1e;--glass-line:rgba(255,255,255,.14)}
+html,body{background:var(--bg)!important;color:var(--ink)!important}
+body::before{background:none!important}
+header,nav,#tabs,.admin-tabs{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.brand h1,.hero-title,.card-title,.section-title,h1,h2,h3,h4{color:var(--ink)!important}
+.sub,.muted,.footer-note{color:var(--muted)!important}
+.card,.sheet,.modal .card,.drawer,.support-panel,.place-suggest,.route-box,.profile-chip,.stat,.offer-card,.pin-card{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.card .card,.place-item,.driver-menu-item,.menu-actions button,.wallet-tab,.cust-menu-item{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+input,select,textarea{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+input:focus,select:focus,textarea:focus{background:var(--card)!important;border-color:var(--yellow)!important}
+::placeholder{color:var(--muted)!important;opacity:1}
+button{background:#111111;color:#ffffff}
+:root[data-theme="dark"] button{background:#ffffff;color:#111111}
+button.ghost,.burger,.drawer-close,.photo-ghost{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+button.danger{background:var(--card)!important;color:var(--red)!important;border:1.5px solid var(--red)!important}
+button.green{background:#067a4f!important;color:#ffffff!important}
+nav button{color:var(--muted)!important;background:transparent!important}
+nav button.on{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] nav button.on{background:var(--yellow)!important;color:#111111!important}
+.lang-btn{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .lang-btn{background:var(--yellow)!important;color:#111111!important}
+.logo{background:#111111!important;color:var(--yellow)!important}
+.pill{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.pill.dark{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .pill.dark{background:var(--yellow)!important;color:#111111!important}
+.pill.on{color:var(--green)!important}.pill.off{color:var(--red)!important}
+.segmented{background:var(--field)!important}
+.segmented button:not(.ghost){background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .segmented button:not(.ghost){background:var(--yellow)!important;color:#111111!important}
+.wallet-tab.on,.driver-menu-item.on{background:var(--yellow)!important;color:#111111!important}
+.fare-bar,.sup-msg.bot,.hero-chips span{background:var(--yellow-soft)!important;color:var(--ink)!important}
+.sup-msg.user{background:#111111!important;color:#ffffff!important}
+:root[data-theme="dark"] .sup-msg.user{background:var(--yellow)!important;color:#111111!important}
+.support-msgs{background:var(--bg)!important}
+footer{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+.footer-links a,.business-contact a{background:transparent!important;color:var(--muted)!important}
+#map{background:var(--field)!important}
+.leaflet-bar a,.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--card)!important;color:var(--ink)!important}
+.leaflet-control-attribution{background:var(--card)!important;color:var(--muted)!important}
+.leaflet-control-attribution a{color:var(--muted)!important}
+.nav-chip,.map-chip,.loc-btn{background:var(--card)!important;color:var(--ink)!important;border-color:var(--line)!important}
+@media(prefers-color-scheme:dark){:root:not([data-theme]){color-scheme:dark;--bg:#0b0b0c;--card:#1c1c1e;--ink:#ffffff;--muted:#c7c7cc;--field:#242426;--line:rgba(255,255,255,.16);--yellow-soft:#2a250f}}
+/* final57 map layers: labels/nav panes never block marker clicks */
+.leaflet-labels-pane,.leaflet-nav-pane{pointer-events:none!important}
+#map{position:relative;isolation:isolate}
+/* final57 dark white-on-white rows */
+html[data-theme="dark"] .list-row,html[data-theme="dark"] .admin-driver-row,html[data-theme="dark"] .admin-map-row,html[data-theme="dark"] .driver-row,html[data-theme="dark"] .txn,html[data-theme="dark"] .rech-status-row,html[data-theme="dark"] .cat-card,html[data-theme="dark"] .comm-driver-card{background:var(--field)!important;color:var(--ink)!important;border-color:var(--line)!important}
+@media (prefers-color-scheme:dark){.list-row,.admin-driver-row,.admin-map-row,.driver-row,.txn,.rech-status-row,.cat-card,.comm-driver-card{background:#1c1c1e!important;color:#fff!important;border-color:#333!important}}
+
+/* final57 dark selected-category highlight: the dark row rule above
+   (.cat-card background field !important) flattened the selected card;
+   selected category must stay clearly yellow-highlighted in dark mode. */
+html[data-theme="dark"] .cat-card.on{background:rgba(245,197,24,.22)!important;border-color:var(--yellow)!important;color:#fff!important;box-shadow:inset 0 0 0 1px var(--yellow),0 0 0 1px var(--yellow)!important}
+html[data-theme="dark"] .cat-card.on .muted{color:#ffe97a!important}
+html[data-theme="dark"] .cat-card.on .cat-fare{color:var(--yellow)!important}
+@media (prefers-color-scheme:dark){.cat-card.on{background:rgba(245,197,24,.22)!important;border-color:#f5c518!important;color:#fff!important;box-shadow:inset 0 0 0 1px #f5c518,0 0 0 1px #f5c518!important}.cat-card.on .muted{color:#ffe97a!important}.cat-card.on .cat-fare{color:#f5c518!important}}
+
+/* final57 long unspaced lines (addresses/names/URLs) wrap, never overflow */
+.card p,.txn,.list-row,.trip-card,.admin-driver-row,.admin-map-row,.rech-status-row,.kv,.place-item{overflow-wrap:anywhere;word-break:break-word}
+
+/* ---------- final59 theme scope exclusions ----------
+   Generic final57 card/h3/muted rules must NOT flatten the intentionally
+   black wallet/commission/PIN heroes or the thanks gradient, in either
+   theme. Contrast checked both ways (yellow/white on #111, dark on
+   light gradients, white on dark gradients). */
+.wallet-hero{background:#111111!important;color:#ffffff!important;border-color:#111111!important}
+.wallet-hero h3{color:var(--yellow)!important}
+.wallet-hero .wallet-balance{color:#ffffff!important}
+.wallet-hero .wallet-hero-note,.wallet-hero .muted{color:#e8e8ea!important}
+.wallet-hero .wallet-status{background:#067a4f!important;color:#ffffff!important}
+.wallet-hero.low .wallet-status{background:#b00020!important;color:#ffffff!important}
+.card.comm-hero{background:#111111!important;color:#ffffff!important;border-color:#111111!important}
+.card.comm-hero h3,.card.comm-hero label,.card.comm-hero .comm-example{color:#ffffff!important}
+.card.comm-hero .muted{color:#e8e8ea!important}
+.card.comm-hero .comm-example b{color:var(--yellow)!important}
+.card.comm-hero input{background:#ffffff!important;color:#111111!important;border-color:var(--yellow)!important}
+.card.pin-card{background:#111111!important;color:#ffffff!important;border-color:var(--yellow)!important}
+.card.pin-card .pin-code{color:var(--yellow)!important}
+.card.pin-card .muted{color:#e8e8ea!important}
+.card.pin-card b{color:#ffffff!important}
+html[data-theme="dark"] .rechQuick.on{background:var(--yellow)!important;color:#111111!important;border-color:var(--yellow)!important;box-shadow:inset 0 0 0 2px #111111!important}
+@media(prefers-color-scheme:dark){.rechQuick.on{background:#f5c518!important;color:#111111!important;border-color:#f5c518!important}}
+.modal .card.thanks-card{color:#141416!important}
+.modal .card.thanks-card h3{color:#141416!important}
+.modal .card.thanks-card .muted{color:#3f3f46!important}
+.modal .card.thanks-card-star,.modal .card.thanks-card-moon,.modal .card.thanks-card-diya,.modal .card.thanks-card-crown,.modal .card.thanks-card-fireworks{color:#ffffff!important}
+.modal .card.thanks-card-star h3,.modal .card.thanks-card-moon h3,.modal .card.thanks-card-diya h3,.modal .card.thanks-card-crown h3,.modal .card.thanks-card-fireworks h3{color:#ffffff!important}
+.modal .card.thanks-card-star .muted,.modal .card.thanks-card-moon .muted,.modal .card.thanks-card-diya .muted,.modal .card.thanks-card-crown .muted,.modal .card.thanks-card-fireworks .muted{color:#e8e8ea!important}
+.modal .card.thanks-card-flower{background:linear-gradient(160deg,#fff7ed 0%,#ffe4e6 50%,#ffffff 100%)!important}
+
+/* ---------- final59 H1 thanks designs + L2 disabled contrast ----------
+   Every thanks design keeps its gradient in BOTH themes (!important,
+   last block wins): the generic light/dark card rules previously
+   flattened 5 designs to white-on-white in light mode. Light designs
+   get dark text, dark designs white text, muted/kv/ghost included. */
+.modal .card.thanks-card-flower{background:linear-gradient(160deg,#fff7ed 0%,#ffe4e6 50%,#ffffff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-heart{background:linear-gradient(160deg,#fff0f3 0%,#ffd9e2 50%,#ffffff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-star{background:linear-gradient(160deg,#101018 0%,#2a2140 55%,#4a3200 130%)!important;color:#ffffff!important}
+.modal .card.thanks-card-sun{background:linear-gradient(160deg,#fff3c4 0%,#ffe29a 50%,#fff8e1 100%)!important;color:#141416!important}
+.modal .card.thanks-card-moon{background:linear-gradient(160deg,#141433 0%,#2b2b5e 55%,#4a3a6b 130%)!important;color:#ffffff!important}
+.modal .card.thanks-card-lotus{background:linear-gradient(160deg,#f3e8ff 0%,#e9d5ff 50%,#ffffff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-butterfly{background:linear-gradient(160deg,#e0f2fe 0%,#bae6fd 45%,#fce7f3 100%)!important;color:#141416!important}
+.modal .card.thanks-card-diya{background:linear-gradient(160deg,#3b1d00 0%,#7c2d12 55%,#92400e 130%)!important;color:#fff7ed!important}
+.modal .card.thanks-card-balloon{background:linear-gradient(160deg,#fff7ed 0%,#ffedd5 40%,#e0f2fe 100%)!important;color:#141416!important}
+.modal .card.thanks-card-crown{background:linear-gradient(160deg,#1c1917 0%,#44403c 55%,#713f12 130%)!important;color:#fef3c7!important}
+.modal .card.thanks-card-diamond{background:linear-gradient(160deg,#ecfeff 0%,#a5f3fc 50%,#e0e7ff 100%)!important;color:#141416!important}
+.modal .card.thanks-card-rainbow{background:linear-gradient(160deg,#fef9c3 0%,#dcfce7 35%,#dbeafe 65%,#fce7f3 100%)!important;color:#141416!important}
+.modal .card.thanks-card-fireworks{background:linear-gradient(160deg,#0f172a 0%,#312e81 55%,#831843 130%)!important;color:#ffffff!important}
+.modal .card.thanks-card-flower h3,.modal .card.thanks-card-heart h3,.modal .card.thanks-card-sun h3,.modal .card.thanks-card-lotus h3,.modal .card.thanks-card-butterfly h3,.modal .card.thanks-card-balloon h3,.modal .card.thanks-card-diamond h3,.modal .card.thanks-card-rainbow h3{color:#141416!important}
+.modal .card.thanks-card-star h3,.modal .card.thanks-card-moon h3,.modal .card.thanks-card-diya h3,.modal .card.thanks-card-crown h3,.modal .card.thanks-card-fireworks h3{color:#ffffff!important}
+.modal .card.thanks-card-flower .muted,.modal .card.thanks-card-heart .muted,.modal .card.thanks-card-sun .muted,.modal .card.thanks-card-lotus .muted,.modal .card.thanks-card-butterfly .muted,.modal .card.thanks-card-balloon .muted,.modal .card.thanks-card-diamond .muted,.modal .card.thanks-card-rainbow .muted{color:#3f3f46!important}
+.modal .card.thanks-card-star .muted,.modal .card.thanks-card-moon .muted,.modal .card.thanks-card-diya .muted,.modal .card.thanks-card-crown .muted,.modal .card.thanks-card-fireworks .muted{color:#e8e8ea!important}
+.modal .card.thanks-card-star .kv,.modal .card.thanks-card-moon .kv,.modal .card.thanks-card-diya .kv,.modal .card.thanks-card-crown .kv,.modal .card.thanks-card-fireworks .kv{border-color:rgba(255,255,255,.35)!important;color:#ffffff!important}
+.modal .card.thanks-card-diya .muted{color:#ffffff!important}/* AA on #92400e: 7.1:1 */
+.modal .card.thanks-card .thanks-sub,.modal .card.thanks-card .thanks-rate{color:inherit!important}
+/* L2 disabled contrast AA: no opacity fade on text (opacity .45-.55
+   dropped text below 4.5:1); disabled = muted surface + AA text. */
+button:disabled,input:disabled,select:disabled,textarea:disabled,[aria-disabled="true"]{opacity:1!important;cursor:not-allowed}
+button:disabled{background:#e4e4e0!important;color:#3f3f46!important;border-color:#c9c9c2!important}
+html[data-theme="dark"] button:disabled{background:#2c2c2e!important;color:#d8d8de!important;border-color:#48484a!important}
+@media(prefers-color-scheme:dark){button:disabled{background:#2c2c2e!important;color:#d8d8de!important;border-color:#48484a!important}}
+.segmented button:disabled,.cat-card.disabled,.support-row button:disabled{opacity:1!important;color:#3f3f46!important}
+html[data-theme="dark"] .segmented button:disabled,html[data-theme="dark"] .cat-card.disabled,html[data-theme="dark"] .support-row button:disabled{color:#d8d8de!important}
+.cat-card.disabled .muted,.cat-card.disabled .cat-fare{color:#3f3f46!important}
+html[data-theme="dark"] .cat-card.disabled .muted,html[data-theme="dark"] .cat-card.disabled .cat-fare{color:#d8d8de!important}
+
+/* ---------- final66 contrast (AA) ----------
+   sup-status dark was #d92d20 on dark card (3.52:1) -> #ff9d92 (8.5:1);
+   light #b42318 on white (6.57:1). Thanks/general stars: unselected
+   was #dcdcd2/#48484a (1.38/1.29:1) -> >=3:1 on every card design;
+   selected yellow on light designs darkened to #8a6d00 (>=3.8:1). */
+.sup-status{color:#b42318!important}
+html[data-theme="dark"] .sup-status{color:#ff9d92!important}
+@media(prefers-color-scheme:dark){.sup-status{color:#ff9d92!important}}
+.stars button{color:#767676!important}
+html[data-theme="dark"] .stars button{color:#aeaeb2!important}
+@media(prefers-color-scheme:dark){.stars button{color:#aeaeb2!important}}
+.stars button.on{color:#8a6d00!important}
+html[data-theme="dark"] .stars button.on{color:#f5c518!important}
+@media(prefers-color-scheme:dark){.stars button.on{color:#f5c518!important}}
+.modal .card.thanks-card-flower .stars button,.modal .card.thanks-card-heart .stars button,.modal .card.thanks-card-sun .stars button,.modal .card.thanks-card-lotus .stars button,.modal .card.thanks-card-butterfly .stars button,.modal .card.thanks-card-balloon .stars button,.modal .card.thanks-card-diamond .stars button,.modal .card.thanks-card-rainbow .stars button{color:#595959!important}
+.modal .card

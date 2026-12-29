@@ -1,0 +1,3 @@
+# Final29 security hardening (audit 26 Dec 2026)
+APK v2.9/code33: exact-host WebView allowlist (prefix bypass fixed), external schemes limited https/tel/upi/mailto/whatsapp, geolocation only own origins, file access off, third-party cookies off, downloads+update only own https /downloads, receiver NOT_EXPORTED, CAMERA+WAKE_LOCK permissions removed. Website: CSP header added, app-version 2.9/33, cache final29.
+Known remaining: debug.keystore signing (same cert, update-compatible) — release keystore needed before Play Store; changing now breaks in-app update. Data encryption still off until owner passphrase. Live final28 was deploying during audit (app-version still 2.7 at check).
