@@ -1,4 +1,7 @@
-}
+e = true;
+  const m = $('#gpsMsg');
+  if (m) m.textContent = '📍 ' + L('GPS பழையது — புதிய இருப்பிடம் வரும் வரை நீங்கள் வரைபடத்தில் தெரியமாட்டீர்கள் (offline).', 'GPS is stale — you are offline on the map until a fresh fix arrives.');
+  try { removeMarker('me'); } catch {}
 }
 function requestFreshGpsFix(capIn) { // one throttled fresh fix instead of resending stale
   const now = Date.now();
@@ -271,7 +274,4 @@ function renderAdmin() {
 function adminErrorBox(e) {
   const box = $('#adminBox'); if (!box) return;
   box.innerHTML = `<div class="card"><h3>⚠️ ${L('நிர்வாகிப் பக்கம் வரவில்லை', 'Admin could not load')}</h3>
-    <p>${esc(e.message || e)}</p>
-    <p class="muted">${L('இணையப் பிரச்சினையாக இருக்கலாம். மீண்டும் முயலுங்கள்.', 'It may be a connection problem. Please try again.')}</p>
-    <div class="row"><button class="big" id="adminRetry">${L('மீண்டும் முயல்', 'Try again')}</button>
-    <button class="ghost" 
+    <p>${esc(e.message || e)}<

@@ -1954,9 +1954,11 @@ function resetTurnstile(id) {
 // ---------- customer booking ----------
 function custAuthForm() {
   return `<div class="card sheet"><div class="grab"></div>
-    <h2 class="hero-title">${L('வணக்கம் 👋', 'Welcome 👋')}</h2>
+    <h2 class="hero-title">${L('நம்ம கரூர், நம்ம கேப்.', 'Our Karur, our cab.')}</h2>
     <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div>
+    <div class="fare-pill">${L('முதல் 5 km ₹100', 'First 5 km ₹100')}</div>
+    <div class="hero-chips" aria-hidden="true"><span>${L('பஸ் ஸ்டாண்ட்', 'Bus Stand')}</span><span>${L('கரூர் ஜங்ஷன்', 'Karur Junction')}</span><span>${L('கோவில்', 'Temple')}</span></div>
+    <p class="trust-line">${L('Verified drivers • Fixed fare', 'Verified drivers • Fixed fare')}</p>
     <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
     <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
     <label>${t('password')}</label><input id="cpass" type="password" autocomplete="current-password" placeholder="••••••">
@@ -2061,7 +2063,7 @@ function renderBook() {
   estKm = null; routeApprox = false; // estimate always recomputed, never restored
   app.innerHTML = `<div id="map" class="hero-map"></div>` + `<div class="card sheet"><div class="grab"></div>
     <div class="top-row"><button class="burger" id="custBurger" aria-label="${L('பட்டியல்', 'Menu')}">☰</button>
-    <div class="grow"><h2 class="hero-title">${L('எங்கே போக வேண்டும்?', 'Where to?')}</h2><p class="hero-sub">${L('கரூரில் நம்பகமான வாகனம் — உடனே முன்பதிவு செய்யுங்கள்', 'Reliable cabs in Karur — book in seconds')}</p>
+    <div class="grow"><h2 class="hero-title">${L('நம்ம கரூர், நம்ம கேப்.', 'Our Karur, our cab.')}</h2><p class="hero-sub">${L('எங்கே போகணும்?', 'Where to?')}</p>
     <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
     <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
     <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
@@ -2749,7 +2751,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final74'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final76'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -2762,7 +2764,7 @@ async function downloadBillInner(b, audience, billCap) {
   let y1 = meta(L('ரசீது எண்', 'Bill No'), billNo, M, y);
   y1 = meta(L('தேதி / நேரம் (IST)', 'Date / Time (IST)'), billDate, M, y1 + 26);
   y1 = meta(L('முன்பதிவு எண்', 'Booking ID'), (b.code || ('YT' + b.id)) + ' · ' + tripLabel(b).replace(/^[🔁➡️ ]+/, ''), M, y1 + 26);
-  let y2 = meta(L('வாடிக்கையாளர்', 'Customer'), b.name || '-', M + CW / 2, y);
+  let y2 = meta(L('பயண வகை', 'Trip Type'), tripLabel(b).replace(/^[🔁➡️ ]+/, ''), M + CW / 2, y); // final75: no personal name on bill
   // final57: no customer phone / driver name on bill
   y = Math.max(y1, y2) + 34;
   // Vehicle strip with small category car image (final17): drawn side-view car,
@@ -3247,7 +3249,7 @@ function drawDriver() {
     ${s.me.online
       ? `<button class="big danger" id="goOffline">🔴 ${L('ஆஃப்லைன் செல்', 'Go OFFLINE')}</button>`
       : `<button class="big green" id="goOnline">🟢 ${L('ஆன்லைன் செல்', 'Go ONLINE')}</button>`}
-    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 Alert service: APK update செய்யுங்கள் (v5.0)', '🔔 Alert service: update APK to v5.0'))}</p>` : ''}
+    ${s.me.online ? `<p class="muted" id="svcDiag">${esc(driverServiceDiag() || L('🔔 எச்சரிக்கை சேவை: செயலி புதுப்பிப்பு செய்யுங்கள் (v5.0)', '🔔 Alert service: update APK to v5.0'))}</p>` : ''}
     <p class="muted" id="gpsMsg">${s.me.online ? '📍 ' + L('GPS இயங்குகிறது — வரைபடத்தில் உடனே தெரிவீர்கள்.', 'GPS is on — you show on the map immediately.') : ''}</p>
   </div>`}
   ${offer ? `<div class="card"><h3>🔔 ${L('புதிய பயணம்!', 'New order!')} ${offer.offerDistKm != null ? num(offer.offerDistKm) : ''} km · ${L('வரும் நேரம் சுமார்', 'ETA')} ${offer.etaMin != null ? num(offer.etaMin) : ''} ${L('நிமிடம்', 'min')}</h3>
@@ -3263,7 +3265,7 @@ function drawDriver() {
     : (active.status === 'reached' || active.status === 'odo_saved') ? `<p><b>✅ ${L('வந்துவிட்டீர்கள். கார் தூரமானி தொடக்க எண்ணைப் போடுங்கள், பிறகு வாடிக்கையாளர் குறியீட்டைப் போட்டு பயணத்தைத் தொடங்குங்கள்.', 'You have reached. Enter the car odometer start reading, then the customer code to start.')}</b></p>
     <div class="odo-box"><label>🚗 ${L('கார் தூரமானி — தொடக்க எண் km', 'Car odometer — START km')}</label><input id="odoStartOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startOdo != null ? num(active.startOdo) : ''}">
     <button type="button" class="big" id="saveStartOdoBtn">💾 ${L('தொடக்க எண்ணைச் சேமி', 'Save start reading')}</button>
-    <button type="button" class="ghost" id="skipStartOdoBtn">${L('தூரமானி இல்லாமல் தொடங்கு (Skip)', 'Skip odometer')}</button></div>
+    <button type="button" class="ghost" id="skipStartOdoBtn">${L('தூரமானி இல்லாமல் தொடங்கு', 'Skip odometer')}</button></div>
     <label>${L('வாடிக்கையாளரின் 4 இலக்கத் தொடக்கக் குறியீடு', "Customer's 4-digit start code")}</label><input id="startPin" class="pin-input" type="tel" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="1234"><p class="muted" id="odoMsg">${active.startOdo != null ? '✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + num(active.startOdo) + ' km' : ''}</p><button class="big green" id="startBtn">▶ ${L('பயணத்தைத் தொடங்கு', 'Start Trip')}</button>`
     : `
     <div class="odo-box"><p><b>🚗 ${L('கார் தூரமானி', 'Car odometer')}</b></p>
@@ -3271,13 +3273,13 @@ function drawDriver() {
     <div class="row"><div><label>${L('தொடக்க எண் km', 'Start km')}</label><input id="odoStartOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45230" value="${active.startOdo != null ? num(active.startOdo) : ''}"></div>
     <div><label>${L('முடிவு எண் km', 'End km')}</label><input id="odoEndOpt" class="odo-input" type="number" inputmode="decimal" min="0" step="any" autocomplete="off" placeholder="45330"></div></div>
     <p class="odo-km" id="odoKmPreview"></p><p class="muted" id="odoMsg"></p>
-    <p class="muted">${L('GPS தூரம் தான் முக்கியம். GPS வேலை செய்யாவிட்டால் தூரமானி km backup ஆகும். எண் போட முடியாவிட்டால் Skip அழுத்துங்கள் — பயணம் முடியும்.', 'GPS km is primary; odometer km is backup if GPS fails. If you cannot enter it, tap Skip — trip will still end.')}</p></div>
+    <p class="muted">${L('GPS தூரம் தான் முக்கியம். GPS வேலை செய்யாவிட்டால் தூரமானி km backup ஆகும். எண் போட முடியாவிட்டால் தவிர்க்கும் பொத்தானை அழுத்துங்கள் — பயணம் முடியும்.', 'GPS km is primary; odometer km is backup if GPS fails. If you cannot enter it, tap Skip — trip will still end.')}</p></div>
     ${gpsTripHtml(active)}
     <p class="muted">${L('GPS காத்திருப்பு தானாகக் கணக்காகும் (5 நிமிடத்திற்கு மேல் நின்றால்). அதிகம் இருந்தால் கீழே போடுங்கள்.', 'GPS waiting is counted automatically (stops over 5 minutes). Enter more below only if extra.')}</p>
     <label>${L('காத்திருப்பு மணி நேரம்', 'Waiting hours')}</label><input id="waitH" type="number" step="0.5" value="0">
     <div class="row"><div><label>${L('சுங்கம்', 'Toll')} ₹</label><input id="toll" type="number" value="0"></div><div><label>${L('வாகன நிறுத்தம்', 'Parking')} ₹</label><input id="park" type="number" value="0"></div></div>
     ${tollParkFlagsHtml('tp', active)}
-    <button class="big green" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button><button type="button" class="big" id="skipEndOdoBtn">⏭ ${L('தூரமானி இல்லாமல் முடி (Skip)', 'End without odometer (Skip)')}</button>`}
+    <button class="big green" id="endBtn">⏹ ${L('பயணத்தை முடி', 'Trip End')}</button><button type="button" class="big" id="skipEndOdoBtn">⏭ ${L('தூரமானி இல்லாமல் முடி', 'End without odometer')}</button>`}
     <button class="sos" id="dSos">🆘 ${L('அவசரம்', 'SOS')}</button></div>` : ''}
   <div class="drawer-wrap${driverMenuOpen ? ' open' : ''}" id="drvDrawer"><div class="drawer-backdrop" id="drvBackdrop"></div>
   <aside class="drawer driver-drawer" aria-label="${L('பட்டியல்', 'Menu')}">
@@ -3430,7 +3432,7 @@ function drawDriver() {
   const parseOdo = sel => { const raw = String($(sel)?.value ?? '').trim(); if (raw === '') return { empty: true, val: 0 }; const v = Number(raw); return { empty: false, val: v, ok: Number.isFinite(v) && v > 0 && v < 10000000 }; };
   if ($('#saveStartOdoBtn')) $('#saveStartOdoBtn').onclick = async e => {
     const o = parseOdo('#odoStartOpt');
-    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் Skip அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
+    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
     e.currentTarget.disabled = true;
     const odoCap = ytSessionCapture('driver'); // final68
     try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odoStart: o.val } }, 'driver'); if (!ytSessionStill('driver', odoCap)) return; delete driverFormCache['#odoStartOpt']; odoMsg('✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + o.val + ' km'); await refreshDriver(true); }
@@ -3441,7 +3443,7 @@ function drawDriver() {
     const pin = String($('#startPin')?.value || '').trim();
     if (!/^\d{4}$/.test(pin)) { odoMsg(L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it")); $('#startPin')?.focus(); return; }
     const o = parseOdo('#odoStartOpt');
-    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
+    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது தவிர்க்கும் பொத்தானை அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
     e.currentTarget.disabled = true;
     const startCap = ytSessionCapture('driver'); // final68
     try { await api('/api/driver/start', { body: { bookingId: active.id, pin, ...(o.ok ? { odoStart: o.val } : {}) } }, 'driver'); if (!ytSessionStill('driver', startCap)) return; driverFormCache = {}; await refreshDriver(true); }
@@ -3456,9 +3458,9 @@ function drawDriver() {
     if (!skipOdo) {
       const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
       if (a.empty && b.empty) { /* GPS alone */ }
-      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே Skip அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
-      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
-      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
+      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
+      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
+      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
       else body = { ...body, odoStart: a.val, odoEnd: b.val };
     }
     endTripInFlight = true; // final69 guard set only after validation passed
@@ -4950,6 +4952,11 @@ function helpReplyUnsafe(reply) {
   if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(norm)) return true;
   // --- commission + synonyms (share/gives/goes/keeps/net/gateway/Tamil) ---
   if (/(commission|தரகு|gateway\s*(fee|charge|deduction|deduct\w*|cut)|payment\s*gateway)/i.test(r)) return true;
+  // final75: fare=km x slab, fleet count, every-100 split
+  if (/\b(fare|charge|amount)\b[^.!?\n]{0,30}\b(\d{1,3})\s*(times|x|\*)\s*(the\s+)?(km|kilomet)/i.test(stripped)) return true;
+  if (/\b(km|kilomet\w*)\s*(x|\*|times)\s*(13|14|15|20|30)\b/i.test(stripped)) return true;
+  if (/\bfleet\b[^.!?\n]{0,25}\b(size|has|is|:|=)?\s*\d{1,4}\b/i.test(stripped)) return true;
+  if (/\b(every|each|for every)\s*(100|hundred)\b[^.!?\n]{0,40}\b(goes|keeps|takes|gets|share|split|us|company|platform)\b/i.test(stripped)) return true;
   // Percent paraphrases without the word percent.
   if (new RegExp('\\b(\\d+(\\.\\d+)?|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(per|in|for)\\s+(every\\s+)?(hundred|100)\\b', 'i').test(stripped)) return true;
   // Ratio split forms.

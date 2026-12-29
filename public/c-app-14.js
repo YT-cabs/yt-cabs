@@ -1,3 +1,6 @@
+b = 'wallet';
+    const list = $('#drvMenuList'); if (list) list.hidden = !!sec;
+    document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
     const dr = document.querySelector('#drvDrawer .drawer'); if (dr) dr.scrollTop = 0;
   };
   document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
@@ -47,7 +50,7 @@
   const parseOdo = sel => { const raw = String($(sel)?.value ?? '').trim(); if (raw === '') return { empty: true, val: 0 }; const v = Number(raw); return { empty: false, val: v, ok: Number.isFinite(v) && v > 0 && v < 10000000 }; };
   if ($('#saveStartOdoBtn')) $('#saveStartOdoBtn').onclick = async e => {
     const o = parseOdo('#odoStartOpt');
-    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் Skip அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
+    if (o.empty || !o.ok) { odoMsg(L('⚠️ தொடக்க எண்ணைச் சரியாகப் போடுங்கள் (எ.கா. 45230). முடியாவிட்டால் தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', '⚠️ Enter the start reading correctly (e.g. 45230), or tap Skip.')); $('#odoStartOpt')?.focus(); return; }
     e.currentTarget.disabled = true;
     const odoCap = ytSessionCapture('driver'); // final68
     try { await api('/api/driver/start-odo', { body: { bookingId: active.id, odoStart: o.val } }, 'driver'); if (!ytSessionStill('driver', odoCap)) return; delete driverFormCache['#odoStartOpt']; odoMsg('✅ ' + L('தொடக்க எண் சேமிக்கப்பட்டது', 'Start reading saved') + ': ' + o.val + ' km'); await refreshDriver(true); }
@@ -58,7 +61,7 @@
     const pin = String($('#startPin')?.value || '').trim();
     if (!/^\d{4}$/.test(pin)) { odoMsg(L('வாடிக்கையாளரிடம் 4 இலக்கத் தொடக்கக் குறியீட்டைக் கேட்டுப் போடுங்கள்', "Ask the customer for the 4-digit start code and enter it")); $('#startPin')?.focus(); return; }
     const o = parseOdo('#odoStartOpt');
-    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
+    if (!o.empty && !o.ok) { odoMsg(L('⚠️ தொடக்க எண் தவறு. சரி பண்ணுங்கள் அல்லது தவிர்க்கும் பொத்தானை அழுத்தி எண்ணை நீக்குங்கள்.', '⚠️ Start reading is wrong. Fix it or tap Skip to clear it.')); $('#odoStartOpt')?.focus(); return; }
     e.currentTarget.disabled = true;
     const startCap = ytSessionCapture('driver'); // final68
     try { await api('/api/driver/start', { body: { bookingId: active.id, pin, ...(o.ok ? { odoStart: o.val } : {}) } }, 'driver'); if (!ytSessionStill('driver', startCap)) return; driverFormCache = {}; await refreshDriver(true); }
@@ -73,9 +76,9 @@
     if (!skipOdo) {
       const a = parseOdo('#odoStartOpt'), b = parseOdo('#odoEndOpt');
       if (a.empty && b.empty) { /* GPS alone */ }
-      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே Skip அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
-      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
-      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது Skip அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
+      else if (a.empty || b.empty) { odoMsg(L('⚠️ தொடக்கம், முடிவு இரண்டு எண்ணும் போடுங்கள். முடியாவிட்டால் கீழே தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', '⚠️ Enter both start and end readings, or tap Skip below.')); (a.empty ? $('#odoStartOpt') : $('#odoEndOpt'))?.focus(); return; }
+      else if (!a.ok || !b.ok) { odoMsg(L('⚠️ தூரமானி எண் தவறு. சரி பண்ணுங்கள் அல்லது தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', '⚠️ Odometer reading is wrong. Fix it or tap Skip.')); return; }
+      else if (b.val <= a.val) { odoMsg(L('⚠️ முடிவு எண் தொடக்க எண்ணை விட அதிகமாக இருக்க வேண்டும்', '⚠️ End reading must be more than start reading') + ' (' + a.val + '). ' + L('சரி பண்ணுங்கள் அல்லது தவிர்க்கும் பொத்தானை அழுத்துங்கள்.', 'Fix it or tap Skip.')); $('#odoEndOpt')?.focus(); return; }
       else body = { ...body, odoStart: a.val, odoEnd: b.val };
     }
     endTripInFlight = true; // final69 guard set only after validation passed
@@ -189,13 +192,4 @@
   updateNav(active, s.me); // final37 turn-by-turn to pickup/drop
   const scrollMap = () => { const m = $('#map'); mapUserInteracted = false; hideMapRecenterBtn(); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true, true); } }; // final68 explicit map tap recenters
   if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
-  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
-}
-
-function walletHistoryHtml(history) {
-  return (history || []).map(h => {
-    const sign = h.amount >= 0 ? '+' : '−';
-    const amt = Math.abs(h.amount);
-    let detail = '';
-    if (h.type === 'commission') {
-      d
+  if ($('#off

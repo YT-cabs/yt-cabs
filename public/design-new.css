@@ -30,3 +30,43 @@ html body .fare-bar,html body .wallet-hero{background:#221d0a!important;border:1
 html body a{color:#ffc107}
 html body .footer-links a{color:#b8b8c0!important}
 html body button:focus-visible{outline:3px solid #ffc107!important;outline-offset:2px}
+
+/* final75 light: owner black/yellow design is dark mode; light mode
+   must be clean white/yellow with readable contrast (owner dark/light
+   complaint). This layer only applies when system/app theme is light. */
+html[data-theme="light"]:root{--bg:#f4f4f2;--card:#ffffff;--line:#dcdcd4;--text:#111113;--muted:#55575e;--ink:#111113;--field:#f1f1ee}
+html[data-theme="light"] body{background:#f4f4f2!important;color:#111113!important}
+html[data-theme="light"] body header{background:#ffffff!important;border-bottom:1px solid #dcdcd4!important;color:#111113!important}
+html[data-theme="light"] body .brand h1,html[data-theme="light"] body .logo{color:#111113!important}
+html[data-theme="light"] body .card{background:#ffffff!important;color:#111113!important;border:1px solid #dcdcd4!important}
+html[data-theme="light"] body .muted,html[data-theme="light"] body small{color:#55575e!important}
+html[data-theme="light"] body :is(input,select,textarea){background:#f1f1ee!important;color:#111113!important;border:1px solid #dcdcd4!important}
+html[data-theme="light"] body ::placeholder{color:#6f7178!important}
+html[data-theme="light"] body .route-box{background:#f1f1ee!important;border:1px solid #dcdcd4!important}
+html[data-theme="light"] body button.ghost{background:#f1f1ee!important;color:#111113!important;border:1px solid #dcdcd4!important}
+html[data-theme="light"] body .segmented button,html[data-theme="light"] body .tripTypeBtn{background:#f1f1ee!important;color:#111113!important;border:2px solid #dcdcd4!important}
+html[data-theme="light"] body .segmented button[aria-pressed="true"],html[data-theme="light"] body .tripTypeBtn[aria-pressed="true"],html[data-theme="light"] body .cat-card.on{background:#fff6d6!important;border-color:#ffc107!important;color:#111113!important}
+html[data-theme="light"] body nav{background:#ffffff!important;border-top:1px solid #dcdcd4!important}
+html[data-theme="light"] body nav button{color:#55575e!important}
+html[data-theme="light"] body nav button.on{color:#111113!important;background:#ffc107!important}
+html[data-theme="light"] body .stat{background:#f1f1ee!important;border:1px solid #dcdcd4!important}
+html[data-theme="light"] body .fare-bar,html[data-theme="light"] body .wallet-hero{background:#fff6d6!important;border:1px solid #ffc107!important;color:#111113!important}
+html[data-theme="light"] body a{color:#8a6d00}
+html[data-theme="light"] body .footer-links a{color:#55575e!important}
+html[data-theme="light"] body footer{background:#ffffff!important;color:#111113!important}
+html[data-theme="light"] body h1,html[data-theme="light"] body h2,html[data-theme="light"] body h3{color:#111113!important}
+@media (prefers-color-scheme:light){html:not([data-theme]) body{background:#f4f4f2!important;color:#111113!important}}
+
+/* final76 futuristic hybrid (owner approved 29 Dec 2026): dark Karur
+   map-first, black #0B0B0C + one yellow #FFD60A, Anek Tamil/Latin
+   first with system Tamil fallback (CSP blocks webfont hosts). */
+html body{font-family:"Anek Tamil","Anek Latin",system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Tamil",sans-serif!important;line-height:1.5}
+html body header .logo img{border-radius:10px;display:block}
+html body .hero-title{font-size:32px!important;font-weight:800!important;line-height:1.3!important}
+html body .hero-sub{font-size:17px!important}
+html body .fare-pill{display:inline-block;border:2px solid #FFD60A;color:#FFD60A;border-radius:999px;padding:6px 18px;font-weight:800;font-size:17px;margin:10px 0}
+html[data-theme="light"] body .fare-pill{color:#111;background:#FFD60A}
+html body .trust-line{color:#b8b8c0;font-size:14px;margin:8px 0}
+html[data-theme="light"] body .trust-line{color:#55575e}
+html body button.big:not(.ghost),html body #bookBtn{background:#FFD60A!important;color:#0B0B0C!important;min-height:60px;font-size:20px!important}
+html body .card.sheet{border-top:3px solid #FFD60A!important}

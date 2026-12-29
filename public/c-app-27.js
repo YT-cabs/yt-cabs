@@ -1,4 +1,12 @@
-DailyAd(); mountTurnstile();
+ 'YT Cabs'); });
+  const tabsNav = $('#tabs'); if (tabsNav) tabsNav.setAttribute('aria-label', 'YT Cabs');
+  drawFestivalGreeting(); // festival banner follows interface language
+}
+async function loadSettings() { // background only — first render never waits for this
+  const settingsGens = YT_ROLES.map(r => ytSessionGen[r] || 0).join(','); // final68
+  try { const s = await api('/api/public-settings', { timeoutMs: 8000 }); if (s && typeof s === 'object') { applyPublicSettings(s); settingsFresh = true; safeSettingsCacheSave(); catAvailability = null; } } catch {} // final66 settings change clears old category availability
+  if (YT_ROLES.map(r => ytSessionGen[r] || 0).join(',') !== settingsGens) return; // switched meanwhile: settings kept, no redraw/fare touch under B
+  applyLang(); drawDailyAd(); mountTurnstile();
   // final59 M3 settings arrival: stale fare out, fresh estimate + cards
   try { invalidateEstimate(); if (estKm) refreshEstimate(); else renderCatCards(); } catch {}
 }

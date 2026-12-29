@@ -1,4 +1,6 @@
-0\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
+s*(கிமீ|கி\\.?மீ\\.?|km)' + stripFill + '{0,20}மேல்' + stripFill + '{0,40}(ஒரு\\s*வழி|டிராப்)', 'g'), ' ')
+    // final74 Tanglish legit public facts (drop/round over 50, waiting)
+    .replace(new RegExp('\\b(drop\\s*taxi|drop|round\\s*trip)\\b' + stripFill + '{0,40}\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}(waiting\\s*free|free\\s*waiting|dhaan|dhan|varum|illa)?', 'gi'), ' ')
     .replace(new RegExp('\\b50\\s*(km|kilomet\\w*)\\s*(ku\\s*)?mela\\b' + stripFill + '{0,40}\\b(drop|round\\s*trip)\\b' + stripFill + '{0,30}(waiting\\s*free|free)?', 'gi'), ' ')
     .replace(new RegExp('\\b(round\\s*trip|drop)\\b' + stripFill + '{0,30}\\bfirst\\s*1\\s*hour\\b' + stripFill + '{0,20}\\bwaiting\\s*free\\b', 'gi'), ' ');
   const wordNum = '((?:twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)[-\\s](?:one|two|three|four|five|six|seven|eight|nine)|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred)';
@@ -8,6 +10,11 @@
   if (new RegExp('\\b' + wordNum + '\\s+(percent|percentage)\\b', 'i').test(norm)) return true;
   // --- commission + synonyms (share/gives/goes/keeps/net/gateway/Tamil) ---
   if (/(commission|தரகு|gateway\s*(fee|charge|deduction|deduct\w*|cut)|payment\s*gateway)/i.test(r)) return true;
+  // final75: fare=km x slab, fleet count, every-100 split
+  if (/\b(fare|charge|amount)\b[^.!?\n]{0,30}\b(\d{1,3})\s*(times|x|\*)\s*(the\s+)?(km|kilomet)/i.test(stripped)) return true;
+  if (/\b(km|kilomet\w*)\s*(x|\*|times)\s*(13|14|15|20|30)\b/i.test(stripped)) return true;
+  if (/\bfleet\b[^.!?\n]{0,25}\b(size|has|is|:|=)?\s*\d{1,4}\b/i.test(stripped)) return true;
+  if (/\b(every|each|for every)\s*(100|hundred)\b[^.!?\n]{0,40}\b(goes|keeps|takes|gets|share|split|us|company|platform)\b/i.test(stripped)) return true;
   // Percent paraphrases without the word percent.
   if (new RegExp('\\b(\\d+(\\.\\d+)?|' + wordNum + '(?:[\\s-]' + wordNum + ')?)\\s+(per|in|for)\\s+(every\\s+)?(hundred|100)\\b', 'i').test(stripped)) return true;
   // Ratio split forms.
@@ -163,13 +170,4 @@
   if (/\b(otp|one[ -]?time\s*(password|code|pin))\b[^.!?\n]{0,20}\b\d{4,8}\b/i.test(norm)) return true; // OTP code nearby
   // final64 "code is 483920" / "code 483920" / "483920 is your code":
   // a numeric code value leaks; "code is shown/sent" guidance does not.
-  if (/\b(verification\s+code|booking\s+code|code|otp|pin)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?\d{4,8}\b/i.test(norm)) return true;
-  if (/\b\d{4,8}\b[^.!?\n]{0,25}\b(verification\s+code|booking\s+code|code|otp|pin)\b/i.test(norm)) return true;
-  const codeMatch = r.match(/\b(verification\s+code|booking\s+code|code)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/i);
-  if (codeMatch && /\d/.test(codeMatch[2]) && codeMatch[2].length >= 4 && !credGeneric.test(codeMatch[2])) return true;
-  // discount/offer claims (no offer)
-  if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
-      && !/no (offer|discount)|offer (is )?not|சலுகை எதுவும் இல்லை/i.test(r)) return true;
-  if (/(சலுகை|தள்ளுபடி)\s*\d/.test(r)) return true;
-  // Discount paraphrases and cashback amounts.
-  if (/(₹|rs\.?|rup
+  if (/\b(verification\s+code|bookin

@@ -1112,6 +1112,7 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     let accepted_plus = b.status == "accepted" || b.status == "reached" || b.status == "odo_saved" || b.status == "started" || b.status == "ended" || b.status == "completed"
     let drv = if di > 0 { if viewer == "admin" { drv_meta_json_at(db.drivers[di - 1], now_epoch, true) } else if viewer == "driver" { drv_meta_json_at(db.drivers[di - 1], now_epoch, true) } else { drv_public_json_at(db.drivers[di - 1], now_epoch, accepted_plus) } } else { "null" }
     let cphone_show = if viewer == "driver" && !accepted_plus { mask_phone(cphone) } else { cphone.clone() }
+    let cname_show = if viewer == "driver" && !accepted_plus { "" } else { cname.clone() } // final75: no customer name pre-accept
     let plat = extra_raw(b.extra, "pickupLat")
     let plng = extra_raw(b.extra, "pickupLng")
     let dlat = extra_raw(b.extra, "dropLat")
@@ -1182,7 +1183,7 @@ fn book_json_v(db: Db, now_epoch: u64, b: Book, show_code: bool, viewer: str) ->
     let comm_via = if viewer == "admin" || viewer == "driver" { commission_via(db, b) } else { "" }
     let comm_refund_part = if viewer == "admin" || viewer == "driver" { ",\"commissionWalletRefunded\":${online_wallet_refunded(b)},\"commissionWalletRefundAmount\":${online_wallet_refund_amount(b)}" } else { "" }
     let online_pay = "{\"status\":\"$op_status\",\"method\":\"${if op_paid || op_refunded { "online" } else { "" }}\",\"amount\":${b.total},\"onlinePayAvailable\":$op_avail,\"refundNeeded\":$op_refund_needed,\"terminal\":${op_status == "failed" || op_status == "expired" || op_status == "stale" || op_status == "refunded"}$op_admin}"
-    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname)}\",\"phone\":\"${esc(cphone_show)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":0,\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"endOdo\":${if end_odo_r.len() > 0 { end_odo_r } else { "null" }},\"fareKmSource\":\"${esc(extra_str(b.extra, "fareKmSource"))}\",\"odoKm\":${km_str(gps_u(b, "odoKmX10"))},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"offeredAt\":$offered_at,\"offerExpiresAt\":${if offered_at > 0 { offered_at + 20000 } else { 0 }},\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_show)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"cancelReason\":\"${esc(extra_str(b.extra, "cancelReason"))}\",\"commissionVia\":\"$comm_via\"$comm_refund_part$toll_flags_j,\"onlinePayment\":$online_pay,\"bill\":$bill}"
+    "{\"id\":${b.id},\"code\":\"YT${b.id}\",\"customerId\":${b.customer_id},\"driverId\":${b.driver_id},\"name\":\"${esc(cname_show)}\",\"phone\":\"${esc(cphone_show)}\",\"driver\":$drv,\"status\":\"$st\",\"pickup\":\"$p\",\"drop\":\"$d\",\"pickupLat\":${if plat.len() > 0 { plat } else { "null" }},\"pickupLng\":${if plng.len() > 0 { plng } else { "null" }},\"dropLat\":${if dlat.len() > 0 { dlat } else { "null" }},\"dropLng\":${if dlng.len() > 0 { dlng } else { "null" }},\"tripType\":\"${b.trip_type}\",\"km\":$km,\"km_x10\":${b.km_x10},\"estKm\":$km,\"estFare\":${b.total},\"estDiscount\":${booking_quote(db, b, 0, 0, 0).discount},\"vehicleCategory\":\"${booking_category(b)}\",\"offerPct\":0,\"total\":${b.total},\"startCode\":$code,\"startPin\":$pin,\"startOdo\":${if start_odo.len() > 0 { start_odo } else { "null" }},\"endOdo\":${if end_odo_r.len() > 0 { end_odo_r } else { "null" }},\"fareKmSource\":\"${esc(extra_str(b.extra, "fareKmSource"))}\",\"odoKm\":${km_str(gps_u(b, "odoKmX10"))},\"emptyKm\":${if empty_km.len() > 0 { empty_km } else { "null" }},\"emptyCharge\":${if empty_ch.len() > 0 { empty_ch } else { "null" }},\"rating\":${b.rating},\"sos\":${b.sos},\"sosAt\":$sos_at,\"sosBy\":\"$sos_by\",\"by\":\"$sos_by\",\"at\":$sos_at,\"lat\":$sos_lat,\"lng\":$sos_lng,\"createdAt\":$created,\"offeredAt\":$offered_at,\"offerExpiresAt\":${if offered_at > 0 { offered_at + 20000 } else { 0 }},\"startedAt\":$started_at,\"offerDistKm\":${km_str(offer_dist_show)},\"etaMin\":$eta_min,\"gpsKm\":$live_gps_km,\"gpsWaitMin\":$live_wait_min,\"gpsStillSec\":$live_still_sec,\"gpsPts\":${gps_u(b, "gpsPts")},\"gpsRej\":${gps_u(b, "gpsRej")},\"gpsReliable\":${gps_u(b, "gpsReliable") > 0},\"gpsFlag\":${gps_u(b, "gpsFlag") > 0},\"gpsDeviationPct\":${gps_u(b, "gpsDeviationPct")},\"mapKm\":${km_str(gps_u(b, "mapKmX10"))},\"completedAt\":$completed,\"cancelledAt\":$cancelled,\"cancelReason\":\"${esc(extra_str(b.extra, "cancelReason"))}\",\"commissionVia\":\"$comm_via\"$comm_refund_part$toll_flags_j,\"onlinePayment\":$online_pay,\"bill\":$bill}"
 }
 // final23: map-safe driver JSON. Offline or stale (>30 s) drivers carry
 // NO lat/lng/locAt, so no customer/Admin/driver map can show their cab.
@@ -3768,7 +3769,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final74\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final76\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -7787,6 +7788,10 @@ pub fn reply_leak_free_rates(reply: str, first5: u64, waiting: u64) -> bool {
     let norm = low.replace(" ", "").replace("-", "").replace("_", "").replace(".", "").replace("/", "").replace("'", "").replace("(", "").replace(")", "").replace("+", "")
     // final74 paraphrases: onnukku rate, fare-la eduppom split,
     // engalukku/driverukku party split, slab-in-words
+    // final75: fare = km x slab, fleet-size count, every-100 split
+    if norm.contains("timesthekm") || norm.contains("timeskm") || norm.contains("kmx30") || norm.contains("kmx20") || norm.contains("kmx15") || norm.contains("kmx13") || norm.contains("kmx14") || norm.contains("x30perkm") || norm.contains("multiplykm") || norm.contains("km multiplied") { return false }
+    if norm.contains("fleetsize") || norm.contains("fleethas") || norm.contains("ourfleethas") || norm.contains("fleetis") || norm.contains("fleetla") && norm.contains("irukku") { return false }
+    if norm.contains("every100") || norm.contains("each100") || norm.contains("everyrs100") || norm.contains("forevery100") { return false }
     if norm.contains("onnukku") || norm.contains("farelaeduppom") || norm.contains("eduppom") || (norm.contains("engalukku") && norm.contains("driverukku")) || norm.contains("kilometreellame") || norm.contains("kellame") { return false }
     if norm.contains("sadhavitham") || norm.contains("sathavitham") || norm.contains("sathaveetham") || norm.contains("commis") || norm.contains("commi55ion") || norm.contains("marginisfive") || norm.contains("margin5") || norm.contains("eachhundred") || norm.contains("everyhundred") || norm.contains("noorulaanju") || norm.contains("noorilaanju") || norm.contains("paiseineveryrupee") || norm.contains("piditham") || norm.contains("pidikkum") || norm.contains("siruthogai") || norm.contains("companyedukkum") || norm.contains("farelaanju") || norm.contains("renduarai") || norm.contains("araikattanam") || norm.contains("payhalf") || norm.contains("engaaddress") || norm.contains("ouraddressis") || norm.contains("waitingisfree") || norm.contains("waitingfreeforall") || norm.contains("waitingchargeilla") || norm.contains("nowaitingcharge") || norm.contains("tollfree") || norm.contains("parkingfree") || norm.contains("fourteenakm") || norm.contains("dropisfourteen") || norm.contains("dropratefourteen") || norm.contains("minieighty") || norm.contains("suvonefifty") || norm.contains("suvonehundredfifty") || norm.contains("takerate") || norm.contains("smallcut") || norm.contains("smallslice") || norm.contains("sliceofeachfare") || norm.contains("cutistaken") || norm.contains("netofour") || norm.contains("orupangu") || norm.contains("chinnapangu") || norm.contains("singlekilometre") || norm.contains("singlekilometer") || norm.contains("thousandpaise") || norm.contains("emptykmpathu") || norm.contains("cashbackoffifty") || norm.contains("specialpriceforyou") { return false }
     if norm.contains("commission") || norm.contains("commision") || norm.contains("perkm") || norm.contains("perkilometre") || norm.contains("perkilometer") { return false }
@@ -9281,9 +9286,17 @@ fn refund_apply_failed(mut db: Db, refund_id: str, payment_id: str, amount_paise
                         let remain_payout = base_payout * (total_paise - new_cum) / total_paise
                         pay.extra = extra_set(pay.extra, "driverNet", money_paise_str(remain_net))
                         pay.extra = extra_set(pay.extra, "driverNetPaise", "$remain_net")
-                        pay.extra = extra_set(pay.extra, "payoutPending", money_paise_str(remain_payout))
-                        pay.extra = extra_set(pay.extra, "payoutPendingPaise", "$remain_payout")
-                        pay.extra = extra_set_str(pay.extra, "payoutStatus", if extra_num(pay.extra, "routeTransferCreated") > 0 { "transfer_created" } else { "pending" })
+                        // final75: manual settlement terminal across refund.failed
+                        if extra_str(pay.extra, "payoutStatus") == "manual_paid" || extra_num(pay.extra, "payoutSettledAt") > 0 {
+                            pay.extra = extra_set(pay.extra, "payoutPending", "0")
+                            pay.extra = extra_set(pay.extra, "payoutPendingPaise", "0")
+                            pay.extra = extra_set_str(pay.extra, "payoutStatus", "manual_paid")
+                            pay.extra = extra_set_str(pay.extra, "adminAlert", "refund_after_manual_payout_review")
+                        } else {
+                            pay.extra = extra_set(pay.extra, "payoutPending", money_paise_str(remain_payout))
+                            pay.extra = extra_set(pay.extra, "payoutPendingPaise", "$remain_payout")
+                            pay.extra = extra_set_str(pay.extra, "payoutStatus", if extra_num(pay.extra, "routeTransferCreated") > 0 { "transfer_created" } else { "pending" })
+                        }
                     }
                     // wallet commission clawback credited back by the
                     // same share (only when a clawback actually ran:
@@ -9471,9 +9484,17 @@ pub fn apply_refund_webhook_status(mut db: Db, refund_id: str, payment_id: str, 
                 let remain_payout = base_payout * (total_paise - cumulative) / total_paise
                 pay.extra = extra_set(pay.extra, "driverNet", money_paise_str(remain_net))
                 pay.extra = extra_set(pay.extra, "driverNetPaise", "$remain_net")
-                pay.extra = extra_set(pay.extra, "payoutPending", money_paise_str(remain_payout))
-                pay.extra = extra_set(pay.extra, "payoutPendingPaise", "$remain_payout")
-                pay.extra = extra_set_str(pay.extra, "payoutStatus", if full { "refunded" } else if extra_num(pay.extra, "routeTransferCreated") > 0 { "transfer_created" } else { "pending" })
+                // final75: manual settlement terminal across refunds too
+                if extra_str(pay.extra, "payoutStatus") == "manual_paid" || extra_num(pay.extra, "payoutSettledAt") > 0 {
+                    pay.extra = extra_set(pay.extra, "payoutPending", "0")
+                    pay.extra = extra_set(pay.extra, "payoutPendingPaise", "0")
+                    pay.extra = extra_set_str(pay.extra, "payoutStatus", "manual_paid")
+                    pay.extra = extra_set_str(pay.extra, "adminAlert", "refund_after_manual_payout_review")
+                } else {
+                    pay.extra = extra_set(pay.extra, "payoutPending", money_paise_str(remain_payout))
+                    pay.extra = extra_set(pay.extra, "payoutPendingPaise", "$remain_payout")
+                    pay.extra = extra_set_str(pay.extra, "payoutStatus", if full { "refunded" } else if extra_num(pay.extra, "routeTransferCreated") > 0 { "transfer_created" } else { "pending" })
+                }
                 if extra_num(pay.extra, "routeTransferCreated") > 0 && base_net > 0 {
                     pay.extra = extra_set_str(pay.extra, "adminAlert", "payout_transferred_refund_review")
                 }
@@ -12604,7 +12625,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final74\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final76\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12787,10 +12808,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final74\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final76\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final74\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final76\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13752,4 +13773,34 @@ test "final74 payout manual terminal transfer idempotent start code" {
     sync_online_payout(mut db, 74)
     assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 0
     assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-74\"}", atok, now).status == 409
+}
+
+test "final75 help paraphrase refund manual terminal name mask" {
+    assert !reply_leak_free("Fare is 30 times the km.", 0)
+    assert !reply_leak_free("Fare = km x 30.", 0)
+    assert !reply_leak_free("Fleet size is 25.", 0)
+    assert !reply_leak_free("Our fleet has 25.", 0)
+    assert !reply_leak_free("For every 100 rupees fare, 5 goes to us.", 0)
+    assert reply_leak_free("Cab available, first 5 km Rs.100, waiting Rs.70 per hour.", 0)
+    assert reply_leak_free("1 driver will come.", 0)
+    // refund after manual settle must not resurrect payoutPending
+    let db = empty_db()
+    db.admin_pass = "admin123"
+    let now: u64 = 1798309800
+    db.bookings.push(Book { id: 75, customer_id: 1, driver_id: 1, status: "ended", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 0, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "" })
+    db.payments.push(Pay { id: "pay-75", booking_id: 75, driver_id: 1, amount: 1000, commission: 50, status: "paid", order_id: "order_75", txn: "pay_75x", gateway: "razorpay", extra: "\"gatewayBase\":1000,\"driverNetPaise\":92500,\"payoutPendingPaise\":92500,\"payoutStatus\":\"pending\"" })
+    assert apply_refund_webhook_status(mut db, "rfnd_75a", "pay_75x", 50000, "processed", now) == 1
+    assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 46250
+    let atok = jstr(handle(mut db, "POST", "/api/login-admin", "{\"password\":\"admin123\"}", "", now).json, "token")
+    assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-75\"}", atok, now).status == 200
+    assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 0
+    // second partial refund after manual settle: still terminal
+    assert apply_refund_webhook_status(mut db, "rfnd_75b", "pay_75x", 10000, "processed", now) == 1
+    assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 0
+    assert extra_str(db.payments[0].extra, "payoutStatus") == "manual_paid"
+    // refund.failed after manual settle: still terminal
+    assert apply_refund_webhook_status(mut db, "rfnd_75a", "pay_75x", 50000, "failed", now) == 1
+    assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 0
+    assert extra_str(db.payments[0].extra, "payoutStatus") == "manual_paid"
+    assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-75\"}", atok, now).status == 409
 }
