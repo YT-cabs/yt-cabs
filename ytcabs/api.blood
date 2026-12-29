@@ -3769,7 +3769,7 @@ pub fn handle(mut db: Db, method: str, path: str, body: str, token: str, now_epo
         // final64: persistent:false is unhealthy - HTTP 503 and ok:false,
         // body otherwise unchanged so monitors still see the details.
         let persistent = persist_err.len() == 0 && db.data_writable
-        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final77\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
+        let health_body = "{\"ok\":$persistent,\"engine\":\"blood\",\"service\":\"yt-cabs-blood\",\"version\":\"final79\",\"live\":true,\"aiConfigured\":${ai_configured(db)},\"razorpayEnabled\":${razorpay_enabled(db)},\"customerOnlinePayEnabled\":${customer_pay_enabled(db)},\"persistent\":$persistent,\"dataWritable\":${db.data_writable},\"recovered\":${db.recovered},\"recoveredEmpty\":${extra_num(db.settings_extra, "recoveredEmpty") > 0 && db_record_count(db) == 0},\"odometerEnabled\":${odometer_enabled(db)}}"
         if persistent { return ok_json(health_body) }
         return Resp { status: 503, json: health_body, ext: "" }
     }
@@ -7050,6 +7050,48 @@ fn salvage_recharge_wallet_effect(r: Rech) -> i64 {
         return if eff > 0 { eff } else { 0 }
     }
     0
+}
+
+// final79 DATA-LOSS GUARD: heal records present in a disk copy but
+// missing from the in-memory DB (stale instance during deploy overlap,
+// decode drop, or any bug that shrinks the lists). A record is only
+// absent legitimately when Admin hard-deleted it, which always writes
+// a tombstone - tombstoned records are never healed back. Everything
+// else missing is restored before any write, so a poorer DB can never
+// overwrite richer disk data and rotate it out of .bak.
+pub fn heal_missing_records(mut db: Db, other: Db) -> u64 {
+    let healed: u64 = 0
+    let tombs = tombstone_list(db.settings_extra)
+    for c in other.customers {
+        if tombs.contains("customer:${c.id}") { continue }
+        let found = false
+        for x in db.customers { if x.id == c.id || (c.phone.len() > 0 && x.phone == c.phone) { found = true } }
+        if !found { db.customers.push(c.clone()); healed = healed + 1 }
+    }
+    for d in other.drivers {
+        if tombs.contains("driver:${d.id}") { continue }
+        let found = false
+        for x in db.drivers { if x.id == d.id || (d.phone.len() > 0 && x.phone == d.phone) { found = true } }
+        if !found { db.drivers.push(d.clone()); healed = healed + 1 }
+    }
+    for b in other.bookings {
+        if tombs.contains("booking:${b.id}") { continue }
+        let found = false
+        for x in db.bookings { if x.id == b.id { found = true } }
+        if !found { db.bookings.push(b.clone()); healed = healed + 1 }
+    }
+    for r in other.recharges {
+        let found = false
+        for x in db.recharges { if x.id == r.id { found = true } }
+        if !found { db.recharges.push(r.clone()); healed = healed + 1 }
+    }
+    for pay in other.payments {
+        let found = false
+        for x in db.payments { if x.id == pay.id { found = true } }
+        if !found { db.payments.push(pay.clone()); healed = healed + 1 }
+    }
+    if other.next_id > db.next_id { db.next_id = other.next_id }
+    healed
 }
 pub fn db_salvage_merge(a: Db, b: Db) -> Db {
     let base = a.clone()
@@ -12625,7 +12667,7 @@ test "final62 gateway base salvage newest admin lock" {
     // health version + recoveredEmpty flag
     set_recovered_empty(mut db, true)
     let health = handle(mut db, "GET", "/api/health", "", "", now)
-    assert health.json.contains("\"version\":\"final77\"") && health.json.contains("\"recoveredEmpty\":true")
+    assert health.json.contains("\"version\":\"final79\"") && health.json.contains("\"recoveredEmpty\":true")
 }
 
 test "final63 corrupt extra salvage terminal sessions settings" {
@@ -12808,10 +12850,10 @@ test "final64 health salvage-flag tombstones refund-lifecycle help" {
     // (11) health: persistent:false -> 503 + ok:false, body kept
     let dbh = empty_db()
     let h1 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final77\"") && h1.json.contains("\"persistent\":true")
+    assert h1.status == 200 && h1.json.contains("\"ok\":true") && h1.json.contains("\"version\":\"final79\"") && h1.json.contains("\"persistent\":true")
     dbh.data_writable = false
     let h2 = handle(mut dbh, "GET", "/api/health", "", "", now)
-    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final77\"")
+    assert h2.status == 503 && h2.json.contains("\"ok\":false") && h2.json.contains("\"persistent\":false") && h2.json.contains("\"version\":\"final79\"")
     dbh.data_writable = true
     dbh.settings_extra = extra_set_str(dbh.settings_extra, "persistError", "save failed")
     assert handle(mut dbh, "GET", "/api/health", "", "", now).status == 503
@@ -13803,4 +13845,28 @@ test "final75 help paraphrase refund manual terminal name mask" {
     assert extra_u_cap(db.payments[0].extra, "payoutPendingPaise", 1000000000) == 0
     assert extra_str(db.payments[0].extra, "payoutStatus") == "manual_paid"
     assert handle(mut db, "POST", "/api/admin/payout-settle", "{\"paymentId\":\"pay-75\"}", atok, now).status == 409
+}
+
+test "final79 data guard heal missing records tombstone respected" {
+    // disk copy has customer+driver+booking; in-memory lost them
+    let disk = empty_db()
+    disk.customers.push(Cust { id: 11, name: "A", phone: "9000000011", pass: "x", extra: "" })
+    disk.drivers.push(Drv { id: 12, name: "D", phone: "9000000012", pass: "x", approved: true, online: false, wallet: 500, lat_e6: 0, lng_e6: 0, gps_at: 0, vehicle: "TN00", doc_verdict: "", rzp_account: "", bank_last4: "", bank_ifsc: "", extra: "" })
+    disk.bookings.push(Book { id: 13, customer_id: 11, driver_id: 12, status: "ended", pickup: "A", drop: "B", km_x10: 100, offer: 0, total: 1000, commission: 50, driver_net: 950, start_code: 1234, code_attempts: 0, rating: 5, sos: false, refunded: false, wallet_refunded: false, trip_type: "round", extra: "" })
+    disk.next_id = 99
+    // restart/deploy simulation: encode -> decode -> heal into empty
+    let restored = db_decode(db_encode(disk))
+    let mem = empty_db()
+    assert heal_missing_records(mut mem, restored) == 3
+    assert mem.customers.len() == 1 && mem.drivers.len() == 1 && mem.bookings.len() == 1
+    assert mem.next_id == 99
+    // heal again: no duplicates
+    assert heal_missing_records(mut mem, restored) == 0
+    assert mem.customers.len() == 1
+    // Admin hard-delete tombstone: never healed back
+    let mem2 = empty_db()
+    tombstone_add(mut mem2, "customer:11")
+    tombstone_add(mut mem2, "driver:12")
+    assert heal_missing_records(mut mem2, restored) == 1
+    assert mem2.customers.len() == 0 && mem2.drivers.len() == 0 && mem2.bookings.len() == 1
 }

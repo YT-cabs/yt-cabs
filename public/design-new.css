@@ -148,6 +148,8 @@ html[data-theme="dark"] body .fare-bar,html[data-theme="dark"] body .wallet-hero
 html[data-theme="dark"] body .stat{background:rgba(36,38,36,.9)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.12)!important}
 html[data-theme="dark"] body nav,html[data-theme="dark"] body #tabs{background:rgba(22,24,22,.82)!important;border-color:rgba(255,255,255,.16)!important}
 html[data-theme="dark"] body nav button,html[data-theme="dark"] body #tabs button{color:#b8b8c0!important}
+html[data-theme="dark"] body nav button.on,html[data-theme="dark"] body #tabs button.on{background:#FFD60A!important;color:#111113!important}
+html[data-theme="dark"] body a{color:#FFD60A}
 html[data-theme="dark"] body footer{color:#b8b8c0!important}
 html[data-theme="dark"] body .footer-links a{color:#b8b8c0!important}
 @media (max-width:420px){html body #map.hero-map{height:50vh;min-height:340px}html body .card.sheet{margin-top:-60px}}

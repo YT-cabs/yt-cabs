@@ -901,7 +901,7 @@ fn cookie_token_for(lines: Vec<str>, path: str, role_hint: str) -> str {
     cookie_token(lines)
 }
 
-pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str, data_file: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+pub fn http_respond(mut db: Db, raw: str, now_epoch: u64, public_dir: str, data_file: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs, std.sys.Stdio } {
     db.now_hint = now_epoch
     // final57: bound the WAF key list on entry (api.blood waf_hit only
     // prunes opportunistically and keeps every recent key, so a key flood
@@ -1573,7 +1573,25 @@ fn corrupt_main_rescued(data_file: str, cur: str) -> bool needs { std.sys.Fs, st
     false
 }
 
-pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    // final79 DATA-LOSS GUARD: before encoding, heal any record that
+    // exists in the on-disk main/.bak but is missing in memory (stale
+    // instance in deploy overlap, decode drop, list-shrinking bug).
+    // Admin hard-deletes carry tombstones and stay deleted. A poorer
+    // DB therefore can never overwrite richer disk data.
+    let healed_total: u64 = 0
+    for cand in [data_file.clone(), "$data_file.bak", "$data_file.bak.1", "$data_file.bak.2", "$data_file.bak.3", "$data_file.bak.4", "$data_file.bak.5"] {
+        let rd = read_data_state(cand)
+        if rd.clean && rd.text.trim().len() > 2 {
+            let opened_c = open_data_text(db, rd.text)
+            if opened_c.ok && opened_c.text.len() > 2 {
+                healed_total = healed_total + heal_missing_records(mut db, db_decode(opened_c.text))
+            }
+        }
+    }
+    if healed_total > 0 {
+        let _ = try { std.sys.Stdio.write_out("DATA GUARD healed $healed_total records from disk copies before persist; refusing to shrink data\n")?; true } catch { std.sys.IoError => false }
+    }
     // final57: mirror WAF counters/lockouts into the encoded file
     // (db_encode does not include db.waf) before every write
     sync_waf_state(mut db)
@@ -1611,6 +1629,14 @@ pub fn persist_db(mut db: Db, data_file: str) -> bool needs { std.sys.Fs, std.sy
         // lossy text happens to parse is corrupt - rescue-preserve
         // it below, never rotate it over the good .bak
         if cur_read.clean && cur_opened.ok && db_text_valid(cur_opened.text) {
+            // final79: keep 5 rotating backup generations, not one.
+            // A bad write can no longer rotate the last good copy away.
+            let gi: u64 = 5
+            while gi >= 2 {
+                if path_exists("$data_file.bak.${gi - 1}") { let _ = run_mv("$data_file.bak.${gi - 1}", "$data_file.bak.$gi") }
+                gi = gi - 1
+            }
+            if path_exists("$data_file.bak") { let _ = run_mv("$data_file.bak", "$data_file.bak.1") }
             if !run_mv(data_file, "$data_file.bak") { return false }
             rotated = true
         } else if cur.trim().len() > 2 {
