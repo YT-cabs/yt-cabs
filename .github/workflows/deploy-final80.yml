@@ -1,0 +1,40 @@
+name: deploy-final80
+on:
+  push:
+    paths:
+      - '.github/workflows/deploy-final80.yml'
+      - 'yt-cabs-live-blood-final80.tar.gz'
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify and unpack final80 to repository root
+        run: |
+          set -e
+          ARCH="yt-cabs-live-blood-final80.tar.gz"
+          test -f "$ARCH"
+          SIZE=$(stat -c%s "$ARCH")
+          echo "archive size: $SIZE"
+          test "$SIZE" = "2107545"
+          echo "999afcdec10d6c4cc2c8c0b5099467bcd42a76d22f9a8a12136bd2b2f7c91eb2  $ARCH" | sha256sum -c -
+          rm -rf /tmp/pkg && mkdir -p /tmp/pkg
+          tar -xzf "$ARCH" -C /tmp/pkg
+          echo "package top level:"
+          ls -la /tmp/pkg
+          COUNT=$(find /tmp/pkg -mindepth 1 -maxdepth 1 | wc -l)
+          TOP=$(find /tmp/pkg -mindepth 1 -maxdepth 1 -type d | head -n 1)
+          if [ "$COUNT" = "1" ] && [ -n "$TOP" ]; then SRC="$TOP"; else SRC="/tmp/pkg"; fi
+          echo "source root: $SRC"
+          ls -la "$SRC"
+          rsync -a --exclude='.git/' --exclude='data/' --exclude='.github/' --exclude='yt-cabs-live-blood-final80.tar.gz' "$SRC"/ ./
+          rm -rf ./yt-cabs-live-blood-final80
+          rm -f "$ARCH" .github/workflows/deploy-final80.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git status --short
+          git commit -m "Deploy final80 firewall" || echo "no changes"
+          git push
