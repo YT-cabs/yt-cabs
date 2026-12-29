@@ -1,0 +1,25 @@
+name: Deploy final76 root
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+jobs:
+  unpack:
+    if: contains(github.event.head_commit.message, 'Add final76 root deploy workflow')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Move final76 contents to repo root (preserve data)
+        run: |
+          set -e
+          test -f yt-cabs-live-blood-final76/FINAL76-HYBRID-LOGO1.md
+          test -f yt-cabs-live-blood-final76/Dockerfile
+          rsync -a --exclude 'data/' --exclude '.github/' yt-cabs-live-blood-final76/ ./
+          rm -rf yt-cabs-live-blood-final76
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git rm -f .github/workflows/deploy-final76-root.yml
+          git add -A
+          git commit -m "Deploy final76 to root (preserve /data)"
+          git push
