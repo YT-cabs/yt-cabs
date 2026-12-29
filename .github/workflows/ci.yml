@@ -1,0 +1,29 @@
+name: YT Cabs CI gate
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: JS syntax check
+        run: |
+          node --check public/app.js
+          node --check public/bug-ai.js
+          node --check public/sw.js
+      - name: Chunk manifest check
+        run: python3 make-chunks.py --check --version final81
+      - name: Binary health smoke (local data only)
+        run: |
+          chmod +x ytcabs-blood
+          mkdir -p /tmp/ytdata
+          PUBLIC_DIR=$PWD/public ./ytcabs-blood serve 18099 /tmp/ytdata/data.json &
+          sleep 3
+          curl -fsS http://127.0.0.1:18099/api/health | grep -q '"ok":true'
+          curl -fsS http://127.0.0.1:18099/api/health | grep -q '"version":"final81"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18099/.env)" = "403"
