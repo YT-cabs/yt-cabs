@@ -107,7 +107,6 @@ function custAuthForm() {
     <h2 class="hero-title">${L('நம்ம கரூர், நம்ம கேப்.', 'Our Karur, our cab.')}</h2>
     <p class="hero-sub">${L('முன்பதிவு செய்ய, வாகனத்தைப் பார்க்க, பழைய பயண ரசீது எடுக்க — முதலில் உள்நுழையுங்கள் அல்லது பதிவு செய்யுங்கள்.', 'Login or register first to book, track your cab and download old trip bills.')}</p>
     <div class="fare-pill">${L('முதல் 5 km ₹100', 'First 5 km ₹100')}</div>
-    <div class="hero-chips" aria-hidden="true"><span>${L('பஸ் ஸ்டாண்ட்', 'Bus Stand')}</span><span>${L('கரூர் ஜங்ஷன்', 'Karur Junction')}</span><span>${L('கோவில்', 'Temple')}</span></div>
     <p class="trust-line">${L('Verified drivers • Fixed fare', 'Verified drivers • Fixed fare')}</p>
     <label>${t('name')} <span class="muted">(${L('புதியவர்களுக்கு', 'new users')})</span></label><input id="cname" autocomplete="name" placeholder="${L('உங்கள் பெயர்', 'Your name')}" value="${esc(store.get('yt_cust_name') || '')}">
     <label>${t('phone')}</label><input id="cphone" inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX" value="${esc(store.get('yt_cust_phone') || '')}">
@@ -214,7 +213,7 @@ function renderBook() {
   app.innerHTML = `<div id="map" class="hero-map"></div>` + `<div class="card sheet"><div class="grab"></div>
     <div class="top-row"><button class="burger" id="custBurger" aria-label="${L('பட்டியல்', 'Menu')}">☰</button>
     <div class="grow"><h2 class="hero-title">${L('நம்ம கரூர், நம்ம கேப்.', 'Our Karur, our cab.')}</h2><p class="hero-sub">${L('எங்கே போகணும்?', 'Where to?')}</p>
-    <div class="hero-chips" aria-hidden="true"><span>📍 ${L('நேரடி வாகன இடம்', 'Live cab location')}</span><span>🤖 ${L('AI பயண ஒதுக்கீடு', 'AI trip assign')}</span><span>🗣️ தமிழ் + English</span></div></div></div>
+    <div class="fare-pill">${L('முதல் 5 km ₹100', 'First 5 km ₹100')}</div></div></div>
     <div class="card active-trip" id="activeBooking" hidden><h3>📍 ${L('உங்கள் வாகனம்', 'Your cab')}</h3><div id="trackOut"></div></div>
     <button class="big loc-btn" id="allowLoc">${t('allowLoc')}</button>
     <label>${L('பயண வகையைத் தேர்ந்தெடுங்கள்', 'Choose trip type')}</label>
@@ -262,4 +261,7 @@ function renderBook() {
       if (draft.pickup && draft.drop) setTimeout(() => { try { updateFare(); } catch {} }, 0); // refresh estimate
     }
     syncTripTypeBtns(); // toggle class + aria-pressed match restored tripType
-    { const whenEl = $('#when'); // final64 past date-times not s
+    { const whenEl = $('#when'); // final64 past date-times not selectable
+      if (whenEl) { const n = new Date(); whenEl.min = new Date(n.getTime() - n.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+        whenEl.addEventListener('change', () => { const code = bookingInputError({ when: whenEl.value });
+          if (code) $('#bookMsg').textContent = bookingInput

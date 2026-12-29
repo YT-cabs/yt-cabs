@@ -1,8 +1,4 @@
-r, never restore
-    const out = { pickup: String(d.pickup || '').slice(0, 200), drop: String(d.drop || '').slice(0, 200),
-      when: '', tripType: d.tripType === 'drop' ? 'drop' : 'round',
-      vehicleCategory: catId(d.vehicleCategory) || 'sedan',
-      pickupPos: validDraftPos(d.pickupPos) ? { lat: Number(d.pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
+pickupPos.lat), lng: Number(d.pickupPos.lng) } : null,
       dropPos: validDraftPos(d.dropPos) ? { lat: Number(d.dropPos.lat), lng: Number(d.dropPos.lng) } : null, at: Number(d.at) };
     const whenMs = d.when ? new Date(d.when).getTime() : NaN;
     if (Number.isFinite(whenMs) && whenMs > Date.now() - 3600000 && whenMs < Date.now() + 30 * 86400000) out.when = String(d.when);
@@ -241,4 +237,7 @@ async function loadDailyAd() { drawDailyAd(); }
 
 // Repeat-confirm (all Indian languages): robot repeats what it heard, user
 // says yes/no (voice or button) before the question is sent. Prevents
-// misheard Tamil/Hindi/etc. questions going to the AI 
+// misheard Tamil/Hindi/etc. questions going to the AI wrong.
+const SUPPORT_CONFIRM = {
+  ta:{heard:q=>`நீங்கள் கேட்டது: ${q}. சரியா? ஆமாம், இல்லை என்று சொல்லுங்கள்.`,yes:'ஆமாம், சரி',no:'இல்லை, மறுபடி',again:'சரி, மறுபடி சொல்லுங்கள்.',yesWords:['ஆமாம்','ஆமா','சரி','yes','ok'],noWords:['இல்லை','இல்ல','தப்பு','no']},
+  en:{heard:q=>`You asked: ${q}. Is that right? Sa

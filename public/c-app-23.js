@@ -1,6 +1,4 @@
-g\s+code|code|otp|pin)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?\d{4,8}\b/i.test(norm)) return true;
-  if (/\b\d{4,8}\b[^.!?\n]{0,25}\b(verification\s+code|booking\s+code|code|otp|pin)\b/i.test(norm)) return true;
-  const codeMatch = r.match(/\b(verification\s+code|booking\s+code|code)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?([^\s"',.;!?]+)/i);
+\s"',.;!?]+)/i);
   if (codeMatch && /\d/.test(codeMatch[2]) && codeMatch[2].length >= 4 && !credGeneric.test(codeMatch[2])) return true;
   // discount/offer claims (no offer)
   if (new RegExp('\\b(offer|discount)\\b[^.!?\\n]{0,30}\\b(\\d+|' + wordNum + ')\\b', 'i').test(r)
@@ -195,4 +193,9 @@ g\s+code|code|otp|pin)\b\s*(?:is|was|:|=|-|–)?\s*["'`]?\d{4,8}\b/i.test(norm))
   for (const m of norm.matchAll(/(waiting|kaathiruppu|kathiruppu|காத்திருப்பு)(?:\s*(?:charge|kattanam|கட்டணம்|is|for|:|=|-))*\s*(?:₹|rs\.?|rupees?)?\s*(\d{1,4})(?!\d)(?!\s*(?:min|mins|minutes?|seconds?|secs|km|kilomet))/gi)) {
     if (Number(m[2]) !== 70) return true;
   }
-  for (const m of norm.matchAll(/\b(\d{1,4})\s*(?:r
+  for (const m of norm.matchAll(/\b(\d{1,4})\s*(?:rupees?|rs\.?|₹)?\s*(?:waiting|kaathiruppu|kathiruppu)\b/gi)) {
+    if (Number(m[1]) !== 70) return true;
+  }
+  // Tanglish waiting word-amounts (ezhubadhu/ezhupathu = 70 stays;
+  // "ezhupathu anju" = 75 blocks; minutes suffix stays allowed).
+  for (const m of norm.matchAll(new RegExp('\\b(waiting|kaathiruppu|ka

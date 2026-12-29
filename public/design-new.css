@@ -70,3 +70,84 @@ html body .trust-line{color:#b8b8c0;font-size:14px;margin:8px 0}
 html[data-theme="light"] body .trust-line{color:#55575e}
 html body button.big:not(.ghost),html body #bookBtn{background:#FFD60A!important;color:#0B0B0C!important;min-height:60px;font-size:20px!important}
 html body .card.sheet{border-top:3px solid #FFD60A!important}
+
+/* final77 Liquid Glass Map (owner picked Option 1, 29 Dec 2026):
+   full-screen light map, floating glass header/search/sheet, neat
+   Uber-like, one yellow #FFD60A. Readable glass: near-opaque white
+   panels + blur, black text (sunlight contrast). Dark phones get the
+   same layout in dark glass. Design only — logic/rules unchanged. */
+html body{background:#e9ede6!important;color:#111113!important}
+html body header{position:relative;z-index:800;margin:calc(10px + env(safe-area-inset-top)) 12px 0;border-radius:999px!important;
+  background:rgba(255,255,255,.78)!important;border:1px solid rgba(255,255,255,.9)!important;color:#111113!important;
+  backdrop-filter:blur(18px) saturate(1.4);-webkit-backdrop-filter:blur(18px) saturate(1.4);
+  box-shadow:0 10px 34px rgba(20,30,20,.18)!important;padding:8px 16px!important}
+html body .brand h1,html body .logo{color:#111113!important}
+html body .brand .sub{color:#55575e!important}
+html body header .ghost{background:rgba(255,255,255,.85)!important;color:#111113!important;border:1px solid rgba(0,0,0,.08)!important;border-radius:999px!important}
+html body main{max-width:760px;padding:12px 12px 8px}
+html body #map.hero-map{height:54vh;min-height:380px;border-radius:36px!important;border:3px solid rgba(255,255,255,.95)!important;
+  box-shadow:0 18px 48px rgba(20,30,20,.22)!important}
+html body .card.sheet{margin-top:-72px;position:relative;z-index:700;border-radius:36px!important;
+  background:rgba(255,255,255,.86)!important;color:#111113!important;border:1px solid rgba(255,255,255,.95)!important;
+  backdrop-filter:blur(22px) saturate(1.4);-webkit-backdrop-filter:blur(22px) saturate(1.4);
+  box-shadow:0 22px 56px rgba(20,30,20,.22)!important;padding:20px 18px!important}
+html body .card:not(.sheet){background:rgba(255,255,255,.92)!important;color:#111113!important;border:1px solid rgba(0,0,0,.07)!important;border-radius:28px!important}
+html body .grab{background:#c9c9c2!important;width:52px;height:5px;border-radius:99px;margin:0 auto 12px}
+html body .hero-title{color:#111113!important;font-size:30px!important}
+html body .hero-sub{color:#33353b!important;font-size:19px!important;font-weight:700}
+html body .muted,html body small{color:#55575e!important}
+html body .fare-pill{background:#FFD60A;color:#111113!important;border:0;padding:7px 20px;box-shadow:0 6px 18px rgba(255,214,10,.45)}
+html body .trust-line{color:#55575e!important}
+html body :is(input,select,textarea){background:rgba(255,255,255,.94)!important;color:#111113!important;
+  border:1px solid rgba(0,0,0,.09)!important;border-radius:20px!important;min-height:56px;font-size:17px}
+html body ::placeholder{color:#7a7c82!important}
+html body .route-box{background:rgba(255,255,255,.72)!important;border:1px solid rgba(0,0,0,.08)!important;border-radius:26px!important;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px)}
+html body .route-box input{background:transparent!important;border:0!important;font-size:18px!important;font-weight:600}
+html body .segmented button,html body .tripTypeBtn{background:rgba(255,255,255,.85)!important;color:#111113!important;
+  border:1px solid rgba(0,0,0,.09)!important;border-radius:999px!important;min-height:52px;font-weight:800;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+html body .segmented button[aria-pressed="true"],html body .tripTypeBtn[aria-pressed="true"]{background:#111113!important;color:#fff!important;border-color:#111113!important}
+html body .cat-card{background:rgba(255,255,255,.88)!important;color:#111113!important;border:1px solid rgba(0,0,0,.08)!important;border-radius:24px!important}
+html body .cat-card.on{background:#fff6d6!important;border:2px solid #FFD60A!important;color:#111113!important}
+html body button.big:not(.ghost),html body #bookBtn{background:#FFD60A!important;color:#111113!important;border:0!important;
+  border-radius:999px!important;min-height:62px;font-size:20px!important;font-weight:800!important;
+  box-shadow:0 12px 28px rgba(255,214,10,.5)!important}
+html body button.ghost{background:rgba(255,255,255,.85)!important;color:#111113!important;border:1px solid rgba(0,0,0,.09)!important;border-radius:999px!important}
+html body .fare-bar,html body .wallet-hero{background:#fff6d6!important;border:1px solid #FFD60A!important;color:#111113!important;border-radius:24px!important}
+html body .stat{background:rgba(255,255,255,.88)!important;border:1px solid rgba(0,0,0,.08)!important;border-radius:22px!important;color:#111113!important}
+html body nav,html body #tabs{background:rgba(255,255,255,.82)!important;border:1px solid rgba(255,255,255,.95)!important;border-radius:999px!important;
+  backdrop-filter:blur(20px) saturate(1.4);-webkit-backdrop-filter:blur(20px) saturate(1.4);
+  box-shadow:0 14px 40px rgba(20,30,20,.22)!important}
+html body nav button,html body #tabs button{color:#55575e!important;background:transparent!important;border-radius:999px!important}
+html body nav button.on,html body #tabs button.on{background:#FFD60A!important;color:#111113!important;font-weight:800!important}
+html body a{color:#8a6d00}
+html body footer{background:transparent!important;color:#55575e!important}
+html body .footer-links a{color:#55575e!important}
+html body h1,html body h2,html body h3{color:#111113!important}
+/* dark phones: same Liquid Glass layout, dark glass, white text */
+html[data-theme="dark"] body{background:#101410!important;color:#f5f5f7!important}
+html[data-theme="dark"] body header{background:rgba(22,24,22,.78)!important;border-color:rgba(255,255,255,.14)!important;color:#f5f5f7!important}
+html[data-theme="dark"] body .brand h1,html[data-theme="dark"] body .logo{color:#f5f5f7!important}
+html[data-theme="dark"] body .brand .sub{color:#b8b8c0!important}
+html[data-theme="dark"] body header .ghost{background:rgba(40,42,40,.85)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.14)!important}
+html[data-theme="dark"] body #map.hero-map{border-color:rgba(255,255,255,.25)!important}
+html[data-theme="dark"] body .card.sheet{background:rgba(24,26,24,.86)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.16)!important}
+html[data-theme="dark"] body .card:not(.sheet){background:rgba(28,30,28,.94)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.12)!important}
+html[data-theme="dark"] body .hero-title,html[data-theme="dark"] body h1,html[data-theme="dark"] body h2,html[data-theme="dark"] body h3{color:#f5f5f7!important}
+html[data-theme="dark"] body .hero-sub{color:#e6e6ea!important}
+html[data-theme="dark"] body .muted,html[data-theme="dark"] body small,html[data-theme="dark"] body .trust-line{color:#b8b8c0!important}
+html[data-theme="dark"] body :is(input,select,textarea){background:rgba(16,18,16,.92)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.14)!important}
+html[data-theme="dark"] body .route-box{background:rgba(16,18,16,.72)!important;border-color:rgba(255,255,255,.14)!important}
+html[data-theme="dark"] body .segmented button,html[data-theme="dark"] body .tripTypeBtn{background:rgba(40,42,40,.85)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.14)!important}
+html[data-theme="dark"] body .segmented button[aria-pressed="true"],html[data-theme="dark"] body .tripTypeBtn[aria-pressed="true"]{background:#FFD60A!important;color:#111113!important;border-color:#FFD60A!important}
+html[data-theme="dark"] body .cat-card{background:rgba(36,38,36,.9)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.12)!important}
+html[data-theme="dark"] body .cat-card.on{background:#332b08!important;border-color:#FFD60A!important;color:#f5f5f7!important}
+html[data-theme="dark"] body button.ghost{background:rgba(40,42,40,.85)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.14)!important}
+html[data-theme="dark"] body .fare-bar,html[data-theme="dark"] body .wallet-hero{background:#332b08!important;color:#f5f5f7!important}
+html[data-theme="dark"] body .stat{background:rgba(36,38,36,.9)!important;color:#f5f5f7!important;border-color:rgba(255,255,255,.12)!important}
+html[data-theme="dark"] body nav,html[data-theme="dark"] body #tabs{background:rgba(22,24,22,.82)!important;border-color:rgba(255,255,255,.16)!important}
+html[data-theme="dark"] body nav button,html[data-theme="dark"] body #tabs button{color:#b8b8c0!important}
+html[data-theme="dark"] body footer{color:#b8b8c0!important}
+html[data-theme="dark"] body .footer-links a{color:#b8b8c0!important}
+@media (max-width:420px){html body #map.hero-map{height:50vh;min-height:340px}html body .card.sheet{margin-top:-60px}}

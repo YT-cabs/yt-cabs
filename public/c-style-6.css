@@ -1,4 +1,4 @@
-d:#e9f7ee;border:0;box-shadow:0 0 0 8px rgba(10,138,92,.10)}
+ne-hero.is-online .state-ico{background:#e9f7ee;border:0;box-shadow:0 0 0 8px rgba(10,138,92,.10)}
 .online-pill{background:#e9f7ee;color:#0a7a4c;border:0;border-radius:999px;font-weight:900}
 .trip-card,.active-trip,.offer-modal .card{background:#f6f6f6;border:0;border-radius:18px;box-shadow:none}
 .offer-modal{background:rgba(0,0,0,.45)}
@@ -203,4 +203,4 @@ html[data-theme="dark"] .stars button{color:#aeaeb2!important}
 html[data-theme="dark"] .stars button.on{color:#f5c518!important}
 @media(prefers-color-scheme:dark){.stars button.on{color:#f5c518!important}}
 .modal .card.thanks-card-flower .stars button,.modal .card.thanks-card-heart .stars button,.modal .card.thanks-card-sun .stars button,.modal .card.thanks-card-lotus .stars button,.modal .card.thanks-card-butterfly .stars button,.modal .card.thanks-card-balloon .stars button,.modal .card.thanks-card-diamond .stars button,.modal .card.thanks-card-rainbow .stars button{color:#595959!important}
-.modal .card.thanks-card-flower .stars button.on,.
+.modal .card

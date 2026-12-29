@@ -1,9 +1,4 @@
-b = 'wallet';
-    const list = $('#drvMenuList'); if (list) list.hidden = !!sec;
-    document.querySelectorAll('[data-menu-panel]').forEach(p => { p.hidden = p.dataset.menuPanel !== sec; });
-    const dr = document.querySelector('#drvDrawer .drawer'); if (dr) dr.scrollTop = 0;
-  };
-  document.querySelectorAll('.driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
+driver-menu-item').forEach(b => b.onclick = () => setMenuSection(b.dataset.menuSection));
   document.querySelectorAll('.drv-back').forEach(b => b.onclick = () => setMenuSection(''));
   $('#drvBurger').onclick = () => { setMenuSection(''); setDrvMenu(true); };
   $('#drvDrawerClose').onclick = () => { setDrvMenu(false); setMenuSection(''); };
@@ -192,4 +187,13 @@ b = 'wallet';
   updateNav(active, s.me); // final37 turn-by-turn to pickup/drop
   const scrollMap = () => { const m = $('#map'); mapUserInteracted = false; hideMapRecenterBtn(); if (m) { m.scrollIntoView({ behavior: 'smooth', block: 'center' }); refreshMapSize(true, true); } }; // final68 explicit map tap recenters
   if ($('#drvMapBtn')) $('#drvMapBtn').onclick = scrollMap;
-  if ($('#off
+  if ($('#offerMapBtn')) $('#offerMapBtn').onclick = scrollMap;
+}
+
+function walletHistoryHtml(history) {
+  return (history || []).map(h => {
+    const sign = h.amount >= 0 ? '+' : '−';
+    const amt = Math.abs(h.amount);
+    let detail = '';
+    if (h.type === 'commission') {
+      detail = `<br><span class="muted">${esc(h.p

@@ -1,7 +1,4 @@
-0); const vehNoLines = wrap(d.vehicleNo || '-', CW - 190).length;
-  font(600, 29); const vehModelLines = wrap([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), CW - 190).length;
-  const vehStripH = Math.max(100, 30 + vehNoLines * 50 + vehModelLines * 40);
-  rr(M, y, CW, vehStripH, 18, LGY, '#e5c84f');
+#e5c84f');
   drawCar(M + 22, y + 24, 110);
   let vy = wrapped(d.vehicleNo || '-', M + 156, y + 46, CW - 190, { w: 900, s: 40, lh: 50 });
   wrapped([d.carModel, carTypeLabel(vehCatLabel)].filter(Boolean).join('  ·  '), M + 158, vy + 4, CW - 190, { w: 600, s: 29, c: GRY, lh: 40 });
@@ -212,4 +209,8 @@ function ringOnce() { // loud multi-tone ring (layered, compressor) — not a si
   try {
     const comp = ctx.createDynamicsCompressor(); comp.connect(ctx.destination);
     [1568, 2093, 2637, 2093, 1568, 2637].forEach((f, i) => {
-      const o = ctx.createOscillator(),
+      const o = ctx.createOscillator(), g = ctx.createGain(), t0 = ctx.currentTime + i * 0.16;
+      o.type = 'square'; o.frequency.value = f;
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.9, t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.15);
+      o.connect(g); g.connect(comp); o.start(t0); o.s
