@@ -118,7 +118,7 @@ function renderDriver() {
       catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dlogin'); alert(err.message); }
       finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
     };
-    if ($('#dforgot')) $('#dforgot').onclick = async () => { // final81
+    if ($('#dforgot')) $('#dforgot').onclick = async () => { // final82
       const phone = $('#dphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி ஒப்புதலுக்கு பிறகு வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin approval.'));
       if (!np) return;
       try { const r = await api('/api/password-reset-request', { body: { role: 'driver', phone, newPassword: np } }); alert(r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.')); }

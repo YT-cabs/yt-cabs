@@ -1991,7 +1991,7 @@ function wireCustAuth() {
   };
   mountTurnstile();
   if ($('#clogin')) { $('#clogin').onclick = () => custAuth('/api/login-customer'); $('#creg').onclick = () => custAuth('/api/register-customer'); }
-  if ($('#cforgot')) $('#cforgot').onclick = async () => { // final81 Admin-assisted reset
+  if ($('#cforgot')) $('#cforgot').onclick = async () => { // final82 Admin-assisted reset
     const phone = $('#cphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி சரிபார்த்து ஒப்புதல் கொடுத்த பிறகு இது வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin verifies and approves.'));
     if (!np) return;
     try { const r = await api('/api/password-reset-request', { body: { role: 'customer', phone, newPassword: np } }); $('#authMsg').textContent = r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.'); }
@@ -2757,7 +2757,7 @@ async function downloadBillInner(b, audience, billCap) {
   x.fillStyle = BLK; x.fillRect(0, 0, W, 235);
   x.fillStyle = YEL; x.fillRect(0, 235, W, 12);
   if (!ytSessionStill(audience, billCap)) return; // final68
-  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final81'; });
+  const logo = await new Promise(res => { const im = new Image(); const t = setTimeout(() => res(null), 2500); im.onload = () => { clearTimeout(t); res(im); }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = '/icons/logo.png?v=final82'; });
   if (logo) { x.save(); x.beginPath(); x.roundRect(M, 52, 130, 130, 24); x.clip(); x.drawImage(logo, M, 52, 130, 130); x.restore(); }
   else { x.beginPath(); x.arc(M + 62, 117, 62, 0, Math.PI * 2); x.fillStyle = YEL; x.fill(); text('YT', M + 62, 138, { w: 900, s: 54, a: 'center' }); }
   text('YT Cabs', M + 150, 118, { w: 900, s: 72, c: YEL });
@@ -2934,7 +2934,7 @@ function renderDriver() {
       catch (err) { if (!formEl.isConnected || !loginStill()) return; resetTurnstile('ts-dlogin'); alert(err.message); }
       finally { authBtns.forEach(b => { if (b.isConnected) b.disabled = false; }); }
     };
-    if ($('#dforgot')) $('#dforgot').onclick = async () => { // final81
+    if ($('#dforgot')) $('#dforgot').onclick = async () => { // final82
       const phone = $('#dphone').value.trim(), np = prompt(L('புதிய password போடுங்க (குறைந்தது 6 எழுத்து). நிர்வாகி ஒப்புதலுக்கு பிறகு வேலை செய்யும்.', 'Enter a new password (at least 6 characters). It works after Admin approval.'));
       if (!np) return;
       try { const r = await api('/api/password-reset-request', { body: { role: 'driver', phone, newPassword: np } }); alert(r.message || L('கோரிக்கை பதிவாகிவிட்டது.', 'Request recorded.')); }

@@ -1,4 +1,4 @@
-# YT Cabs Blood server image (final72).
+# YT Cabs Blood server image (final82).
 # Runtime needs only the Blood binary + public/; docs, tests, sources and
 # caches are excluded from the build context by .dockerignore.
 # curl + ca-certificates are required at runtime: the Blood server shells
@@ -47,4 +47,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
 # the shell so the server is PID 1 and receives SIGTERM directly.
 # If the backend learns to read PORT/DATA_FILE, simplify to:
 #   CMD ["/app/ytcabs-blood", "serve"]
-CMD ["/bin/sh", "-c", "mkdir -p /data && chown -R ytcabs:ytcabs /data && exec setpriv --reuid=10001 --regid=10001 --clear-groups /app/ytcabs-blood serve \"${PORT:-8080}\" \"${DATA_FILE:-/data/data.json}\""]
+CMD ["/bin/sh", "-c", "mkdir -p /data && if [ -z \"$SESSION_SECRET\" ] || [ ${#SESSION_SECRET} -lt 32 ]; then if [ ! -s /data/.session_secret ]; then head -c 48 /dev/urandom | od -An -tx1 | tr -d \" \\n\" > /data/.session_secret; chmod 600 /data/.session_secret; fi; SESSION_SECRET=$(cat /data/.session_secret); export SESSION_SECRET; fi; chown -R ytcabs:ytcabs /data && exec setpriv --reuid=10001 --regid=10001 --clear-groups /app/ytcabs-blood serve \"${PORT:-8080}\" \"${DATA_FILE:-/data/data.json}\""]
