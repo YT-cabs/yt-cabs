@@ -18,10 +18,10 @@ jobs:
           echo "6839d3f784ea995d79b9051004e26c012170add6488d5d6a639d1d9dee29ac87  yt-cabs-live-blood-final82.tar.gz" | sha256sum -c -
           tar -tzf yt-cabs-live-blood-final82.tar.gz > /tmp/list.txt
           head -50 /tmp/list.txt
-          test "$(head -1 /tmp/list.txt)" = "./" || true
-          grep -q 'public/version.json' /tmp/list.txt
-          tar -xzf yt-cabs-live-blood-final82.tar.gz --exclude=data --exclude='data/*' --exclude=./data --exclude='./data/*' --exclude=.github --exclude='.github/*' --exclude=./.github --exclude='./.github/*'
-          grep -q 'final82' public/version.json
+          grep -q 'yt-cabs-live-blood-final82/build-info.txt' /tmp/list.txt
+          tar -xzf yt-cabs-live-blood-final82.tar.gz --strip-components=1 --exclude='yt-cabs-live-blood-final82/data' --exclude='yt-cabs-live-blood-final82/data/*' --exclude='yt-cabs-live-blood-final82/.github' --exclude='yt-cabs-live-blood-final82/.github/*' --exclude=data --exclude='data/*' --exclude=.github --exclude='.github/*'
+          grep -q '^version=final82' build-info.txt
+          cat build-info.txt
           rm -f yt-cabs-live-blood-final82.tar.gz .github/workflows/unpack-final82.yml
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
