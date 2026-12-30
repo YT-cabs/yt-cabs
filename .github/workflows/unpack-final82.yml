@@ -1,0 +1,32 @@
+name: Unpack final82 package
+on:
+  push:
+    paths:
+      - '.github/workflows/unpack-final82.yml'
+permissions:
+  contents: write
+jobs:
+  unpack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Verify and unpack final82 excluding data and .github
+        run: |
+          set -euo pipefail
+          echo "6839d3f784ea995d79b9051004e26c012170add6488d5d6a639d1d9dee29ac87  yt-cabs-live-blood-final82.tar.gz" | sha256sum -c -
+          tar -tzf yt-cabs-live-blood-final82.tar.gz > /tmp/list.txt
+          head -50 /tmp/list.txt
+          test "$(head -1 /tmp/list.txt)" = "./" || true
+          grep -q 'public/version.json' /tmp/list.txt
+          tar -xzf yt-cabs-live-blood-final82.tar.gz --exclude=data --exclude='data/*' --exclude=./data --exclude='./data/*' --exclude=.github --exclude='.github/*' --exclude=./.github --exclude='./.github/*'
+          grep -q 'final82' public/version.json
+          rm -f yt-cabs-live-blood-final82.tar.gz .github/workflows/unpack-final82.yml
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          git reset -q -- data .github/workflows/ci.yml 2>/dev/null || true
+          git status --short
+          git commit -m 'Deploy final82 package (preserve Railway /data)'
+          git push origin main
